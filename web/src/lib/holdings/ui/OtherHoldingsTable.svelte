@@ -28,7 +28,7 @@
     import {toNumber, type Dec} from "#lib/domain/money.js";
     import {signClass} from "#lib/format/sign.js";
     import type {CurrencyTotals, GainPeriod, OtherHolding, OtherHoldingsReport} from "#lib/holdings/types.js";
-    import {openJournal} from "#lib/journal/openJournal.js";
+    import {openFromReport} from "#lib/journal/openJournal.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {listCursor} from "#ui/ui/listCursor.svelte.js";
@@ -137,7 +137,7 @@
                 run: () => {
                     const holding = cursor.item;
                     // One account per row here, unlike a stock that can span two brokerages.
-                    if (holding !== null) void openJournal({accounts: [holding.account], preset: "all", pin: {account: holding.account}});
+                    if (holding !== null) void openFromReport({accounts: [holding.account], preset: "all", pin: {account: holding.account}});
                 },
             },
         ],

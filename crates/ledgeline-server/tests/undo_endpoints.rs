@@ -75,6 +75,7 @@ impl Books {
     }
 
     async fn send(&self, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let uri = common::as_read(&self.state, method, uri).await;
         let request = Request::builder()
             .method(method)
             .uri(uri)
@@ -121,6 +122,27 @@ impl Books {
             .ok("GET", &format!("/api/review/item/{index}"), None)
             .await;
         json!({ "index": index, "fingerprint": item["item"]["fingerprint"], "ops": ops })
+    }
+
+    /// Import a QIF file, and answer what the import wrote.
+    async fn import(&self, qif: &'static str) -> Value {
+        self.import_as(qif, &json!({})).await
+    }
+
+    /// [`Self::import`], with `mapping` saying what each of its names is.
+    async fn import_as(&self, qif: &'static str, mapping: &Value) -> Value {
+        let upload = Request::builder()
+            .method("POST")
+            .uri("/api/import/stage")
+            .header("x-ledgeline-filename", "bank.qif")
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(Body::from(qif))
+            .expect("request builds");
+        let (status, stage) = answer(&self.state, upload).await;
+        assert_eq!(status, StatusCode::OK, "{stage}");
+        let commit = json!({ "stageId": stage["stageId"], "mapping": mapping });
+        self.ok("POST", "/api/import/qb-journal/commit", Some(commit))
+            .await
     }
 
     /// Undo the last change, which must be `what`, and check the files are
@@ -381,20 +403,84 @@ async fn the_other_writes_to_the_journal_are_undone() {
 async fn an_import_written_as_journal_entries_is_undone_whole() {
     let books = Books::open();
     let before = books.files();
-    let upload = Request::builder()
-        .method("POST")
-        .uri("/api/import/stage")
-        .header("x-ledgeline-filename", "bank.qif")
-        .header(header::CONTENT_TYPE, "application/octet-stream")
-        .body(Body::from(QIF))
-        .expect("request builds");
-    let (status, stage) = answer(&books.state, upload).await;
-    assert_eq!(status, StatusCode::OK, "{stage}");
-    let commit = json!({ "stageId": stage["stageId"] });
-    let result = books
-        .ok("POST", "/api/import/qb-journal/commit", Some(commit))
-        .await;
+    let result = books.import(QIF).await;
     assert_eq!(result["imported"], 2);
+    books.undoes("2 transactions imported", &before).await;
+}
+
+/// What the mapping screen said about the names is remembered in the same save,
+/// so one undo takes that back too.
+#[tokio::test]
+async fn an_imports_new_accounts_and_names_are_undone_with_it() {
+    let books = Books::open();
+    let before = books.files();
+    let mapping = json!({
+        "Checking": { "account": "assets:everyday" },
+        "Pets": { "account": "expenses:animals" },
+    });
+    let result = books
+        .import_as(
+            "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD12/6'26\nT-4.50\nPHARBOR MARKET\nLPets\n^\n",
+            &mapping,
+        )
+        .await;
+    assert_eq!(result["imported"], 1, "{result}");
+    let text = String::from_utf8(books.files()[0].clone()).expect("text");
+    let declared = text
+        .lines()
+        .find(|line| line.starts_with("account expenses:animals"))
+        .unwrap_or_else(|| panic!("not declared: {text}"));
+    assert!(declared.contains("original: Pets"), "{declared}");
+    books.undoes("1 transaction imported", &before).await;
+}
+
+/// An import into several files, each of which it also puts in date order, is
+/// one change: undoing it takes the entries out and the old order back.
+#[tokio::test]
+async fn an_import_that_sorts_the_files_it_touches_is_undone_whole() {
+    let main = format!(
+        "{MAIN}\n2026-12-04 By hand, out of order\n    expenses:groceries   $2.00\n    \
+         assets:checking\n"
+    );
+    let mut books = Books::with(&main);
+    // Last year's file, out of order too, with Windows line endings.
+    std::fs::write(
+        books.path("cards/visa.journal"),
+        "2025-06-09 Later\r\n    expenses:groceries  $4.50\r\n    assets:checking\r\n\r\n\
+         2025-06-02 Sooner\r\n    expenses:groceries  $1.50\r\n    assets:checking",
+    )
+    .expect("write");
+    std::fs::write(
+        books.path("ledgeline.toml"),
+        "[ui]\nautoSortJournal = true\n",
+    )
+    .expect("write");
+    books.state =
+        AppState::from_journal_path(books.path("main.journal")).expect("the books open again");
+    let before = books.files();
+
+    let qif = "!Account\nNChecking\nTBank\n^\n!Type:Bank\n\
+        D6/5'25\nT-4.50\nCX\nPHARBOR MARKET\nLFood\n^\n\
+        D12/6'26\nT-5.50\nPPIER 9\nLFood\n^\n";
+    let result = books.import(qif).await;
+    assert_eq!(result["imported"], 2, "{result}");
+    assert!(
+        result["ordering"]["sorted"].as_u64() > Some(1),
+        "both files are sorted: {result}"
+    );
+    let after = books.files();
+    assert_ne!(after[0], before[0], "the main file is written");
+    assert_ne!(after[1], before[1], "last year's file is written");
+    let dates = |text: &[u8]| -> Vec<String> {
+        String::from_utf8_lossy(text)
+            .lines()
+            .filter(|line| line.starts_with("20"))
+            .map(|line| line[..10].to_string())
+            .collect()
+    };
+    for text in &after {
+        assert!(dates(text).is_sorted(), "{}", String::from_utf8_lossy(text));
+    }
     books.undoes("2 transactions imported", &before).await;
 }
 

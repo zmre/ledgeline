@@ -14,7 +14,8 @@
 //! [`JournalEditor::add_transaction`](ledgeline_core::edit::JournalEditor::add_transaction),
 //! the same capability the manual "add transaction" editor uses.
 //!
-//! Three routes, and only the last two live here:
+//! Three routes, and only the last two live here (`import_sources_api` has the
+//! ones a mapping screen asks besides):
 //!
 //! - `POST /api/import/stage` (an existing route, modified in `import_api.rs`:
 //!   [`qb_journal::detect`] is checked before the ordinary CSV/spreadsheet
@@ -35,7 +36,7 @@
 //!   path's [`reimport`] already encodes, reused rather than re-derived.
 //!   Unless the request sets `updateChanged` (every such id) or `updateIds`
 //!   (just those): then they are replaced in place with the export's version
-//!   (see [`replacements`] and [`UpdateScope`]). Off by default,
+//!   (see [`replacement_for`] and [`UpdateScope`]). Off by default,
 //!   because the usual reason an imported transaction differs is that its
 //!   unknown accounts were categorized by hand afterwards.
 //!
@@ -61,24 +62,34 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::response::Response;
+use ledgeline_core::accounts::tags::AccountChange;
 use ledgeline_core::edit::InsertPosition;
+use ledgeline_core::import::audit::Check;
+use ledgeline_core::import::details;
+use ledgeline_core::import::sources;
 use ledgeline_core::journal_text;
 use ledgeline_core::model::{
-    AccountName, AliasDirective, Amount, Commodity, Cost, CostKind, Journal, Posting, PostingType,
-    SourcePos, Status, Tindex, Transaction,
+    AccountName, Amount, Commodity, Cost, CostKind, Journal, Posting, PostingType, SourcePos,
+    Status, Tindex, Transaction,
 };
 use ledgeline_core::qb_accounts::{self, AccountList, NameMode};
-use ledgeline_core::qb_import::{self, plain_aliases, resolve_account};
+use ledgeline_core::qb_import;
 use ledgeline_core::qb_journal::{
-    ImportSource, ImportStatus, QbJournal, QbPosting, QbTransaction, Units,
+    ImportSource, ImportStatus, QbJournal, QbPosting, QbTransaction, RecordFix, SourceAccountKind,
+    Units,
 };
+use ledgeline_core::qif_import;
+use ledgeline_core::reconcile;
 use ledgeline_core::reimport::{self, RowClassification};
 use ledgeline_core::reports::{
-    AccountType, AccountTypes, KpiRole, account_decls, declared_kpi_roles, declared_types,
+    AccountType, AccountTypes, KpiRole, account_decls_from, declared_kpi_roles, declared_types,
     kpi_resolver,
 };
+use ledgeline_core::review::is_unknown;
 use ledgeline_core::sort;
+use ledgeline_core::source_names::{self, Choice, SourceNames};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -86,7 +97,13 @@ use crate::AppState;
 use crate::edit_api::{self, infer_style, json_body};
 use crate::error::{AppError, editing_disabled};
 use crate::import_api::{self, WireMove};
-use crate::import_review::{StagedEdit, StagedPlace, StagedText, WireQbOverride, WireStagedTxn};
+use crate::import_arrival::{self, WireBalance};
+use crate::import_details::WireFill;
+use crate::import_fixes::{ProblemIds, WireFix, WireProblems};
+use crate::import_marks::{self, Marks, PlannedMarks, WireMarks};
+use crate::import_review::{StagedEdit, StagedText, WireQbOverride};
+use crate::import_similar::{self, WireSame};
+use crate::qb_accounts_api::{DeclareBatch, WireQbDeclared};
 use crate::redact::Redactor;
 use crate::review_api::BatchEditIn;
 use crate::security::no_store_json as no_store;
@@ -121,12 +138,46 @@ const SAMPLE_TRANSACTIONS: usize = 20;
 /// bytes mean.
 #[derive(Debug)]
 pub(crate) struct QbStage {
-    journal: QbJournal,
+    /// Replaced whole when the user corrects the file and reads it again
+    /// (`import_sources_api::reread`).
+    journal: Mutex<Arc<QbJournal>>,
+    /// The file it was read from, for a format whose records can be fixed.
+    file: Mutex<Option<StagedFile>>,
+    /// The file read with the last fixes asked for.
+    fixed: Mutex<Option<(Vec<RecordFix>, Arc<QbJournal>)>>,
+    /// The last [`import_arrival::before`], for the parse and the journal it
+    /// was about: which account a name is changes nothing in it.
+    arrival: Mutex<Option<Arrival>>,
     /// The QuickBooks Account List given alongside the export, if any, and
     /// the file name it came in as. Replaced or removed by its own route
     /// (`qb_accounts_api`); every preview, declaration and commit reads the
     /// current one.
     account_list: Mutex<Option<StagedList>>,
+}
+
+#[derive(Debug, Clone)]
+struct Arrival {
+    parsed: Arc<QbJournal>,
+    journal: axum::http::HeaderValue,
+    check: Option<Check>,
+}
+
+/// An upload, kept so that it can be read again with fixes.
+#[derive(Debug, Clone)]
+pub(crate) struct StagedFile {
+    name: String,
+    bytes: Arc<[u8]>,
+}
+
+impl StagedFile {
+    /// `bytes`, if `parsed`, what they were read as, is a format whose records
+    /// can be fixed.
+    pub(crate) fn of(name: &str, bytes: &[u8], parsed: &QbJournal) -> Option<Self> {
+        (parsed.source == ImportSource::Qif).then(|| Self {
+            name: name.to_string(),
+            bytes: bytes.into(),
+        })
+    }
 }
 
 /// An Account List held with a stage.
@@ -138,8 +189,76 @@ pub(crate) struct StagedList {
 
 impl QbStage {
     /// The parsed export.
-    pub(crate) fn journal(&self) -> &QbJournal {
-        &self.journal
+    pub(crate) fn journal(&self) -> Arc<QbJournal> {
+        Arc::clone(&self.journal.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Hold `journal`, the same export read again from `file`, instead.
+    pub(crate) fn set_journal(&self, journal: QbJournal, file: Option<StagedFile>) {
+        *self.file.lock().unwrap_or_else(PoisonError::into_inner) = file;
+        *self.fixed.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.journal.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(journal);
+    }
+
+    /// The export with `fixes`, and what each of its unreadable records is
+    /// called in one.
+    ///
+    /// # Errors
+    /// `400` for a fix that makes no sense, or for any fix of a format that
+    /// takes none.
+    pub(crate) fn journal_with(
+        &self,
+        fixes: &[WireFix],
+    ) -> Result<(Arc<QbJournal>, ProblemIds), AppError> {
+        let journal = self.journal();
+        let ids = ProblemIds::of(&journal);
+        let fixes = ids.resolve(fixes)?;
+        if fixes.is_empty() {
+            return Ok((journal, ids));
+        }
+        let mut held = self.fixed.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((known, fixed)) = held.as_ref()
+            && *known == fixes
+        {
+            return Ok((Arc::clone(fixed), ids));
+        }
+        let file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(file) = file.as_ref() else {
+            return Err(AppError::BadRequest(format!(
+                "a record of a {} can't be fixed here; correct the file and read it again",
+                import_api::export_noun(journal.source)
+            )));
+        };
+        let fixed = qif_import::parse_and_import_with(&file.name, &file.bytes, &fixes)
+            .map_err(|error| AppError::BadRequest(error.to_string()))?;
+        let fixed = Arc::new(fixed);
+        *held = Some((fixes, Arc::clone(&fixed)));
+        Ok((fixed, ids))
+    }
+
+    /// What an import now would leave out of `built`, from the last answer if
+    /// neither the export nor the journal is another.
+    fn arrival(
+        &self,
+        parsed: &Arc<QbJournal>,
+        snapshot: &crate::Snapshot,
+        built: &[Classified],
+    ) -> Result<Option<Check>, AppError> {
+        let mut held = self.arrival.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = held.as_ref()
+            && Arc::ptr_eq(&known.parsed, parsed)
+            && known.journal == snapshot.etag
+        {
+            return Ok(known.check.clone());
+        }
+        let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
+        let check = import_arrival::before(parsed, &index, built, |_| false, |_| false)?;
+        *held = Some(Arrival {
+            parsed: Arc::clone(parsed),
+            journal: snapshot.etag.clone(),
+            check: check.clone(),
+        });
+        Ok(check)
     }
 
     /// The Account List given with this export, if any.
@@ -170,10 +289,17 @@ pub(crate) struct QbStageArea {
 impl QbStageArea {
     /// Stage `journal` and hand back its handle, or `None` if the OS CSPRNG
     /// refused to mint one (see `StageId::mint`).
-    pub(crate) fn put(&self, journal: QbJournal) -> Option<(StageId, Arc<QbStage>)> {
+    pub(crate) fn put(
+        &self,
+        journal: QbJournal,
+        file: Option<StagedFile>,
+    ) -> Option<(StageId, Arc<QbStage>)> {
         let id = StageId::mint()?;
         let stage = Arc::new(QbStage {
-            journal,
+            journal: Mutex::new(Arc::new(journal)),
+            file: Mutex::new(file),
+            fixed: Mutex::new(None),
+            arrival: Mutex::new(None),
             account_list: Mutex::new(None),
         });
         let mut area = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
@@ -252,66 +378,40 @@ pub(crate) struct WireQbPreview {
     /// A clipped sample of the parsed transactions, so a person can recognise
     /// their own data.
     sample: Vec<WireQbSample>,
+    /// Every name the export uses: what it is, how much it is used, and the
+    /// account it is or could be.
+    sources: Vec<crate::import_sources_api::WireSource>,
     /// What a commit would do right now, classified by id against the
     /// journal. `null` while any account is unmapped: nothing can be built
     /// (and therefore nothing classified) without a resolved account.
     id_matches: Option<WireQbIdMatches>,
+    /// How many entries a review would cover. `null` when `idMatches` is.
+    review: Option<WireReviewCounts>,
     /// The records of the file that can't be read, and so are in nothing
     /// above: a commit leaves them out.
     #[serde(flatten)]
     problems: WireProblems,
-    /// Every built transaction, in export order, in the review queue's row
-    /// shape — keyed by Trans # (`id`), with its
-    /// `classification` and the fingerprint an override must echo. Empty
-    /// while any account is unmapped.
-    txns: Vec<WireStagedTxn>,
+    /// What the source says is reconciled, and what a commit does about it.
+    #[serde(flatten)]
+    marks: WireMarks,
+    /// What a commit with `fillDetails` adds to what the journal holds already.
+    /// `null` when `idMatches` is.
+    fill: Option<WireFill>,
+    /// How many new entries look like ones the journal has from elsewhere;
+    /// `similar` lists them. `null` when `idMatches` is.
+    similar: Option<usize>,
+    /// Everything the file holds, counted from its own lines, and what a
+    /// commit would leave out of the books. `null` when `idMatches` is, or
+    /// when the format's lines aren't counted.
+    arrival: Option<Check>,
 }
 
-/// The most unreadable records one response lists. The count is always exact.
-const MAX_PROBLEMS: usize = 200;
-
-/// The records an export holds that could not be read, in file order.
+/// The entries a review covers; `import_sources_api::entries` lists them.
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct WireProblems {
-    /// How many there are.
-    problem_count: usize,
-    /// The first [`MAX_PROBLEMS`] of them.
-    problems: Vec<WireProblem>,
-}
-
-/// One record that is not imported.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WireProblem {
-    /// 1-based, in the file.
-    line: usize,
-    account: Option<String>,
-    /// The record as the file has it, a field per line, already cut short by
-    /// the reader.
-    text: String,
-    /// What is wrong, as a phrase: `no date`.
-    reason: String,
-}
-
-impl WireProblems {
-    fn of(parsed: &QbJournal, redactor: &Redactor) -> Self {
-        let listed = parsed.problems.iter().take(MAX_PROBLEMS);
-        Self {
-            problem_count: parsed.problems.len(),
-            problems: listed
-                .map(|problem| WireProblem {
-                    line: problem.line,
-                    account: problem
-                        .account
-                        .as_deref()
-                        .map(|account| reported(redactor, account)),
-                    text: redactor.apply(&problem.text),
-                    reason: reported(redactor, &problem.reason.to_string()),
-                })
-                .collect(),
-        }
-    }
+struct WireReviewCounts {
+    all: usize,
+    /// Those whose category is unknown.
+    unknown: usize,
 }
 
 #[derive(Serialize)]
@@ -403,9 +503,30 @@ pub(crate) struct WireQbCommit {
     pub(crate) overrides: usize,
     /// How many existing journal transactions `journalEdits` changed.
     pub(crate) journal_edited: usize,
+    /// The accounts declared, and the ones whose declaration changed.
+    pub(crate) declared: WireQbDeclared,
+    /// Names the journal could not be given a tag for, so the next import asks
+    /// about them again.
+    not_remembered: Vec<String>,
     /// What was left out because it can't be read.
     #[serde(flatten)]
     problems: WireProblems,
+    /// What was recorded of what the source says is reconciled.
+    #[serde(flatten)]
+    pub(crate) marks: WireMarks,
+    /// What `fillDetails` added. `null` without it.
+    pub(crate) filled: Option<WireFill>,
+    /// How many new entries were ones the journal had already, so that nothing
+    /// was added for them.
+    same: usize,
+    /// Everything the file holds, looked for in the journal's files as they
+    /// were saved. `null` when the format's lines aren't counted.
+    pub(crate) arrival: Option<Check>,
+    /// Why that couldn't be done, when the files can't be read again. The
+    /// import is in them all the same.
+    pub(crate) arrival_failed: Option<String>,
+    /// What each account the export holds comes to now.
+    balances: Vec<WireBalance>,
 }
 
 /// Whether the journal is still in date order after the import, and what a
@@ -444,6 +565,12 @@ pub(crate) struct WireQbCommitRequest {
     /// ([`qb_accounts::default_mode`]), as for the preview.
     #[serde(default)]
     mode: Option<String>,
+    /// The journal account each of the export's names is. Written in the same
+    /// save: a new account is declared, and a name the journal would not know
+    /// again is remembered ([`source_names`]). A name left out is what the
+    /// journal already says it is. Absent means no answers.
+    #[serde(default)]
+    mapping: BTreeMap<String, WireQbChoice>,
     /// Replace ids the journal holds differently with the export's version,
     /// instead of only reporting them. Absent means `false`.
     #[serde(default)]
@@ -461,6 +588,213 @@ pub(crate) struct WireQbCommitRequest {
     /// route's `edits` — written in the same edit and save.
     #[serde(default)]
     journal_edits: Vec<BatchEditIn>,
+    /// Go ahead though it changes a period that is already reconciled. Without
+    /// it such a commit is a `422` that says which, and writes nothing.
+    #[serde(default)]
+    into_reconciled: bool,
+    /// What records that can't be read should have said. Absent means none.
+    #[serde(default)]
+    fixes: Vec<WireFix>,
+    /// Also give the entries and accounts the journal holds already what they
+    /// are missing of what the file says. Absent means `false`.
+    #[serde(default)]
+    fill_details: bool,
+    /// Don't add the entries that `similar` lists, apart from some: the
+    /// journal's own get their ids. Absent means that each is added.
+    #[serde(default)]
+    same: Option<WireSame>,
+}
+
+/// What the user says one of the export's names is.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct WireQbChoice {
+    /// Absent only in a preview, for a name whose kind is all that is settled.
+    #[serde(default)]
+    account: Option<String>,
+    /// What it is, when that isn't what the preview took it for.
+    #[serde(default)]
+    kind: Option<SourceAccountKind>,
+    /// The `type:` letter to declare a new account with, when that isn't what
+    /// its kind and its name say.
+    #[serde(default, rename = "type")]
+    account_type: Option<String>,
+}
+
+/// A request's `mapping`, read.
+#[derive(Debug, Default)]
+pub(crate) struct Answers {
+    pub(crate) mapping: BTreeMap<String, Choice>,
+    /// Names given a kind and no account.
+    pub(crate) kinds: BTreeMap<String, SourceAccountKind>,
+}
+
+impl Answers {
+    /// The answers, when each one names its account.
+    ///
+    /// # Errors
+    /// `400` naming one that doesn't.
+    fn complete(self) -> Result<BTreeMap<String, Choice>, AppError> {
+        match self.kinds.keys().next() {
+            Some(name) => Err(AppError::BadRequest(format!(
+                "say which account {:?} is",
+                clip(name)
+            ))),
+            None => Ok(self.mapping),
+        }
+    }
+}
+
+/// A request's `mapping`, checked against the export it is for.
+///
+/// # Errors
+/// `400` naming a name that isn't in the export, an account hledger would read
+/// another way, or a type that isn't one.
+pub(crate) fn answers_of(
+    parsed: &QbJournal,
+    journal: &Journal,
+    mapping: &BTreeMap<String, WireQbChoice>,
+) -> Result<Answers, AppError> {
+    let mut answers = Answers::default();
+    if mapping.is_empty() {
+        return Ok(answers);
+    }
+    let exported = qb_accounts::export_accounts(parsed);
+    let known: BTreeSet<&str> = exported
+        .iter()
+        .chain(parsed.sources.keys())
+        .chain(parsed.earlier_names.values())
+        .map(String::as_str)
+        // The parents of a kept name are declared too.
+        .flat_map(|name| {
+            let above = name.match_indices(':').map(|(at, _)| &name[..at]);
+            above.chain([name])
+        })
+        .collect();
+    let misread = |name: &str| {
+        let mut postings = parsed.transactions.iter().flat_map(|txn| &txn.postings);
+        postings.any(|posting| posting.misread_as.as_deref() == Some(name))
+    };
+    for (name, choice) in mapping {
+        if !known.contains(name.as_str()) && !misread(name) {
+            return Err(AppError::BadRequest(format!(
+                "{:?} is not a name in this {}",
+                clip(name),
+                import_api::export_noun(parsed.source)
+            )));
+        }
+        let account_type = choice.account_type.as_deref().map(|letter| {
+            qb_accounts::parse_type_letter(letter).ok_or_else(|| {
+                AppError::BadRequest(format!(
+                    "{:?} is not an account type: use one of A, L, E, R, X, C, V, G",
+                    clip(letter)
+                ))
+            })
+        });
+        let account_type = account_type.transpose()?;
+        let Some(account) = &choice.account else {
+            let kind = choice.kind.ok_or_else(|| {
+                AppError::BadRequest(format!("{:?} has neither account nor kind", clip(name)))
+            })?;
+            answers.kinds.insert(name.clone(), kind);
+            continue;
+        };
+        let writable = qb_accounts::sanitize_name(account) == *account;
+        if !writable && !ledgeline_core::accounts::is_declared(journal, account) {
+            return Err(AppError::BadRequest(format!(
+                "{:?} can't be written as an account name; {:?} can",
+                clip(account),
+                clip(&qb_accounts::sanitize_name(account))
+            )));
+        }
+        answers.mapping.insert(
+            name.clone(),
+            Choice {
+                account: account.clone(),
+                kind: choice.kind,
+                account_type,
+            },
+        );
+    }
+    Ok(answers)
+}
+
+/// What an import writes on accounts, and is told about names, before it
+/// builds an entry.
+#[derive(Debug, Default)]
+pub(crate) struct Naming<'a> {
+    pub(crate) mapping: BTreeMap<String, Choice>,
+    /// Declarations settled by the caller.
+    pub(crate) batch: DeclareBatch,
+    /// QuickBooks accounts `batch` declares under their own names.
+    pub(crate) declaring: Vec<String>,
+    /// The Account List given with the export.
+    pub(crate) list: Option<&'a AccountList>,
+    /// Give what the journal holds already the details it is missing.
+    pub(crate) fill: bool,
+}
+
+impl<'a> Naming<'a> {
+    /// What the user answered, with the Account List given with the export.
+    pub(crate) fn answered(
+        mapping: BTreeMap<String, Choice>,
+        list: Option<&'a StagedList>,
+    ) -> Self {
+        Self {
+            declaring: mapping.keys().cloned().collect(),
+            mapping,
+            list: list.map(|list| list.list.as_ref()),
+            ..Self::default()
+        }
+    }
+
+    /// The answers for `parsed`'s names in `journal`.
+    fn names<'j>(
+        &self,
+        journal: &'j Journal,
+        parsed: &'j QbJournal,
+        mode: NameMode,
+    ) -> SourceNames<'j> {
+        let chosen = self.mapping.iter();
+        SourceNames::of(journal, parsed, mode).with_chosen(
+            chosen
+                .map(|(name, choice)| (name.clone(), choice.account.clone()))
+                .collect(),
+        )
+    }
+
+    /// Everything to write on `journal`'s accounts, and the names that can't
+    /// be remembered.
+    fn declarations(
+        &self,
+        journal: &Journal,
+        parsed: &QbJournal,
+        mode: NameMode,
+    ) -> (DeclareBatch, Vec<String>) {
+        let mut plan = source_names::plan(journal, parsed, self.list, mode, &self.mapping);
+        let left = std::mem::take(&mut plan.not_remembered);
+        let mut batch = self.batch.clone();
+        if mode == NameMode::Keep && self.list.is_some() && batch.changes.is_empty() {
+            // The list's tags for accounts declared already. Only a chosen
+            // account can be refused, and there are none.
+            batch.changes = crate::qb_accounts_api::keep_batch(journal, parsed, self.list, &[])
+                .map_or_else(|_| Vec::new(), |tags| tags.changes);
+        }
+        if self.fill {
+            plan.changes.extend(self.missing(journal, parsed, mode));
+        }
+        (batch.with_names(plan), left)
+    }
+
+    /// What `journal`'s accounts are missing of what the export says of them.
+    pub(crate) fn missing(
+        &self,
+        journal: &Journal,
+        parsed: &QbJournal,
+        mode: NameMode,
+    ) -> Vec<AccountChange> {
+        source_names::missing_details(journal, parsed, self.list, mode)
+    }
 }
 
 /// Which conflicting ids a commit replaces with the export's version.
@@ -493,6 +827,15 @@ impl UpdateScope {
         }
     }
 
+    /// The command line's `--update-changed`: every conflict, or none.
+    pub(crate) fn all_if(update_changed: bool) -> Self {
+        if update_changed {
+            Self::All
+        } else {
+            Self::None
+        }
+    }
+
     /// Whether this scope replaces `id`, given that it conflicts.
     fn covers(&self, id: &str) -> bool {
         match self {
@@ -504,7 +847,7 @@ impl UpdateScope {
 
     /// Whether `row` is written by a commit under this scope: every new
     /// transaction, and each conflicting one the scope covers.
-    fn writes(&self, row: &Classified) -> bool {
+    pub(crate) fn writes(&self, row: &Classified) -> bool {
         match row.classification {
             RowClassification::New => true,
             RowClassification::Conflicting { .. } => self.covers(&row.id),
@@ -542,12 +885,16 @@ impl UpdateScope {
     }
 }
 
-/// The review that rides on a QuickBooks commit. Empty for the
-/// command line, which has no review step.
+/// What the person decided about a QuickBooks commit. The command line has no
+/// review step, so there it is only `into_reconciled`.
 #[derive(Default)]
 pub(crate) struct QbReview<'a> {
     pub(crate) overrides: &'a [WireQbOverride],
     pub(crate) journal_edits: &'a [BatchEditIn],
+    /// It may change a period that is already reconciled.
+    pub(crate) into_reconciled: bool,
+    /// Which new entries are ones the journal has already.
+    pub(crate) same: Option<&'a WireSame>,
 }
 
 // ===========================================================================
@@ -618,14 +965,35 @@ fn run_preview(
     stage_id: &str,
     mode: Option<NameMode>,
 ) -> Result<WireQbPreview, AppError> {
-    let (id, stage) = resolve_stage(state, stage_id)?;
-    preview_of(
-        state,
-        id,
-        stage.journal(),
-        stage.account_list().as_ref(),
+    let ask = PreviewAsk {
         mode,
-    )
+        ..PreviewAsk::default()
+    };
+    run_preview_with(state, stage_id, &ask)
+}
+
+/// What a preview is asked for.
+#[derive(Default)]
+pub(crate) struct PreviewAsk {
+    pub(crate) mode: Option<NameMode>,
+    /// The user's answers so far.
+    pub(crate) mapping: BTreeMap<String, WireQbChoice>,
+    pub(crate) fixes: Vec<WireFix>,
+    /// Take each suggestion the user hasn't answered as the answer, to say
+    /// what an import would do now.
+    pub(crate) suggested: bool,
+}
+
+/// The preview as it is with the user's answers so far.
+pub(crate) fn run_preview_with(
+    state: &AppState,
+    stage_id: &str,
+    ask: &PreviewAsk,
+) -> Result<WireQbPreview, AppError> {
+    let (id, stage) = resolve_stage(state, stage_id)?;
+    let (parsed, ids) = stage.journal_with(&ask.fixes)?;
+    let answers = answers_of(&parsed, &state.snapshot().raw, &ask.mapping)?;
+    preview_of(state, id, &stage, &parsed, &ids, ask, answers)
 }
 
 /// `POST /api/import/qb-journal/commit`.
@@ -676,52 +1044,149 @@ fn stage_not_found(raw: &str) -> AppError {
 fn preview_of(
     state: &AppState,
     stage_id: String,
-    parsed: &QbJournal,
-    list: Option<&StagedList>,
-    requested: Option<NameMode>,
+    stage: &QbStage,
+    held: &Arc<QbJournal>,
+    ids: &ProblemIds,
+    ask: &PreviewAsk,
+    answers: Answers,
 ) -> Result<WireQbPreview, AppError> {
     let snapshot = state.snapshot();
     // As written: a posting a rule or lot tracking adds is not in the file,
     // so an entry already imported would look changed.
     let journal = &snapshot.raw;
-    let mode = mode_for(parsed, journal, requested)?;
-    let aliases = plain_aliases(journal);
+    let original: &QbJournal = held;
+    let list = stage.account_list();
+    let list = list.as_ref();
+    let mode = mode_for(original, journal, ask.mode)?;
     let index = reimport::build_index(journal, reimport::ID_TAG);
-    let parsed = &*qb_import::under_earlier_names(parsed, &aliases, &index);
+    let Answers { mapping, kinds } = answers;
+    let naming = Naming::answered(mapping, list);
+    let names = naming.names(journal, original, mode);
+    let known = sources::Known {
+        names: &names,
+        mapping: &naming.mapping,
+        kinds: &kinds,
+    };
+    let sources = sources::uses(original, journal, &known);
+
+    let parsed = &*qb_import::under_earlier_names(original, |name| names.resolve(name), &index);
     let redactor = Redactor::for_journal(journal);
-    let (unmapped, suggested_accounts, keep, list_types) = match mode {
+    let mut taken = BTreeMap::new();
+    let (mut unmapped, suggested_accounts, keep, list_types) = match mode {
         NameMode::Rename => {
-            let unmapped = qb_import::unmapped_accounts(&aliases, &parsed.transactions);
+            let unmapped =
+                qb_import::unmapped_accounts(|name| names.resolve(name), &parsed.transactions);
             let suggested =
-                qb_import::suggest_accounts(parsed, &unmapped, &journal_accounts(journal));
+                qb_import::suggest_accounts(parsed, &unmapped, &sources::journal_accounts(journal));
             let list_types = list.map_or_else(Default::default, |list| {
                 crate::qb_accounts_api::list_types(&unmapped, &list.list)
             });
+            if ask.suggested {
+                let open = sources.iter().filter(|used| used.answered_by.is_none());
+                taken.extend(open.filter_map(|used| {
+                    let account = used.account.clone()?;
+                    let choice = Choice {
+                        account,
+                        kind: kinds.get(used.name).copied(),
+                        account_type: None,
+                    };
+                    Some((used.name.to_string(), choice))
+                }));
+            }
             (unmapped, suggested, None, list_types)
         }
         NameMode::Keep => {
-            let plan = qb_accounts::keep_plan(parsed, journal, list.map(|list| list.list.as_ref()));
+            let mut plan =
+                qb_accounts::keep_plan(parsed, journal, list.map(|list| list.list.as_ref()));
+            let keep = crate::qb_accounts_api::wire_keep(journal, &plan);
+            plan.pending
+                .retain(|account| !naming.declaring.contains(&account.source));
             let unmapped = plan
                 .pending
                 .iter()
                 .map(|account| account.source.clone())
                 .collect();
-            let keep = crate::qb_accounts_api::wire_keep(journal, &plan);
+            if ask.suggested {
+                taken.extend(plan.pending.into_iter().filter_map(|account| {
+                    let (letter, _) = account.suggested?;
+                    let choice = Choice {
+                        account: account.name,
+                        kind: None,
+                        account_type: Some(letter),
+                    };
+                    Some((account.source, choice))
+                }));
+            }
             (unmapped, Default::default(), Some(keep), Default::default())
         }
     };
-    let account_list = list.map(|list| crate::qb_accounts_api::wire_list(parsed, list));
 
-    let (id_matches, txns) = if unmapped.is_empty() {
-        let built = build_and_classify(journal, &index, Names::of(mode, &aliases), parsed)?;
-        let staged = staged_text(&built)?;
-        let txns = crate::import_review::wire_txns(&snapshot.review_view(), &staged, None, |at| {
-            let row = &built[at];
-            StagedPlace::Qb(row.id.clone(), classification_word(&row.classification))
-        });
-        (Some(wire_id_matches(&index, &built, &redactor)), txns)
+    // From here on, as if every suggestion taken were an answer.
+    let naming = if taken.is_empty() {
+        naming
     } else {
-        (None, Vec::new())
+        let mut mapping = naming.mapping.clone();
+        mapping.extend(taken);
+        Naming::answered(mapping, list)
+    };
+    let names = naming.names(journal, original, mode);
+    let parsed = &*qb_import::under_earlier_names(original, |name| names.resolve(name), &index);
+    if ask.suggested {
+        match mode {
+            NameMode::Rename => {
+                unmapped =
+                    qb_import::unmapped_accounts(|name| names.resolve(name), &parsed.transactions);
+            }
+            NameMode::Keep => unmapped.retain(|name| !naming.declaring.contains(name)),
+        }
+    }
+    let account_list = list.map(|list| crate::qb_accounts_api::wire_list(parsed, list));
+    let sources = sources
+        .into_iter()
+        .map(|used| crate::import_sources_api::wire_source(used, original, journal, &redactor))
+        .collect();
+
+    let (id_matches, review, marks, fill, similar, arrival) = if unmapped.is_empty() {
+        let (declaring, _) = naming.declarations(journal, original, mode);
+        let built = build_and_classify(journal, &index, &names, parsed, &declaring.declare)?;
+        let marks = Some(Marks::of(original, parsed, |name| names.resolve(name)));
+        let accounts = naming.missing(journal, original, mode);
+        let (fill, _) = preview_fill(
+            &snapshot,
+            &index,
+            &built,
+            &UpdateScope::None,
+            marks.as_ref(),
+            &accounts,
+        )?;
+        let marks = preview_marks(
+            &snapshot,
+            &index,
+            &built,
+            &UpdateScope::None,
+            false,
+            marks.as_ref(),
+        )?;
+        let classes = snapshot.classes();
+        let unknown = built
+            .iter()
+            .filter(|row| is_unknown(&row.transaction, &classes))
+            .count();
+        let review = WireReviewCounts {
+            all: built.len(),
+            unknown,
+        };
+        let arrival = stage.arrival(held, &snapshot, &built)?;
+        (
+            Some(wire_id_matches(&index, &built, &redactor)),
+            Some(review),
+            marks,
+            Some(fill),
+            Some(import_similar::find(journal, &classes, &built).len()),
+            arrival.map(|check| import_arrival::wire(check, &redactor)),
+        )
+    } else {
+        (None, None, WireMarks::default(), None, None, None)
     };
 
     let posting_count = parsed
@@ -755,33 +1220,87 @@ fn preview_of(
         unmapped_accounts: unmapped,
         suggested_accounts,
         sample,
+        sources,
         id_matches,
-        problems: WireProblems::of(parsed, &redactor),
-        txns,
+        review,
+        problems: WireProblems::of(parsed, ids, &redactor),
+        marks,
+        fill,
+        similar,
+        arrival,
     })
 }
 
-/// A classification as the preview's `txns` spell it.
-/// Every account the journal declares or posts to, sorted and distinct: what
-/// a source account's suggestion may match by name.
-fn journal_accounts(journal: &Journal) -> Vec<String> {
-    journal
-        .accounts
-        .iter()
-        .map(|decl| decl.name.0.clone())
-        .chain(
-            journal
-                .transactions
-                .iter()
-                .flat_map(|txn| &txn.postings)
-                .map(|posting| posting.account.0.clone()),
-        )
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect()
+/// What filling in would add to the entries of `built` that the journal holds
+/// and `scope` doesn't replace, and to its `accounts`, and the ids of those that
+/// then say everything their file does. What is recorded as reconciled is that of
+/// the whole import: a new entry can move the day an account is reconciled
+/// through. Nothing here is written.
+fn preview_fill(
+    snapshot: &crate::Snapshot,
+    index: &reimport::IdIndex<'_>,
+    built: &[Classified],
+    scope: &UpdateScope,
+    marks: Option<&Marks>,
+    accounts: &[AccountChange],
+) -> Result<(WireFill, HashSet<String>), AppError> {
+    let (_, planned) = import_marks::plan(
+        &snapshot.raw,
+        index,
+        built,
+        scope,
+        true,
+        marks,
+        &import_marks::editable_from(snapshot),
+        &BTreeSet::new(),
+    )?;
+    let redactor = Redactor::for_journal(&snapshot.raw);
+    let whole = planned.found.iter();
+    let whole = whole.filter(|entry| entry.is_filled() && entry.missing.kept.is_empty());
+    let whole = whole.map(|entry| entry.id.clone()).collect();
+    let fill = WireFill {
+        counts: details::Counts::of(&planned.found),
+        accounts: accounts.len(),
+        marked: planned.recorded_held(),
+        marks: import_marks::report(marks, &snapshot.raw, &planned, &redactor),
+    };
+    Ok((fill, whole))
 }
 
-fn classification_word(classification: &RowClassification) -> &'static str {
+/// What a commit under `scope` would record of what the source says is
+/// reconciled. Nothing here is written.
+fn preview_marks(
+    snapshot: &crate::Snapshot,
+    index: &reimport::IdIndex<'_>,
+    built: &[Classified],
+    scope: &UpdateScope,
+    fill: bool,
+    marks: Option<&Marks>,
+) -> Result<WireMarks, AppError> {
+    if marks.is_none() && matches!(scope, UpdateScope::None) {
+        return Ok(WireMarks::default());
+    }
+    let (_, planned) = import_marks::plan(
+        &snapshot.raw,
+        index,
+        built,
+        scope,
+        fill,
+        marks,
+        &import_marks::editable_from(snapshot),
+        &std::collections::BTreeSet::new(),
+    )?;
+    let redactor = Redactor::for_journal(&snapshot.raw);
+    Ok(import_marks::report(
+        marks,
+        &snapshot.raw,
+        &planned,
+        &redactor,
+    ))
+}
+
+/// A classification as the review rows spell it.
+pub(crate) fn classification_word(classification: &RowClassification) -> &'static str {
     match classification {
         RowClassification::New => "new",
         RowClassification::Unchanged => "unchanged",
@@ -795,9 +1314,11 @@ fn classification_word(classification: &RowClassification) -> &'static str {
 /// as one staged text — so a fingerprint is of the text a
 /// transaction would be written as, and the preview and the commit, which
 /// build the same transactions, agree on it.
-fn staged_text(built: &[Classified]) -> Result<StagedText, AppError> {
+pub(crate) fn staged_text<'a>(
+    built: impl IntoIterator<Item = &'a Classified>,
+) -> Result<StagedText, AppError> {
     let text = built
-        .iter()
+        .into_iter()
         .map(|row| ledgeline_core::format_transaction(&row.transaction))
         .collect::<Vec<_>>()
         .join("\n");
@@ -824,7 +1345,7 @@ fn apply_overrides(
     }
     let label = source.label();
     crate::import_review::check_override_count(overrides.len())?;
-    let mut staged = staged_text(built)?;
+    let mut staged = staged_text(&*built)?;
     let edits = overrides
         .iter()
         .map(|override_| {
@@ -867,13 +1388,20 @@ fn apply_overrides(
             SourcePos { line: 1, column: 1 },
         );
         edited.source_file = PathBuf::new();
-        built[edit.position].transaction = edited;
+        let row = &mut built[edit.position];
+        row.flags = import_marks::carried_flags(
+            &row.transaction.postings,
+            &row.flags,
+            &edited.postings,
+            true,
+        );
+        row.transaction = edited;
     }
     Ok(())
 }
 
 /// A client's string, bounded for an error body.
-fn clip(value: &str) -> String {
+pub(crate) fn clip(value: &str) -> String {
     value.chars().take(120).collect()
 }
 
@@ -884,7 +1412,7 @@ const MAX_FIELD_CHARS: usize = 128;
 /// A journal's or an export's own text, made safe for a response body the
 /// way the CSV path's conflicts are: any path this server knows rewritten to
 /// its handle, then bounded, with a visible `…` when clipped.
-fn reported(redactor: &Redactor, value: &str) -> String {
+pub(crate) fn reported(redactor: &Redactor, value: &str) -> String {
     let redacted = redactor.apply(value);
     let mut clipped: String = redacted.chars().take(MAX_FIELD_CHARS).collect();
     if clipped.len() < redacted.len() {
@@ -924,60 +1452,52 @@ fn wire_sample(txn: &QbTransaction) -> WireQbSample {
     }
 }
 
-/// How the export's account names become the journal's accounts.
-#[derive(Clone, Copy)]
-pub(crate) enum Names<'a> {
-    /// Through the journal's plain aliases; an account no alias maps has no
-    /// name, and blocks the import.
-    Rename(&'a [&'a AliasDirective]),
-    /// An alias when the journal has one for it, else QuickBooks' own name,
-    /// sanitized ([`qb_accounts::keep_account`]).
-    Keep(&'a [&'a AliasDirective]),
-}
-
-impl<'a> Names<'a> {
-    /// The journal account `raw` is written as, or `None` (rename only).
-    fn resolve(self, raw: &str) -> Option<String> {
-        match self {
-            Self::Rename(aliases) => resolve_account(raw, aliases),
-            Self::Keep(aliases) => Some(qb_accounts::keep_account(raw, aliases)),
-        }
-    }
-
-    fn of(mode: NameMode, aliases: &'a [&'a AliasDirective]) -> Names<'a> {
-        match mode {
-            NameMode::Rename => Names::Rename(aliases),
-            NameMode::Keep => Names::Keep(aliases),
-        }
-    }
-}
-
 /// One classified transaction: its QuickBooks id, the [`Transaction`] built
 /// from it (every account already resolved), and what [`reimport::classify`]
 /// made of it against the journal as it stands.
-struct Classified {
-    id: String,
-    transaction: Transaction,
-    classification: RowClassification,
+#[derive(Debug, Clone)]
+pub(crate) struct Classified {
+    pub(crate) id: String,
+    pub(crate) transaction: Transaction,
+    pub(crate) classification: RowClassification,
+    /// For each posting, whether the source says it is reconciled; `None` when
+    /// the source never says.
+    pub(crate) flags: Vec<Option<bool>>,
+    /// The posting that earlier versions wrote the entry's own note on.
+    pub(crate) noted: Option<usize>,
+    /// The journal's entry that this new one is, as the user said: it is known
+    /// by this id from then on, and nothing is added.
+    pub(crate) same: Option<Tindex>,
+}
+
+impl Classified {
+    /// Whether an import adds it.
+    pub(crate) fn is_added(&self) -> bool {
+        self.classification == RowClassification::New && self.same.is_none()
+    }
 }
 
 /// Build every transaction and classify it by id, in export order.
 ///
 /// # Preconditions
-/// Every posting account in `transactions` must resolve against `aliases` —
-/// i.e. [`qb_import::unmapped_accounts`] over the same two arguments must be
+/// Every posting account in `transactions` must resolve against `names`, i.e.
+/// [`qb_import::unmapped_accounts`] over the same two arguments must be
 /// empty. Callers check that first (see [`preview_of`]/[`run_commit`]) because
 /// there is nothing safe to build otherwise; asking this function to guess an
 /// account would be exactly the "guess or default" this pipeline was built to
 /// refuse.
+///
+/// `declaring` is about to be declared in the same save, and is read as if it
+/// were already.
 fn build_and_classify(
     journal: &Journal,
     index: &reimport::IdIndex<'_>,
-    names: Names<'_>,
+    names: &SourceNames<'_>,
     parsed: &QbJournal,
+    declaring: &[qb_accounts::NewDeclaration],
 ) -> Result<Vec<Classified>, AppError> {
     let commodity = commodity_for(journal);
-    let customer_lines = CustomerLines::new(journal);
+    let customer_lines = CustomerLines::new(journal, declaring);
     let build = |qb_txn: &QbTransaction| {
         build_transaction(
             journal,
@@ -992,14 +1512,22 @@ fn build_and_classify(
         .transactions
         .iter()
         .map(|qb_txn| {
-            let transaction = build(qb_txn)?;
+            let Built {
+                transaction,
+                reconciled,
+                noted,
+            } = build(qb_txn)?;
             let mut classification = classify(index, &qb_txn.id, &transaction, parsed.source);
             // Lines of one account are kept apart by marks and notes that
             // earlier versions didn't read, and so wrote as one line.
             if matches!(classification, RowClassification::Conflicting { .. })
                 && let Some(earlier) = as_earlier_versions_read(qb_txn)
-                && classify(index, &qb_txn.id, &build(&earlier)?, parsed.source)
-                    == RowClassification::Unchanged
+                && classify(
+                    index,
+                    &qb_txn.id,
+                    &build(&earlier)?.transaction,
+                    parsed.source,
+                ) == RowClassification::Unchanged
             {
                 classification = RowClassification::Unchanged;
             }
@@ -1007,6 +1535,12 @@ fn build_and_classify(
                 id: qb_txn.id.clone(),
                 transaction,
                 classification,
+                noted,
+                same: None,
+                flags: reconciled
+                    .into_iter()
+                    .map(|flag| parsed.source.marks_reconciled().then_some(flag))
+                    .collect(),
             })
         })
         .collect()
@@ -1046,6 +1580,7 @@ fn as_earlier_versions_read(qb_txn: &QbTransaction) -> Option<QbTransaction> {
     let read_more = |posting: &QbPosting| {
         posting.status.is_some()
             || posting.reconciled
+            || posting.notes_on_entry
             || !posting.more_notes.is_empty()
             || !posting.more_classes.is_empty()
     };
@@ -1061,6 +1596,7 @@ fn as_earlier_versions_read(qb_txn: &QbTransaction) -> Option<QbTransaction> {
                         class: (!classes.is_empty()).then(|| classes.join(":")),
                         more_classes: Vec::new(),
                         more_notes: Vec::new(),
+                        notes_on_entry: false,
                         status: None,
                         reconciled: false,
                         ..posting
@@ -1161,7 +1697,7 @@ fn wire_id_matches(
 /// the rest of the file, and exactly the "blank commodity" failure mode
 /// `edit_api`'s balance-assertion check already refuses for the same reason:
 /// it does not round-trip to the amount that was meant.
-fn commodity_for(journal: &Journal) -> Commodity {
+pub(crate) fn commodity_for(journal: &Journal) -> Commodity {
     if let Some(commodity) = &journal.default_commodity {
         return commodity.clone();
     }
@@ -1211,10 +1747,12 @@ struct CustomerLines {
 }
 
 impl CustomerLines {
-    fn new(journal: &Journal) -> Self {
+    fn new(journal: &Journal, declaring: &[qb_accounts::NewDeclaration]) -> Self {
+        let new = declaring.iter().map(qb_accounts::NewDeclaration::as_read);
+        let accounts: Vec<_> = journal.accounts.iter().cloned().chain(new).collect();
         Self {
-            roles: declared_kpi_roles(&journal.accounts),
-            types: AccountTypes::from_declared(declared_types(&account_decls(journal))),
+            roles: declared_kpi_roles(&accounts),
+            types: AccountTypes::from_declared(declared_types(&account_decls_from(&accounts))),
         }
     }
 
@@ -1237,14 +1775,24 @@ fn journal_status(status: ImportStatus) -> Status {
     }
 }
 
+/// [`build_transaction`]'s result.
+struct Built {
+    transaction: Transaction,
+    /// For each posting, whether the source says it is reconciled.
+    reconciled: Vec<bool>,
+    /// See [`Classified::noted`].
+    noted: Option<usize>,
+}
+
+/// `qb_txn` as a journal entry.
 fn build_transaction(
     journal: &Journal,
     qb_txn: &QbTransaction,
     source: ImportSource,
-    names: Names<'_>,
+    names: &SourceNames<'_>,
     commodity: &Commodity,
     customer_lines: &CustomerLines,
-) -> Result<Transaction, AppError> {
+) -> Result<Built, AppError> {
     let postings: Vec<(Posting, bool)> = qb_txn
         .postings
         .iter()
@@ -1261,8 +1809,21 @@ fn build_transaction(
             Ok((built, posting.reconciled))
         })
         .collect::<Result<_, AppError>>()?;
-    let postings = merge_same_account_postings(&qb_txn.id, postings)?;
-    Ok(Transaction {
+    let noted = qb_txn.postings.iter().position(|p| p.notes_on_entry);
+    let noted = noted.map(|at| postings[at].clone());
+    let (postings, reconciled): (Vec<Posting>, Vec<bool>) =
+        merge_same_account_postings(&qb_txn.id, postings)?
+            .into_iter()
+            .unzip();
+    // What merging keeps is the first line that says the same.
+    let noted = noted.and_then(|(noted, _)| {
+        postings.iter().position(|posting| {
+            posting.account == noted.account
+                && posting.comment == noted.comment
+                && posting.status == noted.status
+        })
+    });
+    let transaction = Transaction {
         account_prefix: None,
         // Placeholder; the editor reassigns file-order indices on reparse —
         // the same convention `edit_api::build_transaction` follows.
@@ -1272,8 +1833,7 @@ fn build_transaction(
         status: journal_status(qb_txn.status),
         code: code_for(qb_txn, source),
         description: qb_import::description_for(qb_txn),
-        // The re-import tag convention `reimport::ID_TAG` already reads.
-        comment: format!("id: {}\n", qb_txn.id),
+        comment: header_comment(qb_txn, source),
         preceding_comment: String::new(),
         tags: Vec::new(),
         postings,
@@ -1282,7 +1842,43 @@ fn build_transaction(
             SourcePos { line: 1, column: 1 },
         ),
         source_file: PathBuf::new(),
+    };
+    Ok(Built {
+        transaction,
+        reconciled,
+        noted,
     })
+}
+
+/// The entry's own notes, then its id: the tag [`reimport::ID_TAG`] names, by
+/// which importing again knows it. A note that is the entry's description
+/// already isn't written twice.
+fn header_comment(qb_txn: &QbTransaction, source: ImportSource) -> String {
+    let own = qb_txn.postings.iter().filter(|p| p.notes_on_entry);
+    let notes = notes_text(own.flat_map(QbPosting::notes), source);
+    let said = notes == journal_text::comment(&qb_import::description_for(qb_txn));
+    let id = format!("{}: {}", reimport::ID_TAG, qb_txn.id);
+    if notes.is_empty() || said {
+        format!("{id}\n")
+    } else {
+        format!("{notes}, {id}\n")
+    }
+}
+
+/// Someone's notes as one comment, with a slash between them: `Roof repair /
+/// second half`. Made safe by [`journal_text::comment`], except for hledger's
+/// own CSV, whose memo column is a journal comment already: its tags and dates
+/// are meant.
+fn notes_text<'a>(notes: impl Iterator<Item = &'a str>, source: ImportSource) -> String {
+    let notes: Vec<&str> = notes
+        .map(str::trim)
+        .filter(|note| !note.is_empty())
+        .collect();
+    let notes = notes.join(" / ");
+    match source {
+        ImportSource::HledgerCsv => journal_text::single_line(&notes).trim().to_string(),
+        _ => journal_text::comment(&notes),
+    }
 }
 
 /// The transaction's hledger code: a QIF check number (`N`), or nothing.
@@ -1345,7 +1941,7 @@ fn code_for(qb_txn: &QbTransaction, source: ImportSource) -> String {
 fn merge_same_account_postings(
     id: &str,
     postings: Vec<(Posting, bool)>,
-) -> Result<Vec<Posting>, AppError> {
+) -> Result<Vec<(Posting, bool)>, AppError> {
     let mut merged: Vec<(Posting, bool)> = Vec::with_capacity(postings.len());
     for (posting, reconciled) in postings {
         let existing = merged.iter_mut().find(|(other, other_reconciled)| {
@@ -1373,7 +1969,7 @@ fn merge_same_account_postings(
             None => merged.push((posting, reconciled)),
         }
     }
-    Ok(merged.into_iter().map(|(posting, _)| posting).collect())
+    Ok(merged)
 }
 
 fn build_posting(
@@ -1381,7 +1977,7 @@ fn build_posting(
     qb_txn: &QbTransaction,
     posting: &QbPosting,
     source: ImportSource,
-    names: Names<'_>,
+    names: &SourceNames<'_>,
     commodity: &Commodity,
     customer_lines: &CustomerLines,
 ) -> Result<Posting, AppError> {
@@ -1488,35 +2084,23 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
 /// part of the total. With the memo in the comment, rows with different memos
 /// can never merge.
 ///
-/// The memo is someone's prose, so it is written as [`journal_text::comment`]
-/// makes it: a memo of `8841: Harbor` or `due [12/31]` must not become a tag or
-/// a posting date. The exception is hledger's own CSV, whose memo column is a
-/// journal comment already: its tags and dates are meant. Each tag's value goes
-/// through [`journal_text::tag_value`], since hledger ends one at a comma
-/// (`customer: Acme, Inc.` reads as `Acme`).
+/// The memo is someone's prose, so it is written as [`notes_text`] makes it: a
+/// memo of `8841: Harbor` or `due [12/31]` must not become a tag or a posting
+/// date. Each tag's value goes through [`journal_text::tag_value`], since
+/// hledger ends one at a comma (`customer: Acme, Inc.` reads as `Acme`).
 ///
-/// Any further notes ([`QbPosting::more_notes`]) follow the memo, after a
-/// slash: `Roof repair / second half`. A line with several classes gets a
-/// `class:` tag for each.
+/// Notes about the whole entry ([`QbPosting::notes_on_entry`]) are not here:
+/// see [`header_comment`]. A line with several classes gets a `class:` tag for
+/// each.
 ///
 /// `name_is_customer` (see [`CustomerLines`]): the line posts to a revenue,
 /// deferred-revenue or receivable account, so when it has no Customer column
 /// value its own `Name` cell is written as `customer:` instead. A Customer
 /// column value always wins.
 fn posting_comment(posting: &QbPosting, source: ImportSource, name_is_customer: bool) -> String {
-    let notes: Vec<&str> = posting
-        .memo
-        .iter()
-        .chain(&posting.more_notes)
-        .map(|note| note.trim())
-        .filter(|note| !note.is_empty())
-        .collect();
-    let notes = notes.join(" / ");
-    let memo = Some(match source {
-        ImportSource::HledgerCsv => journal_text::single_line(&notes).trim().to_string(),
-        _ => journal_text::comment(&notes),
-    })
-    .filter(|memo| !memo.is_empty());
+    let memo = (!posting.notes_on_entry)
+        .then(|| notes_text(posting.notes(), source))
+        .filter(|memo| !memo.is_empty());
     let customer = posting
         .customer
         .as_deref()
@@ -1543,18 +2127,32 @@ fn posting_comment(posting: &QbPosting, source: ImportSource, name_is_customer: 
 // Commit: refuse unmapped accounts, write, report
 // ===========================================================================
 
-fn run_commit(state: &AppState, request: &WireQbCommitRequest) -> Result<WireQbCommit, AppError> {
+pub(crate) fn run_commit(
+    state: &AppState,
+    request: &WireQbCommitRequest,
+) -> Result<WireQbCommit, AppError> {
     let (_, stage) = resolve_stage(state, &request.stage_id)?;
     let scope = UpdateScope::from_request(request.update_changed, request.update_ids.as_deref())?;
     let mode = parse_mode(request.mode.as_deref())?;
+    let list = stage.account_list();
+    let (parsed, ids) = stage.journal_with(&request.fixes)?;
+    let answers = answers_of(&parsed, &state.snapshot().raw, &request.mapping)?;
+    let naming = Naming {
+        fill: request.fill_details,
+        ..Naming::answered(answers.complete()?, list.as_ref())
+    };
     commit_scoped(
         state,
-        stage.journal(),
+        &parsed,
+        &ids,
         mode,
+        &naming,
         &scope,
         &QbReview {
             overrides: &request.overrides,
             journal_edits: &request.journal_edits,
+            into_reconciled: request.into_reconciled,
+            same: request.same.as_ref(),
         },
     )
 }
@@ -1574,15 +2172,13 @@ pub(crate) fn commit_journal(
     state: &AppState,
     parsed: &QbJournal,
     mode: Option<NameMode>,
+    naming: &Naming<'_>,
     update_changed: bool,
     review: &QbReview<'_>,
 ) -> Result<WireQbCommit, AppError> {
-    let scope = if update_changed {
-        UpdateScope::All
-    } else {
-        UpdateScope::None
-    };
-    commit_scoped(state, parsed, mode, &scope, review)
+    let scope = UpdateScope::all_if(update_changed);
+    let ids = ProblemIds::of(parsed);
+    commit_scoped(state, parsed, &ids, mode, naming, &scope, review)
 }
 
 /// [`commit_journal`] with a per-id [`UpdateScope`] instead of the CLI's
@@ -1590,12 +2186,19 @@ pub(crate) fn commit_journal(
 fn commit_scoped(
     state: &AppState,
     parsed: &QbJournal,
+    ids: &ProblemIds,
     mode: Option<NameMode>,
+    naming: &Naming<'_>,
     scope: &UpdateScope,
     review: &QbReview<'_>,
 ) -> Result<WireQbCommit, AppError> {
     crate::review_api::check_edits(review.journal_edits)?;
-    let (snapshot, mut built) = classify_parsed(state, parsed, mode, &[])?;
+    let ClassifiedExport {
+        snapshot,
+        mut built,
+        marks,
+        mode,
+    } = classify_parsed(state, parsed, mode, naming)?;
     scope.check(&built, parsed.source)?;
     let redactor = Redactor::for_journal(&snapshot.raw);
     let id_matches = wire_id_matches(
@@ -1603,7 +2206,13 @@ fn commit_scoped(
         &built,
         &redactor,
     );
-    let problems = WireProblems::of(parsed, &redactor);
+    let problems = WireProblems::of(parsed, ids, &redactor);
+    let edited: HashSet<&str> = review.overrides.iter().map(|o| o.id.as_str()).collect();
+    // The list was of the entries as the file has them.
+    let same = match review.same {
+        Some(same) => same.mark(&snapshot.raw, &snapshot.classes(), &mut built, &edited)?,
+        None => 0,
+    };
     apply_overrides(
         &snapshot.raw,
         &mut built,
@@ -1611,37 +2220,63 @@ fn commit_scoped(
         scope,
         parsed.source,
     )?;
-    let (new, changed): (Vec<Classified>, Vec<Classified>) = built
-        .into_iter()
-        .filter(|row| scope.writes(row))
-        .partition(|row| row.classification == RowClassification::New);
-    let changed: Vec<(String, Transaction)> = changed
-        .into_iter()
-        .map(|row| (row.id, row.transaction))
-        .collect();
-    // The QuickBooks Trans #, date and description of each — so a write
-    // failure names the one transaction it happened on rather than an index
-    // into a batch that can run into the thousands. See
-    // `edit_api::add_and_replace_transactions`'s own docs on why this has to be supplied
-    // here: nothing past this point still knows which QuickBooks id a given
-    // `Transaction` came from.
-    let labels: Vec<String> = new
-        .iter()
-        .map(|row| {
-            format!(
-                "{} — {} {}",
-                row.id, row.transaction.date, row.transaction.description
-            )
+    let marks = marks.as_ref();
+    let nothing_to_write = {
+        let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
+        let editable = import_marks::editable_from(&snapshot);
+        let none = std::collections::BTreeSet::new();
+        // An import that adds something is planned below, once.
+        let adds = built.iter().any(Classified::is_added);
+        let (declares, _) = naming.declarations(&snapshot.raw, parsed, mode);
+        if adds || !review.journal_edits.is_empty() || !declares.is_empty() {
+            None
+        } else {
+            let (write, planned) = import_marks::plan(
+                &snapshot.raw,
+                &index,
+                &built,
+                scope,
+                naming.fill,
+                marks,
+                &editable,
+                &none,
+            )?;
+            write.is_empty().then_some(planned)
+        }
+    };
+    let report = |journal: &Journal, planned: &PlannedMarks| {
+        import_marks::report(marks, journal, planned, &Redactor::for_journal(journal))
+    };
+    let filled = |planned: &PlannedMarks, accounts: &[AccountChange]| {
+        naming.fill.then(|| WireFill {
+            counts: details::Counts::of(&planned.found),
+            accounts: accounts.len(),
+            marked: planned.recorded_held(),
+            marks: WireMarks::default(),
         })
-        .collect();
-    let new_transactions: Vec<Transaction> = new.into_iter().map(|row| row.transaction).collect();
-    // Resolved against the journal before the write: an addition never moves
-    // an id from one transaction to another, so the ids the write replaces
-    // are these.
-    let updated_ids = replaced_ids(&snapshot.raw, &changed);
-
-    if new_transactions.is_empty() && updated_ids.is_empty() && review.journal_edits.is_empty() {
+    };
+    // What the import comes to, read from the journal as it is afterwards.
+    let outcome = |written: &HashSet<&str>| {
+        let snapshot = state.snapshot();
+        let redactor = Redactor::for_journal(&snapshot.raw);
+        let names = naming.names(&snapshot.raw, parsed, mode);
+        let balances =
+            import_arrival::balances(&snapshot.raw, parsed, |name| names.resolve(name), &redactor)?;
+        let (arrival, failed) = match import_arrival::after(state, parsed, written, &edited) {
+            Ok(check) => (check, None),
+            // The import is saved. Not being able to check it is no reason to
+            // say that it isn't.
+            Err(error) => (None, Some(redactor.apply(&error.to_string()))),
+        };
+        let arrival = arrival.map(|check| import_arrival::wire(check, &redactor));
+        Ok::<_, AppError>((balances, arrival, failed))
+    };
+    if let Some(planned) = nothing_to_write {
+        let (balances, arrival, arrival_failed) = outcome(&HashSet::new())?;
         return Ok(WireQbCommit {
+            arrival,
+            arrival_failed,
+            balances,
             imported: 0,
             updated: 0,
             updated_ids: Vec::new(),
@@ -1649,36 +2284,70 @@ fn commit_scoped(
             ordering: qb_ordering(&snapshot, &[], 0),
             overrides: 0,
             journal_edited: 0,
+            declared: WireQbDeclared {
+                skipped: naming.batch.skipped.clone(),
+                ..WireQbDeclared::default()
+            },
+            not_remembered: Vec::new(),
             problems,
+            marks: report(&snapshot.raw, &planned),
+            filled: filled(&planned, &[]),
+            same,
         });
     }
 
-    let (touched, updated) = edit_api::add_and_replace_transactions(
+    let mut planned = PlannedMarks::default();
+    let mut not_remembered = Vec::new();
+    let mut accounts = Vec::new();
+    let written = edit_api::write_import(
         state,
+        review.into_reconciled,
         review.journal_edits,
-        &new_transactions,
-        &labels,
         InsertPosition::DateOrdered,
-        &|journal| replacements(journal, &changed),
+        &mut |editor, refused| {
+            let index = reimport::build_index(editor.journal(), reimport::ID_TAG);
+            let (write, what) = import_marks::plan(
+                editor.journal(),
+                &index,
+                &built,
+                scope,
+                naming.fill,
+                marks,
+                &import_marks::editable_in(editor),
+                refused,
+            )?;
+            planned = what;
+            let (declarations, left) = naming.declarations(editor.journal(), parsed, mode);
+            not_remembered = left;
+            if naming.fill {
+                accounts = naming.missing(editor.journal(), parsed, mode);
+            }
+            Ok(edit_api::ImportWrite {
+                declarations,
+                ..write
+            })
+        },
     )?;
 
-    let imported = new_transactions.len();
-
-    let sorted = if crate::ui_prefs::auto_sort_journal(state) {
-        auto_sort(state, &touched)
-    } else {
-        0
-    };
-
-    // `edit_api::add_and_replace_transactions` already republished the snapshot; read it
-    // fresh here so the ordering check sees the bytes it just wrote.
-    let ordering = qb_ordering(&state.snapshot(), &touched, sorted);
-
-    let redactor = Redactor::for_journal(&state.snapshot().journal);
+    // The write already republished the snapshot; read it fresh here so the
+    // ordering check sees the bytes it just wrote.
+    let snapshot = state.snapshot();
+    let ordering = qb_ordering(&snapshot, &written.touched, written.sorted);
+    let redactor = Redactor::for_journal(&snapshot.journal);
+    let new = built
+        .iter()
+        .filter(|row| row.is_added())
+        .map(|row| row.id.as_str());
+    let replaced = written.replaced_ids.iter().map(String::as_str);
+    let (balances, arrival, arrival_failed) = outcome(&new.chain(replaced).collect())?;
     Ok(WireQbCommit {
-        imported,
-        updated,
-        updated_ids: updated_ids
+        arrival,
+        arrival_failed,
+        balances,
+        imported: written.imported,
+        updated: written.replaced_ids.len(),
+        updated_ids: written
+            .replaced_ids
             .iter()
             .map(|id| reported(&redactor, id))
             .collect(),
@@ -1686,54 +2355,34 @@ fn commit_scoped(
         ordering,
         overrides: review.overrides.len(),
         journal_edited: review.journal_edits.len(),
+        declared: written.declared,
+        not_remembered: not_remembered
+            .iter()
+            .map(|name| reported(&redactor, name))
+            .collect(),
         problems,
+        marks: report(&snapshot.raw, &planned),
+        filled: filled(&planned, &accounts),
+        same,
     })
 }
 
-/// Which of `changed` — `(QuickBooks id, transaction built from the export)`
-/// for each conflicting id — to write over the journal's copy, and with what.
-///
-/// The export's version wins on everything QuickBooks owns: date,
-/// description, postings, accounts, amounts, memos. Four fields it never
-/// exports are kept from the journal's copy instead, so updating cannot
-/// wipe them: the status (`*`/`!` from reconciling, on the entry and on each of
-/// its lines), the code, the secondary date, and the header comment (which
-/// carries the `id:` tag and any note written beside it).
-///
-/// An id carried by more than one transaction is skipped; there is no way to
-/// say which copy the export meant. So is one whose only difference was in
-/// those four kept fields, because the replacement would be identical.
-///
-/// Resolved by id against `journal` every time rather than once, so the
-/// caller can ask again after additions have moved every index (see
-/// [`edit_api::add_and_replace_transactions`]).
-fn replacements(
-    journal: &Journal,
-    changed: &[(String, Transaction)],
-) -> Vec<edit_api::Replacement> {
-    let index = reimport::build_index(journal, reimport::ID_TAG);
-    changed
-        .iter()
-        .filter_map(|(id, incoming)| replacement_for(&index, id, incoming))
-        .collect()
-}
-
-/// The ids of `changed` that [`replacements`] would replace, in order.
-fn replaced_ids(journal: &Journal, changed: &[(String, Transaction)]) -> Vec<String> {
-    let index = reimport::build_index(journal, reimport::ID_TAG);
-    changed
-        .iter()
-        .filter(|(id, incoming)| replacement_for(&index, id, incoming).is_some())
-        .map(|(id, _)| id.clone())
-        .collect()
-}
-
-/// What replacing the journal's copy of `id` with `incoming` would write, or
-/// `None` when it would not be replaced: the id is carried by other than
-/// exactly one transaction, or the only differences are in the fields a
-/// replacement keeps. The one rule both the commit ([`replacements`]) and
+/// What replacing the journal's copy of `id` with `incoming`, the entry built
+/// from the export, would write. `None` when it would not be replaced: the id
+/// is carried by other than exactly one transaction, so there is no way to say
+/// which copy the export meant, or the only differences are in the fields a
+/// replacement keeps. The one rule the commit, the command line's count and
 /// the preview's per-conflict `updatable` follow.
-fn replacement_for(
+///
+/// The export's version wins on everything the source owns: date, description,
+/// postings, accounts, amounts, memos. What it never exports, or what the user
+/// changes while reconciling, is kept from the journal's copy instead, so
+/// updating cannot wipe it: the status (`*`/`!`, on the entry and on each of
+/// its lines), each line's `reconciled:` and `outstanding:` tags, the code, the
+/// secondary date, and the header comment (which carries the `id:` tag and any
+/// note written beside it). A code or a note the journal's copy hasn't got is
+/// taken from the export.
+pub(crate) fn replacement_for(
     index: &reimport::IdIndex<'_>,
     id: &str,
     incoming: &Transaction,
@@ -1741,15 +2390,20 @@ fn replacement_for(
     let (existing, 1) = index.get(id)? else {
         return None;
     };
-    let transaction = Transaction {
+    let mut transaction = Transaction {
         index: existing.index,
         status: existing.status,
-        code: existing.code.clone(),
+        code: if existing.code.is_empty() {
+            incoming.code.clone()
+        } else {
+            existing.code.clone()
+        },
         date2: existing.date2.clone(),
         comment: existing.comment.clone(),
         postings: with_marks_of(&existing.postings, &incoming.postings),
         ..incoming.clone()
     };
+    transaction.comment = details::with_note(&transaction, incoming);
     matches!(
         reimport::classify(index, id, &transaction, false),
         RowClassification::Conflicting { .. }
@@ -1761,19 +2415,65 @@ fn replacement_for(
     })
 }
 
-/// `incoming`, each line with the mark of the line of `existing` it replaces:
-/// the next one for the same account. A line for an account the entry didn't
-/// have keeps its own.
-fn with_marks_of(existing: &[Posting], incoming: &[Posting]) -> Vec<Posting> {
-    let mut left: Vec<&Posting> = existing.iter().collect();
+/// Which line of `existing` each of `incoming` replaces, and whether it has the
+/// same amount: the one with its account and amount, else the next one left for
+/// its account.
+pub(crate) fn replaced_lines(
+    existing: &[Posting],
+    incoming: &[Posting],
+) -> Vec<Option<(usize, bool)>> {
+    let same = details::pair_postings(incoming, existing, false);
+    let mut left: Vec<usize> = (0..existing.len())
+        .filter(|at| !same.contains(&Some(*at)))
+        .collect();
+    let of_account = |posting: &Posting, left: &mut Vec<usize>| {
+        let next = left
+            .iter()
+            .position(|&at| existing[at].account == posting.account)?;
+        Some((left.remove(next), false))
+    };
     incoming
         .iter()
-        .map(|posting| {
-            let was = left.iter().position(|was| was.account == posting.account);
-            Posting {
-                status: was.map_or(posting.status, |at| left.remove(at).status),
+        .zip(same)
+        .map(|(posting, same)| match same {
+            Some(at) => Some((at, true)),
+            None => of_account(posting, &mut left),
+        })
+        .collect()
+}
+
+/// `incoming`, each line with the mark and the statement tags of the line of
+/// `existing` it replaces. A line for an account the entry didn't have keeps its
+/// own. One with another amount isn't reconciled any more, as the statement it
+/// was on has the old amount. It says so: without a tag it would count as on the
+/// first statement after its date.
+fn with_marks_of(existing: &[Posting], incoming: &[Posting]) -> Vec<Posting> {
+    incoming
+        .iter()
+        .zip(replaced_lines(existing, incoming))
+        .map(|(posting, was)| {
+            let Some((was, same_amount)) = was else {
+                return posting.clone();
+            };
+            let was = &existing[was];
+            let mut kept = Posting {
+                status: was.status,
                 ..posting.clone()
+            };
+            let reconciled = if same_amount {
+                reconcile::RECONCILED
+            } else {
+                reconcile::OUTSTANDING
+            };
+            for (name, now) in [
+                (reconcile::OUTSTANDING, reconcile::OUTSTANDING),
+                (reconcile::RECONCILED, reconciled),
+            ] {
+                if let Some(value) = ledgeline_core::accrual::tag_value(&was.tags, name) {
+                    reconcile::set_tag(&mut kept, now, Some(value));
+                }
             }
+            kept
         })
         .collect()
 }
@@ -1792,8 +2492,16 @@ pub(crate) struct QbClassifyReport {
     pub(crate) conflicting: usize,
     pub(crate) conflicts: Vec<import_api::CliQbConflict>,
     /// How many conflicts an `updateChanged` commit would replace — see
-    /// [`replacements`] for the ones it would not.
+    /// [`replacement_for`] for the ones it would not.
     pub(crate) updatable: usize,
+    /// What the commit would record of what the source says is reconciled.
+    pub(crate) marks: WireMarks,
+    /// What it would add to what the journal holds, when that was asked for.
+    pub(crate) fill: Option<WireFill>,
+    /// How many of `new` look like entries the journal has from elsewhere.
+    pub(crate) similar: usize,
+    /// What the commit would leave out of the books.
+    pub(crate) arrival: Option<Check>,
 }
 
 /// The read-only half of [`commit_journal`]: classify `parsed`'s transactions
@@ -1819,20 +2527,46 @@ pub(crate) fn classify_report(
     state: &AppState,
     parsed: &QbJournal,
     mode: Option<NameMode>,
-    declaring: &[String],
+    naming: &Naming<'_>,
+    scope: &UpdateScope,
 ) -> Result<QbClassifyReport, AppError> {
-    let (snapshot, built) = classify_parsed(state, parsed, mode, declaring)?;
-    let matches = wire_id_matches(
-        &reimport::build_index(&snapshot.raw, reimport::ID_TAG),
+    let ClassifiedExport {
+        snapshot,
+        built,
+        marks,
+        mode,
+    } = classify_parsed(state, parsed, mode, naming)?;
+    let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
+    let matches = wire_id_matches(&index, &built, &Redactor::default());
+    let (fill, filled) = if naming.fill {
+        let accounts = naming.missing(&snapshot.raw, parsed, mode);
+        let (fill, filled) =
+            preview_fill(&snapshot, &index, &built, scope, marks.as_ref(), &accounts)?;
+        (Some(fill), filled)
+    } else {
+        (None, HashSet::new())
+    };
+    let marks = preview_marks(
+        &snapshot,
+        &index,
         &built,
-        &Redactor::default(),
-    );
-    let changed: Vec<(String, Transaction)> = built
+        scope,
+        naming.fill,
+        marks.as_ref(),
+    )?;
+    let arrival = import_arrival::before(
+        parsed,
+        &index,
+        &built,
+        |row| scope.writes(row),
+        |row| filled.contains(&row.id),
+    )?;
+    let similar = import_similar::find(&snapshot.raw, &snapshot.classes(), &built).len();
+    let updatable = built
         .iter()
         .filter(|row| matches!(row.classification, RowClassification::Conflicting { .. }))
-        .map(|row| (row.id.clone(), row.transaction.clone()))
-        .collect();
-    let updatable = replacements(&snapshot.raw, &changed).len();
+        .filter(|row| replacement_for(&index, &row.id, &row.transaction).is_some())
+        .count();
     let conflicts = built
         .into_iter()
         .filter_map(|row| match row.classification {
@@ -1848,31 +2582,46 @@ pub(crate) fn classify_report(
         conflicting: matches.conflicting_total,
         conflicts,
         updatable,
+        marks,
+        fill,
+        similar,
+        arrival,
     })
 }
 
+/// [`classify_parsed`]'s result.
+pub(crate) struct ClassifiedExport {
+    /// The journal it was classified against.
+    pub(crate) snapshot: Arc<crate::Snapshot>,
+    pub(crate) built: Vec<Classified>,
+    /// `None` for a source that doesn't say what is reconciled.
+    pub(crate) marks: Option<Marks>,
+    pub(crate) mode: NameMode,
+}
+
 /// The refusal-or-classify step [`commit_journal`]/[`classify_report`] both
-/// start from: an alias scan, then either the [`unmapped_refusal`] (naming
-/// every account with no matching alias) or [`build_and_classify`]'s result.
+/// start from: a look at every name, then either the [`unmapped_refusal`] (naming
+/// every account nothing answers for) or [`build_and_classify`]'s result.
 /// The one place this check's wording is written, so both callers — and both
 /// the HTTP and CLI doors reaching them — refuse in the exact same words.
 ///
-/// `declaring` names export accounts a keep-mode run is about to declare (a
-/// command-line `--dry-run`, which declares nothing): they aren't refused.
-fn classify_parsed(
+/// What `naming` declares is read as declared already, and isn't refused.
+pub(crate) fn classify_parsed(
     state: &AppState,
     parsed: &QbJournal,
     mode: Option<NameMode>,
-    declaring: &[String],
-) -> Result<(Arc<crate::Snapshot>, Vec<Classified>), AppError> {
+    naming: &Naming<'_>,
+) -> Result<ClassifiedExport, AppError> {
     let snapshot = state.snapshot();
     let mode = mode_for(parsed, &snapshot.raw, mode)?;
-    let aliases = plain_aliases(&snapshot.raw);
     let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
-    let parsed = &*qb_import::under_earlier_names(parsed, &aliases, &index);
+    let original = parsed;
+    let names = naming.names(&snapshot.raw, parsed, mode);
+    let parsed = &*qb_import::under_earlier_names(parsed, |name| names.resolve(name), &index);
     match mode {
         NameMode::Rename => {
-            let unmapped = qb_import::unmapped_accounts(&aliases, &parsed.transactions);
+            let unmapped =
+                qb_import::unmapped_accounts(|name| names.resolve(name), &parsed.transactions);
             if !unmapped.is_empty() {
                 return Err(unmapped_refusal(&unmapped, parsed.source));
             }
@@ -1880,14 +2629,22 @@ fn classify_parsed(
         NameMode::Keep => {
             let mut plan = qb_accounts::keep_plan(parsed, &snapshot.raw, None);
             plan.pending
-                .retain(|account| !declaring.contains(&account.source));
+                .retain(|account| !naming.declaring.contains(&account.source));
             if !plan.pending.is_empty() {
                 return Err(undeclared_refusal(&plan.pending));
             }
         }
     }
-    let built = build_and_classify(&snapshot.raw, &index, Names::of(mode, &aliases), parsed)?;
-    Ok((snapshot, built))
+    let (declaring, _) = naming.declarations(&snapshot.raw, original, mode);
+    let built = build_and_classify(&snapshot.raw, &index, &names, parsed, &declaring.declare)?;
+    let marks = Some(Marks::of(original, parsed, |name| names.resolve(name)));
+    drop(names);
+    Ok(ClassifiedExport {
+        snapshot,
+        built,
+        marks,
+        mode,
+    })
 }
 
 /// The keep-mode analogue of [`unmapped_refusal`]: accounts kept by name must
@@ -1911,8 +2668,9 @@ pub(crate) fn undeclared_refusal(pending: &[qb_accounts::KeepAccount]) -> AppErr
 /// say the identical sentence.
 fn unmapped_refusal(unmapped: &[String], source: ImportSource) -> AppError {
     AppError::BadRequest(format!(
-        "these {} accounts have no matching alias, so nothing was written: {}. Add a plain \
-         alias for each one (PUT /api/aliases/{{journalId}}) and try again.",
+        "these {} accounts have no matching alias and no `original:` tag, so nothing was \
+         written: {}. Say which account each one is, in Ledgeline's Import screen or on the \
+         account itself (`account expenses:food  ; original: Food`), and try again.",
         source.label(),
         unmapped.join(", ")
     ))
@@ -1949,46 +2707,11 @@ pub(crate) fn journal_handle(journal: &Journal, path: &Path) -> String {
     })
 }
 
-/// With `autoSortJournal` on: re-sort every file the import touched, the
-/// same sort `POST /api/import/sort` makes, and return how many transactions
-/// moved. The rows are placed date-ordered already, but only a file that was
-/// in order before stays in order that way. Best effort, like the CSV path's:
-/// a file the sort refuses is logged and left for the ordering report to
-/// offer the manual sort, which says why.
-fn auto_sort(state: &AppState, touched: &[PathBuf]) -> usize {
-    let snapshot = state.snapshot();
-    let Some(location) = snapshot.storage() else {
-        return 0;
-    };
-    let moved: usize = touched
-        .iter()
-        .filter_map(|path| {
-            // A file outside the books' folder is never re-sorted by the app
-            // (#157), even one a review edit of the user's touched.
-            let file = location.path_of(path).filter(|file| {
-                file.starts_with(&location.root_dir())
-                    && !matches!(location.vault().follow_link_out(file), Ok(Some(_)))
-            })?;
-            let id = journal_handle(&snapshot.journal, path);
-            crate::import_api::sort_in_place(&**location.vault(), &file, &id)
-                .map_err(|error| {
-                    eprintln!("ledgeline: {id} could not be re-sorted after an import: {error}");
-                })
-                .ok()
-        })
-        .sum();
-    if moved > 0
-        && let Some(Err(error)) = state.reopen_editor()
-    {
-        eprintln!("ledgeline: the journal could not be re-read after a sort: {error}");
-    }
-    moved
-}
-
 /// Whether each file the import touched is still in date order, read back
 /// through the journal's vault (`snapshot`'s storage). A file that cannot be
 /// read back is left out rather than failing an import that already landed.
-/// `sorted` is how many transactions [`auto_sort`] already moved.
+/// `sorted` is how many transactions the `autoSortJournal` preference already
+/// moved.
 fn qb_ordering(snapshot: &crate::Snapshot, touched: &[PathBuf], sorted: usize) -> WireQbOrdering {
     let journal = &snapshot.journal;
     let storage = snapshot.storage();
@@ -2032,6 +2755,15 @@ mod tests {
 
     fn journal(text: &str) -> Journal {
         parse_journal(text, "t.journal").expect("the fixture parses")
+    }
+
+    fn quickbooks(txn: &QbTransaction) -> QbJournal {
+        let format = ledgeline_core::rules::generate::DateFormatGuess {
+            format: "%m/%d/%Y".to_string(),
+            confidence: 1.0,
+            ambiguous: false,
+        };
+        QbJournal::new(vec![txn.clone()], format, ImportSource::QuickBooks)
     }
 
     #[test]
@@ -2171,8 +2903,11 @@ mod tests {
     }
 
     /// `postings` as lines the source says nothing about.
-    fn unreconciled(postings: Vec<Posting>) -> Vec<(Posting, bool)> {
-        postings.into_iter().map(|line| (line, false)).collect()
+    /// `postings` merged, none of them reconciled.
+    fn merged(id: &str, postings: Vec<Posting>) -> Vec<Posting> {
+        let postings = postings.into_iter().map(|posting| (posting, false));
+        let merged = merge_same_account_postings(id, postings.collect()).expect("no overflow");
+        merged.into_iter().map(|(posting, _)| posting).collect()
     }
 
     fn cents_of(posting: &Posting) -> i128 {
@@ -2187,8 +2922,7 @@ mod tests {
             posting("expenses:benefits", "", 0),
             posting("expenses:benefits", "", 13451),
         ];
-        let merged =
-            merge_same_account_postings("913", unreconciled(postings)).expect("no overflow");
+        let merged = merged("913", postings);
         assert_eq!(merged.len(), 1, "all three collapse into one posting");
         assert_eq!(cents_of(&merged[0]), 622153);
     }
@@ -2199,7 +2933,7 @@ mod tests {
             posting("expenses:benefits", "vendor: Acme", 10000),
             posting("expenses:benefits", "vendor: Beta", 5000),
         ];
-        let merged = merge_same_account_postings("1", unreconciled(postings)).expect("no overflow");
+        let merged = merged("1", postings);
         assert_eq!(
             merged.len(),
             2,
@@ -2213,7 +2947,7 @@ mod tests {
             posting("expenses:payroll-tax", "", 216795),
             posting("expenses:payroll-tax", "", -216795),
         ];
-        let merged = merge_same_account_postings("1", unreconciled(postings)).expect("no overflow");
+        let merged = merged("1", postings);
         assert_eq!(merged.len(), 1);
         assert_eq!(
             cents_of(&merged[0]),
@@ -2236,8 +2970,7 @@ mod tests {
             posting("expenses:wages", "", 90443),
             posting("expenses:benefits", "", 13451),
         ];
-        let merged =
-            merge_same_account_postings("913", unreconciled(postings)).expect("no overflow");
+        let merged = merged("913", postings);
         let accounts: Vec<&str> = merged.iter().map(|p| p.account.0.as_str()).collect();
         assert_eq!(
             accounts,
@@ -2397,7 +3130,7 @@ mod tests {
              account costs:payroll     ; type: X\n\
              account sales             ; type: X\n",
         );
-        let lines = CustomerLines::new(&journal);
+        let lines = CustomerLines::new(&journal, &[]);
         for (account, expected) in [
             ("income:subs:smb", true),
             ("liabilities:unearned", true),
@@ -2422,7 +3155,6 @@ mod tests {
              account liabilities:deferred-revenue  ; type: L, kpi: deferred-revenue\n\
              2026-01-01 opening\n    assets:bank  $1000.00\n    equity:opening\n",
         );
-        let aliases = plain_aliases(&journal);
         let line = |account: &str, cents: i128, name: &str| {
             let mut posting = qb_posting(account, cents, None);
             posting.name = Some(name.to_string());
@@ -2444,16 +3176,18 @@ mod tests {
             ],
             status: ledgeline_core::qb_journal::ImportStatus::Unmarked,
         };
+        let parsed = quickbooks(&qb_txn);
         let built = build_transaction(
             &journal,
             &qb_txn,
             ImportSource::QuickBooks,
-            Names::Rename(&aliases),
+            &SourceNames::of(&journal, &parsed, NameMode::Rename),
             &commodity_for(&journal),
-            &CustomerLines::new(&journal),
+            &CustomerLines::new(&journal, &[]),
         )
         .expect("builds");
         let written: Vec<(&str, i128, &str)> = built
+            .transaction
             .postings
             .iter()
             .map(|p| (p.account.0.as_str(), cents_of(p), p.comment.as_str()))
@@ -2481,7 +3215,6 @@ mod tests {
              alias 4000 Sales = revenue:sales\n\
              2026-01-01 opening\n    assets:bank  $1000.00\n    equity:opening\n",
         );
-        let aliases = plain_aliases(&journal);
         let lines = [
             ("Recognized Hoover Revenue", 3040875),
             ("Recognized Zephyr Revenue", 1750000),
@@ -2509,16 +3242,18 @@ mod tests {
             postings,
             status: ledgeline_core::qb_journal::ImportStatus::Unmarked,
         };
+        let parsed = quickbooks(&qb_txn);
         let built = build_transaction(
             &journal,
             &qb_txn,
             ImportSource::QuickBooks,
-            Names::Rename(&aliases),
+            &SourceNames::of(&journal, &parsed, NameMode::Rename),
             &commodity_for(&journal),
-            &CustomerLines::new(&journal),
+            &CustomerLines::new(&journal, &[]),
         )
         .expect("builds");
         let written: Vec<(&str, i128, &str)> = built
+            .transaction
             .postings
             .iter()
             .map(|p| (p.account.0.as_str(), cents_of(p), p.comment.as_str()))
@@ -2563,8 +3298,7 @@ mod tests {
             posting("expenses:benefits", "March payroll\n", 0),
             posting("expenses:benefits", "March payroll\n", 13451),
         ];
-        let merged =
-            merge_same_account_postings("913", unreconciled(postings)).expect("no overflow");
+        let merged = merged("913", postings);
         assert_eq!(merged.len(), 1);
         assert_eq!(cents_of(&merged[0]), 622153);
     }
@@ -2587,8 +3321,11 @@ mod tests {
             ],
         )
         .expect("no overflow");
-        let cents: Vec<i128> = merged.iter().map(cents_of).collect();
-        assert_eq!(cents, [900, 200, 2000]);
+        let cents: Vec<(i128, bool)> = merged
+            .iter()
+            .map(|(posting, reconciled)| (cents_of(posting), *reconciled))
+            .collect();
+        assert_eq!(cents, [(900, true), (200, false), (2000, false)]);
     }
 
     #[test]
@@ -2610,6 +3347,47 @@ mod tests {
             posting_comment(&posting, ImportSource::Qif, false),
             "and [ 1/2] / No. 88, class: Ann, class: Lake house\n"
         );
+    }
+
+    /// What a statement had goes with the amount it had it for.
+    #[test]
+    fn a_replaced_entrys_statement_tags_follow_the_amount() {
+        let line = |cents, tag: Option<&str>| {
+            let mut line = posting("a", "", cents);
+            if let Some(name) = tag {
+                line.status = Status::Cleared;
+                line.tags = vec![(name.to_string(), "2026-01-31".to_string())];
+            }
+            line
+        };
+        let says = |lines: &[Posting]| -> Vec<Option<&'static str>> {
+            let has = |line: &Posting, name: &str| line.comment.contains(name);
+            let names = [reconcile::RECONCILED, reconcile::OUTSTANDING];
+            let said = |line: &Posting| names.into_iter().find(|name| has(line, name));
+            lines.iter().map(said).collect()
+        };
+        let existing = [
+            line(-1000, Some(reconcile::RECONCILED)),
+            line(-900, Some(reconcile::OUTSTANDING)),
+        ];
+        let kept = with_marks_of(
+            &existing,
+            &[line(-800, None), line(-1000, None), line(-900, None)],
+        );
+        assert_eq!(
+            says(&kept),
+            [
+                None,
+                Some(reconcile::RECONCILED),
+                Some(reconcile::OUTSTANDING)
+            ]
+        );
+        assert_eq!(kept[0].status, Status::Unmarked);
+
+        // No statement had a line at its new amount. It has to say so, or it
+        // would count as on the first one after its date.
+        let kept = with_marks_of(&existing, &[line(-800, None), line(-900, None)]);
+        assert_eq!(says(&kept), [Some(reconcile::OUTSTANDING); 2]);
     }
 
     #[test]

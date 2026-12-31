@@ -4,6 +4,8 @@
 //!
 //! Every journal here is invented.
 
+mod common;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -50,6 +52,7 @@ async fn request(
     uri: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value, String) {
+    let uri = common::as_read(state, method, uri).await;
     let builder = Request::builder()
         .method(method)
         .uri(uri)

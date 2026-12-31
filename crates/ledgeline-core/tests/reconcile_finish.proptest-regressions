@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 4534f101875069274e47bd584903ec7bb47b4d708d50b215c6436ccdaa497e57 # shrinks to lines = [Line { day: 1, own_day: None, cents: 0, account: "assets:bank:checking", cleared: false, note: false, elided: false, ticks: [false, false] }], mark = false, inclusive = false
+cc 742a4f6b1ca64854b8455108d0bcc2cbcb055e157b2584e35ef380be342ab1c7 # shrinks to lines = [(1, 1, 2, [false, false])], order = false

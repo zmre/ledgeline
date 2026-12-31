@@ -1,0 +1,10 @@
+Budget performance in 2026-01:
+
+                         ||                 Jan 
+=========================++=====================
+ <unbudgeted>            || $-480               
+ expenses:food:dining    ||  $120 [80% of $150] 
+ expenses:food:groceries ||  $280 [93% of $300] 
+ expenses:transport:bus  ||   $55 [92% of  $60] 
+-------------------------++---------------------
+                         ||  $-25 [-5% of $510] 

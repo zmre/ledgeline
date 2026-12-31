@@ -31,7 +31,7 @@
 
 import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
 import {LedgelineApi} from "#lib/api/native.js";
-import type {CommodityQuery} from "#lib/components/commodityChoice.js";
+import type {ChosenQuery} from "#lib/components/commodityChoice.js";
 import {decodeProjection, decodeScenario} from "#lib/api/nativeDecode.js";
 import type {PeriodInterval} from "#lib/reports/ui/params.js";
 import {dataView, type DataView, type LoadStatus} from "#lib/stores/loadState.js";
@@ -62,7 +62,7 @@ export interface ProjectionWindow {
     /** Compare vs actuals: already `compare && lookback > 0`. Runs the backtest only while ticked. */
     compare: boolean;
     /** The income statement's Commodities choice; its Show in commodity values the balance sheet and cash too. */
-    commodities: CommodityQuery;
+    commodities: ChosenQuery;
 }
 
 /** The exact question a held projection answers. */

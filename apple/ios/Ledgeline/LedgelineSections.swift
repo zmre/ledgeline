@@ -7,10 +7,10 @@
 /// `sections[].id` the page may report. Imports is hidden in native mode.
 enum NativeSectionID: String, CaseIterable {
     case journal = "journal"
+    case reports = "reports"
     case holdings = "holdings"
     case budget = "budget"
     case projections = "projections"
-    case reports = "reports"
     case assistant = "assistant"
     case settings = "settings"
 
@@ -18,10 +18,10 @@ enum NativeSectionID: String, CaseIterable {
     var symbol: String {
         switch self {
         case .journal: "list.bullet.rectangle"
+        case .reports: "tablecells"
         case .holdings: "chart.pie"
         case .budget: "dollarsign.gauge.chart.leftthird.topthird.rightthird"
         case .projections: "chart.line.uptrend.xyaxis"
-        case .reports: "tablecells"
         case .assistant: "sparkles"
         case .settings: "gearshape"
         }

@@ -4,6 +4,7 @@
 
 use regex::Regex;
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 
 use super::REGEX_SIZE_LIMIT;
 use super::tree::{
@@ -92,7 +93,7 @@ const QUOTE_HINT_REACH: usize = 16;
 pub(super) fn with_quote_hint(why: String, failed: &[String]) -> String {
     let joined = (2..=failed.len().min(QUOTE_HINT_REACH))
         .map(|count| failed[..count].join(" "))
-        .find(|joined| term(joined, None).is_ok());
+        .find(|joined| term(joined, Reader::default()).is_ok());
     match joined {
         Some(joined) => format!(
             "{why} (a pattern with spaces in it needs quotes: `{}`)",
@@ -122,13 +123,38 @@ fn quoted(term: &str) -> String {
     }
 }
 
+/// The commodities a bare word names, by its pattern.
+pub(crate) type Names<'a> = &'a dyn Fn(&Regex) -> BTreeSet<String>;
+
+/// What a query is read against, beyond its own text.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Reader<'a> {
+    /// The day that places a `find:` period relative to it; without one, such
+    /// a period is refused.
+    pub(super) today: Option<&'a str>,
+    /// What a bare word names besides accounts: nothing, unless it is given.
+    pub(super) names: Option<Names<'a>>,
+}
+
+impl Reader<'_> {
+    /// A bare word: an account pattern, and any commodities it names.
+    fn bare(self, word: &str) -> Result<Term, String> {
+        let account = pattern(word)?;
+        let commodities = self.names.map(|names| names(&account)).unwrap_or_default();
+        Ok(if commodities.is_empty() {
+            Term::Acct(account)
+        } else {
+            Term::Named(account, commodities)
+        })
+    }
+}
+
 /// One query term (hledger's `parseQueryTerm`): its `not:` prefixes, then
-/// its prefix and value, a bare word being an account pattern. `today`
-/// places a `find:` period relative to it; without one, such a period is
-/// refused.
-pub(super) fn term(token: &str, today: Option<&str>) -> Result<Node, String> {
+/// its prefix and value, or a bare word ([`Reader::bare`]).
+pub(super) fn term(token: &str, reader: Reader<'_>) -> Result<Node, String> {
+    let today = reader.today;
     if let Some(rest) = token.strip_prefix("not:") {
-        return term(rest, today).map(|node| Node::Not(Box::new(node)));
+        return term(rest, reader).map(|node| Node::Not(Box::new(node)));
     }
     if let Some(value) = token.strip_prefix("::") {
         // hledger 2's short form of `find:`, not an account name.
@@ -184,9 +210,9 @@ pub(super) fn term(token: &str, today: Option<&str>) -> Result<Node, String> {
         "type" => Term::Type(TypeMask::parse(value).ok_or_else(|| {
             format!("`type:{value}` is not a set of account type letters (ALERXCVGUM)")
         })?),
-        "expr" => return boolean(value, today),
-        "any" => return Ok(Node::AnyPosting(vec![boolean(value, today)?])),
-        "all" => return Ok(Node::AllPostings(vec![boolean(value, today)?])),
+        "expr" => return boolean(value, reader),
+        "any" => return Ok(Node::AnyPosting(vec![boolean(value, reader)?])),
+        "all" => return Ok(Node::AllPostings(vec![boolean(value, reader)?])),
         "find" => find(value, today)?,
         // hledger reads these as options for its web and terminal UIs'
         // account register, not as filters: they match everything, and
@@ -196,7 +222,7 @@ pub(super) fn term(token: &str, today: Option<&str>) -> Result<Node, String> {
         }
         // Not a query prefix: an account name with colons in it, which is the
         // common case (`expenses:people-costs`).
-        _ => Term::Acct(pattern(token)?),
+        _ => reader.bare(token)?,
     };
     Ok(Node::Term(term))
 }
@@ -233,7 +259,7 @@ fn find(value: &str, today: Option<&str>) -> Result<Term, String> {
 /// hledger's query prefixes, as its boolean queries read a term's prefix
 /// (`queryprefixes`, in its order: `date:` before `date2:` is harmless,
 /// each has its colon).
-const PREFIXES: [&str; 23] = [
+pub(crate) const PREFIXES: [&str; 23] = [
     "inacctonly:",
     "inacct:",
     "amt:",
@@ -264,11 +290,11 @@ const PREFIXES: [&str; 23] = [
 /// `and`, then `or`), grouped by parentheses; terms side by side are joined
 /// as a query's words are ([`combine_by_type`]). A period inside one isn't
 /// read yet: hledger also reads it as the report's dates.
-fn boolean(value: &str, today: Option<&str>) -> Result<Node, String> {
+fn boolean(value: &str, reader: Reader<'_>) -> Result<Node, String> {
     let mut parser = Boolean {
         text: value,
         at: 0,
-        today,
+        reader,
     };
     let node = parser
         .spaced()
@@ -291,7 +317,7 @@ fn boolean(value: &str, today: Option<&str>) -> Result<Node, String> {
 struct Boolean<'a> {
     text: &'a str,
     at: usize,
-    today: Option<&'a str>,
+    reader: Reader<'a>,
 }
 
 /// hledger's `isNonNewlineSpace`.
@@ -444,6 +470,14 @@ impl<'a> Boolean<'a> {
     /// value, quoted or running to the next space or `)` (and not one of
     /// the words `not`, `and`, `or` then a space).
     fn query_term(&mut self) -> Result<Option<Node>, String> {
+        match self.query_word()? {
+            Some(word) => term(&word, self.reader).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The text of one term ([`Self::query_term`]), its value unquoted.
+    fn query_word(&mut self) -> Result<Option<String>, String> {
         let start = self.at;
         let mut prefix = String::new();
         loop {
@@ -483,8 +517,104 @@ impl<'a> Boolean<'a> {
                 &rest[..end]
             }
         };
-        term(&format!("{prefix}{value}"), self.today).map(Some)
+        Ok(Some(format!("{prefix}{value}")))
     }
+}
+
+/// A term that belongs to the report rather than to what it counts: its
+/// dates, its detail, a test of its totals, or the account it is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReportTerm {
+    Date,
+    Date2,
+    Depth,
+    Change,
+    Balance,
+    InAcct,
+    InAcctOnly,
+}
+
+impl ReportTerm {
+    const ALL: [Self; 7] = [
+        Self::Date,
+        Self::Date2,
+        Self::Depth,
+        Self::Change,
+        Self::Balance,
+        Self::InAcct,
+        Self::InAcctOnly,
+    ];
+
+    /// The prefix it is written with.
+    pub(crate) fn prefix(self) -> &'static str {
+        match self {
+            Self::Date => "date:",
+            Self::Date2 => "date2:",
+            Self::Depth => "depth:",
+            Self::Change => "change:",
+            Self::Balance => "balance:",
+            Self::InAcct => "inacct:",
+            Self::InAcctOnly => "inacctonly:",
+        }
+    }
+
+    /// The one `word` is, negated or not.
+    fn of(word: &str) -> Option<Self> {
+        let word = without_nots(word);
+        Self::ALL
+            .into_iter()
+            .find(|term| word.starts_with(term.prefix()))
+    }
+}
+
+/// `word` without its `not:` prefixes.
+fn without_nots(word: &str) -> &str {
+    let mut rest = word;
+    while let Some(after) = rest.strip_prefix("not:") {
+        rest = after;
+    }
+    rest
+}
+
+/// The first [`ReportTerm`] in the query `raw`, inside a boolean query too,
+/// whether or not the rest of it can be read.
+pub(crate) fn report_term(raw: &str) -> Option<ReportTerm> {
+    tokens(raw).iter().find_map(|word| {
+        let boolean = ["expr:", "any:", "all:"]
+            .iter()
+            .find_map(|prefix| without_nots(word).strip_prefix(prefix));
+        match boolean {
+            Some(value) => boolean_words(value).find_map(|word| ReportTerm::of(&word)),
+            None => ReportTerm::of(word),
+        }
+    })
+}
+
+/// The terms of a boolean query, in order, whatever joins or groups them.
+fn boolean_words(value: &str) -> impl Iterator<Item = String> + '_ {
+    let mut parser = Boolean {
+        text: value,
+        at: 0,
+        reader: Reader::default(),
+    };
+    std::iter::from_fn(move || {
+        loop {
+            let rest = parser.rest();
+            let term = rest.trim_start_matches(|c: char| c.is_whitespace() || "()".contains(c));
+            parser.at += rest.len() - term.len();
+            if term.is_empty() {
+                return None;
+            }
+            let start = parser.at;
+            if let Ok(Some(word)) = parser.query_word() {
+                return Some(word);
+            }
+            // `and`, `or` or `not`, or a prefix with one of them after it.
+            if parser.at == start {
+                parser.at += term.find(char::is_whitespace).unwrap_or(term.len());
+            }
+        }
+    })
 }
 
 /// `amt:` — `[<|<=|>|>=|=]AMOUNT`, signed when the number is written with a
@@ -571,7 +701,7 @@ fn split_amount(text: &str) -> Option<(String, Option<String>)> {
 
 /// A case-insensitive infix regex in hledger's dialect, as every hledger
 /// query pattern is.
-fn pattern(text: &str) -> Result<Regex, String> {
+pub(crate) fn pattern(text: &str) -> Result<Regex, String> {
     crate::rules::exec::regex::matcher(text, REGEX_SIZE_LIMIT)
         .map_err(|_| format!("`{text}` is not a regular expression this engine reads"))
 }

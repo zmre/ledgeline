@@ -74,10 +74,15 @@ mod parse;
 mod rows;
 mod tree;
 
+use std::collections::BTreeSet;
+
+use regex::Regex;
+
 use crate::lots::config::AcctType;
 use crate::model::{Amount, Journal, Posting, Transaction};
 
-pub(crate) use parse::{tokens, words};
+use parse::Reader;
+pub(crate) use parse::{Names, PREFIXES, ReportTerm, pattern, report_term, tokens, words};
 pub use rows::RowQuery;
 pub(crate) use tree::Sight;
 use tree::{Node, Seen, Term};
@@ -108,22 +113,21 @@ impl PartialEq for Query {
 
 impl Eq for Query {}
 
-/// The query of `terms`, each a word of it: hledger's `parseQueryList`,
-/// `today` placing a relative `find:` period; its `change:` and `balance:`
-/// terms apart.
-fn compile(terms: &[String], today: Option<&str>) -> (Result<Node, String>, RowQuery) {
-    match compile_tree(terms, today).and_then(rows::split) {
+/// The query of `terms`, each a word of it: hledger's `parseQueryList`; its
+/// `change:` and `balance:` terms apart.
+fn compile(terms: &[String], reader: Reader<'_>) -> (Result<Node, String>, RowQuery) {
+    match compile_tree(terms, reader).and_then(rows::split) {
         Ok((rows, node)) => (Ok(node), rows),
         Err(why) => (Err(why), RowQuery::default()),
     }
 }
 
-fn compile_tree(terms: &[String], today: Option<&str>) -> Result<Node, String> {
+fn compile_tree(terms: &[String], reader: Reader<'_>) -> Result<Node, String> {
     let nodes = terms
         .iter()
         .enumerate()
         .map(|(at, term)| {
-            parse::term(term, today).map_err(|why| parse::with_quote_hint(why, &terms[at..]))
+            parse::term(term, reader).map_err(|why| parse::with_quote_hint(why, &terms[at..]))
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(tree::combine_by_type(nodes))
@@ -135,7 +139,7 @@ impl Query {
     #[must_use]
     pub fn parse(raw: &str) -> Self {
         let raw = raw.trim().to_string();
-        let (compiled, rows) = compile(&tokens(&raw), None);
+        let (compiled, rows) = compile(&tokens(&raw), Reader::default());
         Self {
             raw,
             compiled,
@@ -148,17 +152,37 @@ impl Query {
     /// are literal. Infallible, as [`Query::parse`].
     #[must_use]
     pub fn from_terms<S: AsRef<str>>(terms: &[S]) -> Self {
-        Self::from_terms_with(terms, None)
+        Self::from_terms_with(terms, Reader::default())
     }
 
     /// [`Query::from_terms`] on `today`, which places a `find:` term's
     /// period when it names one relative to the day (`::lastmonth`).
     #[must_use]
     pub fn from_terms_on<S: AsRef<str>>(terms: &[S], today: &str) -> Self {
-        Self::from_terms_with(terms, Some(today))
+        let reader = Reader {
+            today: Some(today),
+            ..Reader::default()
+        };
+        Self::from_terms_with(terms, reader)
     }
 
-    fn from_terms_with<S: AsRef<str>>(terms: &[S], today: Option<&str>) -> Self {
+    /// [`Query::from_terms_on`], where a bare word also picks the commodities
+    /// `names` says it is the name of. Not hledger's reading, but it reads as
+    /// the word's account term does everywhere else: several are ORed.
+    #[must_use]
+    pub(crate) fn from_terms_naming<S: AsRef<str>>(
+        terms: &[S],
+        today: &str,
+        names: Names<'_>,
+    ) -> Self {
+        let reader = Reader {
+            today: Some(today),
+            names: Some(names),
+        };
+        Self::from_terms_with(terms, reader)
+    }
+
+    fn from_terms_with<S: AsRef<str>>(terms: &[S], reader: Reader<'_>) -> Self {
         let terms: Vec<String> = terms.iter().map(|t| t.as_ref().to_string()).collect();
         let raw = terms
             .iter()
@@ -171,7 +195,7 @@ impl Query {
             })
             .collect::<Vec<_>>()
             .join(" ");
-        let (compiled, rows) = compile(&terms, today);
+        let (compiled, rows) = compile(&terms, reader);
         Self {
             raw,
             compiled,
@@ -247,6 +271,71 @@ impl Query {
         self.compiled.as_ref().is_ok_and(go)
     }
 
+    /// Whether every term of this query is an account, `type:` or `tag:` term.
+    #[must_use]
+    pub(crate) fn only_accounts(&self) -> bool {
+        fn go(node: &Node) -> bool {
+            match node {
+                Node::Any
+                | Node::None
+                | Node::Term(Term::Acct(_) | Term::Type(_) | Term::Tag(..)) => true,
+                Node::Not(q) => go(q),
+                Node::And(qs) | Node::Or(qs) => qs.iter().all(go),
+                Node::Term(_) | Node::AnyPosting(_) | Node::AllPostings(_) => false,
+            }
+        }
+        self.compiled.as_ref().is_ok_and(go)
+    }
+
+    /// Whether every term of this query is an account, `type:`, `tag:` or
+    /// `cur:` term: what an account and a commodity in it can be asked
+    /// ([`Self::matches_commodity_of`]).
+    #[must_use]
+    pub(crate) fn only_accounts_and_commodities(&self) -> bool {
+        fn go(node: &Node) -> bool {
+            match node {
+                Node::Any
+                | Node::None
+                | Node::Term(
+                    Term::Acct(_) | Term::Named(..) | Term::Type(_) | Term::Tag(..) | Term::Cur(_),
+                ) => true,
+                Node::Not(q) => go(q),
+                Node::And(qs) | Node::Or(qs) => qs.iter().all(go),
+                Node::Term(_) | Node::AnyPosting(_) | Node::AllPostings(_) => false,
+            }
+        }
+        self.compiled.as_ref().is_ok_and(go)
+    }
+
+    /// Whether this query asks a posting's commodity: it has a `cur:` term, or
+    /// a bare word that names one.
+    #[must_use]
+    pub(crate) fn reads_commodities(&self) -> bool {
+        self.compiled.as_ref().is_ok_and(|node| {
+            tree::has_term(node, &|term| matches!(term, Term::Cur(_) | Term::Named(..)))
+        })
+    }
+
+    /// The bare words of this query that name commodities, each with those it
+    /// names ([`Self::from_terms_naming`]).
+    pub(crate) fn named(&self) -> Vec<(&Regex, &BTreeSet<String>)> {
+        fn go<'n>(node: &'n Node, found: &mut Vec<(&'n Regex, &'n BTreeSet<String>)>) {
+            match node {
+                Node::Term(Term::Named(word, commodities)) => found.push((word, commodities)),
+                Node::Not(q) => go(q, found),
+                Node::And(qs) | Node::Or(qs) | Node::AnyPosting(qs) | Node::AllPostings(qs) => {
+                    qs.iter().for_each(|q| go(q, found));
+                }
+                Node::Any | Node::None | Node::Term(_) => {}
+            }
+        }
+        let mut found = Vec::new();
+        if let Ok(node) = &self.compiled {
+            go(node, &mut found);
+        }
+        found
+    }
+
     /// Whether this query has a `find:` term, which reads amounts as
     /// hledger shows them (so in the commodities' styles).
     #[must_use]
@@ -262,8 +351,20 @@ impl Query {
     pub(crate) fn reads_amounts(&self) -> bool {
         self.compiled.as_ref().is_ok_and(|node| {
             tree::has_term(node, &|term| {
-                matches!(term, Term::Cur(_) | Term::Amt(_) | Term::Find(..))
+                matches!(
+                    term,
+                    Term::Cur(_) | Term::Named(..) | Term::Amt(_) | Term::Find(..)
+                )
             })
+        })
+    }
+
+    /// Whether this query reads the tags a posting inherits (it holds a
+    /// `tag:` or `find:` term), so they are worth gathering.
+    #[must_use]
+    pub(crate) fn reads_tags(&self) -> bool {
+        self.compiled.as_ref().is_ok_and(|node| {
+            tree::has_term(node, &|term| matches!(term, Term::Tag(..) | Term::Find(..)))
         })
     }
 
@@ -504,6 +605,37 @@ impl Query {
             )
         });
         tree::account_matches(&kept, name, tags, ty)
+    }
+
+    /// Whether a posting of `commodity` to the account `name` passes this
+    /// query by those two alone: [`Self::matches`] for a query that is
+    /// [`only_accounts_and_commodities`](Self::only_accounts_and_commodities).
+    /// `tags` are the ones such a posting inherits from its account and its
+    /// commodity, and `ty` is the account's type.
+    #[must_use]
+    pub(crate) fn matches_commodity_of(
+        &self,
+        name: &str,
+        commodity: &str,
+        tags: &[(String, String)],
+        ty: Option<AcctType>,
+    ) -> bool {
+        fn go(node: &Node, commodity: &str, account: &dyn Fn(&Node) -> bool) -> bool {
+            let each = |q: &Node| go(q, commodity, account);
+            match node {
+                Node::Term(Term::Cur(pattern)) => pattern.is_match(commodity),
+                Node::Term(Term::Named(_, commodities)) if commodities.contains(commodity) => true,
+                Node::Not(q) => !each(q),
+                Node::And(qs) => qs.iter().all(each),
+                Node::Or(qs) => qs.iter().any(each),
+                node => account(node),
+            }
+        }
+        self.compiled.as_ref().is_ok_and(|node| {
+            go(node, commodity, &|node| {
+                tree::account_matches(node, name, tags, ty)
+            })
+        })
     }
 
     /// Whether this query matches `txn` as a whole, as hledger's `print`

@@ -9,9 +9,11 @@ import type {DiscoverInput as AiDiscoverInput, ProfileInput as AiProfileInput} f
 import type {WireAutoRuleFormIn} from "#lib/autoRules/ruleForm.js";
 import type {SaveAutoRuleBody} from "#lib/autoRules/types.js";
 import type {BudgetPeriod} from "#lib/budget/types.js";
+import type {FilterPlace} from "#lib/filters/types.js";
+import type {ChartGroupBy} from "#lib/journalView/types.js";
 import type {CreateLedgerBody} from "#lib/onboarding/types.js";
 import type {SaveHledgerConfBody} from "#lib/settings/hledgerConfTypes.js";
-import type {PinnableUiPrefKey, UiPrefsPatch} from "#lib/settings/uiPrefs.js";
+import type {PinnableUiPrefKey} from "#lib/settings/uiPrefs.js";
 import {today as localToday} from "#lib/reports/periods.js";
 import {decodeProblem} from "#lib/sync/decode.js";
 import type {
@@ -26,6 +28,7 @@ import type {
     WireSourceCreate,
     WireSourcePatch,
 } from "#lib/sync/types.js";
+import {servedFile, type ServedFile} from "#ui/export/download.js";
 import {ConflictError, NativeApiUnavailableError, NotFoundError, ValidationError} from "#ui/api/client.js";
 import {ApiUnreachableError, authHeaders, REQUEST_TIMEOUT_MS, withDeadline} from "./client";
 
@@ -72,8 +75,29 @@ export class CommodityChoiceError extends EngineRefusalError {
     }
 }
 
-/** Whether a 400 is the engine refusing a Commodities choice. */
-const refusesChoice = (response: Response): boolean => response.headers.get(ERROR_KIND_HEADER) === "unconvertible";
+/**
+ * 400 for a report filter the engine can't read or won't use here (`date:`,
+ * an open quote), which it marks with `x-ledgeline-error: filter`. Its remedy
+ * is the filter field, so the page says so there instead of in the report.
+ */
+export class FilterError extends EngineRefusalError {
+    constructor(message: string, options?: ErrorOptions) {
+        super(message, options);
+        this.name = "FilterError";
+    }
+}
+
+/** The refusal a 400's kind header names, or null for one without a kind this page treats differently. */
+function namedRefusal(response: Response, message: string): EngineRefusalError | null {
+    switch (response.headers.get(ERROR_KIND_HEADER)) {
+        case "unconvertible":
+            return new CommodityChoiceError(message);
+        case "filter":
+            return new FilterError(message);
+        default:
+            return null;
+    }
+}
 
 /**
  * A 5xx the engine answered WITH a sentence: it was reachable, it tried, and
@@ -107,6 +131,18 @@ function unmappedFailure(status: number, message: string, statusLine: string): E
 // `ValidationError`, 404 `NotFoundError`. The classes are the shared ones in
 // `#ui/api/client`, so the assistant (`#ui/assistant`) recognises them.
 export {ConflictError, NotFoundError, ValidationError};
+
+/**
+ * 422 on an import's commit: it changes an entry on a statement a person
+ * reconciled, and the message says which. Nothing was written; the same body
+ * with `intoReconciled` writes it.
+ */
+export class IntoReconciledError extends Error {
+    constructor(message: string, options?: ErrorOptions) {
+        super(message, options);
+        this.name = "IntoReconciledError";
+    }
+}
 
 /**
  * Bank sync: the engine REFUSED, and said why in a structured
@@ -632,6 +668,8 @@ export interface ImportRunBody {
     journalId: string;
     balance: string | null;
     balanceAccount: string | null;
+    /** The day `balance` is of. Omitted, the engine uses the file's own. */
+    balanceDate?: string;
     /**
      * Review edits to staged transactions, applied by the engine
      * to the regenerated entries before they are shown or appended. Omitted
@@ -663,11 +701,15 @@ export interface WireQbOverride {
 /** `POST /api/import/commit` — the dry-run body plus whether to write the balance assertion. */
 export interface ImportCommitBody extends ImportRunBody {
     writeAssertion: boolean;
+    /** Change entries on a statement that is already reconciled. Without it the engine asks first ({@link IntoReconciledError}). */
+    intoReconciled?: boolean;
     /**
      * Edits to similar EXISTING journal transactions, applied under the
      * same lock and in the same write as the append. Omitted when none.
      */
     journalEdits?: WireBatchEdit[];
+    /** Add what the entries held already are missing of the statement, in the same write. Omitted means off. */
+    fillDetails?: boolean;
 }
 
 /** `POST /api/import/rule-preview` — the dry run's four handles plus the candidate rule. */
@@ -783,6 +825,12 @@ export interface PrefsBody {
  */
 export interface QbJournalCommitBody {
     stageId: string;
+    /** As on {@link ImportCommitBody}. */
+    intoReconciled?: boolean;
+    /** What each of the export's names is: every one the preview only suggested, and every one the user changed. */
+    mapping?: QbMapping;
+    /** Corrections to records the file has wrong. Omitted when none. */
+    fixes?: QbFixBody[];
     /** `rename` or `keep`: how accounts are named. Omitted means the journal's default (`QbPreview.defaultMode`). */
     mode?: "rename" | "keep";
     /** Replace transactions the journal already holds differently with the export's version. Omitted means off. */
@@ -793,18 +841,55 @@ export interface QbJournalCommitBody {
     overrides?: WireQbOverride[];
     /** Edits to similar existing journal transactions, in the same write. Omitted when none. */
     journalEdits?: WireBatchEdit[];
+    /** Add what the entries held already are missing of the file, in the same write. Omitted means off. */
+    fillDetails?: boolean;
+    /** Don't add the entries that are probably the same as ones held already: how many were listed, and the ids to add after all. Omitted adds every one. */
+    same?: {count: number; except: string[]};
 }
 
-/** `POST /api/import/qb-journal/declare` — declarations for a staged QuickBooks export's accounts. */
-export interface QbDeclareBody {
-    stageId: string;
-    mode: "rename" | "keep";
-    /**
-     * Keep: the accounts to declare (export names), each with its confirmed
-     * type letter. Rename: the QuickBooks accounts just mapped (type unused);
-     * their new target accounts are declared from the Account List.
-     */
-    accounts: {source: string; type?: string}[];
+/** What the export's names are. A `kind` alone settles nothing but what is suggested, so only a preview takes one. */
+export type QbMapping = Record<string, {account?: string; kind?: string; type?: string}>;
+
+/** What a record that can't be read should have said. */
+export interface QbFixBody {
+    id: string;
+    date?: string;
+    amount?: string;
+}
+
+/** `POST /api/import/qb-journal/{stageId}/preview` — the preview with the answers so far. */
+export interface QbPreviewBody {
+    mode?: "rename" | "keep";
+    mapping?: QbMapping;
+    fixes?: QbFixBody[];
+    /** Count every open suggestion as the answer, so the counts are those of importing now. */
+    suggested?: boolean;
+}
+
+/** `POST /api/import/qb-journal/{stageId}/details` — the entries held already that are missing something, a page at a time. */
+export interface QbDetailsBody {
+    mode?: "rename" | "keep";
+    mapping?: QbMapping;
+    fixes?: QbFixBody[];
+    /** Those that don't get something, because something else is there, instead of those that do. */
+    kept?: boolean;
+    offset: number;
+    /** At most 1000. */
+    limit: number;
+}
+
+/** `POST /api/import/qb-journal/{stageId}/entries` — which of the entries an import would write, a page at a time. */
+export interface QbEntriesBody {
+    mode?: "rename" | "keep";
+    mapping?: QbMapping;
+    fixes?: QbFixBody[];
+    /** Every entry, or those whose category is unknown. */
+    show: "all" | "unknown";
+    /** Only these entries, by id. */
+    ids?: string[];
+    offset: number;
+    /** At most 1000. */
+    limit: number;
 }
 
 /**
@@ -896,11 +981,12 @@ const proposalRoute = (sessionId: string, proposalId: string): string =>
 const liveParam = (live: boolean | undefined): string | undefined => (live === true ? "1" : undefined);
 
 /**
- * The Commodities control's params on a holdings route. Never `atCost`: a
- * holding's basis is its cost already, and the engine refuses the view.
+ * The Commodities control's params on a holdings route, and the reports'
+ * filter. Never `atCost`: a holding's basis is its cost already, and the
+ * engine refuses the view.
  */
 function holdingsViewParams(query: HoldingsQuery): Record<string, QueryValue> {
-    return commodityParams({...query, atCost: false});
+    return {...commodityParams({...query, atCost: false}), ...reportFilterParams(query)};
 }
 
 /** The window + scope every holdings series route (and the benchmark overlay drawn over one) shares, the Commodities choice included. */
@@ -930,6 +1016,19 @@ export interface JournalQueryFilter {
     to: string | null;
     accounts: ReadonlySet<string>;
     query: string;
+    /** A report's filter to list inside, applied before `query`: every entry with a posting the report counted. */
+    within?: string;
+}
+
+/** What every report, holdings and budget route takes besides its own query. */
+export interface ReportFilterQuery {
+    /** The reports' filter: an hledger query. Absent or blank = the whole books. */
+    q?: string;
+}
+
+/** `q`, with the local `today` a filter naming a period is read against. Nothing without a filter, so the request is the one it always was. */
+export function reportFilterParams({q}: ReportFilterQuery): Record<string, QueryValue> {
+    return q === undefined || q.trim() === "" ? {} : {q, today: localToday()};
 }
 
 /**
@@ -966,7 +1065,7 @@ export function recognitionParams(recognition: RecognitionRowsQuery | null | und
  * `from`/`to`/`accounts`/`q`, empty parts dropped; accounts sorted so equal
  * filters build equal URLs. A search also sends the local `today`: a search
  * can be an hledger query, whose relative dates (`date:lastmonth`) the engine
- * reads against it.
+ * reads against it. `within` (a report's filter) is read the same way.
  */
 export function filterParams(filter: JournalQueryFilter): Record<string, QueryValue> {
     return {
@@ -974,7 +1073,8 @@ export function filterParams(filter: JournalQueryFilter): Record<string, QueryVa
         to: filter.to ?? undefined,
         accounts: [...filter.accounts].sort().join(","),
         q: filter.query,
-        today: filter.query.trim() === "" ? undefined : localToday(),
+        within: filter.within,
+        today: filter.query.trim() === "" && filter.within === undefined ? undefined : localToday(),
     };
 }
 
@@ -997,12 +1097,18 @@ export interface BalanceSheetQuery {
  * - `only` / `except`: keep only, or drop, amounts in these commodities,
  *   before any conversion. Never both.
  */
-export interface CommodityParams {
+export interface ChosenParams {
     value?: "market" | "cost" | "none";
     valueIn?: string;
     atCost?: boolean;
     only?: readonly string[];
     except?: readonly string[];
+}
+
+/** The same for a report that opens in the books' main money. Every other route refuses `main`. */
+export interface CommodityParams extends Omit<ChosenParams, "value"> {
+    /** `main`: the money the books mostly use, which the answer names (`mainMoney`). */
+    value?: ChosenParams["value"] | "main";
 }
 
 /**
@@ -1035,7 +1141,7 @@ export function commodityParams(query: CommodityParams): Record<string, QueryVal
  * The grouped balance sheet's query. The commodity params come from the
  * Commodities control; with none the engine reads as recorded.
  */
-export interface GroupedBalanceSheetQuery extends CommodityParams {
+export interface GroupedBalanceSheetQuery extends CommodityParams, ReportFilterQuery {
     asOf?: string;
     /**
      * Account-depth clamp for the rows inside an expanded group. OMIT IT for no
@@ -1066,7 +1172,7 @@ export interface IncomeStatementQuery {
  * because the engine's default (the previous equal-length window) is what the
  * Total statement shows.
  */
-export interface GroupedIncomeStatementQuery extends CommodityParams {
+export interface GroupedIncomeStatementQuery extends CommodityParams, ReportFilterQuery {
     from?: string;
     to?: string;
     compare?: "previous" | "none";
@@ -1087,7 +1193,7 @@ export interface GroupedIncomeStatementQuery extends CommodityParams {
  * decompose the figures in the boxes below them. No `compare`: neither graph
  * has a comparison column.
  */
-export interface IncomeStatementFlowsQuery extends CommodityParams {
+export interface IncomeStatementFlowsQuery extends CommodityParams, ReportFilterQuery {
     from?: string;
     to?: string;
 }
@@ -1096,7 +1202,7 @@ export interface IncomeStatementFlowsQuery extends CommodityParams {
  * "total"` is one column over the range) OR the legacy `end`/`count`, never
  * both — the engine refuses the mix.
  */
-export interface CashFlowQuery {
+export interface CashFlowQuery extends ReportFilterQuery {
     from?: string;
     to?: string;
     end?: string;
@@ -1108,14 +1214,14 @@ export interface CashFlowQuery {
  * Net worth's query. It always values: with no commodity params it is market
  * value (hledger `-V`), and `value: "none"` is refused.
  */
-export interface NetWorthQuery extends Omit<CommodityParams, "value"> {
+export interface NetWorthQuery extends Omit<CommodityParams, "value">, ReportFilterQuery {
     end?: string;
     interval?: string;
     count?: number;
     depth?: number;
     value?: "market" | "cost";
 }
-export interface BudgetQuery extends CommodityParams {
+export interface BudgetQuery extends ChosenParams, ReportFilterQuery {
     end?: string;
     interval?: string;
     count?: number;
@@ -1135,7 +1241,7 @@ export interface BudgetQuery extends CommodityParams {
  * a description filter over the rules cannot narrow "what does my budget not
  * mention".
  */
-export interface BudgetGapsQuery extends CommodityParams {
+export interface BudgetGapsQuery extends ChosenParams, ReportFilterQuery {
     end?: string;
     interval?: string;
     count?: number;
@@ -1381,7 +1487,7 @@ export interface BudgetReferenceQuery {
     count?: number;
     asOf?: string;
 }
-export interface InsightsQuery extends CommodityParams {
+export interface InsightsQuery extends CommodityParams, ReportFilterQuery {
     /** Inclusive comparison-span start (YYYY-MM-DD). */
     start?: string;
     /** Inclusive comparison-span end (YYYY-MM-DD). */
@@ -1390,7 +1496,7 @@ export interface InsightsQuery extends CommodityParams {
     exclude?: string;
 }
 /** `GET /api/saas`: the startup metrics for an Insights span. */
-export interface SaasQuery {
+export interface SaasQuery extends ReportFilterQuery {
     /** Inclusive comparison-span start (YYYY-MM-DD), as `/api/insights`. */
     start?: string;
     /** Inclusive comparison-span end (YYYY-MM-DD). */
@@ -1405,7 +1511,7 @@ export interface SaasQuery {
      */
     asOf?: string;
 }
-export interface SubscriptionsQuery extends CommodityParams {
+export interface SubscriptionsQuery extends ChosenParams, ReportFilterQuery {
     asOf?: string;
     /** Months of history to scan (default 24). */
     lookback?: number;
@@ -1420,7 +1526,7 @@ export interface SubscriptionsQuery extends CommodityParams {
  * is quoted in) unless `valueIn` names one to convert everything to, and
  * `only`/`except` keep holdings by that currency. `atCost` is never sent.
  */
-export interface HoldingsQuery extends CommodityParams {
+export interface HoldingsQuery extends ChosenParams, ReportFilterQuery {
     asOf?: string;
     /** Comma-separated subtree roots; empty = all accounts. */
     accounts?: string;
@@ -1522,6 +1628,22 @@ export class LedgelineApi {
      * not read as a missing engine. `on404` gets the server's own sentence.
      */
     private async getJson(route: string, on404?: (message: string) => Error): Promise<unknown> {
+        return this.getWith(
+            route,
+            async (response) => {
+                try {
+                    return (await response.json()) as unknown;
+                } catch (cause) {
+                    // 200 but not JSON (an HTML page from a non-engine server) — same "not the engine" signal.
+                    throw new NativeApiUnavailableError(NATIVE_UNAVAILABLE_MESSAGE, {cause});
+                }
+            },
+            on404
+        );
+    }
+
+    /** `GET route`, its successful answer read by `read`. */
+    private async getWith<T>(route: string, read: (response: Response) => Promise<T>, on404?: (message: string) => Error): Promise<T> {
         const url = `${this.baseUrl}${route}`;
         return withDeadline(`GET ${url}`, this.timeoutMs, this.signal, async (signal) => {
             let response: Response;
@@ -1547,19 +1669,16 @@ export class LedgelineApi {
                 // 5xx) still does mean the engine cannot usefully be reached
                 // from here.
                 if (response.status === 400) {
-                    throw refusesChoice(response) ? new CommodityChoiceError(message) : new EngineRefusalError(message);
+                    throw namedRefusal(response, message) ?? new EngineRefusalError(message);
                 }
+                // What was asked for can't be, as the books stand: the engine is there.
+                if (response.status === 409) throw new ConflictError(message);
                 if (response.status >= 500 && message !== fallbackLine(response, `GET ${url}`)) {
                     throw new EngineError(message, response.status);
                 }
                 throw new ApiUnreachableError(message);
             }
-            try {
-                return (await response.json()) as unknown;
-            } catch (cause) {
-                // 200 but not JSON (an HTML page from a non-engine server) — same "not the engine" signal.
-                throw new NativeApiUnavailableError(NATIVE_UNAVAILABLE_MESSAGE, {cause});
-            }
+            return read(response);
         });
     }
 
@@ -1612,7 +1731,7 @@ export class LedgelineApi {
      * date), every commodity at once (decode with `decodeCashBalances`). The
      * whole journal, ignoring the filter bar — a balance is cumulative.
      */
-    cashBalances(asOf: string, commodity: CommodityParams = {}): Promise<unknown> {
+    cashBalances(asOf: string, commodity: ChosenParams = {}): Promise<unknown> {
         return this.getJson(`/api/balances/cash${queryString({asOf, ...commodityParams(commodity)}, COMMODITY_LIST_KEYS)}`);
     }
 
@@ -1733,7 +1852,7 @@ export class LedgelineApi {
         filter: JournalQueryFilter,
         review?: ReviewWindowQuery,
         recognition: RecognitionRowsQuery | null = null,
-        commodity: CommodityParams = {}
+        commodity: ChosenParams = {}
     ): Promise<unknown> {
         const window = review === undefined ? {} : {today: review.today, reviewLimit: review.limit, reviewMaxDays: review.maxDays};
         return this.getJson(
@@ -1741,11 +1860,20 @@ export class LedgelineApi {
         );
     }
 
-    /** The insights pie or line for the filtered view (decode with `decodeChart`), under Home's choice `commodity`. */
+    /** The insights pie, line or bars for the filtered view (decode with `decodeChart`), under Home's choice `commodity`. */
     journalChart(
         filter: JournalQueryFilter,
-        chart: {mode: "pie" | "line"; commodity: string; depth: number; category?: string; interval?: string; max?: number},
-        commodity: CommodityParams = {}
+        chart: {
+            mode: "pie" | "line";
+            commodity: string;
+            depth: number;
+            category?: string;
+            interval?: string;
+            max?: number;
+            group?: ChartGroupBy;
+            similar?: "1";
+        },
+        commodity: ChosenParams = {}
     ): Promise<unknown> {
         return this.getJson(
             `/api/journal/chart${queryString({...filterParams(filter), ...chart, ...commodityParams(commodity)}, ["commodity", ...COMMODITY_LIST_KEYS])}`
@@ -1778,7 +1906,7 @@ export class LedgelineApi {
     /** The grouped, market-valued balance sheet the Balance Sheet tab renders (decode with `decodeBalanceSheetReport`). */
     balanceSheetGrouped(query: GroupedBalanceSheetQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/balancesheet/grouped${queryString({asOf: query.asOf, depth: query.depth, ...commodityParams(query)}, COMMODITY_LIST_KEYS)}`
+            `/api/reports/balancesheet/grouped${queryString({asOf: query.asOf, depth: query.depth, ...commodityParams(query), ...reportFilterParams(query)}, COMMODITY_LIST_KEYS)}`
         );
     }
 
@@ -1792,6 +1920,7 @@ export class LedgelineApi {
                     interval: query.interval,
                     depth: query.depth,
                     ...commodityParams(query),
+                    ...reportFilterParams(query),
                 },
                 COMMODITY_LIST_KEYS
             )}`
@@ -1819,6 +1948,7 @@ export class LedgelineApi {
                     interval: query.interval,
                     depth: query.depth,
                     budget: query.budget === true ? "1" : undefined,
+                    ...reportFilterParams(query),
                 },
                 COMMODITY_LIST_KEYS
             )}`
@@ -1828,7 +1958,7 @@ export class LedgelineApi {
     /** The two money-flow graphs the P&L tab draws above its boxes (decode with `decodeFlowReport`). */
     incomeStatementFlows(query: IncomeStatementFlowsQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/incomestatement/flows${queryString({from: query.from, to: query.to, ...commodityParams(query)}, COMMODITY_LIST_KEYS)}`
+            `/api/reports/incomestatement/flows${queryString({from: query.from, to: query.to, ...commodityParams(query), ...reportFilterParams(query)}, COMMODITY_LIST_KEYS)}`
         );
     }
 
@@ -1846,6 +1976,7 @@ export class LedgelineApi {
                     depth: query.depth,
                     empty: query.empty === true ? "1" : undefined,
                     ...commodityParams(query),
+                    ...reportFilterParams(query),
                 },
                 COMMODITY_LIST_KEYS
             )}`
@@ -1864,6 +1995,7 @@ export class LedgelineApi {
                     count: query.count,
                     depth: query.depth,
                     ...commodityParams(query),
+                    ...reportFilterParams(query),
                 },
                 COMMODITY_LIST_KEYS
             )}`
@@ -1874,7 +2006,7 @@ export class LedgelineApi {
     netWorth(query: NetWorthQuery = {}): Promise<unknown> {
         return this.getJson(
             `/api/reports/networth${queryString(
-                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query)},
+                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query), ...reportFilterParams(query)},
                 COMMODITY_LIST_KEYS
             )}`
         );
@@ -1892,6 +2024,7 @@ export class LedgelineApi {
                     budgetDesc: query.budgetDesc,
                     asOf: query.asOf,
                     ...commodityParams(query),
+                    ...reportFilterParams(query),
                 },
                 COMMODITY_LIST_KEYS
             )}`
@@ -1902,7 +2035,7 @@ export class LedgelineApi {
     budgetGaps(query: BudgetGapsQuery = {}): Promise<unknown> {
         return this.getJson(
             `/api/budget/gaps${queryString(
-                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query)},
+                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query), ...reportFilterParams(query)},
                 COMMODITY_LIST_KEYS
             )}`
         );
@@ -1994,23 +2127,63 @@ export class LedgelineApi {
         return this.mutate<unknown>("PUT", "/api/projections/default", 200, {id});
     }
 
+    /** How much a filter picks, or why it can't be read: an answer, not a failure (decode with `decodeFilterPreview`). */
+    filterPreview(place: FilterPlace, q: string): Promise<unknown> {
+        return this.getJson(`/api/filter/preview${queryString({in: place, today: localToday(), q})}`);
+    }
+
+    /** What the word at the cursor could be, given the field's text on each side of it (decode with `decodeFilterSuggestions`). */
+    filterSuggest(place: FilterPlace, before: string, after: string): Promise<unknown> {
+        return this.getJson(`/api/filter/suggest${queryString({in: place, before, after})}`);
+    }
+
+    /** Filters to use where `text` finds nothing or can't be read (decode with `decodeFilterOffers`). */
+    filterInstead(place: FilterPlace, text: string): Promise<unknown> {
+        return this.getJson(`/api/filter/instead${queryString({in: place, text, today: localToday()})}`);
+    }
+
+    /**
+     * The journal's search `text` narrowed to one bar of its chart (decode with
+     * `decodeNarrowed`). A null `name` is the money with no payee, or without the
+     * tag; `category` is the chart's, left out when it is of every account.
+     */
+    filterNarrow(text: string, bar: {by: string; name: string | null; similar: boolean; category?: string}): Promise<unknown> {
+        return this.getJson(
+            `/api/filter/narrow${queryString({text, by: bar.by, name: bar.name ?? undefined, similar: bar.similar ? "1" : undefined, category: bar.category}, ["name"])}`
+        );
+    }
+
+    /** Filters over names these books have, for the syntax help (decode with `decodeFilterExamples`). */
+    filterExamples(): Promise<unknown> {
+        return this.getJson("/api/filter/examples");
+    }
+
     /** Insights dashboard (period-over-period core metrics). */
     insights(query: InsightsQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/insights${queryString({start: query.start, end: query.end, exclude: query.exclude, ...commodityParams(query)}, COMMODITY_LIST_KEYS)}`
+            `/api/insights${queryString({start: query.start, end: query.end, exclude: query.exclude, ...commodityParams(query), ...reportFilterParams(query)}, COMMODITY_LIST_KEYS)}`
         );
     }
 
     /** Startup metrics for an Insights span (decode with `decodeSaasReport`). */
     saas(query: SaasQuery = {}): Promise<unknown> {
-        return this.getJson(`/api/saas${queryString({start: query.start, end: query.end, dims: query.dims, detail: query.detail, asOf: query.asOf})}`);
+        return this.getJson(
+            `/api/saas${queryString({start: query.start, end: query.end, dims: query.dims, detail: query.detail, asOf: query.asOf, ...reportFilterParams(query)})}`
+        );
     }
 
     /** Recurring monthly/annual charges inferred from expense history. */
     subscriptions(query: SubscriptionsQuery = {}): Promise<unknown> {
         return this.getJson(
             `/api/subscriptions${queryString(
-                {asOf: query.asOf, lookback: query.lookback, minMonthly: query.minMonthly, minAnnual: query.minAnnual, ...commodityParams(query)},
+                {
+                    asOf: query.asOf,
+                    lookback: query.lookback,
+                    minMonthly: query.minMonthly,
+                    minAnnual: query.minAnnual,
+                    ...commodityParams(query),
+                    ...reportFilterParams(query),
+                },
                 COMMODITY_LIST_KEYS
             )}`
         );
@@ -2039,7 +2212,7 @@ export class LedgelineApi {
      * account, in the currencies the Commodities choice shows the Stocks tab
      * in. Decode with `decodeHoldingsLots` (`./lotsDecode.ts`).
      */
-    holdingsLots(query: Pick<HoldingsQuery, "asOf" | "accounts" | "mode" | "valueIn" | "only" | "except"> = {}): Promise<unknown> {
+    holdingsLots(query: Pick<HoldingsQuery, "asOf" | "accounts" | "mode" | "valueIn" | "only" | "except" | "q"> = {}): Promise<unknown> {
         return this.getJson(
             `/api/holdings/lots${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode, ...holdingsViewParams(query)}, COMMODITY_LIST_KEYS)}`
         );
@@ -2192,6 +2365,16 @@ export class LedgelineApi {
         return this.mutate<unknown>("PUT", `/api/aliases/${encodeRulesId(journalId)}`, 200, body);
     }
 
+    /** Which alias names an import could keep on the accounts instead, and why the rest stay (decode with `decodeAliasMove`). */
+    originalNames(): Promise<unknown> {
+        return this.getJson("/api/import/original-names");
+    }
+
+    /** Move those names onto the accounts, in one save. → 200, as `originalNames`; 409 when a file moved underneath the editor. */
+    keepOriginalNames(): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/import/original-names", 200);
+    }
+
     /** The `hledger.conf` in force and what Ledgeline reads from it (decode with `decodeHledgerConf`). */
     hledgerConf(): Promise<unknown> {
         return this.getJson("/api/hledger-conf");
@@ -2306,6 +2489,61 @@ export class LedgelineApi {
         return this.mutate<unknown>("POST", "/api/invoicer/open", 200, {});
     }
 
+    // --- Reports > Custom: a block of a Ledgeline Reporter report ------------
+
+    /** The block chosen for these books, drawn `width` px wide, or why it can't be (decode with `decodeCustomReport`). */
+    customReport(width: number): Promise<unknown> {
+        return this.getJson(`/api/custom-report${queryString({width})}`);
+    }
+
+    /** The block chosen as an Excel workbook: its table, and with `chart` the chart Excel draws from it. */
+    customReportWorkbook(chart: boolean): Promise<ServedFile> {
+        return this.getWith(
+            `/api/custom-report/workbook${queryString({chart: chart ? "true" : undefined})}`,
+            (response) => servedFile(response, "report.xlsx"),
+            (message) => new EngineRefusalError(message)
+        );
+    }
+
+    /** Whether those workbooks include the chart from now on (decode with `decodeChosen`). */
+    includeCustomReportChart(include: boolean): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/custom-report/include-chart", 200, {include});
+    }
+
+    /** The reports in the books' folder, each with the id the other calls take (decode with `decodeReportList`). */
+    customReports(): Promise<unknown> {
+        return this.getJson("/api/custom-report/reports");
+    }
+
+    /**
+     * Show the desktop's file picker and wait for the user (decode with
+     * `decodeBrowsedReport`). Construct the client with a long `timeoutMs`:
+     * this waits on a person. 501 without the desktop app.
+     */
+    browseCustomReport(): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/custom-report/browse", 200, {});
+    }
+
+    /** What a report can show, by title (decode with `decodeReportBlocks`). */
+    customReportBlocks(report: string): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/custom-report/blocks", 200, {report});
+    }
+
+    /** One of a report's blocks, drawn (decode with `decodeReportBlock`). */
+    previewCustomReport(report: string, index: number, width: number): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/custom-report/preview", 200, {report, index, width});
+    }
+
+    /** Show that block from now on (decode with `decodeChosen`). */
+    chooseCustomReport(report: string, index: number): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/custom-report/choose", 200, {report, index});
+    }
+
+    /** Open Ledgeline Reporter at the chosen report. 501 without the desktop app; a 500 carries the host's sentence. */
+    openInReporter(): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/custom-report/open", 200, {});
+    }
+
     /** Every budget goal the journal declares (decode with `decodeBudgetListing`). */
     listBudgetLines(): Promise<unknown> {
         return this.getJson("/api/budget/lines");
@@ -2385,19 +2623,22 @@ export class LedgelineApi {
         return this.mutate<MutationResult>("POST", "/api/transactions", 201, body);
     }
 
+    // These three change whatever is at `index`, so each says which text it is
+    // for: a 409 (`ConflictError`) once the entry there reads otherwise.
+
     /** REPLACE the whole transaction at `index`. → 200 `{index, transaction}`. */
-    replaceTransaction(index: number, body: ReplaceTransactionBody): Promise<MutationResult> {
-        return this.mutate<MutationResult>("PUT", `/api/transactions/${index}`, 200, body);
+    replaceTransaction(index: number, fingerprint: string, body: ReplaceTransactionBody): Promise<MutationResult> {
+        return this.mutate<MutationResult>("PUT", `/api/transactions/${index}${queryString({fingerprint})}`, 200, body);
     }
 
     /** SURGICAL partial edit of `index` (send only changed fields). → 200 `{index, transaction}`. */
-    patchTransaction(index: number, patch: PatchTransactionBody): Promise<MutationResult> {
-        return this.mutate<MutationResult>("PATCH", `/api/transactions/${index}`, 200, patch);
+    patchTransaction(index: number, fingerprint: string, patch: PatchTransactionBody): Promise<MutationResult> {
+        return this.mutate<MutationResult>("PATCH", `/api/transactions/${index}${queryString({fingerprint})}`, 200, patch);
     }
 
     /** DELETE the transaction at `index`. → 200 `{deletedIndex, remaining}`. */
-    deleteTransaction(index: number): Promise<DeleteResult> {
-        return this.mutate<DeleteResult>("DELETE", `/api/transactions/${index}`, 200);
+    deleteTransaction(index: number, fingerprint: string): Promise<DeleteResult> {
+        return this.mutate<DeleteResult>("DELETE", `/api/transactions/${index}${queryString({fingerprint})}`, 200);
     }
 
     /**
@@ -2409,6 +2650,19 @@ export class LedgelineApi {
      */
     batchTransactions(body: BatchTransactionsBody): Promise<unknown> {
         return this.mutate<unknown>("POST", "/api/transactions/batch", 200, body);
+    }
+
+    // Matching an account to its statement. `#lib/reconcile/wire.ts` names the
+    // routes, their bodies and what they answer.
+
+    /** `GET /api/reconcile/<route>`. A 404 is the engine's own sentence: no such account or statement. */
+    reconcileRead(route: string, query: Record<string, string | undefined>): Promise<unknown> {
+        return this.getJson(`/api/reconcile/${route}${queryString(query)}`, (message) => new NotFoundError(message || "There is nothing to reconcile here."));
+    }
+
+    /** Any other `/api/reconcile/<route>`. A 409 (`ConflictError`): read it again. */
+    reconcileWrite(method: "POST" | "PUT" | "DELETE", route: string, body?: unknown): Promise<unknown> {
+        return this.mutate<unknown>(method, `/api/reconcile/${route}`, 200, body);
     }
 
     /** The changes the engine can still undo, newest first. */
@@ -2600,7 +2854,10 @@ export class LedgelineApi {
      * similarity key and suggestions, for the card's single-transaction mode.
      */
     reviewItem(index: number, today: string): Promise<unknown> {
-        return this.getJson(`/api/review/item/${index}${queryString({today})}`);
+        // An engine without the route says nothing; one that has it says which transaction isn't there.
+        return this.getJson(`/api/review/item/${index}${queryString({today})}`, (message) =>
+            message === "" ? new NativeApiUnavailableError(NATIVE_UNAVAILABLE_MESSAGE) : new NotFoundError(message)
+        );
     }
 
     /**
@@ -2726,7 +2983,7 @@ export class LedgelineApi {
 
     /** Write the CSV, run the real import, report ordering. */
     importCommit(body: ImportCommitBody): Promise<unknown> {
-        return this.mutate<unknown>("POST", "/api/import/commit", 200, body);
+        return this.mutate<unknown>("POST", "/api/import/commit", 200, body, {422: (message) => new IntoReconciledError(message)});
     }
 
     /**
@@ -2747,17 +3004,42 @@ export class LedgelineApi {
     }
 
     /**
-     * A staged QuickBooks Journal export's parsed groups and which accounts are
-     * still unmapped (decode with `decodeQbPreview`).
-     *
-     * Read-only and idempotent — call it again after adding an alias through
-     * `saveAliases` to see `unmappedAccounts` shrink. `stageId` never contains a
-     * slash (see `StageId::parse`), so a plain `encodeURIComponent` is enough —
-     * unlike a rules/alias id, there is no path-segment structure to preserve.
+     * What a staged whole-book export holds, with the answers so far (decode
+     * with `decodeQbPreview`). Writes nothing, and can be asked again.
+     * `stageId` never contains a slash (see `StageId::parse`).
      */
-    qbJournalPreview(stageId: string, mode?: "rename" | "keep"): Promise<unknown> {
-        const query = mode === undefined ? "" : `?mode=${mode}`;
-        return this.getJson(`/api/import/qb-journal/${encodeURIComponent(stageId)}${query}`);
+    qbJournalPreview(stageId: string, body: QbPreviewBody): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/preview`, 200, body);
+    }
+
+    /** A few entries that use one of the export's names (decode with `decodeSourceExamples`). */
+    qbJournalExamples(stageId: string, name: string): Promise<unknown> {
+        return this.getJson(`/api/import/qb-journal/${encodeURIComponent(stageId)}/examples?name=${encodeURIComponent(name)}`);
+    }
+
+    /** The records that can't be read, from `offset` (decode with `decodeQbProblemPage`). */
+    qbJournalProblems(stageId: string, offset: number): Promise<unknown> {
+        return this.getJson(`/api/import/qb-journal/${encodeURIComponent(stageId)}/problems?offset=${offset}`);
+    }
+
+    /** Read a staged export's file again, after the user corrected it. The stage keeps its id. 400 leaves it as it was. */
+    qbJournalReread(stageId: string, filename: string, bytes: ArrayBuffer | Uint8Array): Promise<unknown> {
+        return this.upload(`/api/import/qb-journal/${encodeURIComponent(stageId)}`, filename, bytes, {}, "PUT");
+    }
+
+    /** The entries a staged export would write, as review cards. → 200 `{total, entries}`; 400 while any account is unmapped. */
+    qbJournalEntries(stageId: string, body: QbEntriesBody): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/entries`, 200, body);
+    }
+
+    /** What the entries imported before are missing of a staged export (decode with `decodeFoundPage`). */
+    qbJournalDetails(stageId: string, body: QbDetailsBody): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/details`, 200, body);
+    }
+
+    /** The new entries of a staged export that look like ones held already (decode with `decodeSimilarPage`). */
+    qbJournalSimilar(stageId: string, body: Omit<QbDetailsBody, "kept">): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/similar`, 200, body);
     }
 
     /**
@@ -2775,21 +3057,12 @@ export class LedgelineApi {
     }
 
     /**
-     * Write `account` declarations for a staged export's accounts (decode
-     * with `decodeQbDeclareResult`). Never redeclares an account the journal
-     * declares; 409 when an account is no longer pending.
-     */
-    qbJournalDeclare(body: QbDeclareBody): Promise<unknown> {
-        return this.mutate<unknown>("POST", "/api/import/qb-journal/declare", 200, body);
-    }
-
-    /**
      * Write every account-resolved QuickBooks transaction. → 200 (decode with
      * `decodeQbCommitResult`); 400 naming every still-unmapped account when any
      * remain, refusing to write anything.
      */
     qbJournalCommit(body: QbJournalCommitBody): Promise<unknown> {
-        return this.mutate<unknown>("POST", "/api/import/qb-journal/commit", 200, body);
+        return this.mutate<unknown>("POST", "/api/import/qb-journal/commit", 200, body, {422: (message) => new IntoReconciledError(message)});
     }
 
     /**
@@ -2831,7 +3104,7 @@ export class LedgelineApi {
      * `getUiPrefs`. A bad value is a `ValidationError`; a `ledgeline.toml` the
      * engine will not overwrite is a `ConflictError`.
      */
-    patchUiPrefs(patch: UiPrefsPatch): Promise<unknown> {
+    patchUiPrefs(patch: Record<string, unknown>): Promise<unknown> {
         return this.mutate<unknown>("PATCH", "/api/ui-prefs", 200, patch);
     }
 
@@ -2840,9 +3113,18 @@ export class LedgelineApi {
      * outlives the document (pagehide, a reload, a closed tab), and
      * fire-and-forget, because nothing is left to read the answer.
      */
-    patchUiPrefsOnUnload(patch: UiPrefsPatch): void {
+    patchUiPrefsOnUnload(patch: Record<string, unknown>): void {
+        this.sendOnUnload("PATCH", "/api/ui-prefs", patch);
+    }
+
+    /** `PUT /api/reconcile/draft` for a page that is going away, as {@link patchUiPrefsOnUnload}. */
+    reconcileDraftOnUnload(draft: unknown): void {
+        this.sendOnUnload("PUT", "/api/reconcile/draft", draft);
+    }
+
+    private sendOnUnload(method: string, route: string, body: unknown): void {
         const headers = authHeaders({Accept: "application/json", "Content-Type": "application/json"});
-        void fetch(`${this.baseUrl}/api/ui-prefs`, {method: "PATCH", headers, body: JSON.stringify(patch), cache: "no-store", keepalive: true}).catch(() => {
+        void fetch(`${this.baseUrl}${route}`, {method, headers, body: JSON.stringify(body), cache: "no-store", keepalive: true}).catch(() => {
             // The page is gone; there is no one to tell.
         });
     }
@@ -3197,13 +3479,13 @@ export class LedgelineApi {
     ): Promise<T> {
         const headers = authHeaders(body === undefined ? {Accept: "application/json"} : {Accept: "application/json", "Content-Type": "application/json"});
         const answer = await this.send<T>(method, route, okStatus, headers, body === undefined ? undefined : JSON.stringify(body), extraStatuses);
-        const undo = (answer as {undo?: UndoableChange} | null)?.undo;
-        if (undo !== undefined) this.onUndoable?.(undo);
+        const undo = (answer as {undo?: UndoableChange | null} | null)?.undo ?? null;
+        if (undo !== null) this.onUndoable?.(undo);
         return answer;
     }
 
     /**
-     * POST raw bytes with the source filename in a header — the ONE upload
+     * Send raw bytes with the source filename in a header — the ONE upload
      * primitive, and the reason it cannot go through `mutate`.
      *
      * `mutate` sends `JSON.stringify(body)`; a workbook is not JSON and
@@ -3214,7 +3496,13 @@ export class LedgelineApi {
      * The size check is local courtesy only: the engine's `DefaultBodyLimit`
      * answers 413 and that is the actual enforcement, mapped below.
      */
-    private async upload<T>(route: string, filename: string, bytes: ArrayBuffer | Uint8Array, extraHeaders: Record<string, string> = {}): Promise<T> {
+    private async upload<T>(
+        route: string,
+        filename: string,
+        bytes: ArrayBuffer | Uint8Array,
+        extraHeaders: Record<string, string> = {},
+        method: "POST" | "PUT" = "POST"
+    ): Promise<T> {
         const size = bytes.byteLength;
         if (size > MAX_UPLOAD_BYTES) {
             throw new ValidationError(`That file is ${Math.round(size / (1024 * 1024))} MB; Ledgeline accepts up to ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB.`);
@@ -3228,7 +3516,7 @@ export class LedgelineApi {
         });
         // A Uint8Array view is passed through as-is: BodyInit accepts it, and
         // copying to an ArrayBuffer would double the peak memory for a 16 MiB file.
-        return this.send<T>("POST", route, 200, headers, bytes as BodyInit, {
+        return this.send<T>(method, route, 200, headers, bytes as BodyInit, {
             // 413 only reaches this route, and "your file is too big" is a
             // refusal the user can act on — the generic branch would report it
             // as an unreachable engine.
@@ -3281,8 +3569,7 @@ export class LedgelineApi {
                 case 400:
                     // A projection run's Commodities choice is refused the way
                     // a report's is, and kept usable the same way.
-                    if (refusesChoice(response)) throw new CommodityChoiceError(message);
-                    throw new ValidationError(message || "The transaction is invalid.");
+                    throw namedRefusal(response, message) ?? new ValidationError(message || "The transaction is invalid.");
                 case 404:
                     throw new NotFoundError(message || "That transaction no longer exists — refresh the journal.");
                 case 409:

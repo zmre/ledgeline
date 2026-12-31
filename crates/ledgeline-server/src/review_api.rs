@@ -41,14 +41,17 @@
 //!
 //! # Rows and markers
 //!
-//! Every review transaction is the `/api/journal/rows` row shape plus two
+//! Every review transaction is the `/api/journal/rows` row shape plus three
 //! markers ([`ReviewRow`]), which the journal rows themselves now carry too:
 //!
 //! - `unknown` — the transaction is in the Unknowns sense: a posting
 //!   to an uncategorised account (one an `=` rule generated included — its
 //!   `generated` names the rule), and not `reviewed:ignore`;
 //! - `reviewed` — it carries a `reviewed` tag of any value, `ignore`
-//!   included, so it is not "unreviewed".
+//!   included, so it is not "unreviewed";
+//! - `reconciled` — the bank has seen it
+//!   ([`Reconciled::entry`]). Recents leaves such an entry out unless it is
+//!   `unknown` too.
 //!
 //! # Posting positions in a batch
 //!
@@ -81,6 +84,7 @@ pub(crate) use ledgeline_core::edit_wire::{
     BatchEditIn, EditOpIn, MAX_BATCH, ReviewRow, WireSuggestion, apply_edits, check_edits, stale,
 };
 use ledgeline_core::model::{Journal, Tindex};
+use ledgeline_core::reconcile::Reconciled;
 use ledgeline_core::review::{
     self, QueueKind, QueueOpts, ReviewIndex, ReviewState, is_unknown, similarity_key,
 };
@@ -128,9 +132,9 @@ pub(crate) struct ReviewWindow {
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReviewCounts {
-    /// How many editable transactions Review Unknowns would queue.
+    /// How many editable transactions Categorize would queue.
     unknown: usize,
-    /// How many Review Recents would queue: its total, capped at `limit`.
+    /// How many Check new entries would queue: its total, capped at `limit`.
     unreviewed_recent: usize,
     /// How many more unknowns qualify but live in a file that cannot be
     /// written.
@@ -944,7 +948,7 @@ fn batch_locked(state: &AppState, request: &BatchRequest) -> Result<Bytes, AppEr
 }
 
 /// The batch's `200` body over the new `snapshot`. The markers are judged
-/// directly ([`is_unknown`], [`ReviewState::of`]) rather than through the new
+/// directly ([`is_unknown`], [`ReviewState::of`], [`Reconciled`]) rather than through the new
 /// snapshot's review index, which nothing has needed yet and the batch should
 /// not wait for.
 fn edited_body(
@@ -972,6 +976,7 @@ pub(crate) fn edited_txns<'s>(
     let classes = snapshot.view.classes(journal);
     let declared = snapshot.view.declared(journal);
     let context = RowContext::new(journal, &declared);
+    let settled = Reconciled::of(journal);
     indices
         .iter()
         .zip(fingerprints)
@@ -983,6 +988,7 @@ pub(crate) fn edited_txns<'s>(
                     context.row(txn, Vec::new()),
                     Some(&state),
                     is_unknown(txn, &classes),
+                    settled.entry(txn),
                 ),
                 fingerprint,
             })

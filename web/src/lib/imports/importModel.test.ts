@@ -143,6 +143,7 @@ const ID_MATCHES_JSON = {
     statusChangedTotal: 1,
     conflicting: [{id: "FIT0002", index: 7, diffs: [{field: "posting 1 amount", existing: "-35.60", incoming: "-32.10"}]}],
     conflictingTotal: 1,
+    fill: null,
 };
 
 /** The staged file as the SPA holds it — decoded once, reused by the model tests. */
@@ -365,7 +366,7 @@ describe("UNIT import wire decoders", () => {
         // are comparable at a glance. They used to be `2945.05` (what the user
         // typed) beside `$2945.05` (what hledger answered), which reads as a
         // mismatch above a badge saying "match".
-        expect(run.balance).toEqual({statement: "$2945.05", computed: "$2945.05", matches: true, difference: "$0.00"});
+        expect(run.balance).toEqual({statement: "$2945.05", computed: "$2945.05", matches: true, difference: "$0.00", date: null, note: null});
     });
 
     it("decodes a failed dry run as a VALUE carrying stderr verbatim", () => {
@@ -423,6 +424,7 @@ describe("UNIT import wire decoders", () => {
             statusChangedTotal: 1,
             conflicting: [{id: "FIT0002", index: 7, diffs: [{field: "posting 1 amount", existing: "-35.60", incoming: "-32.10"}]}],
             conflictingTotal: 1,
+            fill: null,
         });
     });
 
@@ -1080,21 +1082,24 @@ describe("UNIT dry run rendering", () => {
     });
 
     it("reports the engine's balance verdict and its own arithmetic, never ours", () => {
-        const matched = balanceVerdict({statement: "2945.05", computed: "2945.05", matches: true, difference: "0.00"});
+        const date = "2026-01-31";
+        const note = "“City Water” on Jan 10, 2026 hasn't reached the bank yet.";
+        const matched = balanceVerdict({statement: "$2945.05", computed: "$2945.05", matches: true, difference: "$0.00", date, note});
         expect(matched.tone).toBe("success");
-        expect(matched.detail).toContain("2945.05");
+        expect(matched.headline).toBe("Everything matches.");
+        expect(matched.detail).toBe(`Your statement says $2945.05 on January 31, 2026, and so do your books with these transactions. ${note}`);
 
-        const off = balanceVerdict({statement: "2945.05", computed: "1950.05", matches: false, difference: "995.00"});
+        const off = balanceVerdict({statement: "$1950.05", computed: "$2945.05", matches: false, difference: "$-995.00", date, note: null});
         expect(off.tone).toBe("error");
-        expect(off.headline).toBe("Off by 995.00.");
-        expect(off.detail).toContain("1950.05");
+        expect(off.headline).toBe("Still off by $995.00.");
+        expect(off.detail).toContain("on January 31, 2026. Your books with these transactions come to $2945.05. To import anyway");
     });
 
     it("still says the balance is wrong when the engine cannot size the gap", () => {
         // A multi-commodity balance has no single number to be off BY, so the
         // engine sends `difference: null`. Dropping the headline there would
         // hide the one fact that matters.
-        const verdict = balanceVerdict({statement: "$10, 2 AAPL", computed: "$10", matches: false, difference: null});
+        const verdict = balanceVerdict({statement: "$10, 2 AAPL", computed: "$10", matches: false, difference: null, date: null, note: null});
         expect(verdict.headline).toBe("The balance doesn't match.");
         expect(verdict.tone).toBe("error");
     });
@@ -1106,9 +1111,9 @@ describe("UNIT dry run rendering", () => {
     });
 
     it("trusts `matches` even when the two strings would compare equal as text", () => {
-        // The verdict is the engine's, computed by concatenation (fact 3). If it
-        // says they disagree, we say they disagree.
-        expect(balanceVerdict({statement: "10.0", computed: "10.0", matches: false, difference: "0.00"}).tone).toBe("error");
+        // The verdict is the engine's. If it says they disagree, we say they
+        // disagree.
+        expect(balanceVerdict({statement: "10.0", computed: "10.0", matches: false, difference: "0.00", date: null, note: null}).tone).toBe("error");
     });
 
     it("says nothing about id matches when the rules file has no id column", () => {
@@ -1118,7 +1123,7 @@ describe("UNIT dry run rendering", () => {
     it("says nothing when there is an id column but nothing to report about it", () => {
         // `new`/`unchanged` alone are not worth a section — they are already
         // reflected in the transaction count and the ordinary skip warning.
-        expect(idMatchesSummary({new: 3, unchanged: 5, statusChanged: [], statusChangedTotal: 0, conflicting: [], conflictingTotal: 0})).toBeNull();
+        expect(idMatchesSummary({new: 3, unchanged: 5, statusChanged: [], statusChangedTotal: 0, conflicting: [], conflictingTotal: 0, fill: null})).toBeNull();
     });
 
     it("reports a status sync", () => {
@@ -1131,6 +1136,7 @@ describe("UNIT dry run rendering", () => {
             statusChangedTotal: 1,
             conflicting: [],
             conflictingTotal: 0,
+            fill: null,
         });
         expect(summary).toContain("1");
         expect(summary?.toLowerCase()).toContain("status");
@@ -1146,6 +1152,7 @@ describe("UNIT dry run rendering", () => {
             statusChangedTotal: 0,
             conflicting: [{id: "FIT0002", index: 4, diffs: [{field: "amount", existing: "-35.60", incoming: "-32.10"}]}],
             conflictingTotal: 1,
+            fill: null,
         });
         expect(summary).toContain("1");
         expect(summary?.toLowerCase()).toMatch(/not (?:been )?(?:changed|touched|imported|edited)|left (?:as|alone)|untouched/);
@@ -1153,7 +1160,15 @@ describe("UNIT dry run rendering", () => {
 
     it("counts conflicts by their real total, not the capped list length", () => {
         const conflict: Conflict = {id: "x", index: 1, diffs: [{field: "amount", existing: "1", incoming: "2"}]};
-        const summary = idMatchesSummary({new: 0, unchanged: 0, statusChanged: [], statusChangedTotal: 0, conflicting: [conflict], conflictingTotal: 200});
+        const summary = idMatchesSummary({
+            new: 0,
+            unchanged: 0,
+            statusChanged: [],
+            statusChangedTotal: 0,
+            conflicting: [conflict],
+            conflictingTotal: 200,
+            fill: null,
+        });
         expect(summary).toContain("200");
     });
 
@@ -1205,6 +1220,7 @@ describe("UNIT sameRunRequest", () => {
         ["journalId", {journalId: "2025.journal"}],
         ["balance", {balance: "1.00"}],
         ["balanceAccount", {balanceAccount: "assets:bank"}],
+        ["balanceDate", {balanceDate: "2026-01-31"}],
     ])("treats a different %s as a different question", (_field, over) => {
         // Neither DryRunResult nor CommitResult names the request it answers, so
         // this comparison is the ONLY thing standing between a user and a

@@ -39,6 +39,8 @@ const engine = (url: string): unknown =>
 
 /** The flat query fields of "As recorded": what every tab sends until a choice is made. */
 const RECORDED = commodityQuery(AS_RECORDED);
+/** What a tab asks for while nothing is chosen. */
+const UNCHOSEN = commodityQuery(null);
 const BS: ReportQuery = {tab: "bs", asOf: "2025-12-31", ...RECORDED};
 const IS: ReportQuery = {tab: "is", from: "2026-01-01", to: "2026-12-31", interval: "total", depth: null, budget: false, ...RECORDED};
 
@@ -124,10 +126,10 @@ describe("UNIT sameReportQuery gates the export on an exact match", () => {
             expect(converted).toMatchObject({value: null, valueIn: "₹"});
             expect(sameReportQuery(plain, converted)).toBe(false);
         }
-        // Another tab's choice never leaks in.
+        // Another tab's choice never leaks in: this one is still nobody's.
         const params = defaultReportParams("2026-07-08");
         const other = {...params, tab: "bs" as const, commodities: {...params.commodities, is: inRupees}};
-        expect(buildReportQuery(other)).toMatchObject({value: "none", valueIn: null});
+        expect(buildReportQuery(other)).toMatchObject({value: "main", valueIn: null});
     });
 
     it("never asks net worth for as recorded: its unconverted choice is market value", () => {
@@ -168,7 +170,7 @@ describe("UNIT sameReportQuery gates the export on an exact match", () => {
 
     it("builds the bs and is queries from the params each tab actually shows", () => {
         const params = defaultReportParams();
-        expect(buildReportQuery({...params, tab: "bs", interval: "total"})).toEqual({tab: "bs", asOf: params.asOf, ...RECORDED});
+        expect(buildReportQuery({...params, tab: "bs", interval: "total"})).toEqual({tab: "bs", asOf: params.asOf, ...UNCHOSEN});
         expect(buildReportQuery({...params, tab: "is", interval: "quarterly"})).toEqual({
             tab: "is",
             from: params.from,
@@ -176,7 +178,7 @@ describe("UNIT sameReportQuery gates the export on an exact match", () => {
             interval: "quarterly",
             depth: null,
             budget: false,
-            ...RECORDED,
+            ...UNCHOSEN,
         });
     });
 
@@ -187,7 +189,7 @@ describe("UNIT sameReportQuery gates the export on an exact match", () => {
             asOf: "2026-07-08",
             from: "2025-08-01",
             interval: "quarterly",
-            ...RECORDED,
+            ...UNCHOSEN,
         });
         // A single-date query does not move when the inert start does.
         const single = buildReportQuery({...params, interval: "total"});
@@ -201,7 +203,7 @@ describe("UNIT sameReportQuery gates the export on an exact match", () => {
         // P&L's calendar year cannot leak into it, and End/Periods (net worth's)
         // must not travel either.
         const params = {...defaultReportParams("2026-07-08"), tab: "cf" as const, interval: "total" as const};
-        expect(buildReportQuery(params)).toEqual({tab: "cf", from: "2025-08-01", to: "2026-07-08", interval: "total", depth: params.depth, ...RECORDED});
+        expect(buildReportQuery(params)).toEqual({tab: "cf", from: "2025-08-01", to: "2026-07-08", interval: "total", depth: params.depth, ...UNCHOSEN});
     });
 
     it("fetches a multi-period balance sheet from the COLUMNS endpoint, As of as its `to`", async () => {

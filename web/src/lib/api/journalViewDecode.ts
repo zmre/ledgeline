@@ -13,7 +13,10 @@ import type {
     BalanceRow,
     BalanceSummary,
     CashBalancesView,
+    ChartBar,
+    ChartBars,
     ChartData,
+    ChartFigure,
     CommoditySummary,
     DebitCreditTotal,
     JournalLayout,
@@ -381,6 +384,7 @@ export function decodeRow(raw: unknown, context = "row"): JournalRow {
         // forecast rows): nothing to review there. Present, they must be booleans.
         unknown: value.unknown === undefined ? false : bool(value.unknown, `${context}.unknown`),
         reviewed: value.reviewed === undefined ? false : bool(value.reviewed, `${context}.reviewed`),
+        reconciled: value.reconciled === undefined ? false : bool(value.reconciled, `${context}.reconciled`),
         // Present only when the request pinned an account (`balance=`).
         running: value.running === undefined ? null : decodeRunningCell(value.running, `${context}.running`),
         // Additive: absent (an older engine, a route that does
@@ -688,6 +692,7 @@ export function decodeJournalSummary(raw: unknown): JournalSummary {
         recognitionHidden: hiddenCount(body.recognitionHidden, "journal summary recognitionHidden"),
         recognitionGrouped: hiddenCount(body.recognitionGrouped, "journal summary recognitionGrouped"),
         ...decodeCommodityBlocks(body.meta, body.commodityOptions, "journal summary"),
+        ...(body.asRecorded === undefined ? {} : {asRecorded: str(body.asRecorded, "journal summary asRecorded")}),
     });
 }
 
@@ -704,6 +709,36 @@ export function decodeReviewCounts(raw: unknown, context: string): ReviewCounts 
         unreviewedRecent: count("unreviewedRecent"),
         notEditable: count("notEditable"),
         notEditableRecent: count("notEditableRecent"),
+    });
+}
+
+const chartFigure = (raw: Record<string, unknown>, context: string): ChartFigure => ({
+    value: num(raw.value, `${context}.value`),
+    formatted: str(raw.formatted, `${context}.formatted`),
+});
+
+const chartBarList = (raw: unknown, context: string): readonly ChartBar[] =>
+    Object.freeze(
+        arr(raw, context).map((entry, i) => {
+            const bar = obj(entry, `${context}[${i}]`);
+            return Object.freeze({
+                name: bar.name === null ? null : str(bar.name, `${context}[${i}].name`),
+                ...chartFigure(bar, `${context}[${i}]`),
+                transactions: num(bar.transactions, `${context}[${i}].transactions`),
+            });
+        })
+    );
+
+function decodeChartBars(raw: unknown): ChartBars {
+    const context = "journal chart bars";
+    const bars = obj(raw, context);
+    const other = bars.other === undefined ? null : obj(bars.other, `${context}.other`);
+    return Object.freeze({
+        by: str(bars.by, `${context}.by`),
+        total: Object.freeze(chartFigure(obj(bars.total, `${context}.total`), `${context}.total`)),
+        rows: chartBarList(bars.rows, `${context}.rows`),
+        other: other === null ? null : Object.freeze({count: num(other.count, `${context}.other.count`), ...chartFigure(other, `${context}.other`)}),
+        rest: bars.rest === undefined ? [] : chartBarList(bars.rest, `${context}.rest`),
     });
 }
 
@@ -745,6 +780,8 @@ export function decodeChart(raw: unknown): ChartData {
         groups: strings(body.groups, "journal chart groups"),
         pie,
         line,
+        bars: body.bars === undefined ? null : decodeChartBars(body.bars),
+        tags: body.tags === undefined ? [] : strings(body.tags, "journal chart tags"),
         ...(body.meta === undefined ? {} : {meta: decodeCommodityBlocks(body.meta, undefined, "journal chart").meta}),
     });
 }

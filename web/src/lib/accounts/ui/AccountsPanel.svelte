@@ -14,6 +14,7 @@
     import {holdUnsavedEdits} from "#lib/stores/refreshAll.js";
     import {onServerReady} from "#lib/stores/serverWatch.svelte.js";
     import {localToday} from "#lib/stores/filters.svelte.js";
+    import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
     import {syncStore} from "#lib/sync/syncStore.svelte.js";
     import {when} from "#lib/sync/format.js";
@@ -56,7 +57,8 @@
         onDismiss: (key) => settings.dismissSuggestion(key),
         bankLink,
         bankLinkWhere: "Imports → Accounts",
-        goalLink: {label: "Budget", run: () => void goto(resolve("/budget"))},
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- a resolved route; the filter is appended
+        goalLink: {label: "Budget", run: () => void goto(reportFilter.linkTo(resolve("/budget")))},
         onDirtyChange: (dirty) => holdUnsavedEdits("accounts", dirty),
         reload: retry,
     };

@@ -5,6 +5,23 @@
 import {isNative} from "#ui/native/detect.js";
 import {share} from "#ui/native/share.js";
 
+/** A file a server answered with. */
+export interface ServedFile {
+    readonly name: string;
+    readonly mime: string;
+    readonly bytes: ArrayBuffer;
+}
+
+/** `response`'s body as a file, under the name its `Content-Disposition` gives (`filename*=UTF-8''…`), else `fallback`. */
+export async function servedFile(response: Response, fallback: string): Promise<ServedFile> {
+    const encoded = /filename\*=UTF-8''([^;\s]+)/i.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+    return {
+        name: encoded === undefined ? fallback : decodeURIComponent(encoded),
+        mime: response.headers.get("Content-Type") ?? "application/octet-stream",
+        bytes: await response.arrayBuffer(),
+    };
+}
+
 /**
  * Save `data` as `filename`. Text is written as UTF-8. In the app the bytes
  * go to the share sheet (Save to Files, AirDrop, Mail, …); in a browser they

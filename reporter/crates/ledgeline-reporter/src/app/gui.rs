@@ -39,6 +39,7 @@ use super::desktop::{self, DesktopHost, LoopNative, NativeEvent};
 use super::folder::Target;
 use super::native::Native;
 use super::serve::{plan_security, protected_books_of};
+use super::vault::is_markdown;
 use super::{APP, AppState, SPA_BASE, prefs, router};
 use crate::AppCli;
 
@@ -95,8 +96,13 @@ pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
     let page = match &launch {
         Launch::Journal(path) => {
             let _entered = runtime.enter();
-            if let Err(error) = Target::of(path).and_then(|target| state.open(&target)) {
-                show_open_error(path, &error);
+            match Target::of(path).and_then(|target| state.open(&target)) {
+                Ok(folder) => {
+                    if let Some(report) = &args.report {
+                        state.reopen_at(&folder, report);
+                    }
+                }
+                Err(error) => show_open_error(path, &error),
             }
             Page::Books
         }
@@ -345,15 +351,23 @@ fn run_event_loop(
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
 
-        // File → Open Folder… and Open Recent: open, swap in, reload. It is opened
-        // on a thread, which answers with `Opened`.
-        let open = |raw: &Path| {
+        // File → Open Folder… and Open Recent: open, swap in, reload, at `report` if
+        // there is one. It is opened on a thread, which answers with `Opened`.
+        let open_at = |raw: &Path, report: Option<&Path>| {
             let (proxy, state) = (picker_proxy.clone(), state.clone());
             let (runtime, raw) = (runtime.handle().clone(), raw.to_path_buf());
+            let report = report.map(Path::to_path_buf);
             shell::open_off_the_loop(&APP, move || {
                 let _entered = runtime.enter();
-                let opened = Target::of(&raw).and_then(|target| state.open(&target));
-                let _ = proxy.send_event(UserEvent::Opened(raw, opened.map(drop)));
+                let opened =
+                    Target::of(&raw)
+                        .and_then(|target| state.open(&target))
+                        .map(|folder| {
+                            if let Some(report) = &report {
+                                state.reopen_at(&folder, report);
+                            }
+                        });
+                let _ = proxy.send_event(UserEvent::Opened(raw, opened));
             });
         };
 
@@ -366,7 +380,7 @@ fn run_event_loop(
                     let _ = proxy.send_event(UserEvent::ProtectedAsked(file, page));
                 });
             } else {
-                open(raw);
+                open_at(raw, None);
             }
         };
 
@@ -453,10 +467,21 @@ fn run_event_loop(
             },
             Event::UserEvent(UserEvent::Native(event)) => host.handle(target, event),
             // A document launch (Finder, `open -a`, Ledgeline's "Open in
-            // Ledgeline Reporter"): macOS sends it as an event.
+            // Ledgeline Reporter"): macOS sends it as an event. Ledgeline
+            // sends a report along with the books it is in.
             Event::Opened { urls } => {
-                if let Some(path) = shell::first_file_path(&urls) {
-                    open_picked(&path);
+                let (reports, books): (Vec<PathBuf>, Vec<PathBuf>) = urls
+                    .iter()
+                    .filter_map(|url| url.to_file_path().ok())
+                    .partition(|path| path.to_str().is_some_and(is_markdown));
+                let report = reports.first().map(PathBuf::as_path);
+                match books.first() {
+                    Some(file) if is_protected_file(file) => open_picked(file),
+                    books => {
+                        if let Some(path) = books.map(PathBuf::as_path).or(report) {
+                            open_at(path, report);
+                        }
+                    }
                 }
             }
             #[cfg(target_os = "linux")]

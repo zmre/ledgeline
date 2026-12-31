@@ -50,11 +50,28 @@ The builder never creates an args file, and a save never deletes one. When a sav
 
 | Key | Does |
 | --- | --- |
-| <kbd>n</kbd> | Add a block at the end: blank, or one click from a tracker (the list has a filter). |
+| <kbd>n</kbd> | Add a block at the end: blank, [ready-made](#ready-made-blocks), or one click from a tracker (the list has a filter). |
 | <kbd>⌥↑</kbd>, <kbd>⌥↓</kbd> | Move the block past its neighbour. At a section's edge it crosses into the next section. A block alone in its section moves the whole section. |
 | <kbd>⌘⌫</kbd> | Delete the block, after a confirm. Its snapshot goes with it, and its section too if it was the only block. The prose stays. |
 
 In a dashboard or slides, a new block gets its own `---` section.
+
+### Ready-made blocks
+
+If your books have expenses, <kbd>n</kbd> also lists four blocks that need no setting up. Pick one and it goes into the report as it is:
+
+| Block | Shows | Source |
+| --- | --- | --- |
+| **Top payees** | Who most of the money went to | `bal type:X -b "this year" --pivot payee` |
+| **Top categories** | What most of it went on | `bal type:X -b "this year" --depth=2` |
+| **Biggest transactions** | The ten largest expenses, by date and description | `reg type:X -b "this year"` |
+| **Spending by tag…** | The values of one tag, such as each `trip:` | `bal type:X tag:^trip$ -b "this year" --pivot trip` |
+
+Each is a ranking ([Top](display-types.md#top)) of this year's ten largest. They are ordinary blocks, so press <kbd>e</kbd> to change the period, the accounts or the display.
+
+Spending by tag asks one question: which tag. The list holds the tags on your expenses, including ones an account or commodity declares, most used first. Tags that Ledgeline or hledger keeps its own notes in, such as `reconciled:` and `original:`, aren't listed. Expenses without the tag you pick are left out of the chart.
+
+If you spend in several currencies, these blocks show it all in your books' [main currency](../reports/index.md#commodities-and-valuation), each amount at the price on its date (`--value=then,$`). Amounts with no price can't be converted, so the chart leaves them out and the [expanded block](#expanding-a-block) says which. Any other block shows what its own source asks for.
 
 The Blocks menu on the Reports bar has the same actions, plus **Layout** for dashboards and an Edit entry for each block.
 

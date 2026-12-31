@@ -10,8 +10,8 @@ import {CASH_FLOW, CASH_FLOW_TOTAL, flow} from "#lib/testing/cashFlowFixture.js"
 import {expectSharedGrid} from "#lib/testing/statementGrid.js";
 import CashFlowStatementView from "./CashFlowStatementView.svelte";
 
-const openJournal = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock("#lib/journal/openJournal.js", () => ({openJournal}));
+const openFromReport = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("#lib/journal/openJournal.js", () => ({openFromReport}));
 
 async function press(key: string): Promise<void> {
     keymap.handle(new KeyboardEvent("keydown", {key, cancelable: true}));
@@ -19,7 +19,7 @@ async function press(key: string): Promise<void> {
 }
 
 afterEach(() => {
-    openJournal.mockClear();
+    openFromReport.mockClear();
     keymap.reset();
 });
 
@@ -93,6 +93,14 @@ describe("COMPONENT CashFlowStatementView", () => {
         expect(screen.queryByTestId("cf-exchange")).toBeNull();
     });
 
+    it("explains a filtered statement's own line, and has none otherwise", () => {
+        mount();
+        expect(screen.queryByTestId("cf-rest")).toBeNull();
+        render(CashFlowStatementView, {props: {report: {...CASH_FLOW, fromRest: flow([100, 0, 0])}, styles: STYLES, base: "$"}});
+        expect(screen.getByTestId("cf-rest").textContent).toContain("From the rest of your books");
+        expect(screen.getByRole("button", {name: /From the rest of your books/})).toBeTruthy();
+    });
+
     // The exchange-rate and net-change lines used to be bare one-row tables
     // under the browser's auto layout: their figures sat wherever their own
     // label width put them, under no heading.
@@ -127,11 +135,11 @@ describe("COMPONENT CashFlowStatementView", () => {
         mount();
         await press("j"); // Net income: nothing to open or drill
         await press("Enter");
-        expect(openJournal).not.toHaveBeenCalled();
+        expect(openFromReport).not.toHaveBeenCalled();
 
         await press("j"); // accumulated depreciation, a single account
         await press("Enter");
-        expect(openJournal).toHaveBeenCalledWith({accounts: ["assets:equipment:accum-depreciation"], from: "2026-01-01", to: "2026-03-31"});
+        expect(openFromReport).toHaveBeenCalledWith({accounts: ["assets:equipment:accum-depreciation"], from: "2026-01-01", to: "2026-03-31"});
 
         await press("j");
         await press("j");

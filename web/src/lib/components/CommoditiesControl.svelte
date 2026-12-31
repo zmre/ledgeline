@@ -20,6 +20,10 @@
      last good offer or an empty one (`choiceOffer`): the button is marked,
      the panel says why, and As recorded or another choice is one pick away.
 
+     Until the user has chosen (`choice` null), the control shows what the
+     engine chose, the books' main money (`mainMoney`), and any change starts
+     from that.
+
      The parent holds the choice, as with HoldingsSelect: `onChoose` gets
      the next one. Keyboard-first: `openKey` opens it with the selected
      Show in focused; ↓/↑ walk every radio and box (never changing the
@@ -44,6 +48,7 @@
         isOnly,
         onlyThis,
         showsChoice,
+        shownChoice,
         toggleIncluded,
         withAtCost,
         withShowIn,
@@ -52,7 +57,8 @@
 
     let {
         offer,
-        choice,
+        choice: chosen,
+        mainMoney = null,
         onChoose,
         openKey = null,
         keyGroup = "Reports",
@@ -65,7 +71,10 @@
     }: {
         /** The report's `commodities` block; null while there is none (loading, or a report without one). */
         offer: ReportCommodities | null;
-        choice: CommodityChoice;
+        /** The user's choice; null while they have made none, in a view that then shows the books' main money. */
+        choice: CommodityChoice | null;
+        /** What the engine showed the report in while nothing was chosen; null for as recorded. */
+        mainMoney?: string | null;
         onChoose: (next: CommodityChoice) => void;
         /** Key that opens the panel, or null for none. Static configuration. */
         openKey?: string | null;
@@ -88,7 +97,8 @@
     let open = $state(false);
     let panel = $state<HTMLDivElement | null>(null);
 
-    const shown = $derived(showsChoice(offer, choice, offered));
+    const choice = $derived(shownChoice(chosen, mainMoney));
+    const shown = $derived(showsChoice(offer, chosen, offered));
     // A choice naming a commodity this report lacks keeps it listed, so it
     // can be seen and undone (a remembered or linked choice, an older range).
     const present = $derived.by(() => {

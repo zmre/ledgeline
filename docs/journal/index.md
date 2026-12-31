@@ -27,7 +27,7 @@ Each transaction is one row, or a header line and a line per posting when it isn
 | Column | What it shows |
 | --- | --- |
 | Date | The transaction's primary date. |
-| Status | `*` for cleared, `!` for pending, a dot for unmarked. |
+| Status | An empty box for unmarked, `!` for pending, a tick in a box for cleared, and a tick in a green circle once the entry is [reconciled](reconciling.md). |
 | Description | The description, a comment marker when the transaction or a posting carries a comment, and a coloured dot when the [problems checks](problems.md) flagged it. |
 | Accounts | The accounts involved. A simple two-account transaction reads `source → destination`. A split shows every account as a chip. A **+N auto** badge counts postings that [automatic posting rules](automatic-postings.md) added. |
 | Amount | The size of the transaction: the sum of its positive postings, per commodity. |
@@ -159,7 +159,7 @@ One click on a description or an account opens both as fields in the row, with t
 - A transaction showing its posting lines opens its description only. A posting line's account can't be edited in place, and neither can the two accounts of a linked transfer.
 - When you rename a transaction, Ledgeline keeps what the bank called the payee in a `payee-key:` tag, as [review](review.md) does, so it can suggest the same name next time.
 
-Click the status badge to cycle it from unmarked to pending to cleared and back to unmarked.
+Click the status icon to cycle it from unmarked to pending to cleared and back to unmarked. On a [reconciled](reconciling.md#changing-something-already-reconciled) entry, Ledgeline asks first.
 
 A click anywhere else on a row selects it and shows **Edit details**, which opens the [transaction editor](#the-transaction-editor). So does a double-click anywhere on the row.
 
@@ -169,7 +169,7 @@ In a narrow window, where each transaction is a card, a tap opens its details in
 
 ### Undo
 
-After a change, a bar at the foot of the page says what was done, with **Undo** beside it. The bar goes after eight seconds, but <kbd>z</kbd> still works: each press takes back one more change, up to the last 20. That covers adding, editing, deleting and reviewing transactions, linking transfers, renaming an account, and the changes the AI assistant makes to transactions.
+After a change, a bar at the foot of the page says what was done, with **Undo** beside it. The bar goes after eight seconds, but <kbd>z</kbd> still works: each press takes back one more change, up to the last 20. That covers adding, editing, deleting and reviewing transactions, linking transfers, renaming an account, the changes the AI assistant makes to transactions, and an import of a [QuickBooks](../imports/quickbooks.md), [QIF](../imports/qif.md) or [other app's](../imports/other-apps.md) export. An import is one change, even when it puts files back in date order.
 
 Undo puts the file back exactly as it was. If something else has changed the file since, such as your text editor, Ledgeline leaves it alone and says so. It doesn't reach budgets, prices, rules files, settings, or the transactions a bank statement import adds. Ledgeline forgets the list when you quit.
 
@@ -232,7 +232,11 @@ Ledgeline refuses a transaction that doesn't balance and shows the reason on the
 
 ### Reviewing transactions
 
-**Review Unknowns** and **Review Recents**, next to **Add transaction**, bring up uncategorized and unreviewed transactions one card at a time. You can categorize, rename and mark each one reviewed from the keyboard, and fix similar transactions in the same step. See [Reviewing transactions](review.md).
+**Categorize** and **Check new entries**, next to **Add transaction**, bring up uncategorized and unreviewed transactions one card at a time. You can categorize, rename and mark each one reviewed from the keyboard, and fix similar transactions in the same step. See [Reviewing transactions](review.md).
+
+### Reconciling an account
+
+**Reconcile**, next to the review buttons, checks a bank or card account against its statement. You tick what's on the statement until the two agree. See [Reconciling an account](reconciling.md).
 
 ### Matching transfers
 
@@ -262,11 +266,26 @@ While the panel is open on a wide window, the table keeps nearly a window's heig
 - Income, Expenses and Net for the period, in the currency most of its income and expense accounts hold, or in the one you show it in. Shares, tokens and reward points never lead.
 - A pie chart of where the money went, or a line chart over time by day, week or month. Click an account in the legend to show it alone, click others to add them, and click it again to bring everything back. On a wide window the pie's legend also gives each account's amount.
 - A commodity picker when the period uses more than one, and a category picker (expenses by default).
-- An **Account depth** slider that rolls the chart up to fewer, broader accounts.
+- A **Depth** slider that rolls the chart up to fewer, broader accounts.
+- A **Group by** picker, to see the same money by payee or by tag ([below](#by-payee-or-by-tag)).
 
-**Balances** shows how much cash you have right now. It ignores the filter bar and reads the whole journal as of today. It lists cash on hand, short-term liabilities and net cash, then each bank and card account with its balance and the date it last changed. A balance confirmed by a balance assertion in the journal is marked *checked*. Click an account, or press <kbd>Enter</kbd> on it, to filter the journal to that account and add its [running balance](running-balances.md) to the table. While an account is pinned, the totals are hidden and the pie becomes a line of that account's [balance over time](running-balances.md#balance-over-time).
+**Balances** shows how much cash you have right now. It ignores the filter bar and reads the whole journal as of today. It lists cash on hand, short-term liabilities and net cash, then each bank and card account with its balance and the date it last changed. A balance confirmed by a balance assertion in the journal is marked *checked*. The icon beside an account [reconciles](reconciling.md) it. Click an account, or press <kbd>Enter</kbd> on it, to filter the journal to that account and add its [running balance](running-balances.md) to the table. While an account is pinned, the totals are hidden and the pie becomes a line of that account's [balance over time](running-balances.md#balance-over-time).
 
 Which accounts count as cash or short-term debt comes from the `type:` and `bsterm:` account tags, the same ones the [balance sheet](../reports/balance-sheet.md) uses. See [Accounts](../settings/accounts.md) for declaring them. A negative cash balance shows in red here and also appears in [Problems](problems.md).
+
+### By payee or by tag
+
+The first picker by the chart says what it groups by: accounts, payees, or one of your tags.
+
+**Group: auto** is by account until a search or an account filter leaves only one account to draw. Then it shows who the money went to: search for `acct:giving` and each charity has a bar. The line chart always stays by account.
+
+- Payees and tags are bars, longest first. The last one, such as **Other (37 payees)**, holds the rest; click it for the full list. The bars add up to the total beside the chart.
+- A refund makes its payee's bar shorter. If a payee gave back more than it took, its bar goes to the left, and the percentages are left out, because the other bars then add up to more than the total.
+- Names that differ only in capitals or spaces are one payee. **Combine similar names** also joins names that differ in numbers and punctuation, such as `Harbor Fuel #12` and `Harbor Fuel #47`.
+- The picker offers a tag when at least half of the money has it, with two or more values: at most five tags, and never the ones Ledgeline and hledger use for themselves. A tag can be on the posting, the transaction or the account, and the closest one counts. Money without it is **(no tag)**.
+- Click a bar to add its payee or tag to the search. A search finds whole transactions, so when a tag is on a single posting, the total can then be more than the bar was.
+
+`hledger balance type:x --pivot payee` gives the same figures, and `--pivot` takes a tag's name too.
 
 ### Commodities in the insights panel
 
@@ -312,6 +331,7 @@ The totals cover every filtered transaction, not just the rows on screen. They d
 - [Filtering the journal](filtering.md)
 - [Running balances](running-balances.md)
 - [Reviewing transactions](review.md)
+- [Reconciling an account](reconciling.md)
 - [Transfer matching](transfer-matching.md)
 - [Revenue and expense recognition](accrual-recognition.md)
 - [Invoice matching](invoice-matching.md)

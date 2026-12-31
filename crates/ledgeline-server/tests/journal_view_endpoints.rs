@@ -373,6 +373,72 @@ async fn chart_draws_the_requested_mode_only() {
     }
 }
 
+/// `group` answers by payee or tag as bars, in place of the pie, with the tags
+/// worth grouping by. Without it there is nothing new in the answer.
+#[tokio::test]
+async fn chart_groups_by_payee_or_tag_when_asked() {
+    let path = fixtures_dir().join("scope/spending.journal");
+    let text = std::fs::read_to_string(&path).expect("fixture reads");
+    let state = AppState::from_journal(&parse_journal(&text, "spending.journal").expect("parses"));
+    let chart = "/api/journal/chart?commodity=%24&category=expense";
+
+    let plain = json(&state, chart).await;
+    assert!(plain.get("tags").is_none() && plain.get("bars").is_none());
+
+    let auto = json(&state, &format!("{chart}&group=auto")).await;
+    assert_eq!(auto["pie"], plain["pie"]);
+    assert_eq!(auto["tags"], serde_json::json!(["tax-line"]));
+
+    let giving = json(&state, &format!("{chart}&group=auto&q=acct:giving")).await;
+    assert!(giving["pie"].is_null());
+    assert_eq!(giving["bars"]["by"], "payee");
+    assert_eq!(giving["bars"]["total"]["formatted"], "$1,605.00");
+    assert_eq!(giving["tags"], serde_json::json!(["tax-line"]));
+
+    let lines = json(&state, &format!("{chart}&group=tag:tax-line&q=acct:giving")).await;
+    assert_eq!(
+        lines["bars"]["rows"],
+        serde_json::json!([
+            {"name": "Schedule A line 11", "value": 1110.0, "formatted": "$1,110.00", "transactions": 6},
+            {"name": "Schedule A line 12", "value": 495.0, "formatted": "$495.00", "transactions": 3},
+        ])
+    );
+    let fuel = json(
+        &state,
+        &format!("{chart}&group=payee&similar=1&q=payee:harbor"),
+    )
+    .await;
+    assert_eq!(fuel["bars"]["rows"].as_array().expect("rows").len(), 1);
+
+    let narrowed = json(
+        &state,
+        "/api/filter/narrow?text=acct:giving&by=tag:tax-line&name=Schedule%20A%20line%2012",
+    )
+    .await;
+    let text = narrowed["text"].as_str().expect("text");
+    let query = text.replace(' ', "%20").replace('\'', "%27");
+    let there = json(&state, &format!("/api/journal/summary?q={query}")).await;
+    assert_eq!(there["total"], 3, "{text}");
+
+    // The money without the tag, of the kind of account the chart is of.
+    let untagged = json(
+        &state,
+        "/api/filter/narrow?by=tag:tax-line&category=expense",
+    )
+    .await;
+    assert_eq!(untagged["text"], "any:'type:X and not tag:tax-line'");
+
+    for uri in [
+        "/api/journal/chart?commodity=%24&group=colour",
+        "/api/journal/chart?commodity=%24&group=tag:",
+        "/api/filter/narrow?by=account&name=x",
+        "/api/filter/narrow?by=tag:trip&category=trips",
+    ] {
+        let (status, _, _) = get_with(&state, uri, &[]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+    }
+}
+
 /// `position` finds a transaction's row in the filtered view, and says when the
 /// filter hides it — with its date, so the client can widen the range.
 #[tokio::test]

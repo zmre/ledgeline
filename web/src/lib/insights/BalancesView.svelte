@@ -39,6 +39,7 @@
     import {filters} from "#lib/stores/filters.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
+    import {reconcileHref} from "#lib/reconcile/href.js";
     import AccountBalanceRow from "./AccountBalanceRow.svelte";
     import BalanceTrend from "./BalanceTrend.svelte";
     import FigureColumn, {type Figure} from "./FigureColumn.svelte";
@@ -169,6 +170,7 @@
                         overdrawn={negativeIsWrong && shownSign(entry.qty, style) < 0}
                         dotColor={pin === null ? colorOf.get(entry.account) : undefined}
                         pinned={pin?.account === entry.account}
+                        reconcile={reconcileHref({account: entry.account, commodity})}
                         onOpen={() => openAccount(entry.account)}
                     />
                 {/each}

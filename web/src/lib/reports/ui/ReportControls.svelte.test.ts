@@ -5,7 +5,6 @@ import {fireEvent, render, screen} from "@testing-library/svelte";
 import {tick} from "svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {keymap} from "#ui/keys/keymap.svelte.js";
-import {AS_RECORDED} from "#lib/components/commodityChoice.js";
 import type {ReportCommodities} from "#lib/reports/types.js";
 import {defaultReportParams, type ReportParams, type ReportTab} from "./params";
 import ReportControls from "./ReportControls.svelte";
@@ -127,7 +126,7 @@ describe("COMPONENT ReportControls — the Commodities control", () => {
 
         await fireEvent.click(screen.getByTestId("commodities-show-in-₹"));
         expect(params.commodities.is).toEqual({showIn: "₹", atCost: false, except: []});
-        expect(params.commodities.bs).toEqual(AS_RECORDED);
+        expect(params.commodities.bs, "still nobody's choice").toBeNull();
         expect(onCommodities).toHaveBeenCalledWith("is", {showIn: "₹", atCost: false, except: []});
         await fireEvent.click(screen.getByTestId("commodities-include-TOK"));
         expect(screen.getByTestId("commodities-label").textContent?.trim()).toBe("In ₹ · 1 hidden");

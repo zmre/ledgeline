@@ -195,6 +195,7 @@
                     formats={capabilities.formats}
                     busy={importStore.stagingInFlight}
                     rejection={importStore.rejection}
+                    compact={qbJournal}
                     onFile={pressed((file: File) => void importStore.offerFile(file))}
                 />
             {/if}
@@ -205,7 +206,12 @@
                      stay dark for this stage because `dryRunRequested`/
                      `writeRequested` are only ever set by the ordinary CSV
                      flow's own buttons, which this branch never presses. -->
-                <QbJournalPanel stageId={importStore.staged.stageId} format={importStore.staged.format} accountNames={journal.openAccountNames} />
+                <QbJournalPanel
+                    stageId={importStore.staged.stageId}
+                    format={importStore.staged.format}
+                    filename={importStore.offeredFile?.name ?? null}
+                    accountNames={journal.openAccountNames}
+                />
             {:else if importStore.hasStagedOutcome}
                 <!-- Converting, then the preview and candidates: both are what
                      the drop made appear. -->
@@ -236,6 +242,7 @@
                         journalId={importStore.journalId}
                         balance={importStore.balance}
                         balanceAccount={importStore.balanceAccount}
+                        balanceDate={importStore.balanceDate}
                         writeAssertion={importStore.writeAssertion}
                         busy={importStore.formBusy}
                         onRetry={pressed(() => void importStore.retryStage())}
@@ -245,6 +252,7 @@
                         onJournal={(value) => importStore.setJournalId(value)}
                         onBalance={(value) => importStore.setBalance(value)}
                         onBalanceAccount={(value) => importStore.setBalanceAccount(value)}
+                        onBalanceDate={(value) => importStore.setBalanceDate(value)}
                         onWriteAssertion={(value) => importStore.setWriteAssertion(value)}
                         onSubmit={pressed(submit)}
                     />
@@ -270,6 +278,8 @@
                         onWrite={pressed(() => void importStore.writeChanges())}
                         onInstallConf={pressed((revision: string) => void importStore.installConfAliases(revision))}
                         review={csvReview}
+                        filling={importStore.filling}
+                        onFilling={(filling) => importStore.setFilling(filling)}
                     />
                 </div>
             {/if}
@@ -280,6 +290,7 @@
                         view={importStore.committedView}
                         result={importStore.committed}
                         error={importStore.committedError}
+                        filled={importStore.filled}
                         sorting={importStore.sorting}
                         sortMoved={importStore.sortMoved}
                         sortError={importStore.sortError}

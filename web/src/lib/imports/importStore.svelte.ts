@@ -23,6 +23,7 @@
 
 import {classify, type EditFailure, type EditResult} from "#lib/api/editFailure.js";
 import {LedgelineApi, type ImportRunBody} from "#lib/api/native.js";
+import {canFill} from "./bookFill";
 import {decodeRulePreview} from "#lib/api/importReviewDecode.js";
 import {
     decodeCandidatesRefresh,
@@ -42,6 +43,7 @@ import type {RulesDraft} from "./types";
 import type {FormItem, RulesForm} from "./model";
 import {baseName, importPrefill} from "./ruleBuilder";
 import {appendRuleTo} from "./ruleSave";
+import {importAsking} from "#lib/reconcile/guard.svelte.js";
 import {dataView, type DataView} from "#lib/stores/loadState.js";
 import {createResource} from "#lib/stores/resource.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
@@ -109,7 +111,10 @@ export const dryRun = createResource<ImportRunBody, DryRunResult>(async (serverU
  */
 export const committed = createResource<WriteRequest, CommitResult>(async (serverUrl, request) => {
     const api = new LedgelineApi(serverUrl);
-    const raw = request.kind === "import" ? await api.importCommit(request.body) : await api.importSaveCsv(request.body);
+    const raw =
+        request.kind === "import"
+            ? await importAsking((intoReconciled) => api.importCommit({...request.body, ...intoReconciled}))
+            : await api.importSaveCsv(request.body);
     // Both responses decode as a `CommitResult`: save-csv sends `{csvWritten}`
     // and the decoder already reads an absent `journalWritten` as "no journal
     // was touched", which is exactly what happened.
@@ -130,6 +135,8 @@ let csvPathTouched = $state(false);
 let journalId = $state<string | null>(null);
 let balance = $state("");
 let balanceAccount = $state("");
+/** The statement's date, `YYYY-MM-DD`. Empty: the engine takes the file's own. */
+let balanceDate = $state("");
 /**
  * The user has aimed the assertion themselves, so choosing a different rules
  * file must not re-aim it.
@@ -150,6 +157,8 @@ let balanceAccount = $state("");
  */
 let balanceAccountTouched = $state(false);
 let writeAssertion = $state(true);
+/** Whether to fill in what the entries held already are missing, as the user said; null while they haven't. */
+let fillPick = $state<boolean | null>(null);
 
 // --- creating a rules file --------------------------------
 //
@@ -261,8 +270,10 @@ function resetFlow(): void {
     csvPathTouched = false;
     balance = "";
     balanceAccount = "";
+    balanceDate = "";
     balanceAccountTouched = false;
     writeAssertion = true;
+    fillPick = null;
     dryRunRequested = false;
     writeRequested = false;
     sortMoved = null;
@@ -289,6 +300,7 @@ function seedFrom(file: StagedFile, journals: readonly JournalTarget[]): void {
     csvPathTouched = false;
     journalId = defaultJournalId(file.defaults, journals);
     balance = file.statement?.ledgerBalance ?? "";
+    balanceDate = file.statement?.balanceAsOf ?? "";
     balanceAccountTouched = false;
     seedBalanceAccount();
 }
@@ -324,6 +336,7 @@ function runBody(): ImportRunBody | null {
         journalId,
         balance: trimmedBalance === "" ? null : trimmedBalance,
         balanceAccount: trimmedBalance === "" ? null : balanceAccount.trim(),
+        ...(trimmedBalance === "" || balanceDate === "" ? {} : {balanceDate}),
         // Only when there are some: a body with no review edits is exactly the
         // one sent before review existed.
         ...withOverrides(),
@@ -342,7 +355,15 @@ function writeRequest(): WriteRequest | null {
     const run = runBody();
     if (run === null) return {kind: "saveCsv", body: {stageId: file.stageId, csvPath: csvPath.trim()}};
     const journalEdits = edits.journalEdits;
-    return {kind: "import", body: {...run, writeAssertion, ...(journalEdits.length === 0 ? {} : {journalEdits: [...journalEdits]})}};
+    return {
+        kind: "import",
+        body: {
+            ...run,
+            writeAssertion,
+            ...(journalEdits.length === 0 ? {} : {journalEdits: [...journalEdits]}),
+            ...(importStore.filling ? {fillDetails: true} : {}),
+        },
+    };
 }
 
 /** Drop the draft and everything derived from it. */
@@ -446,6 +467,15 @@ export const importStore = {
         seedFrom(result, capabilities.value?.journals ?? []);
     },
 
+    /** The file the user last offered, to read it again. */
+    get offeredFile(): File | null {
+        return offeredFile;
+    },
+    /** `file` is the offered one, picked again after it was changed. */
+    replaceOfferedFile(file: File): void {
+        offeredFile = file;
+    },
+
     /**
      * Re-upload the file already offered (the staged section's Retry).
      *
@@ -488,6 +518,9 @@ export const importStore = {
     get balanceAccount(): string {
         return balanceAccount;
     },
+    get balanceDate(): string {
+        return balanceDate;
+    },
     get writeAssertion(): boolean {
         return writeAssertion;
     },
@@ -519,6 +552,10 @@ export const importStore = {
         balanceAccountTouched = true;
         this.invalidateRun();
     },
+    setBalanceDate(value: string): void {
+        balanceDate = value;
+        this.invalidateRun();
+    },
     setWriteAssertion(value: boolean): void {
         writeAssertion = value;
         // Invalidating too: the assertion is written INTO the journal, so a
@@ -548,6 +585,19 @@ export const importStore = {
     },
     get dryRunError(): Error | null {
         return dryRun.error;
+    },
+    /**
+     * Whether the write fills in what the entries held already are missing. It
+     * changes no line of the dry run, so it doesn't ask for another. With no
+     * new row it is all the write could do, so it is on until the user says
+     * otherwise.
+     */
+    get filling(): boolean {
+        const run = sameRunRequest(dryRun.query, runBody()) ? dryRun.value : null;
+        return run !== null && run.ok && canFill(run.idMatches?.fill ?? null) && (fillPick ?? run.count === 0);
+    },
+    setFilling(fill: boolean): void {
+        fillPick = fill;
     },
     /** The dry run is running right now. Never `dryRunView === "loading"` — see `isInFlight`. */
     get dryRunInFlight(): boolean {
@@ -846,6 +896,11 @@ export const importStore = {
     },
     get committed(): CommitResult | null {
         return committed.value;
+    },
+    /** The write that landed was asked to fill in missing details. */
+    get filled(): boolean {
+        const {query} = committed;
+        return query?.kind === "import" && query.body.fillDetails === true;
     },
     get committedError(): Error | null {
         return committed.error;

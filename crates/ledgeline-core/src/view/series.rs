@@ -22,6 +22,10 @@
 //! the name heuristic only as the fallback for an untyped account — a chart of
 //! accounts rooted at `cogs:` or `gastos:` still charts as expenses.
 
+mod bars;
+
+pub use bars::{Bars, GroupBy, Grouping};
+
 use super::Classes;
 use super::filter::JournalFilter;
 use super::shown::ShownAmounts;
@@ -239,22 +243,40 @@ pub struct JournalView<'a> {
     pub shown: Option<&'a ShownAmounts>,
 }
 
+/// One posting as the insights read it.
+struct Reading<'a> {
+    txn: &'a Transaction,
+    posting: &'a Posting,
+    /// Its own amounts, or the ones [`JournalView::shown`] has for it.
+    amounts: &'a [Amount],
+    /// Whether it counts toward the figures under the filter.
+    counted: bool,
+}
+
 impl<'a> JournalView<'a> {
-    /// Every posting of the transactions at `positions`, in that order, with
-    /// the amounts the insights read for it: its own, or the ones
-    /// [`JournalView::shown`] has for it.
+    /// Every posting of the transactions at `positions`, in that order, as the
+    /// insights read it under `filter`.
     fn postings(
         self,
         positions: &'a [u32],
-    ) -> impl Iterator<Item = (&'a Transaction, &'a Posting, &'a [Amount])> + 'a {
+        filter: &'a JournalFilter,
+    ) -> impl Iterator<Item = Reading<'a>> + 'a {
         let Self { journal, shown, .. } = self;
         positions.iter().flat_map(move |&position| {
             let txn = &journal.transactions[position as usize];
-            txn.postings.iter().enumerate().map(move |(at, posting)| {
+            let counting = filter.counted(journal, position);
+            txn.postings.iter().enumerate().map(move |(at, own)| {
+                let counted = counting.posting(at);
+                let posting = counted.unwrap_or(own);
                 let amounts = shown
                     .and_then(|shown| shown.get(position, at))
                     .unwrap_or(posting.amounts.as_slice());
-                (txn, posting, amounts)
+                Reading {
+                    txn,
+                    posting,
+                    amounts,
+                    counted: counted.is_some(),
+                }
             })
         })
     }
@@ -279,12 +301,6 @@ impl<'a> JournalView<'a> {
             None => self.declared.display_style(amount),
         }
     }
-}
-
-fn txns<'a>(journal: &'a Journal, positions: &'a [u32]) -> impl Iterator<Item = &'a Transaction> {
-    positions
-        .iter()
-        .map(|position| &journal.transactions[*position as usize])
 }
 
 fn add(sum: Dec, qty: Dec) -> Dec {
@@ -472,9 +488,8 @@ fn at_cost(amount: &Amount) -> (&Commodity, Dec) {
     (&cost.amount.commodity, value)
 }
 
-/// The debit and credit totals of every posting in `positions` that the
-/// account selection includes (every posting when none is selected), one
-/// entry per commodity, most postings first (ties by commodity).
+/// The debit and credit totals of every posting in `positions` that `filter`
+/// counts (every posting when no account is selected), one entry per commodity, most postings first (ties by commodity).
 ///
 /// Each amount is counted at cost ([`at_cost`]) and rounded to what its
 /// commodity displays at in `styles` (the report styles), capped as a
@@ -490,11 +505,10 @@ pub fn debit_credit_totals(
 ) -> Vec<DebitCreditTotal> {
     let fallback = default_style();
     let mut totals: HashMap<&Commodity, (usize, Dec, Dec)> = HashMap::new();
-    for txn in txns(journal, positions) {
-        for posting in &txn.postings {
-            if !filter.includes_account(&posting.account.0) {
-                continue;
-            }
+    for &position in positions {
+        let counted = filter.counted(journal, position);
+        let postings = journal.transactions[position as usize].postings.len();
+        for posting in (0..postings).filter_map(|k| counted.posting(k)) {
             for amount in &posting.amounts {
                 let (commodity, value) = at_cost(amount);
                 let style = styles.get(commodity).unwrap_or(&fallback);
@@ -536,9 +550,9 @@ pub fn summary(view: JournalView<'_>, positions: &[u32], filter: &JournalFilter)
     // the panel leads with.
     let mut flows: HashMap<(&str, &Commodity), Dec> = HashMap::new();
     let mut max_depth = 1;
-    for (_, posting, amounts) in view.postings(positions) {
-        let account = posting.account.0.as_str();
-        let included = filter.includes_account(account);
+    for reading in view.postings(positions, filter) {
+        let (account, amounts) = (reading.posting.account.0.as_str(), reading.amounts);
+        let included = reading.counted;
         let category = included.then(|| categories.of(account));
         if included {
             max_depth = max_depth.max(account.split(':').count());
@@ -655,14 +669,14 @@ pub struct ChartSpec {
 
 /// Whether a posting counts toward this chart (`postingIncluded`).
 fn chart_includes<'a>(
-    account: &'a str,
-    filter: &JournalFilter,
+    reading: &Reading<'a>,
     spec: &ChartSpec,
     categories: &mut Categories<'a>,
 ) -> bool {
+    let account = reading.posting.account.0.as_str();
     spec.category
         .is_none_or(|scope| categories.of(account) == scope)
-        && filter.includes_account(account)
+        && reading.counted
 }
 
 /// Clamped accounts with postings in the commodity, by total absolute volume
@@ -679,9 +693,9 @@ pub fn ranked_accounts(
     // Per ACCOUNT first (no allocation per posting), then folded into the
     // clamped groups: exact decimals make the two orders give the same sums.
     let mut per_account: HashMap<&str, Dec> = HashMap::new();
-    for (_, posting, amounts) in view.postings(positions) {
-        let account = posting.account.0.as_str();
-        if !chart_includes(account, filter, spec, &mut categories) {
+    for reading in view.postings(positions, filter) {
+        let (account, amounts) = (reading.posting.account.0.as_str(), reading.amounts);
+        if !chart_includes(&reading, spec, &mut categories) {
             continue;
         }
         for amount in amounts.iter().filter(|a| a.commodity.0 == spec.commodity) {
@@ -737,9 +751,14 @@ pub fn group_order(ranked: &[String], max: usize) -> Vec<String> {
 }
 
 /// The first display style of `commodity` among `positions` (`styleFor`).
-fn style_for(view: JournalView<'_>, positions: &[u32], commodity: &str) -> AmountStyle {
-    view.postings(positions)
-        .flat_map(|(_, _, amounts)| amounts)
+fn style_for(
+    view: JournalView<'_>,
+    positions: &[u32],
+    filter: &JournalFilter,
+    commodity: &str,
+) -> AmountStyle {
+    view.postings(positions, filter)
+        .flat_map(|reading| reading.amounts)
         .find(|amount| amount.commodity.0 == commodity)
         .map_or_else(default_style, |amount| view.display_style(amount))
 }
@@ -769,9 +788,9 @@ pub fn pie_data(
     let mut categories = Categories::new(view.classes);
     // Per ACCOUNT first, then folded into groups (see `ranked_accounts`).
     let mut per_account: HashMap<&str, Dec> = HashMap::new();
-    for (_, posting, amounts) in view.postings(positions) {
-        let account = posting.account.0.as_str();
-        if !chart_includes(account, filter, spec, &mut categories) {
+    for reading in view.postings(positions, filter) {
+        let (account, amounts) = (reading.posting.account.0.as_str(), reading.amounts);
+        if !chart_includes(&reading, spec, &mut categories) {
             continue;
         }
         let category = categories.of(account);
@@ -789,7 +808,7 @@ pub fn pie_data(
         let total = totals.entry(group).or_insert_with(Dec::zero);
         *total = add(*total, sum);
     }
-    let style = style_for(view, positions, &spec.commodity);
+    let style = style_for(view, positions, filter, &spec.commodity);
     group_order(ranked, spec.max)
         .into_iter()
         .filter_map(|group| {
@@ -839,9 +858,10 @@ pub fn line_data(
     // `ranked_accounts`).
     let mut per_account: HashMap<&str, HashMap<String, Dec>> = HashMap::new();
     let mut span: Option<(String, String)> = None;
-    for (txn, posting, amounts) in view.postings(positions) {
+    for reading in view.postings(positions, filter) {
+        let (txn, posting, amounts) = (reading.txn, reading.posting, reading.amounts);
         let account = posting.account.0.as_str();
-        if !chart_includes(account, filter, spec, &mut categories) {
+        if !chart_includes(&reading, spec, &mut categories) {
             continue;
         }
         let category = categories.of(account);
@@ -917,6 +937,12 @@ pub struct Chart {
     /// The line series, when the request asked for them.
     #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<Vec<LineSeries>>,
+    /// The money by payee or tag, in place of both ([`grouped_chart`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bars: Option<Bars>,
+    /// The tags worth grouping it by, from [`grouped_chart`] only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tags: Option<Vec<String>>,
 }
 
 /// Which dataset a chart request wants.
@@ -950,6 +976,37 @@ pub fn chart(
         groups: group_order(&ranked, spec.max),
         pie,
         line,
+        bars: None,
+        tags: None,
+    }
+}
+
+/// [`chart`], with its money grouped as `grouping` says: by payee or tag as
+/// bars, else by account as `mode` asks. Either way it carries the tags worth
+/// grouping by.
+#[must_use]
+pub fn grouped_chart(
+    view: JournalView<'_>,
+    positions: &[u32],
+    filter: &JournalFilter,
+    spec: &ChartSpec,
+    mode: ChartMode,
+    grouping: &Grouping,
+) -> Chart {
+    let tags = Some(bars::tags_offered(view, positions, filter, spec));
+    match bars::bars_for(view, positions, filter, spec, mode, grouping) {
+        None => Chart {
+            tags,
+            ..chart(view, positions, filter, spec, mode)
+        },
+        bars => Chart {
+            commodity: spec.commodity.clone(),
+            groups: Vec::new(),
+            pie: None,
+            line: None,
+            bars,
+            tags,
+        },
     }
 }
 

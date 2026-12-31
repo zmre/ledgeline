@@ -15,7 +15,7 @@ You can use all of Ledgeline from the keyboard. The keys follow vim where vim ha
 
 ![The keyboard shortcuts sheet on the Journal tab, with Global, Navigation, Journal and Filters groups](images/keyboard-help.png)
 
-Shortcuts are ignored while you type in a text field, date field or dropdown, so <kbd>j</kbd> in the search box types a "j". Click outside the field to get the shortcuts back. In the search box, <kbd>Esc</kbd> does the same.
+Shortcuts are ignored while you type in a text field, date field or dropdown, so <kbd>j</kbd> in the search box types a "j". Click outside the field to get the shortcuts back. In the search box, <kbd>Esc</kbd> does the same. While its [suggestions](filtering.md#suggestions) show, <kbd>↓</kbd> and <kbd>↑</kbd> choose one, <kbd>→</kbd> lists a payee's spellings, and <kbd>Enter</kbd> or <kbd>Tab</kbd> puts it in.
 
 ## Sequences
 
@@ -27,11 +27,12 @@ A sequence such as <kbd>g</kbd> <kbd>j</kbd> means press <kbd>g</kbd>, release i
 | -------------------------------------------------------- | ------------------------------------------------ |
 | <kbd>?</kbd>                                             | Show or hide keyboard shortcuts                  |
 | <kbd>g</kbd> <kbd>j</kbd>                                | Go to Journal                                    |
+| <kbd>g</kbd> <kbd>c</kbd>                                | Go to [Reconcile](reconciling.md)                |
+| <kbd>g</kbd> <kbd>r</kbd>                                | Go to Reports                                    |
 | <kbd>g</kbd> <kbd>h</kbd>                                | Go to Holdings                                   |
+| <kbd>g</kbd> <kbd>i</kbd>                                | Go to Imports (when the engine supports imports) |
 | <kbd>g</kbd> <kbd>b</kbd>                                | Go to Budget                                     |
 | <kbd>g</kbd> <kbd>p</kbd>                                | Go to Projections                                |
-| <kbd>g</kbd> <kbd>r</kbd>                                | Go to Reports                                    |
-| <kbd>g</kbd> <kbd>i</kbd>                                | Go to Imports (when the engine supports imports) |
 | <kbd>g</kbd> <kbd>,</kbd> or <kbd>Cmd</kbd>+<kbd>,</kbd> | Go to Settings                                   |
 
 <kbd>Cmd</kbd>+<kbd>,</kbd> is <kbd>Ctrl</kbd>+<kbd>,</kbd> on Linux and Windows. Unlike the other keys here, it also works while you type in a field.
@@ -59,8 +60,8 @@ These need a cursor row. <kbd>j</kbd> or <kbd>k</kbd> puts one on the table, and
 | <kbd>s</kbd>                                         | Cycle status: unmarked, pending, cleared     |
 | <kbd>x</kbd>                                         | Delete. Press <kbd>x</kbd> again to confirm. |
 | <kbd>n</kbd>                                         | Add a transaction                            |
-| <kbd>u</kbd>                                         | Review Unknowns                              |
-| <kbd>r</kbd>                                         | Review Recents                               |
+| <kbd>u</kbd>                                         | Categorize                                   |
+| <kbd>r</kbd>                                         | Check new entries                            |
 | <kbd>m</kbd>                                         | Find Matches                                 |
 | <kbd>Shift</kbd>+<kbd>M</kbd>                        | Find match for the cursor's transaction      |
 | <kbd>a</kbd>                                         | Recognition, on accrual books                |
@@ -119,6 +120,52 @@ These work in the [review](review.md) of the journal or of an import. Most are s
 | <kbd>?</kbd> | Show the keyboard shortcuts |
 
 <kbd>Enter</kbd> presses the focused button or checkbox when one has focus. <kbd>Esc</kbd> on a card with unsaved edits asks before closing. A second <kbd>Esc</kbd> keeps editing.
+
+## Reconcile
+
+These work on the [Reconcile](reconciling.md) page. <kbd>?</kbd> there lists the ones that apply at each step.
+
+In the list of accounts:
+
+| Keys | Action |
+| --- | --- |
+| <kbd>j</kbd> or <kbd>↓</kbd>, <kbd>k</kbd> or <kbd>↑</kbd> | Next or previous account |
+| <kbd>Enter</kbd> | Open the account |
+| <kbd>a</kbd> | Show all accounts, or only banks and cards |
+
+While you type the statement's date and balance, <kbd>Enter</kbd> starts and <kbd>Esc</kbd> goes back. Then, on the entries:
+
+| Keys | Action |
+| --- | --- |
+| <kbd>j</kbd> or <kbd>↓</kbd>, <kbd>k</kbd> or <kbd>↑</kbd> | Next or previous entry |
+| <kbd>Space</kbd> | Tick the entry, or untick it, and go to the next |
+| <kbd>Shift</kbd>+<kbd>Space</kbd> | Tick everything down to the cursor |
+| <kbd>Shift</kbd>+<kbd>A</kbd> | Tick all the entries shown, or none |
+| <kbd>/</kbd> | Find an entry by payee or amount. <kbd>Enter</kbd> ticks it when it's the only match. |
+| <kbd>Enter</kbd> | Open the entry |
+| <kbd>n</kbd> | Add an entry that is missing |
+| <kbd>d</kbd> | Date an entry onto the statement, on one dated just after it |
+| <kbd>f</kbd> | Find what is off, or close the suggestions |
+| <kbd>1</kbd> to <kbd>5</kbd> | Take the suggestion with that number |
+| <kbd>a</kbd> | Add an adjustment for the difference, or close it again |
+| <kbd>y</kbd> | Tick the entries offered, when some add up exactly |
+| <kbd>o</kbd> | Show or fold older entries |
+| <kbd>b</kbd> | Change the statement's date or balance |
+| <kbd>Cmd</kbd>+<kbd>Enter</kbd> | Finish. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> on Linux and Windows. |
+| <kbd>Esc</kbd> | Close the suggestions or the adjustment, or save for later and leave |
+| <kbd>z</kbd> | [Undo](index.md#undo) the last change to the journal |
+
+When a reconciled statement [no longer matches](problems.md#reconciled-period-changed):
+
+| Keys | Action |
+| --- | --- |
+| <kbd>w</kbd> | It wasn't on that statement |
+| <kbd>x</kbd> | It's a duplicate: delete it |
+| <kbd>Enter</kbd> | Open the entry |
+| <kbd>r</kbd> | Reopen the statement |
+| <kbd>Esc</kbd> | Back to the accounts |
+
+When Ledgeline [asks before changing something reconciled](reconciling.md#changing-something-already-reconciled), each answer shows its key. <kbd>Esc</kbd> leaves everything as it was.
 
 ## Find Matches
 
@@ -193,11 +240,29 @@ A new transaction opens with the description focused, so you can start typing at
 
 | Keys         | Action                            |
 | ------------ | --------------------------------- |
-| <kbd>/</kbd> | Focus the journal search box      |
-| <kbd>a</kbd> | Open the journal's account picker |
+| <kbd>/</kbd> | Focus the search box: the journal's, or the [filter](../reports/filtering.md) on Reports, Holdings and Budget |
+| <kbd>\</kbd> | Clear the filter. In the journal, remove the filter a report brought with it. |
+| <kbd>a</kbd> | Open the account picker, in the journal and on Holdings |
 | <kbd>b</kbd> | Pin the one filtered account's running balance, or unpin it |
 
-<kbd>b</kbd> works when exactly one account is in the filter, or when a [running balance](running-balances.md) is already showing. On an automatic running balance (the chip says "(auto)"), <kbd>b</kbd> turns the automatic setting off. On the Holdings page, which has no search box, <kbd>/</kbd> opens the account picker instead.
+<kbd>b</kbd> works when exactly one account is in the filter, or when a [running balance](running-balances.md) is already showing. On an automatic running balance (the chip says "(auto)"), <kbd>b</kbd> turns the automatic setting off.
+
+In the search box, <kbd>↓</kbd> and <kbd>↑</kbd> choose a [suggestion](filtering.md#suggestions), <kbd>Enter</kbd> or <kbd>Tab</kbd> takes it, <kbd>?</kbd> in the empty box shows examples, and <kbd>Esc</kbd> leaves the box and keeps what you typed.
+
+## Reports
+
+| Keys                         | Action                                                            |
+| ---------------------------- | ----------------------------------------------------------------- |
+| <kbd>1</kbd> to <kbd>8</kbd> | Insights, Balance Sheet, P&L, Cash Flow, Net Worth, Accounts, Subscriptions, Custom |
+| <kbd>j</kbd> or <kbd>↓</kbd> | Next row                                                          |
+| <kbd>k</kbd> or <kbd>↑</kbd> | Previous row                                                      |
+| <kbd>g</kbd> <kbd>g</kbd>    | First row                                                         |
+| <kbd>G</kbd>                 | Last row                                                          |
+| <kbd>Esc</kbd>               | Clear the cursor                                                  |
+| <kbd>Enter</kbd>             | Expand a group, or show the account in the journal                |
+| <kbd>c</kbd>                 | Choose commodities, on every tab but Custom, when there is a choice |
+
+On the Balance Sheet and P&L, <kbd>Enter</kbd> on a group row expands it and on an account row opens the journal. On the other tables, it opens the journal filtered to that account.
 
 ## Holdings
 
@@ -213,12 +278,33 @@ A new transaction opens with the description focused, so you can start typing at
 | <kbd>Shift</kbd>+<kbd>L</kbd> | Show the lots held, or the holdings again       |
 | <kbd>Shift</kbd>+<kbd>T</kbd> | Track this holding's lots, or change the method |
 | <kbd>c</kbd>                  | Choose commodities, when the tab holds two currencies or more |
+| <kbd>f</kbd>                  | Count only this holding in the chart and totals, or all again |
+| <kbd>Shift</kbd>+<kbd>F</kbd> | Choose the holdings the chart and totals count  |
+
+## Imports
+
+| Keys                         | Action                                   |
+| ---------------------------- | ---------------------------------------- |
+| <kbd>1</kbd>, <kbd>2</kbd>   | New Transactions, Edit Rules             |
+| <kbd>j</kbd> or <kbd>↓</kbd> | Next rule                                |
+| <kbd>k</kbd> or <kbd>↑</kbd> | Previous rule                            |
+| <kbd>g</kbd> <kbd>g</kbd>    | First rule                               |
+| <kbd>G</kbd>                 | Last rule                                |
+| <kbd>J</kbd>                 | Move the rule down                       |
+| <kbd>K</kbd>                 | Move the rule up                         |
+| <kbd>Enter</kbd>             | Open or close the rule                   |
+| <kbd>Esc</kbd>               | Close the open rule, or clear the cursor |
+| <kbd>u</kbd>                 | Categorize this import                   |
+| <kbd>r</kbd>                 | Review all of this import                |
+
+The rule keys work in the rules list on the Edit Rules tab. <kbd>u</kbd> and <kbd>r</kbd> work once a dry run is ready on New Transactions. See [Review before writing](../imports/new-transactions.md#review-before-writing).
 
 ## Budget
 
 | Keys                          | Action                                                                                          |
 | ----------------------------- | ----------------------------------------------------------------------------------------------- |
 | <kbd>Shift</kbd>+<kbd>E</kbd> | Open the goal's file in [your own editor](../settings/external-editor.md), at the goal's line, when one is set |
+| <kbd>c</kbd>                  | Choose commodities, when the books hold two or more                                             |
 
 The goal is the row holding focus (<kbd>Tab</kbd> to its figure or its Edit button), or else the row under the pointer. A row with several goals opens at the first.
 
@@ -243,39 +329,6 @@ The goal is the row holding focus (<kbd>Tab</kbd> to its figure or its Edit butt
 | <kbd>Esc</kbd>               | Cancel a delete, or clear the cursor                                      |
 
 In the balance sheet, income statement and cash flow statement, <kbd>j</kbd>, <kbd>k</kbd> and <kbd>Enter</kbd> move through the rows, and <kbd>Enter</kbd> on an account shows the scenario entries that post to it. From then on the list's keys are the list's; click a reading, or pick one with <kbd>1</kbd> to <kbd>6</kbd>, to give them back to the statement. In the Accounts reading, <kbd>Tab</kbd> to an account and press <kbd>Enter</kbd>. In the entry editor, <kbd>⌘</kbd> <kbd>Enter</kbd> is Done and <kbd>Esc</kbd> is Cancel. Like every shortcut, the list's keys are ignored while you're typing in a field. Click outside the field first.
-
-## Reports
-
-| Keys                         | Action                                                            |
-| ---------------------------- | ----------------------------------------------------------------- |
-| <kbd>1</kbd> to <kbd>6</kbd> | Insights, Balance Sheet, P&L, Cash Flow, Net Worth, Subscriptions |
-| <kbd>j</kbd> or <kbd>↓</kbd> | Next row                                                          |
-| <kbd>k</kbd> or <kbd>↑</kbd> | Previous row                                                      |
-| <kbd>g</kbd> <kbd>g</kbd>    | First row                                                         |
-| <kbd>G</kbd>                 | Last row                                                          |
-| <kbd>Esc</kbd>               | Clear the cursor                                                  |
-| <kbd>Enter</kbd>             | Expand a group, or show the account in the journal                |
-| <kbd>c</kbd>                 | Choose commodities, on the Balance Sheet, P&L, Accounts, Cash Flow and Net Worth |
-
-On the Balance Sheet and P&L, <kbd>Enter</kbd> on a group row expands it and on an account row opens the journal. On the other tables, it opens the journal filtered to that account.
-
-## Imports
-
-| Keys                         | Action                                   |
-| ---------------------------- | ---------------------------------------- |
-| <kbd>1</kbd>, <kbd>2</kbd>   | New Transactions, Edit Rules             |
-| <kbd>j</kbd> or <kbd>↓</kbd> | Next rule                                |
-| <kbd>k</kbd> or <kbd>↑</kbd> | Previous rule                            |
-| <kbd>g</kbd> <kbd>g</kbd>    | First rule                               |
-| <kbd>G</kbd>                 | Last rule                                |
-| <kbd>J</kbd>                 | Move the rule down                       |
-| <kbd>K</kbd>                 | Move the rule up                         |
-| <kbd>Enter</kbd>             | Open or close the rule                   |
-| <kbd>Esc</kbd>               | Close the open rule, or clear the cursor |
-| <kbd>u</kbd>                 | Review this import's unknowns            |
-| <kbd>r</kbd>                 | Review all of this import                |
-
-The rule keys work in the rules list on the Edit Rules tab. <kbd>u</kbd> and <kbd>r</kbd> work once a dry run is ready on New Transactions. See [Review before writing](../imports/new-transactions.md#review-before-writing).
 
 ## Settings
 
@@ -304,4 +357,5 @@ The desktop window adds menu shortcuts. <kbd>Cmd</kbd> on macOS is <kbd>Ctrl</kb
 
 - [The journal](index.md)
 - [Reviewing transactions](review.md)
+- [Reconciling an account](reconciling.md)
 - [Filtering the journal](filtering.md)

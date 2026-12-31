@@ -18,6 +18,7 @@ use super::sections::build_section;
 use super::types::{ReportMeta, SectionedReport};
 use crate::model::{AccountDeclaration, Commodity, Journal, Transaction};
 use crate::price_table::PriceSet;
+use crate::scope::{Entries, Entry};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,8 +31,8 @@ use std::collections::{BTreeMap, BTreeSet};
 ///
 /// # Errors
 /// Returns [`ReportError`] on decimal overflow.
-pub fn income_statement(
-    txns: &[Transaction],
+pub fn income_statement<'t>(
+    txns: impl Into<Entries<'t>>,
     from: &str,
     to: &str,
     depth: usize,
@@ -793,7 +794,14 @@ fn resolve_group(
     match nearest_declared(declared, account) {
         Some(name) => (name.clone(), GroupSource::Tag),
         None => (
-            humanized_segment(account.split(':').nth(index).unwrap_or_default()),
+            // The last segment for one shorter than any the index is from.
+            humanized_segment(
+                account
+                    .split(':')
+                    .take(index + 1)
+                    .last()
+                    .unwrap_or_default(),
+            ),
             GroupSource::Segment,
         ),
     }
@@ -803,12 +811,15 @@ fn resolve_group(
 ///
 /// [`build_groups`] inverts this into the box's lines and [`super::flows`] reads
 /// it to name a Sankey node, so a group cannot be called one thing in the table
-/// and another in the diagram above it.
+/// and another in the diagram above it. `named_among` is the box's accounts that
+/// decide the names: `members`, or under a filter the whole books', so a line
+/// keeps the name it has without one.
 pub(super) fn section_groups(
     members: &BTreeSet<String>,
+    named_among: &BTreeSet<String>,
     declared: &BTreeMap<String, String>,
 ) -> BTreeMap<String, (String, GroupSource)> {
-    let index = group_segment_index(members);
+    let index = group_segment_index(named_among);
     members
         .iter()
         .map(|account| (account.clone(), resolve_group(account, declared, index)))
@@ -870,8 +881,10 @@ fn section_by_type(
 /// total is zero by definition, dropping it cannot move the section total. Zero
 /// ROWS inside a non-empty group are kept — that is exactly how a line present
 /// in only one period shows its zero.
+#[allow(clippy::too_many_arguments)]
 fn build_groups<'g, A>(
     members: &BTreeSet<String>,
+    named_among: &BTreeSet<String>,
     declared: &BTreeMap<String, String>,
     windows: &Windows,
     flip: bool,
@@ -880,7 +893,7 @@ fn build_groups<'g, A>(
     goals: &'g [Goal],
 ) -> Result<(Vec<IsGroup<A>>, Vec<&'g Goal>), ReportError> {
     let mut buckets: BTreeMap<String, (GroupSource, BTreeSet<String>)> = BTreeMap::new();
-    for (account, (name, source)) in section_groups(members, declared) {
+    for (account, (name, source)) in section_groups(members, named_among, declared) {
         buckets
             .entry(name)
             .or_insert_with(|| (source, BTreeSet::new()))
@@ -946,6 +959,30 @@ fn at_or_under(member: &str, account: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
 }
 
+/// The accounts of `goals` that are members in their own right, with the box
+/// each reads in: no member is at or beneath one, and no other goal is.
+fn bare_goals<'g>(
+    goals: &[&'g String],
+    members: &BTreeMap<IsSectionKind, BTreeSet<String>>,
+    resolve_section: &impl Fn(&str) -> Option<IsSectionKind>,
+) -> Vec<(IsSectionKind, &'g String)> {
+    goals
+        .iter()
+        .filter(|account| {
+            !members
+                .values()
+                .flatten()
+                .any(|member| at_or_under(member, account))
+        })
+        .filter(|account| {
+            !goals
+                .iter()
+                .any(|other| other != *account && at_or_under(other, account))
+        })
+        .filter_map(|account| resolve_section(account).map(|kind| (kind, *account)))
+        .collect()
+}
+
 /// Every P&L goal in `budget`, by the box it reads in (the first box in ladder
 /// order holding one of its members). A goal with no member at or beneath it
 /// becomes a member itself, a zero-actual row, when it resolves to a box and
@@ -965,17 +1002,8 @@ fn statement_goals(
             .map(|(kind, member)| (kind, member.clone()))
             .collect::<Vec<_>>()
     };
-    let bare: Vec<(IsSectionKind, &String)> = budget
-        .keys()
-        .filter(|account| covered(members, account).is_empty())
-        .filter(|account| {
-            !budget
-                .keys()
-                .any(|other| other != *account && at_or_under(other, account))
-        })
-        .filter_map(|account| resolve_section(account).map(|kind| (kind, account)))
-        .collect();
-    for (kind, account) in bare {
+    let accounts: Vec<&String> = budget.keys().collect();
+    for (kind, account) in bare_goals(&accounts, members, resolve_section) {
         members.entry(kind).or_default().insert(account.clone());
     }
     let mut out: BTreeMap<IsSectionKind, Vec<Goal>> = BTreeMap::new();
@@ -1314,6 +1342,7 @@ pub(crate) fn income_statement_windows(
         buckets,
         ..statement_from(
             direct,
+            None,
             prices,
             opts,
             &windows,
@@ -1339,8 +1368,8 @@ pub(crate) fn income_statement_windows(
 /// # Errors
 /// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
 /// the statement converts into; [`ReportError`] on decimal overflow.
-pub fn income_statement_converted(
-    txns: &[Transaction],
+pub fn income_statement_converted<'t>(
+    txns: impl Into<Entries<'t>>,
     prices: &ReportPrices,
     conversion: &Conversion,
     opts: &IsOpts,
@@ -1353,11 +1382,13 @@ pub fn income_statement_converted(
         to: opts.to.to_string(),
     };
     let windows = compared_windows(&current, opts.compare);
+    let entries = txns.into();
     let Converted {
         report,
         commodities,
     } = converted_statement(
-        txns,
+        entries,
+        entries.is_filtered().then(|| entries.books()),
         prices,
         conversion,
         opts,
@@ -1387,6 +1418,38 @@ pub fn income_statement_converted(
 /// bucket math.
 #[allow(clippy::too_many_arguments)]
 pub fn income_statement_columns_converted<'t>(
+    txns: impl Into<Entries<'t>>,
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &IsOpts,
+    interval: Interval,
+    declared: &BTreeMap<String, AccountType>,
+    sections: &BTreeMap<String, IsSectionKind>,
+    groups: &BTreeMap<String, String>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    let entries = txns.into();
+    columns_converted(
+        entries,
+        entries.is_filtered().then(|| entries.books()),
+        prices,
+        conversion,
+        opts,
+        interval,
+        &StatementInputs {
+            declared,
+            sections,
+            groups,
+        },
+    )
+}
+
+/// [`income_statement_columns_converted`] over transactions that aren't one
+/// list: a projection's, real and forecast.
+///
+/// # Errors
+/// As [`income_statement_columns_converted`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn income_statement_columns_over<'t>(
     txns: impl IntoIterator<Item = &'t Transaction>,
     prices: &ReportPrices,
     conversion: &Conversion,
@@ -1396,6 +1459,30 @@ pub fn income_statement_columns_converted<'t>(
     sections: &BTreeMap<String, IsSectionKind>,
     groups: &BTreeMap<String, String>,
 ) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
+    columns_converted(
+        txns,
+        None,
+        prices,
+        conversion,
+        opts,
+        interval,
+        &StatementInputs {
+            declared,
+            sections,
+            groups,
+        },
+    )
+}
+
+fn columns_converted<'t>(
+    txns: impl IntoIterator<Item: Into<Entry<'t>>>,
+    books: Option<&[Transaction]>,
+    prices: &ReportPrices,
+    conversion: &Conversion,
+    opts: &IsOpts,
+    interval: Interval,
+    inputs: &StatementInputs<'_>,
+) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
     let buckets = range_buckets(opts.from, opts.to, Some(interval))?;
     let windows: Vec<DateRange> = buckets.iter().map(DateRange::from).collect();
     let Converted {
@@ -1403,15 +1490,12 @@ pub fn income_statement_columns_converted<'t>(
         commodities,
     } = converted_statement(
         txns,
+        books,
         prices,
         conversion,
         opts,
         &windows,
-        &StatementInputs {
-            declared,
-            sections,
-            groups,
-        },
+        inputs,
         Columns::shaped,
     )?;
     Ok(Converted {
@@ -1488,6 +1572,7 @@ pub fn income_statement_blocks_converted(
         .collect();
     let report = statement_from(
         direct,
+        None,
         &tables,
         &IsOpts {
             value: Valuation::None,
@@ -1524,7 +1609,7 @@ struct StatementInputs<'a> {
 /// keeps it, added to its window's direct totals at its own date's value.
 /// Zero commodities are dropped at the end, as [`window_direct`] does.
 fn converted_direct<'t>(
-    txns: impl IntoIterator<Item = &'t Transaction>,
+    txns: impl IntoIterator<Item: Into<Entry<'t>>>,
     converter: &mut Converter<'_>,
     tally: &mut CommodityTally,
     windows: &[DateRange],
@@ -1533,9 +1618,10 @@ fn converted_direct<'t>(
     let window_of = window_finder(windows);
     let conversion = converter.conversion();
     let mut direct: Vec<Totals> = vec![Totals::new(); windows.len()];
-    for txn in txns {
-        for posting in &txn.postings {
-            let date = effective_date(txn, posting);
+    for entry in txns {
+        let entry = entry.into();
+        for posting in entry.postings() {
+            let date = effective_date(entry.txn, posting);
             let Some(window) = window_of(date) else {
                 continue;
             };
@@ -1559,10 +1645,68 @@ fn converted_direct<'t>(
     Ok(direct)
 }
 
+/// What a statement of the whole books calls its boxes and lines, for one of
+/// part of them: an untagged line's name depends on the other accounts in its
+/// box ([`group_segment_index`]), and "Operating expenses" on the other boxes.
+struct Naming {
+    members: BTreeMap<IsSectionKind, BTreeSet<String>>,
+    multi_step: bool,
+}
+
+impl Naming {
+    /// From the whole books' `totals` in the statement's windows, and every
+    /// account with a goal.
+    fn of(
+        totals: &[Totals],
+        goals: &[&String],
+        section: &impl Fn(&str) -> Option<IsSectionKind>,
+        goal_section: &impl Fn(&str) -> Option<IsSectionKind>,
+    ) -> Self {
+        let mut members: BTreeMap<IsSectionKind, BTreeSet<String>> = BTreeMap::new();
+        let mut shown: BTreeSet<IsSectionKind> = BTreeSet::new();
+        for (account, figure) in totals.iter().flatten() {
+            if let Some(kind) = section(account) {
+                members.entry(kind).or_default().insert(account.clone());
+                if !figure.is_zero() {
+                    shown.insert(kind);
+                }
+            }
+        }
+        for (kind, account) in bare_goals(goals, &members, goal_section) {
+            members.entry(kind).or_default().insert(account.clone());
+        }
+        // A box a goal reads in is there even at zero.
+        shown.extend(
+            members
+                .iter()
+                .filter(|(_, accounts)| {
+                    accounts
+                        .iter()
+                        .any(|account| goals.iter().any(|goal| at_or_under(account, goal)))
+                })
+                .map(|(kind, _)| *kind),
+        );
+        Self {
+            members,
+            multi_step: is_multi_step(&shown),
+        }
+    }
+}
+
+/// Whether the ladder materialises over the boxes `present`.
+fn is_multi_step(present: &BTreeSet<IsSectionKind>) -> bool {
+    present
+        .iter()
+        .any(|kind| !matches!(kind, IsSectionKind::Revenue | IsSectionKind::Opex))
+}
+
 /// The converted statement over `windows` (non-overlapping), every figure
-/// handed out through `shape`.
+/// handed out through `shape`. `books` is every transaction when `txns` is
+/// part of them: the names are the whole statement's.
+#[allow(clippy::too_many_arguments)]
 fn converted_statement<'t, A>(
-    txns: impl IntoIterator<Item = &'t Transaction>,
+    txns: impl IntoIterator<Item: Into<Entry<'t>>>,
+    books: Option<&[Transaction]>,
     prices: &ReportPrices,
     conversion: &Conversion,
     opts: &IsOpts,
@@ -1593,8 +1737,31 @@ fn converted_statement<'t, A>(
         budget: goals.as_ref(),
         ..opts.clone()
     };
+    let naming = books
+        .map(|books| {
+            let totals = converted_direct(
+                books,
+                &mut Converter::new(conversion, prices),
+                &mut CommodityTally::default(),
+                windows,
+                &|account| resolve_section(account).is_some(),
+            )?;
+            let goals: Vec<&String> = opts
+                .budget
+                .iter()
+                .flat_map(|budget| budget.every_account())
+                .collect();
+            Ok::<_, ReportError>(Naming::of(
+                &totals,
+                &goals,
+                &resolve_section,
+                &goal_section_resolver(inputs.sections, &types),
+            ))
+        })
+        .transpose()?;
     let report = statement_from(
         direct,
+        naming.as_ref(),
         &vec![prices.db(); windows.len()],
         &unvalued,
         windows,
@@ -1653,6 +1820,7 @@ fn statement<A>(
     let db = PriceDb::from_source(explicit_prices);
     statement_from(
         direct,
+        None,
         &vec![&db; windows.len()],
         opts,
         windows,
@@ -1665,10 +1833,12 @@ fn statement<A>(
 
 /// [`statement`] from each window's direct totals: `direct[i]` is
 /// [`window_direct`] over `windows[i]`, valued through `prices[i]` (one table
-/// per window, the same one repeated outside a backtest).
+/// per window, the same one repeated outside a backtest). `naming` is given
+/// when `direct` is part of the books.
 #[allow(clippy::too_many_arguments)]
 fn statement_from<A>(
     direct: Vec<Totals>,
+    naming: Option<&Naming>,
     prices: &[&PriceDb],
     opts: &IsOpts,
     windows: &[DateRange],
@@ -1749,8 +1919,12 @@ fn statement_from<A>(
         let section_goals = goals.remove(&rung.kind).unwrap_or_default();
         let sum = windows.sum(&section_members)?;
         contributions.insert(rung.kind, sum.ma_neg()?);
+        let named_among = naming
+            .and_then(|naming| naming.members.get(&rung.kind))
+            .unwrap_or(&section_members);
         let (lines, unplaced) = build_groups(
             &section_members,
+            named_among,
             groups,
             &windows,
             rung.flip,
@@ -1787,9 +1961,8 @@ fn statement_from<A>(
     // every box and print an Operating income line beneath a box that is not
     // there would contradict "no empty boxes" for no reader's benefit.
     let present: BTreeSet<IsSectionKind> = boxes.keys().copied().collect();
-    let multi_step = present
-        .iter()
-        .any(|kind| !matches!(kind, IsSectionKind::Revenue | IsSectionKind::Opex));
+    let multi_step = is_multi_step(&present);
+    let titled_multi_step = multi_step || naming.is_some_and(|naming| naming.multi_step);
 
     // Pass 2: emit in ladder order, accumulating the running total each subtotal
     // is a prefix of.
@@ -1804,7 +1977,7 @@ fn statement_from<A>(
         if let Some(section) = boxes.remove(&rung.kind) {
             rendered.push(IsSection {
                 kind: rung.kind,
-                title: rung.title(multi_step).to_string(),
+                title: rung.title(titled_multi_step).to_string(),
                 groups: section.lines,
                 total: section.total,
                 trailing: Vec::new(),

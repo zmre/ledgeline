@@ -73,7 +73,8 @@ ledgeline-apple-email-import = { path = "crates/ledgeline-apple-email-import", v
 # run by Ledgeline's server and Reporter; the assistant checks the recipes it
 # proposes with it too (library only, no CLI).
 ledgeline-sync = { path = "crates/ledgeline-sync", version = "0.5.1", default-features = false }
-# And for `ledgeline-reporter` on reporter-core, published as `ledgeline-reporter-core`.
+# Reporter's core, published as `ledgeline-reporter-core`: `ledgeline-reporter` is
+# built on it, and `ledgeline` draws a report's block with it (Reports → Custom).
 ledgeline-reporter-core = { path = "reporter/crates/reporter-core", version = "0.5.1" }
 
 # Windows display/hand-off paths: `fs::canonicalize` answers `\\?\C:\…`

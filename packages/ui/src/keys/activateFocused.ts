@@ -4,13 +4,14 @@
 // the binding's `run` asks here first.
 
 /**
- * Press the focused button, link, checkbox or radio, as its own key press
- * would have. False when none has the focus, or when it matches `skip`: a
+ * Press the focused button, link, checkbox, radio or fold's summary, as its own
+ * key press would have. False when none has the focus, or when it matches `skip`: a
  * control the binding handles itself.
  */
 export function activateFocused(skip?: string): boolean {
     const focused = document.activeElement;
     const pressable =
+        (focused instanceof HTMLElement && focused.tagName === "SUMMARY") ||
         focused instanceof HTMLButtonElement ||
         (focused instanceof HTMLAnchorElement && focused.hasAttribute("href")) ||
         (focused instanceof HTMLInputElement && (focused.type === "checkbox" || focused.type === "radio"));

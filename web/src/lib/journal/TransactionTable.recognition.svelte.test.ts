@@ -178,4 +178,21 @@ describe("COMPONENT TransactionTable recognition groups", () => {
         await press("l");
         expect(recognitionExpand.months).toEqual(["2026-11"]);
     });
+
+    it.each([
+        ["e", "Edit description"],
+        ["c", "Edit category"],
+    ])("edits an entry of an expanded month in place with %s", async (key, label) => {
+        await show();
+        render(TransactionTable);
+        await vi.waitFor(() => expect(screen.getByTestId("recognition-group-row")).toBeTruthy());
+        await press("j");
+        await press("Enter");
+        await follow(EXPANDED.length);
+        await press("j");
+        await press(key);
+        const field = screen.getByLabelText(label);
+        expect(field.closest("tr")).toBe(document.querySelectorAll("tbody tr[data-txn]")[1]);
+        expect(document.activeElement).toBe(field);
+    });
 });

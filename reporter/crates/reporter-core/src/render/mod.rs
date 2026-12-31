@@ -62,6 +62,7 @@
 //!   three steps below (above, for a `better: down` account's limit);
 //!   without one, the non-zero days are split into quartiles.
 
+pub mod chart;
 pub mod data;
 pub mod dates;
 pub mod figure;
@@ -74,7 +75,7 @@ pub mod options;
 pub mod scale;
 pub mod svg;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub mod theme;
 
 use std::collections::BTreeMap;
@@ -204,6 +205,8 @@ pub struct Rendered {
     pub width: u32,
     /// The SVG's height in px (0 without one).
     pub height: u32,
+    /// Whether Excel can draw it too ([`sheet_charts`]).
+    pub in_excel: bool,
 }
 
 /// A block's displays rendered, and their charts stacked into one SVG (a
@@ -239,6 +242,8 @@ pub(crate) struct Drawn {
     pub canvas: Option<svg::Canvas>,
     /// The same as data, or in words why there is none (a table, no data).
     pub figure: Result<figure::Shape, String>,
+    /// The same as a spreadsheet chart, for the kinds a spreadsheet has.
+    pub chart: Option<chart::Chart>,
     pub html: Option<String>,
     pub title: String,
     pub alt: String,
@@ -299,6 +304,47 @@ pub fn figures(
         .collect()
 }
 
+/// A display for a workbook.
+#[derive(Debug, Clone)]
+pub struct SheetChart {
+    /// The chart; `None` for a display Excel has no chart for, or one with
+    /// nothing to draw.
+    pub chart: Option<chart::Chart>,
+    /// What a reader of the chart should know: another commodity it doesn't
+    /// show, a slice it leaves out, why there is none.
+    pub said: Vec<String>,
+}
+
+/// Every display of `body` as a spreadsheet chart, in order.
+#[must_use]
+pub fn sheet_charts(body: &BlockBody, table: &DataTable, ctx: &RenderContext) -> Vec<SheetChart> {
+    displays(body)
+        .into_iter()
+        .filter(|display| {
+            matches!(
+                kind_of(*display),
+                KindId::Bar | KindId::Line | KindId::Pie | KindId::Top
+            )
+        })
+        .map(|display| {
+            let mut warnings = Vec::new();
+            let (drawn, options) = draw(display, table, ctx, &mut warnings);
+            let said = warnings
+                .into_iter()
+                .map(|w| w.message)
+                .chain(data::left_out(table, &options.common))
+                .collect();
+            SheetChart {
+                chart: drawn.chart.map(|chart| chart::Chart {
+                    alt: drawn.alt,
+                    ..chart
+                }),
+                said,
+            }
+        })
+        .collect()
+}
+
 fn render_part(
     display: Option<&Display>,
     table: &DataTable,
@@ -330,6 +376,7 @@ fn render_part(
         (c.width.round() as u32, c.height.round() as u32)
     });
     let rendered = Rendered {
+        in_excel: drawn.chart.is_some(),
         kind: kind.id,
         svg,
         html: drawn.html,

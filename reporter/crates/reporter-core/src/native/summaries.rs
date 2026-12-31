@@ -99,6 +99,7 @@ pub(super) fn insights(ctx: &Ctx<'_>) -> Result<DataTable, String> {
                 start: Some(p.prev_start.clone()),
                 end: Some(add_days(&p.prev_end, 1)),
             }),
+            unsummed: false,
         },
         Column {
             label: format!("{}..{}", p.curr_start, p.curr_end),
@@ -106,10 +107,12 @@ pub(super) fn insights(ctx: &Ctx<'_>) -> Result<DataTable, String> {
                 start: Some(p.curr_start.clone()),
                 end: Some(add_days(&p.curr_end, 1)),
             }),
+            unsummed: false,
         },
         Column {
             label: "Change".to_string(),
             period: None,
+            unsummed: false,
         },
     ];
     let delta = |name: &str, m: &MetricDelta| {
@@ -185,6 +188,7 @@ pub(super) fn saas(ctx: &Ctx<'_>) -> Result<DataTable, String> {
                     start: Some(first),
                     end: bucket_end(&m.month).ok().map(|last| add_days(&last, 1)),
                 }),
+                unsummed: false,
             }
         })
         .collect();
@@ -282,13 +286,11 @@ pub(super) fn subscriptions(ctx: &Ctx<'_>) -> Result<DataTable, String> {
     let per_year = rows
         .iter()
         .fold(Mixed::default(), |s, r| add(&s, &r.cells[1].value));
-    let mut out = table(
-        ctx,
-        "Payee",
-        &["Cadence", "Last charge", "Next charge"],
-        named(&["Typical charge", "Per year", "Charges"]),
-        rows,
-    );
+    let mut columns = named(&["Typical charge", "Per year", "Charges"]);
+    columns[0].unsummed = true;
+    columns[2].unsummed = true;
+    let fields = ["Cadence", "Last charge", "Next charge"];
+    let mut out = table(ctx, "Payee", &fields, columns, rows);
     out.totals = Some(Row {
         fields: vec![String::new(); 3],
         ..row("Total", vec![Mixed::default(), per_year, Mixed::default()])

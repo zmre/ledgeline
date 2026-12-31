@@ -716,24 +716,22 @@ fn find_style_for(journal: &Journal, commodity: &Commodity) -> Option<AmountStyl
         return Some(style.clone());
     }
     // 2. The first amount in this commodity anywhere: posting amounts (and any
-    //    nested cost amounts), balance assertions, and price directives.
-    let mut amounts: Vec<&Amount> = Vec::new();
-    for txn in &journal.transactions {
+    //    nested cost amounts), balance assertions, and price directives. It
+    //    stops at the first: an import asks once for every amount it writes.
+    journal
+        .transactions
+        .iter()
+        .flat_map(|txn| &txn.postings)
         // A posting an `=` rule generated is skipped: its style is borrowed
         // and its precision an exact product nobody typed.
-        for posting in txn.postings.iter().filter(|p| p.generated.is_none()) {
-            for amount in &posting.amounts {
-                collect_amounts(amount, &mut amounts);
-            }
-            if let Some(assertion) = &posting.balance_assertion {
-                collect_amounts(&assertion.amount, &mut amounts);
-            }
-        }
-    }
-    amounts
-        .into_iter()
-        .find(|amount| &amount.commodity == commodity)
-        .map(|amount| amount.style.clone())
+        .filter(|posting| posting.generated.is_none())
+        .flat_map(|posting| {
+            let asserted = posting.balance_assertion.as_ref();
+            let asserted = asserted.map(|assertion| &assertion.amount);
+            posting.amounts.iter().chain(asserted)
+        })
+        .find_map(|amount| style_in(amount, commodity))
+        .cloned()
         // Price directives come last, in the order they were declared.
         .or_else(|| {
             journal
@@ -744,12 +742,14 @@ fn find_style_for(journal: &Journal, commodity: &Commodity) -> Option<AmountStyl
         })
 }
 
-/// Push `amount` and every amount nested in its cost chain onto `out`.
-fn collect_amounts<'a>(amount: &'a Amount, out: &mut Vec<&'a Amount>) {
-    out.push(amount);
-    if let Some(cost) = &amount.cost {
-        collect_amounts(&cost.amount, out);
+/// The style `amount`, or the first amount nested in its cost chain, writes
+/// `commodity` in.
+fn style_in<'a>(amount: &'a Amount, commodity: &Commodity) -> Option<&'a AmountStyle> {
+    if &amount.commodity == commodity {
+        return Some(&amount.style);
     }
+    let cost = amount.cost.as_ref()?;
+    style_in(&cost.amount, commodity)
 }
 
 /// A default style for a commodity the journal has never seen: a symbol-only
@@ -786,13 +786,15 @@ const MAX_TAG_NAME_BYTES: usize = 256;
 
 /// A journal row plus its review markers: what `/api/journal/rows`,
 /// `/api/transactions/{index}` and every route here serve. See the module
-/// docs for what `unknown` and `reviewed` mean.
+/// docs for what `unknown` and `reviewed` mean. `reconciled` is
+/// [`crate::reconcile::Reconciled::entry`].
 #[derive(Serialize)]
 pub struct ReviewRow<'a> {
     #[serde(flatten)]
     pub row: Row<'a>,
     pub unknown: bool,
     pub reviewed: bool,
+    pub reconciled: bool,
 }
 
 impl<'a> ReviewRow<'a> {
@@ -800,17 +802,28 @@ impl<'a> ReviewRow<'a> {
     /// for it.
     pub fn at(index: &ReviewIndex, position: usize, row: Row<'a>) -> Self {
         let state = index.state_at(position);
-        Self::marked(row, state, index.unknown_at(position))
+        Self::marked(
+            row,
+            state,
+            index.unknown_at(position),
+            index.reconciled_at(position),
+        )
     }
 
     /// `row` with the markers for a transaction in `state` that is, or is
-    /// not, [`crate::review::is_unknown`]. Public: an import's staged transactions
+    /// not, [`crate::review::is_unknown`] and reconciled. Public: an import's staged transactions
     /// are in no review index, so they are judged directly.
-    pub fn marked(row: Row<'a>, state: Option<&ReviewState>, unknown: bool) -> Self {
+    pub fn marked(
+        row: Row<'a>,
+        state: Option<&ReviewState>,
+        unknown: bool,
+        reconciled: bool,
+    ) -> Self {
         Self {
             row,
             unknown: unknown && state != Some(&ReviewState::Ignored),
             reviewed: state.is_some_and(ReviewState::is_tagged),
+            reconciled,
         }
     }
 }
@@ -890,6 +903,7 @@ impl From<Suggestion> for WireSuggestion {
 /// {"op": "setDate2", "date2": "2026-10-14"}
 /// {"op": "setDate2", "date2": null}
 /// {"op": "setStatus", "status": "cleared"}
+/// {"op": "setPostingStatus", "posting": 1, "status": "cleared"}
 /// {"op": "setCode", "code": "1042"}
 /// {"op": "setCode", "code": null}
 /// {"op": "setPostingComment", "posting": 1, "comment": "gift card\nask Sam"}
@@ -907,6 +921,9 @@ impl From<Suggestion> for WireSuggestion {
 /// tag on that posting. The posting-tag ops touch only the tag they
 /// name, on the posting's own comment; `addPostingTagValue` and
 /// `removePostingTagValue` keep a tag's other values (`nomatch:a, nomatch:b`).
+/// `setPostingStatus` is what hledger counts that posting as. The mark goes on
+/// the entry when its asset and liability postings all agree, else on the lines
+/// that differ ([`EditOp::SetPostingStatus`]).
 /// `setTxnComment` and `setPostingComment` take several lines, joined by
 /// `\n`.
 #[derive(Deserialize)]
@@ -935,6 +952,10 @@ pub enum EditOpIn {
         date2: Option<String>,
     },
     SetStatus {
+        status: StatusIn,
+    },
+    SetPostingStatus {
+        posting: usize,
         status: StatusIn,
     },
     SetCode {
@@ -1041,7 +1062,9 @@ pub fn check_op_list(ops: &[EditOpIn]) -> Result<(), ImportError> {
                     check_text("a comment", comment, MAX_COMMENT_BYTES, COMMENT)?;
                 }
             }
-            EditOpIn::SetStatus { .. } | EditOpIn::RemovePostingAssertion { .. } => {}
+            EditOpIn::SetStatus { .. }
+            | EditOpIn::SetPostingStatus { .. }
+            | EditOpIn::RemovePostingAssertion { .. } => {}
             EditOpIn::Replace { transaction } => refuse_generated(transaction)?,
         }
     }
@@ -1078,6 +1101,10 @@ pub fn engine_ops(journal: &Journal, ops: &[EditOpIn]) -> Result<Vec<EditOp>, Im
                 EditOpIn::SetDate { date } => EditOp::SetDate(date.clone()),
                 EditOpIn::SetDate2 { date2 } => EditOp::SetDate2(date2.clone()),
                 EditOpIn::SetStatus { status } => EditOp::SetStatus((*status).into()),
+                EditOpIn::SetPostingStatus { posting, status } => EditOp::SetPostingStatus {
+                    posting: *posting,
+                    status: (*status).into(),
+                },
                 EditOpIn::SetCode { code } => EditOp::SetCode(code.clone()),
                 EditOpIn::SetPostingComment { posting, comment } => EditOp::SetPostingComment {
                     posting: *posting,

@@ -8,7 +8,7 @@
 
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {SETTINGS_STORAGE_KEY} from "#lib/api/client.js";
-import {defaultUiPrefs, type UiPrefs, type UiPrefsStorage} from "#lib/settings/uiPrefs.js";
+import {defaultUiPrefs, type UiPrefs, type UiPrefsIssue, type UiPrefsStorage} from "#lib/settings/uiPrefs.js";
 
 const ENGINE = "http://engine.test";
 
@@ -33,12 +33,15 @@ function engine(
         patchStatus?: number;
         getStatus?: number;
         pinStatus?: number;
+        /** What a PATCH's answer reports about the settings files. */
+        patchIssues?: UiPrefsIssue[];
     } = {}
 ) {
     const calls: Call[] = [];
     let prefs: UiPrefs = {...defaultUiPrefs(), ...options.prefs};
     let localKeys = options.localKeys ?? [];
-    const answer = () => ({prefs, storage: options.storage ?? "files", localKeys, issues: []});
+    let patchIssues = options.patchIssues ?? [];
+    const answer = (issues: UiPrefsIssue[] = []) => ({prefs, storage: options.storage ?? "files", localKeys, issues});
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
         const method = init?.method ?? "GET";
         const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
@@ -56,11 +59,17 @@ function engine(
         if (method === "PATCH") {
             if (options.patchStatus !== undefined) return Promise.resolve(new Response("ledgeline.toml is not valid TOML", {status: options.patchStatus}));
             const patch = body as Partial<UiPrefs>;
-            prefs = {...prefs, ...patch, columns: {...prefs.columns, ...(patch.columns ?? {})}};
+            prefs = {
+                ...prefs,
+                ...patch,
+                columns: {...prefs.columns, ...(patch.columns ?? {})},
+                reportCommodities: {...prefs.reportCommodities, ...(patch.reportCommodities ?? {})},
+            };
+            return Promise.resolve(new Response(JSON.stringify(answer(patchIssues)), {status: 200}));
         }
         return Promise.resolve(new Response(JSON.stringify(answer()), {status: 200}));
     });
-    return {calls, current: () => prefs};
+    return {calls, current: () => prefs, answerWith: (issues: UiPrefsIssue[]) => (patchIssues = issues)};
 }
 
 async function loadWith(saved: Record<string, unknown> | null) {
@@ -168,35 +177,86 @@ describe("COMPONENT settings — view state on the engine", () => {
         expect(persisted()).toEqual({serverUrl: ENGINE});
     });
 
-    it("remembers a view's Commodities choice by saving every view's, and reads it back", async () => {
+    it("remembers each view's Commodities choice at once and by itself, and reads it back", async () => {
         const fake = engine();
         const settings = await loadWith({serverUrl: ENGINE});
         await settings.loadUiPrefs(ENGINE);
-        vi.useFakeTimers();
         const rupees = {showIn: "₹", atCost: true, except: ["POINTS"]};
         const dollarsOnly = {showIn: null, atCost: false, only: ["$"]};
         // Show in bare numbers: `""` is a commodity, kept as one (not as none).
         const inBareNumbers = {showIn: "", atCost: false, except: []};
+        const asRecorded = {showIn: null, atCost: false, except: []};
+        expect(settings.reportCommodities.bs, "nothing chosen yet").toBeNull();
         settings.setReportCommodities("bs", rupees);
         settings.setReportCommodities("is", dollarsOnly);
         settings.setReportCommodities("accounts", inBareNumbers);
-        expect(settings.reportCommodities.accounts).toEqual(inBareNumbers);
-        await vi.advanceTimersByTimeAsync(500);
-        const patches = () => fake.calls.filter((c) => c.method === "PATCH");
-        const asRecorded = {showIn: null, atCost: false, except: []};
-        const untouched = Object.fromEntries(["nw", "cf", "insights", "subs", "budget", "projections", "holdings", "home"].map((view) => [view, asRecorded]));
-        expect(patches().map((c) => c.body)).toEqual([{reportCommodities: {bs: rupees, is: dollarsOnly, accounts: inBareNumbers, ...untouched}}]);
+        settings.setReportCommodities("cf", asRecorded);
+        settings.setReportCommodities("nw", inBareNumbers);
+        settings.setReportCommodities("nw", asRecorded);
+        expect(settings.reportCommodities.cf, "As recorded is a choice").toEqual(asRecorded);
         // The same choice again is no change.
         settings.setReportCommodities("is", {showIn: null, atCost: false, only: ["$"]});
-        await vi.advanceTimersByTimeAsync(500);
-        expect(patches()).toHaveLength(1);
-        vi.useRealTimers();
+        await settings.flushUiPrefs();
+        const sent = fake.calls.filter((c) => c.method === "PATCH").map((c) => c.body as {reportCommodities: Record<string, unknown>});
+        // One view at a time, no other view beside it, and no timer to wait out.
+        expect(Object.assign({}, ...sent.map((body) => body.reportCommodities))).toEqual({
+            bs: rupees,
+            is: dollarsOnly,
+            accounts: inBareNumbers,
+            cf: {...asRecorded, asRecorded: true},
+            nw: asRecorded,
+        });
 
         const again = await loadWith(persisted());
         await again.loadUiPrefs(ENGINE);
         expect(again.reportCommodities.bs).toEqual(rupees);
         expect(again.reportCommodities.is).toEqual(dollarsOnly);
         expect(again.reportCommodities.accounts).toEqual(inBareNumbers);
+        expect(again.reportCommodities.cf).toEqual(asRecorded);
+        expect(again.reportCommodities.insights).toBeNull();
+    });
+
+    it("says quietly why a Commodities choice lasts only for the session, and stops once one is saved", async () => {
+        const unsaved = {
+            file: "ui-prefs.toml",
+            key: null,
+            message: "is a symbolic link, so it is managed outside Ledgeline; view settings you change are kept until Ledgeline quits",
+        };
+        const fake = engine({patchIssues: [unsaved]});
+        const settings = await loadWith({serverUrl: ENGINE});
+        await settings.loadUiPrefs(ENGINE);
+        expect(settings.choicesNotKept).toBeNull();
+        settings.setReportCommodities("bs", {showIn: "₹", atCost: false, except: []});
+        await settings.flushUiPrefs();
+        expect(settings.choicesNotKept).toBe("ui-prefs.toml is a symbolic link, so it is managed outside Ledgeline");
+        expect(settings.uiPrefsNotices, "said beside the choice, not in a warning").toEqual([]);
+
+        fake.answerWith([]);
+        settings.setReportCommodities("bs", {showIn: "€", atCost: false, except: []});
+        await settings.flushUiPrefs();
+        expect(settings.choicesNotKept).toBeNull();
+    });
+
+    it("keeps a Commodities choice on the page, and says so, when its save is refused", async () => {
+        engine({patchStatus: 409});
+        const settings = await loadWith({serverUrl: ENGINE});
+        await settings.loadUiPrefs(ENGINE);
+        const rupees = {showIn: "₹", atCost: false, except: []};
+        settings.setReportCommodities("bs", rupees);
+        await settings.flushUiPrefs();
+        expect(settings.reportCommodities.bs).toEqual(rupees);
+        expect(settings.choicesNotKept).toContain("not valid TOML");
+        expect(settings.uiPrefsNotices).toEqual([]);
+    });
+
+    it("keeps As recorded apart from nothing chosen in the browser's own copy too", async () => {
+        engine({storage: "browser"});
+        const settings = await loadWith({serverUrl: ENGINE});
+        await settings.loadUiPrefs(ENGINE);
+        settings.setReportCommodities("bs", {showIn: null, atCost: false, except: []});
+        const again = await loadWith(persisted());
+        expect(again.reportCommodities.bs).toEqual({showIn: null, atCost: false, except: []});
+        expect(again.reportCommodities.is).toBeNull();
     });
 
     it("reports a failed save rather than throwing", async () => {

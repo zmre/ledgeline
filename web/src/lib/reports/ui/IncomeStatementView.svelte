@@ -47,7 +47,7 @@
     import AccountRowLabel from "./AccountRowLabel.svelte";
     import type {AmountStyle} from "#lib/domain/types.js";
     import type {MixedAmount} from "#lib/domain/money.js";
-    import {openJournal} from "#lib/journal/openJournal.js";
+    import {openFromReport} from "#lib/journal/openJournal.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import type {Amounts, IncomeStatementReport, IsSectionKind} from "#lib/reports/types.js";
@@ -186,7 +186,7 @@
         // the whole journal would show postings that are not in the number clicked.
         if (row.account === null) return;
         if (onAccount !== undefined) onAccount(row.account);
-        else void openJournal({accounts: [row.account], from: report.from, to: report.to});
+        else void openFromReport({accounts: [row.account], from: report.from, to: report.to});
     }
 
     /** What Enter does on a row, as `?` lists it: where an account leads depends on the page. */

@@ -4,8 +4,10 @@
 // together and renders each part as its data lands. Stale-response handling is
 // `createResource`'s (resource.svelte.ts).
 
-import {LedgelineApi} from "#lib/api/native.js";
+import {withFilter} from "#lib/api/filterDecode.js";
+import {LedgelineApi, type ReportFilterQuery} from "#lib/api/native.js";
 import {decodeSaasReport} from "#lib/api/nativeDecode.js";
+import type {Filtered} from "#lib/filters/types.js";
 import type {SaasReport} from "#lib/reports/saasTypes.js";
 import {createResource} from "./resource.svelte";
 
@@ -16,13 +18,16 @@ import {createResource} from "./resource.svelte";
  * the key because it changes the answer; surfaces compare only the SPAN
  * (`sameSpan`) when deciding whether a held report is current.
  */
-export interface SaasQueryParams {
+export interface SaasQueryParams extends ReportFilterQuery {
     start: string;
     end: string;
     asOf: string;
 }
 
-export const saas = createResource<SaasQueryParams, SaasReport>(async (serverUrl, query) => decodeSaasReport(await new LedgelineApi(serverUrl).saas(query)));
+export const saas = createResource<SaasQueryParams, Filtered<SaasReport>>(async (serverUrl, query) => {
+    const raw = await new LedgelineApi(serverUrl).saas(query);
+    return withFilter(raw, decodeSaasReport(raw));
+});
 
 /**
  * The same span with the per-customer matrix, for the xlsx export only. Not a

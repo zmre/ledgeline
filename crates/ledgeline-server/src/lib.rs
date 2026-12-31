@@ -59,15 +59,23 @@ mod benchmarks_api;
 mod budget_api;
 mod commodity_profile;
 mod conf_api;
+mod custom_report;
 mod edit_api;
 mod error;
 mod export_cli;
 mod external_editor_api;
+mod filter_api;
 mod fx_rates;
 mod hledger;
 mod import_api;
+mod import_arrival;
+mod import_details;
+mod import_fixes;
 mod import_host;
 mod import_mail;
+mod import_marks;
+mod import_similar;
+mod import_sources_api;
 mod intraday;
 mod invoicer_api;
 mod journal_api;
@@ -77,6 +85,7 @@ mod location;
 mod lots_api;
 mod match_api;
 mod new_ledger_api;
+mod original_names_api;
 mod prefs;
 mod price_files;
 mod prices_api;
@@ -87,6 +96,7 @@ mod projections_api;
 mod protected_books;
 mod qb_accounts_api;
 mod qb_journal_api;
+mod reconcile_api;
 mod reload_problem;
 mod reports_api;
 mod review_api;
@@ -350,6 +360,11 @@ impl Snapshot {
             raw: Arc::clone(&self.raw),
             location: self.storage(),
         }
+    }
+
+    /// What each account is, from the view cache.
+    pub(crate) fn classes(&self) -> Arc<ledgeline_core::view::Classes> {
+        self.view.classes(&self.journal)
     }
 
     /// The journal with what its review rows are judged against (its view
@@ -621,6 +636,8 @@ pub struct AppState {
     /// books, set once it knows the Invoicer is installed
     /// ([`AppState::set_invoicer_link`], [`invoicer_api`]). `None` elsewhere.
     invoicer_link: Arc<Mutex<Option<String>>>,
+    /// The reports the Custom tab offered, and a choice no file could keep.
+    custom_report: Arc<custom_report::CustomReports>,
     /// Bank sync: the feed provider and secret store — the real
     /// SimpleFIN client and the OS keychain unless a test swaps them
     /// ([`AppState::with_feed_provider`], [`AppState::with_secret_store`]) —
@@ -712,6 +729,7 @@ impl AppState {
             ui_prefs: Arc::default(),
             desktop: None,
             invoicer_link: Arc::default(),
+            custom_report: Arc::default(),
             sync: Arc::default(),
             book_cache,
             recognize: Arc::default(),
@@ -780,6 +798,7 @@ impl AppState {
             ui_prefs: Arc::default(),
             desktop: None,
             invoicer_link: Arc::default(),
+            custom_report: Arc::default(),
             sync: Arc::default(),
             book_cache,
             recognize: Arc::default(),
@@ -1279,6 +1298,11 @@ impl AppState {
     pub fn with_desktop(mut self, host: Arc<dyn DesktopHost>) -> Self {
         self.desktop = Some(Arc::new(new_ledger_api::Desktop::new(host)));
         self
+    }
+
+    /// The Custom tab's session state. See the field's docs.
+    pub(crate) fn custom_report(&self) -> &custom_report::CustomReports {
+        &self.custom_report
     }
 
     /// Hand over the link that opens Ledgeline Invoicer on these books (the
@@ -1844,6 +1868,13 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/reports/cashflow", get(reports_api::cashflow))
         .route("/api/reports/accounts", get(reports_api::accounts))
         .route("/api/reports/networth", get(reports_api::networth))
+        // What a report filter picks, for the line under the field.
+        .route("/api/filter/preview", get(filter_api::preview))
+        // Help with writing one, there and in the journal's search.
+        .route("/api/filter/suggest", get(filter_api::suggest))
+        .route("/api/filter/instead", get(filter_api::instead))
+        .route("/api/filter/narrow", get(filter_api::narrow))
+        .route("/api/filter/examples", get(filter_api::examples))
         .route("/api/insights", get(reports_api::insights_report))
         // The startup metrics under Insights' boxes: the same span,
         // fetched in parallel with `/api/insights`.
@@ -1971,6 +2002,41 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // Taking the last changes back: what there is to undo, and undoing
         // one. It writes the journal, so it stays above the `route_layer`.
         .route("/api/edit/undo", get(undo_api::list).post(undo_api::undo))
+        // Matching an account to its statement, and changing a period that is
+        // already matched (see `reconcile_api`). They write the journal and a
+        // file beside it, so they stay above the `route_layer`.
+        .route("/api/reconcile/accounts", get(reconcile_api::accounts))
+        .route("/api/reconcile/session", get(reconcile_api::session))
+        .route(
+            "/api/reconcile/draft",
+            axum::routing::put(reconcile_api::save_draft)
+                .delete(reconcile_api::discard_draft)
+                .route_layer(axum::extract::DefaultBodyLimit::max(
+                    reconcile_api::MAX_BODY_BYTES,
+                )),
+        )
+        .route(
+            "/api/reconcile/explain",
+            post(reconcile_api::explain).route_layer(axum::extract::DefaultBodyLimit::max(
+                reconcile_api::MAX_BODY_BYTES,
+            )),
+        )
+        .route(
+            "/api/reconcile/adjust",
+            post(reconcile_api::adjust).route_layer(axum::extract::DefaultBodyLimit::max(
+                reconcile_api::MAX_BODY_BYTES,
+            )),
+        )
+        .route(
+            "/api/reconcile/finish",
+            post(reconcile_api::finish).route_layer(axum::extract::DefaultBodyLimit::max(
+                reconcile_api::MAX_BODY_BYTES,
+            )),
+        )
+        .route("/api/reconcile/remove", post(reconcile_api::remove))
+        .route("/api/reconcile/changed", get(reconcile_api::changed))
+        .route("/api/reconcile/check", post(reconcile_api::check))
+        .route("/api/reconcile/absorb", post(reconcile_api::absorb))
         // The review queues, similar transactions, and the payee and
         // tag completions (see `review_api`).
         .route("/api/review/queue", get(review_api::queue))
@@ -2109,9 +2175,39 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // the routes above — `POST /api/import/qb-journal/commit` writes
         // straight into the user's journal. Below the `route_layer` it would
         // do that with no bearer token at all.
+        // The PUT is the same file read again, corrected: an upload, so under
+        // the upload's size cap.
         .route(
             "/api/import/qb-journal/{stageId}",
-            get(qb_journal_api::preview),
+            get(qb_journal_api::preview).merge(
+                axum::routing::put(import_sources_api::reread).route_layer(
+                    axum::extract::DefaultBodyLimit::max(stage::MAX_UPLOAD_BYTES),
+                ),
+            ),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/preview",
+            post(import_sources_api::preview),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/entries",
+            post(import_sources_api::entries),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/details",
+            post(import_sources_api::details),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/similar",
+            post(import_sources_api::similar),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/examples",
+            get(import_sources_api::examples),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/problems",
+            get(import_sources_api::problems),
         )
         .route(
             "/api/import/qb-journal/commit",
@@ -2133,6 +2229,12 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route(
             "/api/import/qb-journal/declare",
             post(qb_accounts_api::declare),
+        )
+        // The names an earlier import left in `alias` lines, moved onto the
+        // accounts they stand for. The POST rewrites the user's journal.
+        .route(
+            "/api/import/original-names",
+            get(original_names_api::preview).post(original_names_api::apply),
         )
         // The command-line-parity fix: install the journal's aliases into an
         // `hledger.conf` beside it. A THIRD write target, and the only one that
@@ -2262,6 +2364,20 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // the rest: the POST starts a program.
         .route("/api/invoicer", get(invoicer_api::status))
         .route("/api/invoicer/open", post(invoicer_api::open))
+        // Reports → Custom: a block of a Ledgeline Reporter report. Token-gated
+        // like the rest: these read report files and start a program.
+        .route("/api/custom-report", get(custom_report::status))
+        .route("/api/custom-report/workbook", get(custom_report::export))
+        .route(
+            "/api/custom-report/include-chart",
+            post(custom_report::include_chart),
+        )
+        .route("/api/custom-report/reports", get(custom_report::reports))
+        .route("/api/custom-report/browse", post(custom_report::browse))
+        .route("/api/custom-report/blocks", post(custom_report::blocks))
+        .route("/api/custom-report/preview", post(custom_report::preview))
+        .route("/api/custom-report/choose", post(custom_report::choose))
+        .route("/api/custom-report/open", post(custom_report::open))
         // Bank sync: every `/api/sync/*` route, token-gated with the
         // rest (they read and write credentials and the journal).
         .merge(sync::routes().route_layer(middleware::from_fn_with_state(

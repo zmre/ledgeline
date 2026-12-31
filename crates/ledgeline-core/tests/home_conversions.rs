@@ -542,6 +542,7 @@ impl Books {
     fn insights_base(&self) -> String {
         insights_converted(
             &self.journal,
+            &self.journal.transactions,
             &self.prices,
             &Conversion::default(),
             &InsightsOpts {

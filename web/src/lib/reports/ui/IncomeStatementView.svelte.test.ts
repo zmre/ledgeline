@@ -29,8 +29,8 @@ import IncomeStatementView from "./IncomeStatementView.svelte";
 
 // The drill-down navigates, and a router is neither available nor the subject
 // here — what matters is that Enter on an account row asks for THAT account.
-const openJournal = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock("#lib/journal/openJournal.js", () => ({openJournal}));
+const openFromReport = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("#lib/journal/openJournal.js", () => ({openFromReport}));
 
 const STYLES: ReadonlyMap<string, AmountStyle> = new Map<string, AmountStyle>([
     ["$", {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]}],
@@ -58,7 +58,7 @@ async function press(key: string): Promise<void> {
 const disclosure = (name: string): HTMLElement => screen.getByRole("button", {name});
 
 beforeEach(() => {
-    openJournal.mockClear();
+    openFromReport.mockClear();
 });
 
 afterEach(() => {
@@ -364,7 +364,7 @@ describe("COMPONENT IncomeStatementView", () => {
             await press("Enter");
 
             expect(container.querySelector('[data-account="income:dividends"]')).not.toBeNull();
-            expect(openJournal).not.toHaveBeenCalled();
+            expect(openFromReport).not.toHaveBeenCalled();
         });
 
         it("drills the cursored account into the journal, narrowed to the report's own range", async () => {
@@ -377,7 +377,7 @@ describe("COMPONENT IncomeStatementView", () => {
             // The range, not `preset: "all"`: unlike the balance sheet's as-of
             // date, a P&L's window IS the report, so widening the drill-down would
             // show postings that are not in the number that was clicked.
-            expect(openJournal).toHaveBeenCalledWith({accounts: ["income:dividends"], from: "2026-01-01", to: "2026-07-08"});
+            expect(openFromReport).toHaveBeenCalledWith({accounts: ["income:dividends"], from: "2026-01-01", to: "2026-07-08"});
         });
 
         it("never lands on a subtotal, which has nothing to do on Enter", async () => {

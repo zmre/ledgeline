@@ -1254,6 +1254,12 @@ describe("statement of cash flows workbook", () => {
         expect(labels).not.toContain("Effect of exchange rates on cash");
     });
 
+    it("writes a filtered statement's own line above the net change", async () => {
+        const ws = await readBack(await build({...CASH_FLOW, fromRest: CASH_FLOW.netChange}), title);
+        const labels = column(ws, 5, 40);
+        expect(labels.indexOf("From the rest of your books")).toBe(labels.indexOf("Net change in cash") - 1);
+    });
+
     it("writes real numbers: the Total sums the months for flows, and takes the edge for balances", async () => {
         const ws = await readBack(await build(), title);
         const labels = column(ws, 5, 40);

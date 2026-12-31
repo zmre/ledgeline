@@ -39,7 +39,7 @@ Books ask for Face ID, Touch ID or your passcode when you open them. To change t
 
 <img src="images/ledgeline.png" alt="The journal as a list of transactions, and the holdings page with market value and a pie chart, on an iPhone" width="600">
 
-The phone has the Journal, Holdings, Budget, Projections, Reports and [AI Assistant](../assistant/setup.md#on-iphone-and-ipad) pages, with the same numbers as the desktop. The **☰** button moves between them, and lists the page's available actions, such as [exporting](../journal/export.md) to the share sheet.
+The phone has the Journal, Reports, Holdings, Budget, Projections and [AI Assistant](../assistant/setup.md#on-iphone-and-ipad) pages, with the same numbers as the desktop. The **☰** button moves between them, and lists the page's available actions, such as [exporting](../journal/export.md) to the share sheet.
 
 On an iPhone, transactions are cards. Swipe one left to edit or delete it. Swipe right to mark it reviewed, or to edit it if it doesn't need a review. Pinch to change the text size.
 

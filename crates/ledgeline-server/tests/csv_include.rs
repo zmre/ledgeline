@@ -2,6 +2,8 @@
 //! served with the row they came from, every write to one is refused with the
 //! reason and changes no file, and a rewritten CSV file is picked up.
 
+mod common;
+
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -54,6 +56,7 @@ async fn call(
     uri: &str,
     body: Option<&Value>,
 ) -> (StatusCode, Value) {
+    let uri = common::as_read(state, method, uri).await;
     let request = Request::builder()
         .method(method)
         .uri(uri)

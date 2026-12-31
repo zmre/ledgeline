@@ -309,6 +309,16 @@ pub fn rename_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
     )
 }
 
+/// Run `read`, waiting for a program that has the file open to let go of it as
+/// [`rename_replacing`] does: for a small file that sync clients and scanners
+/// open the moment it changes.
+///
+/// # Errors
+/// The last attempt's I/O error.
+pub fn read_held<T>(read: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    retry_transient(read, is_held_open_elsewhere, &RENAME_RETRY_DELAYS)
+}
+
 /// Backoff between [`rename_replacing`] attempts: about 1.5 s in all, enough
 /// for a virus scan of a journal-sized file, short enough that a rename that
 /// will never succeed (a read-only target also reports access denied) is not

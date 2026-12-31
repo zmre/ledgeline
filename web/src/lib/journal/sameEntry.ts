@@ -13,6 +13,9 @@ export function sameEntry(a: Transaction, b: Transaction): boolean {
     return a === b || textOf(a) === textOf(b);
 }
 
+/** The same, whatever mark (`*`, `!` or none) each has: another place may have changed it, and it is the same entry still. */
+export const sameButMark = (a: Transaction, b: Transaction): boolean => sameEntry({...a, status: b.status}, b);
+
 /** The whole transaction as text; its quantities are bigints, which JSON alone refuses. */
 function textOf(txn: Transaction): string {
     return JSON.stringify(txn, (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value));

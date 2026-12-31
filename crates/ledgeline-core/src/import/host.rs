@@ -108,6 +108,11 @@ pub trait ImportHost: Send + Sync {
     /// `autoSortJournal` preference).
     fn auto_sort_journal(&self) -> bool;
 
+    /// Whether the books are read with their automatic posting rules on.
+    fn auto_rules(&self) -> bool {
+        false
+    }
+
     /// Lock the journal editor, recovering one a panic left half-edited.
     ///
     /// # Errors
@@ -115,11 +120,20 @@ pub trait ImportHost: Send + Sync {
     fn lock_editor(&self) -> Result<EditorGuard<'_>, ImportError>;
 
     /// Save the editor in `slot` and publish its journal; on a failed save,
-    /// re-read it from disk first.
+    /// re-read it from disk first. Answers what
+    /// [`forget_save`](Self::forget_save) takes, when the host keeps the change
+    /// so a person can undo it.
     ///
     /// # Errors
     /// The save failed (or nothing is bound).
-    fn save_and_publish(&self, slot: &mut Option<JournalEditor>) -> Result<(), ImportError>;
+    fn save_and_publish(
+        &self,
+        slot: &mut Option<JournalEditor>,
+    ) -> Result<Option<u64>, ImportError>;
+
+    /// The pipeline has put back what the save `id` changed, so there is
+    /// nothing of it left to undo.
+    fn forget_save(&self, _id: u64) {}
 
     /// Throw away any unsaved edit in `slot` by re-opening it from disk, and
     /// publish what it read.

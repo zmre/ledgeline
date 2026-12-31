@@ -1,7 +1,9 @@
 //! `Top`: rows ranked by size as horizontal bars, one hue (dataviz: ranked
 //! bars are one series), the value at each bar's tip, and an optional
-//! "(other)" bar in the muted tail colour.
+//! "(other)" bar in the muted tail colour. The rows of a `register` or an
+//! `aregister` are its transactions.
 
+use super::super::chart::{Chart, Shape};
 use super::super::data::{Fmt, Frame, OTHER, fold, px};
 use super::super::metrics;
 use super::super::options::{ColorChoice, Common, TopOptions};
@@ -23,6 +25,9 @@ pub(super) fn draw(
     warnings: &mut Vec<Warning>,
 ) -> Drawn {
     let mut frame = Frame::build(table, common, warnings);
+    if let Some(transactions) = frame.transactions(table, common) {
+        frame.series = transactions;
+    }
     if frame.series.is_empty() {
         return empty(ctx, common.title.as_deref(), "Top", "No rows");
     }
@@ -140,6 +145,10 @@ pub(super) fn draw(
     Drawn {
         canvas: Some(c),
         figure: Ok(figure::Shape::Top { rows: shown }),
+        chart: Some(Chart {
+            labels: true,
+            ..Chart::of_rows(Shape::Ranked, &frame, &rows, values, common)
+        }),
         html: None,
         title: chart_title(common.title.as_deref(), || {
             format!("Top {} by {by}", rows.len())

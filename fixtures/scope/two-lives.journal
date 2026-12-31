@@ -1,0 +1,141 @@
+; Invented books that hold more than one life: a household, a one-person
+; business (`:biz`) and a rental (`class: rental`). They exist to be filtered,
+; and tests/scope_statements.rs compares every figure with hledger's.
+
+commodity $1,000.00
+commodity EUR 1,000.00
+commodity FUND 1.0000
+
+P 2024-06-30 EUR $1.10
+P 2024-12-31 FUND $210.00
+P 2025-06-30 EUR $1.20
+P 2025-06-30 FUND $250.00
+
+account assets:bank:checking     ; type: C
+account assets:biz:checking      ; type: C
+account assets:biz:euro          ; type: C
+account assets:rental:checking   ; type: C, class: rental
+account assets:broker            ; type: A
+account assets:biz:receivable    ; type: A
+account liabilities:card         ; type: L
+account liabilities:biz:card     ; type: L
+account liabilities:mortgage     ; type: L, class: rental
+account equity:opening           ; type: E
+account equity:retained          ; type: E
+account equity:conversion        ; type: V
+account income:salary            ; type: R
+account income:biz:sales         ; type: R
+account income:rent              ; type: R, class: rental
+account expenses:food            ; type: X
+account expenses:biz:hosting     ; type: X
+account expenses:repairs         ; type: X, class: rental
+account budget:food              ; type: A
+
+2024-01-01 * Opening balances
+    assets:bank:checking             $5,000.00
+    assets:biz:checking              $1,000.00
+    liabilities:card                  $-200.00
+    liabilities:mortgage           $-90,000.00
+    equity:opening
+
+2024-01-15 * (INV-1) Pine Street Studio | logo
+    assets:biz:checking              $2,000.00
+    income:biz:sales
+
+2024-02-15 * (INV-2) Pine Street Studio | site
+    assets:biz:euro                 EUR 100.00 @ $1.05
+    income:biz:sales
+
+; Money crosses between the two sides, both ways.
+2024-03-01 * Owner puts money in
+    assets:biz:checking                $300.00
+    assets:bank:checking
+
+2024-03-10 * Owner's draw
+    assets:bank:checking               $450.00
+    assets:biz:checking
+
+2024-04-01 Hearthside Hosting
+    expenses:biz:hosting                $60.00
+    liabilities:biz:card
+
+2024-04-20 Pay the business card from the household account
+    liabilities:biz:card                $60.00
+    assets:bank:checking
+
+; One posting of a household purchase belongs to the rental, one to the business.
+2024-05-05 ! Corner Shop
+    expenses:food                       $42.10
+    expenses:biz:hosting                 $7.90
+    expenses:repairs                    $12.00
+    liabilities:card
+
+2024-05-06 ! Corner Shop
+    expenses:food                       $20.00  ; class: rental, trip: coast
+    liabilities:card
+
+2024-06-01 Buy the fund
+    assets:broker                  4.0000 FUND @ $200.00
+    assets:bank:checking
+
+; One leg clears in the next quarter.
+2024-06-29 Transfer that takes a while
+    assets:biz:checking                $500.00  ; date: 2024-07-02
+    assets:bank:checking              $-500.00
+
+2024-07-01 Tenant  ; class: rental
+    assets:bank:checking               $900.00
+    income:rent
+
+2024-08-01 Harbour Plumbing
+    expenses:repairs                   $150.00
+    assets:rental:checking
+
+; Two commodities on one posting: the amount hledger works out.
+2024-09-01 Mixed takings
+    income:biz:sales                  $-100.00
+    income:biz:sales                EUR -30.00
+    assets:biz:receivable
+
+; Not real money: one posting that balances with nothing, two that balance.
+2024-10-01 Set aside for food
+    (budget:food)                       $75.00
+    expenses:food                       $10.00
+    assets:bank:checking
+    [assets:bank:checking]             $-25.00
+    [assets:rental:checking]            $25.00
+
+2024-12-31 Close the year  ; closing: 2024
+    income:biz:sales                 $2,205.00
+    income:biz:sales                 EUR 30.00
+    income:rent                        $900.00
+    expenses:biz:hosting               $-67.90
+    expenses:food                      $-72.10
+    expenses:repairs                  $-162.00
+    equity:retained
+
+2025-01-05 * Northwind Salary
+    assets:bank:checking             $3,000.00
+    income:salary
+
+2025-02-01 * Change euros
+    assets:biz:checking                 $57.00
+    assets:biz:euro                 EUR -50.00 @ $1.14
+
+2025-02-10 * (INV-3) PINE STREET STUDIO | hosting
+    assets:biz:checking                $800.00 = $4,207.00
+    income:biz:sales
+
+2025-02-20 Refund
+    income:biz:sales                    $40.00
+    assets:biz:checking
+
+2025-03-01 Sell some of the fund
+    assets:broker                 -1.0000 FUND @ $260.00
+    assets:bank:checking               $260.00
+
+2025-03-15 Settle in euros
+    assets:biz:euro                  EUR 30.00
+    assets:biz:checking                $100.00
+    assets:biz:receivable            EUR -30.00
+    assets:biz:receivable             $-100.00

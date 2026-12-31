@@ -25,6 +25,7 @@
     import {anchorKey, maxSeverity, type Problem, type Severity} from "#lib/checks/engine.js";
     import {widenRange} from "#lib/journal/runningBalance.js";
     import {editing} from "#lib/stores/editing.svelte.js";
+    import {reconcileHref} from "#lib/reconcile/href.js";
     import {filters} from "#lib/stores/filters.svelte.js";
     import {matches} from "#lib/stores/matches.svelte.js";
     import {problems} from "#lib/stores/problems.svelte.js";
@@ -64,6 +65,9 @@
         "future-date": "Future date",
         // A posting dated after its account's `closed:` date.
         "posted-after-closed": "Posting to a closed account",
+        // A reconciled period that no longer adds up to its statement
+        // (anchored to its `Statement balance` entry).
+        "reconciled-changed": "Reconciled period changed",
         // Engine-computed, and the only rule anchored to an ACCOUNT rather than
         // a transaction: an `account` directive whose type:/issection:/bsterm:/
         // holdings:/valuation: value is outside its closed vocabulary. The tag
@@ -106,7 +110,8 @@
     };
 
     /** The findings a click can fix, and how. */
-    const FIXES: Record<string, "find" | "unlink"> = {"in-transit": "find", "broken-match": "unlink"};
+    type Fix = "find" | "unlink" | "reconcile";
+    const FIXES: Record<string, Fix> = {"in-transit": "find", "broken-match": "unlink", "reconciled-changed": "reconcile"};
     /** The broken-match finding whose Unlink is armed (by transaction), and the last fix that failed. */
     let armedUnlink = $state<number | null>(null);
     let fixFailure = $state<{txnIndex: number; message: string} | null>(null);
@@ -232,10 +237,15 @@
     {/if}
 {/snippet}
 
-{#snippet fix(problem: Problem, kind: "find" | "unlink")}
+{#snippet fix(problem: Problem, kind: Fix)}
     <div class="flex flex-wrap items-center gap-2 px-2 pb-2" data-testid="problem-fix">
         {#if kind === "find"}
             <button type="button" class="btn btn-xs" onclick={() => void findMatch(problem)} data-testid="problem-find-match">Find match</button>
+        {:else if kind === "reconcile"}
+            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- reconcileHref resolves the route and appends its query -->
+            <a class="btn btn-xs" href={reconcileHref({changed: true})} onclick={() => (problems.drawerOpen = false)} data-testid="problem-reconcile">
+                See what changed
+            </a>
         {:else if armedUnlink === problem.txnIndex}
             <span class="text-xs text-muted">Remove the broken link's tags?</span>
             <button

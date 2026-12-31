@@ -2,8 +2,9 @@
 // `ledgeline-reporter` under /app, so every request is same-origin and
 // relative. The token comes from packages/ui's client (injected by the
 // window, or adopted from the `#token=` launch fragment).
+import {downloadBlob, servedFile} from "#ui/export/download.js";
 import {ApiShapeError, ApiUnreachableError, ConflictError, authHeaders, REQUEST_TIMEOUT_MS, withDeadline} from "#ui/api/client.js";
-import {isFolder, isRenderAll, isReportDetail, isBlockResult, type BlockResult, type Folder, type RenderAll, type ReportDetail, type View} from "./types.js";
+import {isFolder, isReportDetail, isBlockResult, type BlockResult, type Folder, type ReportDetail, type View} from "./types.js";
 
 /** Thrown for a 503: the feature needs the desktop app (PDF, Open folder…). */
 export class UnavailableError extends Error {
@@ -36,7 +37,7 @@ const UNLIMITED = new Set([
     "/api/open",
     "/api/export/pdf",
     "/api/sync/now",
-    "/api/blocks/render-all",
+    "/api/export/xlsx",
     "/api/editor/snapshots",
     "/api/editor/thumbnails",
     "/api/track",
@@ -141,8 +142,6 @@ export async function setView(path: string, view: View | null): Promise<void> {
     await call("PUT", "/api/view", {path, view});
 }
 
-export const renderAll = (path: string, width?: number): Promise<RenderAll> => json<RenderAll>("POST", "/api/blocks/render-all", isRenderAll, {path, width});
-
 export const renderBlock = (path: string, id: string, width?: number): Promise<BlockResult> =>
     json<BlockResult>("POST", "/api/blocks/render", isBlockResult, {path, id, width});
 
@@ -194,24 +193,19 @@ export async function exportPdf(path: string, to?: string): Promise<ExportOutcom
 }
 
 /**
- * A workbook's bytes saved through the
- * desktop's dialog, which starts where PDF's does. `UnavailableError`
- * without the desktop (the caller downloads it instead).
+ * The report as an Excel workbook: saved through the desktop's dialog, which
+ * starts where PDF's does, or (`null`) downloaded where there is no desktop.
  */
-export async function saveWorkbook(name: string, bytes: ArrayBuffer): Promise<ExportOutcome> {
-    const path = `/api/export/xlsx?name=${encodeURIComponent(name)}`;
-    const headers = authHeaders({Accept: "application/json", "Content-Type": "application/octet-stream"}, path);
-    let response: Response;
-    try {
-        // No limit: it waits on the save dialog.
-        response = await fetch(path, {method: "POST", headers, body: bytes, cache: "no-store"});
-    } catch (error) {
-        throw new ApiUnreachableError(`POST ${path}: ${String(error)}`, {cause: error});
+export async function exportWorkbook(path: string): Promise<ExportOutcome | null> {
+    const route = "/api/export/xlsx";
+    const response = await call("POST", route, {path});
+    if (!(response.headers.get("Content-Type") ?? "").startsWith("application/json")) {
+        const {name, mime, bytes} = await servedFile(response, "report.xlsx");
+        downloadBlob(name, mime, bytes);
+        return null;
     }
-    if (response.status === 503) throw new UnavailableError(await failureMessage("POST", path, response));
-    if (!response.ok) throw new ApiUnreachableError(await failureMessage("POST", path, response));
     const body: unknown = await response.json();
-    if (!isExportOutcome(body)) throw new ApiShapeError(`POST ${path}: not the shape this app expects`);
+    if (!isExportOutcome(body)) throw new ApiShapeError(`POST ${route}: not the shape this app expects`);
     return body;
 }
 

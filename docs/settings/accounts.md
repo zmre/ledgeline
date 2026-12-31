@@ -31,7 +31,7 @@ Ledgeline's reports read several of those tags. This tab puts each one in a labe
 
 ## The account table
 
-The table lists every account the journal knows about: every account a posting uses, plus every account an `account` directive declares, even if nothing posts to it yet. For each one it shows the type, the tracker kind if any, the balance (or this year's total for revenue and expenses), when it was last used, and its tags.
+The table lists every account the journal knows about: every account a posting uses, plus every account an `account` directive declares, even if nothing posts to it yet. For each one it shows the type, the tracker kind if any, when it was last used, and its tags. Its balance is at the top of the account when you open it (this year's total for revenue and expenses). An account that holds several commodities shows the currency your books use most and how many more there are, as in `$1,200.00 and 60 more`.
 
 An account that only appears in postings is shown in italics with an **undeclared** badge. hledger accepts such accounts, but they have no directive, so they have no tags and no declared type. A type in italics with a dashed underline is guessed from the name; a grey one is inherited from a parent.
 

@@ -1,5 +1,5 @@
 <!-- The accounts editor: a full-width table of every
-     account the journal knows, with its type, tracker, figure, last use and
+     account the journal knows, with its type, tracker, last use and
      tags as chips. `Enter` opens a row in place as a sheet; `space` selects
      rows for a bulk tag edit with a floating action bar.
 
@@ -481,12 +481,11 @@
             <thead>
                 <tr>
                     <th class="w-8"><span class="sr-only">Select</span></th>
-                    <th>Account</th>
+                    <th class="w-full">Account</th>
                     <th class="hidden md:table-cell">Type</th>
                     <th class="hidden md:table-cell">Tracker</th>
-                    <th class="text-right">Balance or level</th>
                     <th class="hidden lg:table-cell">Last used</th>
-                    <th class="hidden sm:table-cell">Tags</th>
+                    <th class="hidden min-w-44 sm:table-cell">Tags</th>
                 </tr>
             </thead>
             <tbody>
@@ -514,10 +513,12 @@
                                 data-testid="accounts-row-select"
                             />
                         </td>
-                        <td class="min-w-0">
+                        <!-- All the width the others leave. A long name breaks
+                             between words, or anywhere when it must. -->
+                        <td>
                             <button
                                 type="button"
-                                class="text-left break-all hover:underline {row.entry === null ? 'italic' : ''}"
+                                class="text-left wrap-anywhere hover:underline {row.entry === null ? 'italic' : ''}"
                                 aria-expanded={isOpen}
                                 title={row.entry === null ? `${row.name} (not declared)` : row.name}
                                 onclick={() => (isOpen ? sheet?.requestClose() : open(row.name))}
@@ -541,8 +542,7 @@
                         <td class="hidden md:table-cell">
                             {#if fact.tracker !== null}{fact.tracker}{:else}<span class="text-muted">—</span>{/if}
                         </td>
-                        <td class="text-right font-mono tabular-nums">{row.info?.figure?.value ?? ""}</td>
-                        <td class="hidden text-xs lg:table-cell">{row.info?.last ?? ""}</td>
+                        <td class="hidden text-xs whitespace-nowrap lg:table-cell">{row.info?.last ?? ""}</td>
                         <td class="hidden sm:table-cell">
                             <div class="flex flex-wrap gap-1">
                                 {#each chips(row) as chip, i (i)}<span class="badge badge-ghost font-mono badge-xs">{chip}</span>{/each}
@@ -562,7 +562,7 @@
                     </tr>
                     {#if isOpen && openRow !== null}
                         <tr class="hover:bg-transparent">
-                            <td colspan="7" class="p-1">
+                            <td colspan="6" class="p-1">
                                 <AccountSheet
                                     bind:this={sheet}
                                     row={openRow}
@@ -586,7 +586,7 @@
                     {/if}
                 {/each}
                 {#if visible.length === 0}
-                    <tr><td colspan="7" class="text-xs text-muted">No accounts match.</td></tr>
+                    <tr><td colspan="6" class="text-xs text-muted">No accounts match.</td></tr>
                 {/if}
             </tbody>
         </table>

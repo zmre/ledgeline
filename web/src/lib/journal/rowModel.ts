@@ -389,3 +389,9 @@ export function recognitionMonth(txn: Transaction): string | null {
     const names = new Set(txn.tags.map(([name]) => name));
     return names.has("recognition") && names.has("recognized") ? txn.date.slice(0, 7) : null;
 }
+
+/** The entry Reconcile writes to close a statement: it asserts a balance and moves no money. */
+export function isStatementEntry(txn: Transaction): boolean {
+    const names = txn.tags.map(([name]) => name);
+    return names.includes("statement") && names.includes("reconciled");
+}

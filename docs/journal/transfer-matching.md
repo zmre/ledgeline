@@ -53,7 +53,7 @@ Ledgeline doesn't guess clearing accounts from their names. With none declared, 
 
 ## Find Matches
 
-**Find Matches** sits in the journal toolbar next to Review Unknowns and Review Recents. Its badge counts the pairs Ledgeline proposes. Click it, or press <kbd>m</kbd>.
+**Find Matches** sits in the journal toolbar next to Categorize and Check new entries. Its badge counts the pairs Ledgeline proposes. Click it, or press <kbd>m</kbd>.
 
 The ▾ beside it holds the [settings](#settings): how many days apart two halves may be, and how far back to look. The lookback has four presets, **90 days**, **1 year**, **2 years** and **All time**, next to its number. Changing either reads the proposals again. When older pairs are left out by the lookback, the button's tooltip says how many, for example "12 more older than the lookback".
 
@@ -261,7 +261,7 @@ A clearing posting that really has no other half, such as an opening balance, sh
 
 ## Settings
 
-The ▾ beside **Find Matches**, the ▾ beside **Review Recents** and the sliders button in the Find Matches bar hold three settings, saved with your other view settings (see [Settings files](../settings/settings-files.md)):
+The ▾ beside **Find Matches**, the ▾ beside **Check new entries** and the sliders button in the Find Matches bar hold three settings, saved with your other view settings (see [Settings files](../settings/settings-files.md)):
 
 | Setting | Default | What it does |
 | --- | --- | --- |

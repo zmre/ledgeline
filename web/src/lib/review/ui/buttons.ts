@@ -1,5 +1,5 @@
 // The review launch buttons' look, shared by the Journal toolbar
-// and the import screens' "Review Unknowns" / "Review All".
+// and the import screens' "Categorize" / "Review All".
 
 /**
  * Low-key, but a few shades above the page so they still read as buttons in

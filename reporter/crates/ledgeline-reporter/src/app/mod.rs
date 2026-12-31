@@ -381,7 +381,11 @@ impl AppState {
             }
         }
         #[cfg(not(feature = "server"))]
-        self.inner.folder.store(Some(Arc::clone(&folder)));
+        {
+            // Nothing here watches a folder: the host says when to look.
+            let _ = follow;
+            self.inner.folder.store(Some(Arc::clone(&folder)));
+        }
         // The old folder's sync hosts hold it.
         #[cfg(feature = "sync")]
         self.inner.sync.forget();
@@ -452,6 +456,22 @@ impl AppState {
 
     pub(crate) fn last_reports(&self) -> &last_report::LastReports {
         &self.inner.last_reports
+    }
+
+    /// Have `folder` open at the report `file` (an absolute path) when its
+    /// page next loads, by making it the folder's last viewed one. A file
+    /// that isn't one of its reports changes nothing.
+    #[cfg(any(feature = "gui", test))]
+    pub(crate) fn reopen_at(&self, folder: &OpenFolder, file: &std::path::Path) {
+        let report = folder::real_path(file)
+            .strip_prefix(folder.root())
+            .ok()
+            .and_then(std::path::Path::to_str)
+            .and_then(|path| blocks::report_path(path).ok())
+            .filter(|path| blocks::load(folder, path).is_ok());
+        if let Some(report) = report {
+            self.last_reports().set(folder.root(), report.as_str());
+        }
     }
 
     pub(crate) fn ui_prefs(&self) -> &UiPrefsSession {

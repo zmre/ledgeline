@@ -18,7 +18,8 @@ The design documents are in the repository:
 reporter/
   crates/
     reporter-core/        lib (ledgeline-reporter-core): reports, blocks, the allowlist, engines,
-                          the renderer, snapshots, templates, Track, the editor's writers, layouts
+                          the renderer, snapshots, Excel workbooks, templates, Track, the editor's
+                          writers, layouts
     ledgeline-reporter/   bin: the CLI, the app (server, mbr embedding, watcher, window, PDF), the assistant host
   web/                    the SvelteKit SPA, served under /app
     widget/               the script injected into report pages
@@ -45,6 +46,7 @@ report.md ─parse─▶ blocks ─validate─▶ DataSpec ─Engine─▶ DataT
 - `engine::HledgerEngine` runs the canonical argv through `ledgeline_core::hledger` (scrubbed environment, timeout, output cap, at most four at once) and decodes the JSON into a `DataTable` (`table`). `native::NativeEngine` computes aging, balances, the cash-flow statement, the ledger, the trial balance and the rest from the parsed journal.
 - `blocks` is the display-type registry: names, options, `option_help`. The grammar, the editor's forms, the renderer, the CLI and the assistant's docs all read it.
 - `render` draws each kind to SVG with a bundled font-metrics table and no clock, so the bytes are the same everywhere. `template` runs Tera templates in a sandbox and sanitises the output. `snapshot` writes and strips snapshot regions.
+- `show` finds a folder's reports, lists their blocks and runs and draws them for a page, titles and reasons included. Reporter's app and Ledgeline's Custom report both use it. The caller passes the engine, so each decides what may run.
 - `track` is the Metrics side: trackers from account tags, entries for each kind, quick log and money parsing, full entries, templates, goals, the tag index.
 - `edit` holds the editor's minimal text writers, each parsed back and checked before it returns. `layout` parses and writes `grid-template`.
 

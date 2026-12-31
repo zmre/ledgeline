@@ -109,6 +109,7 @@ pub(super) fn draw(
             "Calendar shows days: add -D to the source",
         ));
         return Drawn {
+            chart: None,
             figure: Err("A calendar needs one number a day.".to_string()),
             ..empty(
                 ctx,
@@ -288,6 +289,7 @@ pub(super) fn draw(
     };
     Drawn {
         canvas: Some(c),
+        chart: None,
         figure: Ok(figure::Shape::Calendar(figure::Calendar {
             week_start: if o.sunday_first { "sunday" } else { "monday" },
             days: shown,

@@ -75,6 +75,7 @@ export function filterKey(filter: JournalQueryFilter, pin: RunningPinQuery | nul
         filter.to,
         [...filter.accounts].sort(),
         filter.query,
+        filter.within ?? null,
         pin === null ? null : [pin.account, pin.commodity],
         // Null (the helpers off, or not known yet) reads as the engine's
         // default, `group`, so learning the gate does not re-read the list.

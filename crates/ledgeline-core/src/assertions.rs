@@ -341,6 +341,24 @@ impl PostingRef {
     }
 }
 
+/// The date hledger counts `posting` on: its own `date:`, else its
+/// transaction's. In a transaction holding a balance assignment every posting
+/// keeps the transaction's, since hledger evaluates it as one unit.
+#[must_use]
+pub fn effective_date<'t>(transaction: &'t Transaction, posting: &'t Posting) -> &'t str {
+    match &posting.date {
+        Some(date)
+            if !transaction
+                .postings
+                .iter()
+                .any(Posting::is_balance_assignment) =>
+        {
+            date
+        }
+        _ => &transaction.date,
+    }
+}
+
 /// Every posting in `journal`, in hledger's evaluation order (see the module
 /// docs): effective date, ties in file read order — transaction order, then
 /// posting order within the transaction.
@@ -364,20 +382,13 @@ pub(crate) fn posting_order_of(transactions: &[Transaction]) -> Vec<PostingRef> 
         .enumerate()
         .flat_map(|(position, transaction)| {
             let position = u32::try_from(position).unwrap_or(u32::MAX);
-            let whole = transaction
-                .postings
-                .iter()
-                .any(Posting::is_balance_assignment);
             transaction
                 .postings
                 .iter()
                 .enumerate()
                 .map(move |(posting_index, posting)| {
                     (
-                        match &posting.date {
-                            Some(date) if !whole => date.as_str(),
-                            _ => transaction.date.as_str(),
-                        },
+                        effective_date(transaction, posting),
                         PostingRef {
                             position,
                             posting: u32::try_from(posting_index).unwrap_or(u32::MAX),

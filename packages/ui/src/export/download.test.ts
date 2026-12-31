@@ -5,10 +5,20 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {MESSAGE_HANDLER} from "#ui/native/detect.js";
 import {toBase64} from "#ui/native/share.js";
-import {downloadBlob} from "./download";
+import {downloadBlob, servedFile} from "./download";
 
 afterEach(() => {
     vi.unstubAllGlobals();
+});
+
+describe("UNIT servedFile", () => {
+    it("takes the name and type the server gives", async () => {
+        const headers = {"Content-Type": "application/x-test", "Content-Disposition": "attachment; filename*=UTF-8''%C3%A9t%C3%A9%201.xlsx"};
+        const file = await servedFile(new Response("PK", {headers}), "report.xlsx");
+        expect(file).toMatchObject({name: "été 1.xlsx", mime: "application/x-test"});
+        expect(new TextDecoder().decode(file.bytes)).toBe("PK");
+        expect((await servedFile(new Response("PK"), "report.xlsx")).name).toBe("report.xlsx");
+    });
 });
 
 describe("UNIT downloadBlob", () => {

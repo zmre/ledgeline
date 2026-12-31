@@ -8,9 +8,9 @@ tags: [reports, account-tags]
 # The income statement, and the `issection:` / `isgroup:` tags
 
 The P&L is a stack of boxes, such as **Revenue** and **Expenses**. Each line in a
-box is a *group* of accounts rather than a raw account. As recorded, a line lists
-each commodity it holds; pick one under **Commodities** and every line is one
-number in it (see [Valuation](#valuation)). Net income is below the boxes.
+box is a *group* of accounts rather than a raw account, and one number in your
+books' main currency until you pick something else under **Commodities** (see
+[Valuation](#valuation)). Net income is below the boxes.
 
 By default the statement covers one date range and sets it beside the range of
 the same length just before it, with a % change for every line. Pick Monthly,
@@ -321,14 +321,17 @@ cover the whole From to To range.
 
 ## Valuation
 
-The P&L opens **as recorded**, as `hledger is` prints it without `-V`: foreign
-spending shows in its own currency beside the rest. Pick a commodity under
-**Show in** on the [Commodities button](index.md#commodities-and-valuation) and
-every line is one amount in it. Each transaction is converted at its own date,
+The P&L opens in your books'
+[main currency](index.md#commodities-and-valuation), so every line is one
+amount, foreign spending included. Each transaction is converted at its own date,
 with the journal's `P` directives and the prices implied by `@` and `@@` costs,
 matching `hledger is --value=then,'$' --infer-market-prices`. January's euros
 use January's rate, so a past month's figures don't change when rates do.
-**At cost** converts what each amount cost instead, and **Include** leaves
+
+On the [Commodities button](index.md#commodities-and-valuation), **Show in**
+picks another commodity, and **As recorded** converts nothing, as `hledger is`
+prints it without `-V`: foreign spending shows in its own currency beside the
+rest. **At cost** converts what each amount cost instead, and **Include** leaves
 commodities out. The Money in and Money out diagrams follow the same choice,
 and the P&L remembers it for each ledger.
 
@@ -380,7 +383,7 @@ Ledgeline doesn't draw links whose net over the window is zero or negative. A ca
 
 When anything is left out, a line under the diagram reads **`Showing $X of $Y`**. `$X` is what the ribbons carry, and `$Y` is the statement figure they break down. On an ordinary journal the two agree and the line doesn't appear. Ledgeline never hides the line when they differ, because it is the only place the missing amount shows.
 
-A ribbon's width is one number, so the diagrams draw one commodity. With **Show in** that is the commodity you picked. As recorded, it is the commodity most of the range's income and expenses are in, and a line under each diagram names the others, for example **Drawn in $. Not drawn: €.** Pick a commodity under **Show in** to draw everything, or use **Include** to draw another one alone.
+A ribbon's width is one number, so the diagrams draw one commodity. That is the one the P&L is shown in. As recorded, it is the commodity most of the range's income and expenses are in, and a line under each diagram names the others, for example **Drawn in $. Not drawn: €.** Pick a commodity under **Show in** to draw everything, or use **Include** to draw another one alone.
 
 ### Reading the diagrams
 
@@ -430,7 +433,7 @@ The two diagrams are **not** in the workbook. A picture has no numbers to calcul
 GET /api/reports/incomestatement/grouped
       ?from=YYYY-MM-DD        (default: Jan 1 of the current year)
       &to=YYYY-MM-DD          (default: today; both ends inclusive)
-      &value=none|market|cost (default: none, as recorded)
+      &value=none|main|market|cost   (default: none, as recorded)
       &valueIn=$, &atCost=1, &only=…, &except=…
                               (optional; see below)
       &compare=previous|none  (default: previous)
@@ -488,4 +491,4 @@ GET /api/reports/incomestatement/flows
 
 This endpoint takes no `compare=`, since neither diagram has a comparison column. The response carries both graphs, each with its `nodes`, its `links`, the `total` they carry and the `sectionTotal` they decompose, plus `meta` and `commodities` as on `/grouped`.
 
-A link's width is one number, so the diagrams draw one commodity, named in `base`: the `valueIn` commodity, else the one most of the window's income and expense postings come out in (ties to the first in sort order). Amounts in any other commodity are left out of the widths. Under a valuation they are named in `meta.unpriced`. As recorded nothing was converted, so `meta.unpriced` is empty, and `notDrawn` names the commodities the drawn transactions hold besides `base` (sorted; empty when there are none and whenever the report is valued); `only=EUR` draws the euros. `base` is `null` only when the window has no income or expenses, and both graphs are then empty.
+A link's width is one number, so the diagrams draw one commodity, named in `base`: the `valueIn` commodity (or the main one, under `value=main`), else the one most of the window's income and expense postings come out in (ties to the first in sort order). Amounts in any other commodity are left out of the widths. Under a valuation they are named in `meta.unpriced`. As recorded nothing was converted, so `meta.unpriced` is empty, and `notDrawn` names the commodities the drawn transactions hold besides `base` (sorted; empty when there are none and whenever the report is valued); `only=EUR` draws the euros. `base` is `null` only when the window has no income or expenses, and both graphs are then empty.

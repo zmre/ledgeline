@@ -103,6 +103,7 @@
         addDirty,
         blankItem,
         blankReviewForm,
+        seededReviewForm,
         changeSummary,
         chipsFor,
         cycleChip,
@@ -166,8 +167,8 @@
     } = $props();
 
     const TITLES: Record<QueueKind | StagedKind | SingleMode, string> = {
-        unknowns: "Review Unknowns",
-        recents: "Review Recents",
+        unknowns: "Categorize",
+        recents: "Check new entries",
         all: "Review All",
         edit: "Edit transaction",
         add: "Add transaction",
@@ -405,7 +406,7 @@
 
     function seed(card: ReviewCard): void {
         seededTxn = card.item.txn;
-        if (adding) addBlank = blankReviewForm(today, journal.dominantCommodity);
+        if (adding) addBlank = seededReviewForm(blankReviewForm(today, journal.dominantCommodity), txnModal.seed);
         const start = adding ? structuredClone(addBlank) : reviewFormOf(card.item.txn);
         form = card.draft === null ? start : structuredClone($state.snapshot(card.draft) as ReviewForm);
         selected = adding ? addChips(card.item, classes).initial : chipsFor(card.item, start, classes).initial;

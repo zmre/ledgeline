@@ -44,6 +44,9 @@ use thiserror::Error;
 /// [`ERROR_KIND_HEADER`]'s value on an [`AppError::Unconvertible`].
 pub(crate) const UNCONVERTIBLE_KIND: &str = "unconvertible";
 
+/// [`ERROR_KIND_HEADER`]'s value on an [`AppError::Filter`].
+const FILTER_KIND: &str = "filter";
+
 /// A failed `/api/*` request: the class of failure plus the sentence the client
 /// (and, on the write path, the user) sees.
 ///
@@ -68,6 +71,13 @@ pub(crate) enum AppError {
     /// its Commodities control usable rather than showing only the error.
     #[error("{0}")]
     Unconvertible(String),
+    /// The reports' filter can't be used
+    /// ([`FilterError`](ledgeline_core::scope::FilterError)). A `400` like
+    /// [`Self::BadRequest`], with [`ERROR_KIND_HEADER`]`: filter` beside the
+    /// sentence: it belongs under the filter field, and the figures already on
+    /// the page stay.
+    #[error("{0}")]
+    Filter(String),
     /// The addressed transaction (or posting) does not exist. `404`.
     #[error("{0}")]
     NotFound(String),
@@ -75,6 +85,11 @@ pub(crate) enum AppError {
     /// and retry. `409` — the SPA's `ConflictError`.
     #[error("{0}")]
     Conflict(String),
+    /// An import would add to a statement that is already reconciled, and the
+    /// request doesn't say to. `422`: ask, then send it again with
+    /// `intoReconciled`.
+    #[error("{0}")]
+    IntoReconciled(String),
     /// This server has no editor bound, so the write path is unavailable.
     /// `501` — the SPA's `NativeApiUnavailableError`.
     #[error("{0}")]
@@ -104,6 +119,7 @@ impl From<ImportError> for AppError {
             ImportError::BadRequest(message) => Self::BadRequest(message),
             ImportError::NotFound(message) => Self::NotFound(message),
             ImportError::Conflict(message) => Self::Conflict(message),
+            ImportError::IntoReconciled(message) => Self::IntoReconciled(message),
             ImportError::EditingDisabled(message) => Self::EditingDisabled(message),
             ImportError::Unavailable(message) => Self::Unavailable(message),
             ImportError::NotDownloaded(message) => Self::NotDownloaded(message),
@@ -115,11 +131,12 @@ impl From<ImportError> for AppError {
 impl From<AppError> for ImportError {
     fn from(error: AppError) -> Self {
         match error {
-            AppError::BadRequest(message) | AppError::Unconvertible(message) => {
-                Self::BadRequest(message)
-            }
+            AppError::BadRequest(message)
+            | AppError::Unconvertible(message)
+            | AppError::Filter(message) => Self::BadRequest(message),
             AppError::NotFound(message) => Self::NotFound(message),
             AppError::Conflict(message) => Self::Conflict(message),
+            AppError::IntoReconciled(message) => Self::IntoReconciled(message),
             AppError::EditingDisabled(message) => Self::EditingDisabled(message),
             AppError::Unavailable(message) => Self::Unavailable(message),
             AppError::NotDownloaded(message) => Self::NotDownloaded(message),
@@ -147,9 +164,12 @@ impl AppError {
     /// truth for the mapping.
     pub(crate) fn status(&self) -> StatusCode {
         match self {
-            Self::BadRequest(_) | Self::Unconvertible(_) => StatusCode::BAD_REQUEST,
+            Self::BadRequest(_) | Self::Unconvertible(_) | Self::Filter(_) => {
+                StatusCode::BAD_REQUEST
+            }
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::IntoReconciled(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::EditingDisabled(_) => StatusCode::NOT_IMPLEMENTED,
             Self::Unavailable(_) | Self::NotDownloaded(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -162,8 +182,10 @@ impl AppError {
         match self {
             Self::BadRequest(_) => Self::BadRequest(message),
             Self::Unconvertible(_) => Self::Unconvertible(message),
+            Self::Filter(_) => Self::Filter(message),
             Self::NotFound(_) => Self::NotFound(message),
             Self::Conflict(_) => Self::Conflict(message),
+            Self::IntoReconciled(_) => Self::IntoReconciled(message),
             Self::EditingDisabled(_) => Self::EditingDisabled(message),
             Self::Unavailable(_) => Self::Unavailable(message),
             Self::NotDownloaded(_) => Self::NotDownloaded(message),
@@ -200,7 +222,8 @@ impl IntoResponse for AppError {
     /// the status, `Content-Type: text/plain; charset=utf-8`, and the message
     /// as the body. See the module docs for why it is not JSON. A
     /// [`AppError::NotDownloaded`] adds a `Retry-After`, and an
-    /// [`AppError::Unconvertible`] its [`ERROR_KIND_HEADER`].
+    /// [`AppError::Unconvertible`] or [`AppError::Filter`] its
+    /// [`ERROR_KIND_HEADER`].
     ///
     /// An [`AppError::Internal`] also carries its message in the response's
     /// extensions, where the shell's logging layer
@@ -210,7 +233,11 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let retry = matches!(self, Self::NotDownloaded(_));
         let internal = matches!(self, Self::Internal(_));
-        let unconvertible = matches!(self, Self::Unconvertible(_));
+        let kind = match self {
+            Self::Unconvertible(_) => Some(UNCONVERTIBLE_KIND),
+            Self::Filter(_) => Some(FILTER_KIND),
+            _ => None,
+        };
         let message = self.to_string();
         let mut response = (self.status(), message.clone()).into_response();
         if internal {
@@ -224,10 +251,10 @@ impl IntoResponse for AppError {
                 axum::http::HeaderValue::from_static(NOT_DOWNLOADED_RETRY_SECS),
             );
         }
-        if unconvertible {
+        if let Some(kind) = kind {
             response.headers_mut().insert(
                 axum::http::HeaderName::from_static(ERROR_KIND_HEADER),
-                axum::http::HeaderValue::from_static(UNCONVERTIBLE_KIND),
+                axum::http::HeaderValue::from_static(kind),
             );
         }
         response

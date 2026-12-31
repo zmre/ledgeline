@@ -90,7 +90,13 @@ const SPAN: InsightsOpts<'static> = InsightsOpts {
 
 fn try_dashboard(conversion: &Conversion) -> Result<Converted<InsightsReport>, ReportError> {
     let journal = journal_at(BOOKS);
-    insights_converted(&journal, &prices(&journal), conversion, &SPAN)
+    insights_converted(
+        &journal,
+        &journal.transactions,
+        &prices(&journal),
+        conversion,
+        &SPAN,
+    )
 }
 
 fn dashboard(conversion: &Conversion) -> InsightsReport {
@@ -299,8 +305,14 @@ fn a_book_in_one_commodity_sees_no_choice_and_no_change() {
         cost_exclude: &[],
         change_min: Dec::zero(),
     };
-    let recorded = insights_converted(&journal, &prices(&journal), &Conversion::default(), &opts)
-        .expect("insights");
+    let recorded = insights_converted(
+        &journal,
+        &journal.transactions,
+        &prices(&journal),
+        &Conversion::default(),
+        &opts,
+    )
+    .expect("insights");
     assert_eq!(recorded.commodities.present, [c("$")]);
     assert_eq!(recorded.report.base, "$");
     assert!(recorded.report.not_shown.is_empty());
@@ -311,8 +323,14 @@ fn a_book_in_one_commodity_sees_no_choice_and_no_change() {
         recorded.report,
         insights(&journal, &opts).expect("insights")
     );
-    let in_dollars =
-        insights_converted(&journal, &prices(&journal), &in_("$"), &opts).expect("insights");
+    let in_dollars = insights_converted(
+        &journal,
+        &journal.transactions,
+        &prices(&journal),
+        &in_("$"),
+        &opts,
+    )
+    .expect("insights");
     assert_eq!(in_dollars.report, recorded.report);
 }
 

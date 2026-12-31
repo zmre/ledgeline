@@ -14,7 +14,9 @@
 // was; its multi-period mode adds `interval` and `from`.
 //
 // The balance sheet, P&L and Accounts each carry their own Commodities choice
-// as `in`, `cost`, `only`/`except` (see `commodityChoiceToSearch`). An older
+// as `in`, `cost`, `only`/`except` (see `commodityChoiceToSearch`), and As
+// recorded as `show=recorded`; a link that says nothing leaves it to what is
+// remembered, else to the main money. An older
 // Accounts link's `commodity=X&as=Y` reads as `only=X&in=Y`.
 
 import {
@@ -37,7 +39,7 @@ import type {DepthCommand, DepthSpec} from "#lib/settings/hledgerConfTypes.js";
 import {bucketEnd, bucketStart, lastNBuckets, today} from "#lib/reports/periods.js";
 import {clampedInt, isIsoDate} from "#lib/url/params.js";
 
-export type ReportTab = "insights" | "bs" | "is" | "cf" | "nw" | "accounts" | "subs";
+export type ReportTab = "insights" | "bs" | "is" | "cf" | "nw" | "accounts" | "subs" | "custom";
 /** A bucketing grain: one column per month, quarter or year. */
 export type PeriodInterval = "monthly" | "quarterly" | "yearly";
 
@@ -93,7 +95,7 @@ const ACCOUNT_INTERVALS: readonly ReportInterval[] = ["total", "daily", "weekly"
 const PERIODIC_INTERVALS: readonly ReportInterval[] = ["monthly", "quarterly", "yearly"];
 
 // Insights is the first (default) tab — the dashboard shown when Reports opens.
-export const TAB_ORDER: ReportTab[] = ["insights", "bs", "is", "cf", "nw", "accounts", "subs"];
+export const TAB_ORDER: ReportTab[] = ["insights", "bs", "is", "cf", "nw", "accounts", "subs", "custom"];
 
 /**
  * The tabs with a Commodities control, each with a choice of its own.
@@ -125,12 +127,32 @@ export function unconvertedLabel(tab: CommodityTab): string {
 export type CommodityView = CommodityTab | "nw" | "cf" | "insights" | "subs" | "budget" | "projections" | "holdings" | "home";
 export const COMMODITY_VIEWS: readonly CommodityView[] = ["bs", "is", "accounts", "nw", "cf", "insights", "subs", "budget", "projections", "holdings", "home"];
 
-/** Every view's Commodities choice. */
-export type CommodityChoices = Readonly<Record<CommodityView, CommodityChoice>>;
+/**
+ * The views that open in the money the books mostly use while the user has
+ * chosen nothing: the statements and Insights, where as recorded lists every
+ * stock on its own line. The others keep the reading they are built on. Net
+ * Worth and Holdings always value, and would drop money no rate reaches; Home
+ * leads with the main money already; Budget compares each goal with spending
+ * in the goal's own commodity; Projections value everything but the P&L; and a
+ * subscription is what it bills, which converting at each day's rate can hide.
+ */
+export const MAIN_MONEY_VIEWS = ["bs", "is", "cf", "accounts", "insights"] as const satisfies readonly CommodityTab[];
+export type MainMoneyView = (typeof MAIN_MONEY_VIEWS)[number];
 
-/** "As recorded" on every view: the default before anything is remembered. */
-export function asRecordedChoices(): CommodityChoices {
-    return Object.fromEntries(COMMODITY_VIEWS.map((view) => [view, AS_RECORDED])) as unknown as CommodityChoices;
+/** Whether `view` opens in the main money ({@link MAIN_MONEY_VIEWS}). */
+export function opensInMainMoney(view: ReportTab | CommodityView): view is MainMoneyView {
+    return (MAIN_MONEY_VIEWS as readonly string[]).includes(view);
+}
+
+/**
+ * Every view's Commodities choice. Null on a view that opens in the main money
+ * is nothing chosen, which is not the same as choosing As recorded.
+ */
+export type CommodityChoices = Readonly<Record<MainMoneyView, CommodityChoice | null> & Record<Exclude<CommodityView, MainMoneyView>, CommodityChoice>>;
+
+/** Every view's choice before anything is remembered. */
+export function unchosenChoices(): CommodityChoices {
+    return Object.fromEntries(COMMODITY_VIEWS.map((view) => [view, opensInMainMoney(view) ? null : AS_RECORDED])) as unknown as CommodityChoices;
 }
 
 export const TAB_LABELS: Record<ReportTab, string> = {
@@ -141,6 +163,7 @@ export const TAB_LABELS: Record<ReportTab, string> = {
     nw: "Net Worth",
     accounts: "Accounts",
     subs: "Subscriptions",
+    custom: "Custom",
 };
 
 /** One flat parameter set shared by all tabs, so switching tabs keeps settings. */
@@ -247,6 +270,8 @@ export const TAB_CONTROLS: Record<ReportTab, ControlsConfig> = {
     accounts: {asOf: false, asOfFrom: false, range: true, end: false, intervals: ACCOUNT_INTERVALS, count: false, depth: true, budget: false},
     // Subscriptions scan a fixed trailing window, so they expose no controls.
     subs: {asOf: false, asOfFrom: false, range: false, end: false, intervals: [], count: false, depth: false, budget: false},
+    // A block of a Reporter report: its dates and depth are the report's own.
+    custom: {asOf: false, asOfFrom: false, range: false, end: false, intervals: [], count: false, depth: false, budget: false},
 };
 
 /**
@@ -254,7 +279,7 @@ export const TAB_CONTROLS: Record<ReportTab, ControlsConfig> = {
  * `sm` (`FoldedControls`). Only what the tab's bar shows, in its order: the
  * dates, then the Interval (and Periods), then the depth, then the
  * Commodities choice when the control shows (`offered`, the report's block)
- * and is not "As recorded". `""` for a tab with no controls.
+ * and it isn't how the tab opens. `""` for a tab with no controls.
  */
 export function controlsSummary(p: ReportParams, offered: ReportCommodities | null = null): string {
     const config = TAB_CONTROLS[p.tab];
@@ -269,8 +294,10 @@ export function controlsSummary(p: ReportParams, offered: ReportCommodities | nu
     // The P&L names its own depth.
     if (config.depth) parts.push(p.tab === "is" ? (p.isDepth === null ? "all depths" : `depth ${p.isDepth}`) : `depth ${p.depth}`);
     if (config.budget && p.isBudget) parts.push("budget");
-    if (hasCommodityChoice(p.tab) && offersChoice(offered) && !isAsRecorded(p.commodities[p.tab])) {
-        parts.push(choiceLabel(p.commodities[p.tab], offered.present, unconvertedLabel(p.tab)));
+    if (hasCommodityChoice(p.tab) && offersChoice(offered)) {
+        const choice = p.commodities[p.tab];
+        const asOpened = choice === null || (!opensInMainMoney(p.tab) && isAsRecorded(choice));
+        if (!asOpened) parts.push(choiceLabel(choice, offered.present, unconvertedLabel(p.tab)));
     }
     return parts.join(" · ");
 }
@@ -316,6 +343,7 @@ export const TAB_DEFAULTS: Record<ReportTab, {interval: ReportInterval; count: n
     nw: {interval: "yearly", count: 5},
     accounts: {interval: "monthly", count: 12},
     subs: {interval: "monthly", count: 12}, // inert (subscriptions ignore interval/count)
+    custom: {interval: "monthly", count: 12}, // inert (the report says its own)
 };
 
 export const MAX_COUNT = 120;
@@ -395,7 +423,7 @@ export function defaultReportParams(now: ISODate = today()): ReportParams {
         isDepth: null,
         isBudget: false,
         empty: false,
-        commodities: asRecordedChoices(),
+        commodities: unchosenChoices(),
         insStart: ins.start,
         insEnd: ins.end,
     };
@@ -411,7 +439,7 @@ export function defaultReportParams(now: ISODate = today()): ReportParams {
 type EndKey = "asOf" | "to" | "cfTo" | "end" | "insEnd";
 type StartKey = "from" | "cfFrom" | "bsFrom" | "insStart";
 
-/** Each tab's end-date param, or `null` for a tab with no date control (Subscriptions). */
+/** Each tab's end-date param, or `null` for a tab with no date control (Subscriptions, Custom). */
 const END_KEYS: Record<ReportTab, EndKey | null> = {
     insights: "insEnd",
     bs: "asOf",
@@ -420,6 +448,7 @@ const END_KEYS: Record<ReportTab, EndKey | null> = {
     nw: "end",
     accounts: "cfTo",
     subs: null,
+    custom: null,
 };
 
 /** The URL params that carry each tab's end (cash flow also reads its legacy `end`). */
@@ -431,6 +460,7 @@ const END_URL_PARAMS: Record<ReportTab, readonly string[]> = {
     nw: ["end"],
     accounts: ["to"],
     subs: [],
+    custom: [],
 };
 
 /**
@@ -508,7 +538,7 @@ export function paramsToSearch(p: ReportParams): string {
     if (p.tab === "insights") {
         q.set("istart", p.insStart);
         q.set("iend", p.insEnd);
-        commodityChoiceToSearch(p.commodities.insights, q);
+        tabChoiceToSearch("insights", p.commodities, q);
         return q.toString();
     }
     const c = TAB_CONTROLS[p.tab];
@@ -519,7 +549,7 @@ export function paramsToSearch(p: ReportParams): string {
             q.set("from", p.bsFrom);
             q.set("interval", p.interval);
         }
-        if (hasCommodityChoice(p.tab)) commodityChoiceToSearch(p.commodities[p.tab], q);
+        if (hasCommodityChoice(p.tab)) tabChoiceToSearch(p.tab, p.commodities, q);
         return q.toString();
     }
     if (c.range) {
@@ -536,7 +566,7 @@ export function paramsToSearch(p: ReportParams): string {
     } else if (c.depth) q.set("depth", String(p.depth));
     if (c.budget && p.isBudget) q.set("budget", "1");
     if (p.tab === "accounts") q.set("empty", p.empty ? "1" : "0");
-    if (hasCommodityChoice(p.tab)) commodityChoiceToSearch(p.commodities[p.tab], q);
+    if (hasCommodityChoice(p.tab)) tabChoiceToSearch(p.tab, p.commodities, q);
     return q.toString();
 }
 
@@ -546,9 +576,24 @@ export function paramsToSearch(p: ReportParams): string {
 const COMMODITY_URL_PARAMS = ["in", "cost", "only", "except", "commodity"] as const;
 
 /**
+ * Write `tab`'s choice into `q`. Nothing chosen writes nothing, so As recorded
+ * on a tab that opens in the main money says so: `show=recorded`.
+ */
+function tabChoiceToSearch(tab: CommodityTab, choices: CommodityChoices, q: URLSearchParams): void {
+    const choice = choices[tab];
+    if (choice === null) return;
+    if (opensInMainMoney(tab) && isAsRecorded(choice)) q.set("show", "recorded");
+    else commodityChoiceToSearch(choice, q);
+}
+
+/** The choice a link to `tab` states, or null when it states none. */
+function tabChoiceFromSearch(tab: CommodityTab, q: URLSearchParams): CommodityChoice | null {
+    return searchCommodityChoice(q) ?? (opensInMainMoney(tab) && q.get("show") === "recorded" ? AS_RECORDED : null);
+}
+
+/**
  * Write `choice` into `q`: `in=₹`, `cost=1`, and `only=$,€` or `except=POINTS`
- * (sorted, comma-separated). "As recorded" writes nothing, so a plain link is
- * the one it always was.
+ * (sorted, comma-separated). "As recorded" writes nothing.
  */
 export function commodityChoiceToSearch(choice: CommodityChoice, q: URLSearchParams): void {
     if (choice.showIn !== null) q.set("in", choice.showIn);
@@ -624,7 +669,7 @@ function cashFlowRange(q: URLSearchParams, interval: ReportInterval, dflt: Repor
 /** `dflt` with the active tab's choice replaced by the one the URL states, when it states one. */
 function commoditiesFromSearch(q: URLSearchParams, tab: ReportTab, dflt: CommodityChoices): CommodityChoices {
     if (!hasCommodityChoice(tab)) return dflt;
-    const stated = searchCommodityChoice(q);
+    const stated = tabChoiceFromSearch(tab, q);
     return stated === null ? dflt : {...dflt, [tab]: stated};
 }
 

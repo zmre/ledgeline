@@ -25,3 +25,6 @@ export const CF_PIN: Readonly<Record<CfSectionKind, ThemePin>> = Object.freeze({
 
 /** The effect of exchange rates: muted, because it is not an activity. */
 export const CF_EXCHANGE_PIN: ThemePin = "other";
+
+/** Money between a filtered statement's accounts and the rest of the books: not an activity either. */
+export const CF_SCOPE_PIN: ThemePin = "other";

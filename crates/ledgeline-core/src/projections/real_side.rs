@@ -56,8 +56,8 @@ use crate::reports::cash_flow_statement::{
 };
 use crate::reports::conversion::{Conversion, Converted, ReportPrices};
 use crate::reports::income_statement::{
-    Columns, DateRange, IncomeStatementReport, IsOpts, Totals, income_statement_columns_converted,
-    income_statement_columns_from, window_direct,
+    Columns, DateRange, IncomeStatementReport, IsOpts, Totals, income_statement_columns_from,
+    income_statement_columns_over, window_direct,
 };
 use crate::reports::periods::{BucketSpan, Interval, add_days, range_buckets};
 use crate::reports::prices::{PriceDb, PriceLayer, PriceStack, infer_cost_prices};
@@ -872,7 +872,7 @@ fn converted_projection<'t>(
 ) -> Result<Converted<IncomeStatementReport<Columns>>, ReportError> {
     let window = &forecast.window;
     let shape = &facts.shape;
-    income_statement_columns_converted(
+    income_statement_columns_over(
         txns,
         prices,
         conversion,

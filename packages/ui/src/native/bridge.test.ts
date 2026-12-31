@@ -82,7 +82,7 @@ describe("detection", () => {
 
     it("keeps the names the Swift side uses", () => {
         expect([NATIVE_GLOBAL, NATIVE_CLASS, MESSAGE_HANDLER, NATIVE_API]).toEqual(["__LEDGELINE_NATIVE__", "ll-native", "ledgeline", "ledgelineNative"]);
-        expect(SECTION_IDS).toEqual(["journal", "holdings", "budget", "projections", "reports", "assistant", "settings"]);
+        expect(SECTION_IDS).toEqual(["journal", "reports", "holdings", "budget", "projections", "assistant", "settings"]);
     });
 });
 
@@ -121,10 +121,10 @@ describe("page message", () => {
                 title: "Journal",
                 sections: [
                     {id: "journal", label: "Journal", active: true},
+                    {id: "reports", label: "Reports", active: false},
                     {id: "holdings", label: "Holdings", active: false},
                     {id: "budget", label: "Budget", active: false},
                     {id: "projections", label: "Projections", active: false},
-                    {id: "reports", label: "Reports", active: false},
                     {id: "assistant", label: "Assistant", active: false},
                     {id: "settings", label: "Settings", active: false},
                 ],

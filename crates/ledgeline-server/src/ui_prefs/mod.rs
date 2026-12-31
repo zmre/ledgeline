@@ -58,6 +58,12 @@ fn context(state: &AppState) -> prefs::Context<'_> {
     }
 }
 
+/// What `ui-prefs.toml` keys the open books' own settings by, or `None` with
+/// none open ([`prefs::Context::ledger_id`]). Never sent to a client.
+pub(crate) fn ledger_id(state: &AppState) -> Option<String> {
+    context(state).ledger_id
+}
+
 /// The effective preferences for `state`'s current journal. Reads only.
 pub(crate) fn current(state: &AppState) -> WireUiPrefs {
     prefs::current(&context(state))
@@ -231,14 +237,13 @@ pub(crate) fn sync_settings(state: &AppState) -> SyncSettings {
 }
 
 /// The global `ui-prefs.toml` as text, `None` when there is none
-/// ([`prefs::global_text`]). For the assistant's `[ai]` profiles.
-#[cfg(feature = "ai")]
+/// ([`prefs::global_text`]). For what no schema describes: the assistant's
+/// `[ai]` profiles and the Custom report chosen for each set of books.
 pub(crate) fn global_text(state: &AppState) -> Result<Option<String>, AppError> {
     Ok(prefs::global_text(&context(state))?)
 }
 
 /// Rewrite the global `ui-prefs.toml` with `edit` ([`prefs::edit_global_text`]).
-#[cfg(feature = "ai")]
 pub(crate) fn edit_global_text(
     state: &AppState,
     edit: impl Fn(&str) -> Result<String, AppError>,

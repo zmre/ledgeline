@@ -61,7 +61,7 @@
     import {quickEdit, quickFields, type QuickField} from "./quickEdit.svelte";
     import {formatAmount} from "#lib/domain/money.js";
     import {localToday} from "#lib/stores/filters.svelte.js";
-    import {accountFlow, cardDate, csvNote, generatedPostings, txnFlowAmounts} from "./rowModel";
+    import {accountFlow, cardDate, csvNote, generatedPostings, isStatementEntry, txnFlowAmounts} from "./rowModel";
 
     let {
         txn,
@@ -73,6 +73,7 @@
         marker = null,
         pinned = null,
         running = null,
+        reconciled = false,
         at,
         transfer,
         expanded = false,
@@ -102,6 +103,8 @@
         pinned?: string | null;
         /** This row's running-balance cell, while `pinned` is set. */
         running?: RunningCell | null;
+        /** On a statement that agreed with the books: the green circle. */
+        reconciled?: boolean;
         /** The table's display slot, so a click can put the cursor on THIS row (a half shares its index with its transfer row). */
         at?: number;
         /** This row is a collapsed linked pair, `txn` its anchoring half. */
@@ -220,7 +223,9 @@
     // tinted, so a long entry reads as one block; the cursor and the pulse
     // paint the whole band. Compact mode (`band` null) is unchanged.
     const bandClass = $derived(nested ? "bg-base-200/40" : band === true ? "bg-base-200/70" : "");
-    const rowClass = $derived(pulse ? pulseClass : cursor ? cursorClass : `${bandClass} hover:bg-base-200/60`);
+    /** The entry that closes a statement moves no money, so it stays in the background. */
+    const quietClass = $derived(isStatementEntry(txn) ? "text-muted " : "");
+    const rowClass = $derived(quietClass + (pulse ? pulseClass : cursor ? cursorClass : `${bandClass} hover:bg-base-200/60`));
     const lineClass = $derived(pulse ? pulseClass : cursor ? cursorClass : bandClass);
     const cardClass = $derived(pulse ? pulseClass : cursor ? cursorCardClass : "");
     /** An entry made from included CSV data is read-only wherever it shows. */
@@ -566,7 +571,7 @@
             <td class="py-1 font-mono text-xs whitespace-nowrap text-base-content/80">{txn.date}</td>
         {/if}
         {#if columns.status}
-            <td class="py-1"><StatusCell {txn} /></td>
+            <td class="py-1"><StatusCell {txn} {reconciled} /></td>
         {/if}
         {#if columns.description}
             <td class="max-w-0 py-1">{@render descriptionContent()}</td>
@@ -642,7 +647,7 @@
             <td class="py-1 font-mono text-xs whitespace-nowrap text-base-content/80">{txn.date}</td>
         {/if}
         {#if columns.status}
-            <td class="py-1"><StatusCell {txn} /></td>
+            <td class="py-1"><StatusCell {txn} {reconciled} /></td>
         {/if}
         {#if columns.description}
             <td class="max-w-0 py-1">{@render descriptionContent()}</td>
@@ -726,7 +731,9 @@
                     <p class="line-clamp-2 min-w-0 grow [overflow-wrap:anywhere]" title={cardAccounts}>
                         {#if columns.date}<span class="hidden tabular-nums @max-[16rem]:inline">{cardDate(txn.date, today)} · </span>{/if}
                         {#if columns.accounts}<span data-testid="card-accounts">{cardAccounts}</span>{/if}
-                        {#if columns.status && txn.status !== "unmarked"}<span class="hidden @max-[16rem]:inline"> · {txn.status}</span>{/if}
+                        {#if columns.status && txn.status !== "unmarked"}<span class="hidden @max-[16rem]:inline">
+                                · {reconciled ? "reconciled" : txn.status}
+                            </span>{/if}
                     </p>
                     {#if pinned !== null || columns.status}
                         <div class="flex max-w-[40%] shrink-0 flex-col items-end gap-0.5 @max-[16rem]:hidden">
@@ -736,7 +743,7 @@
                                 {/if}
                                 <!-- A badge, not the cycling button: a tap on it is a tap on
                                      the card, which opens the sheet. -->
-                                {#if columns.status}<span class="shrink-0"><StatusBadge status={txn.status} /></span>{/if}
+                                {#if columns.status}<span class="shrink-0"><StatusBadge status={txn.status} {reconciled} /></span>{/if}
                             </div>
                         </div>
                     {/if}

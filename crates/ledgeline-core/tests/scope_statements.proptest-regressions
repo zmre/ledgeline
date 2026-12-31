@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 36c0c76e3a23ce79f7da7e10a5aaa9b1de39ec5e8a12aeea3c0e6aad6d231c87 # shrinks to entries = [Invented { day: 65, payee: "Pine Street Studio", cleared: false, closing: false, legs: [Leg { account: 4, cents: 1, rate: None, tagged: false, later: Some(26) }, Leg { account: 5, cents: -1, rate: None, tagged: false, later: None }], last: 0, set_aside: None }], pair = (":biz", "not::biz"), basis = AsRecorded

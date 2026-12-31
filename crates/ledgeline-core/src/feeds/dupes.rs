@@ -198,7 +198,7 @@ fn single_amount(posting: &Posting) -> Option<(Dec, String)> {
 /// The words of `text` for payee matching: lowercased, split on anything
 /// that isn't a letter (so digits never form a word), at least
 /// [`MIN_TOKEN_CHARS`] letters long.
-fn tokens(text: &str) -> HashSet<String> {
+pub(crate) fn tokens(text: &str) -> HashSet<String> {
     text.to_lowercase()
         .split(|c: char| !c.is_alphabetic())
         .filter(|word| word.chars().count() >= MIN_TOKEN_CHARS)

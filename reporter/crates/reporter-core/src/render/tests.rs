@@ -40,11 +40,11 @@ pub(super) fn mixed(parts: &[(&str, i128, u32)]) -> Mixed {
     }))
 }
 
-pub(super) fn cell(parts: &[(&str, i128, u32)]) -> Cell {
+pub(crate) fn cell(parts: &[(&str, i128, u32)]) -> Cell {
     Cell::amount(mixed(parts))
 }
 
-pub(super) fn row(name: &str, cells: Vec<Cell>) -> Row {
+pub(crate) fn row(name: &str, cells: Vec<Cell>) -> Row {
     Row {
         name: name.to_string(),
         label: name.to_string(),
@@ -69,6 +69,7 @@ pub(super) fn months(n: usize) -> Vec<Column> {
                     start: Some(start.iso()),
                     end: Some(start.next_month().iso()),
                 }),
+                unsummed: false,
             }
         })
         .collect()
@@ -86,6 +87,7 @@ pub(super) fn days(first: &str, n: usize) -> Vec<Column> {
                     start: Some(d.iso()),
                     end: Some(d.plus(1).iso()),
                 }),
+                unsummed: false,
             }
         })
         .collect()
@@ -108,7 +110,7 @@ pub(super) fn table(kind: TableKind, columns: Vec<Column>, rows: Vec<Row>) -> Da
 }
 
 /// Dollars per month for each named row.
-pub(super) fn money(rows: &[(&str, &[i128])]) -> DataTable {
+pub(crate) fn money(rows: &[(&str, &[i128])]) -> DataTable {
     let n = rows.first().map_or(0, |r| r.1.len());
     table(
         TableKind::Periodic,
@@ -496,6 +498,7 @@ fn pie_folds_past_others_after() {
         vec![Column {
             label: "Amount".into(),
             period: None,
+            unsummed: false,
         }],
         ["a", "b", "c", "d", "e"]
             .iter()
@@ -824,7 +827,7 @@ fn actual_vs_goal_reads_each_row_in_its_commodity() {
 }
 
 /// One December budget row per (account, actual, goal), in cents.
-fn budget_of(rows: &[(&str, i128, i128)]) -> DataTable {
+pub(crate) fn budget_of(rows: &[(&str, i128, i128)]) -> DataTable {
     let mut columns = months(12);
     table(
         TableKind::Budget,
@@ -1367,6 +1370,7 @@ fn a_week_is_compared_with_the_one_52_weeks_before() {
                     start: Some(d.iso()),
                     end: Some(d.plus(7).iso()),
                 }),
+                unsummed: false,
             }
         })
         .collect();
@@ -1648,6 +1652,7 @@ fn a_pie_colours_its_largest_slices_and_names_them_on_hover() {
         vec![Column {
             label: "Amount".to_string(),
             period: None,
+            unsummed: false,
         }],
         rows.iter()
             .map(|(n, v)| row(n, vec![cell(&[("$", *v, 2)])]))
@@ -1723,6 +1728,7 @@ fn register(lines: &[(&str, &str, &str, i128, i128)]) -> DataTable {
     let named = |label: &str| Column {
         label: label.to_string(),
         period: None,
+        unsummed: false,
     };
     let mut t = table(
         TableKind::Register,
@@ -1746,6 +1752,50 @@ fn register(lines: &[(&str, &str, &str, i128, i128)]) -> DataTable {
     );
     t.show.grand_total = false;
     t
+}
+
+#[test]
+fn a_registers_top_ranks_its_transactions() {
+    let mut t = register(&[
+        ("2026-11-02", "Shop: corner", "expenses:food", 2_000, 2_000),
+        ("2026-11-02", "", "expenses:household", 2_500, 4_500),
+        ("2026-11-05", "Rent", "expenses:rent", 4_000, 8_500),
+        ("2026-11-09", "Refund", "expenses:food", -3_000, 5_500),
+        ("2026-12-01", "Bean Bar", "expenses:coffee", 400, 5_900),
+    ]);
+    // The first two are one transaction, split between two accounts.
+    let whole = t.rows[0].detail.clone();
+    t.rows[1].detail = whole;
+    let r = render_text("Top count=3", &t);
+    assert_ok(&r, "Top");
+    assert_eq!(
+        r.alt_text,
+        "Top 3 by total: Nov 2 Shop: corner, Nov 5 Rent and Nov 9 Refund; largest Nov 2 Shop: corner at $45.00."
+    );
+    let rest = render_text("Top count=3 others=yes", &t).svg.unwrap();
+    assert!(
+        rest.contains(&svg::escape("(other)")) && rest.contains("$4.00"),
+        "{rest}"
+    );
+    let turned = render_text("Top count=1 invert", &t);
+    assert!(turned.alt_text.contains("$-45.00"), "{}", turned.alt_text);
+
+    // The year is said when there is more than one, and a transaction with
+    // nothing in the commodity shown isn't in the chart.
+    let mut t = register(&[
+        ("2025-12-31", "Party", "expenses:fun", 9_000, 9_000),
+        ("2026-01-02", "", "expenses:food", 1_000, 10_000),
+        ("2026-01-03", "Museum", "expenses:fun", 0, 10_000),
+    ]);
+    t.rows[2].cells[0] = cell(&[("EUR", 1_200, 2)]);
+    let r = render_text("Top", &t);
+    assert_eq!(
+        r.alt_text,
+        "Top 2 by total: Dec 31, 2025 Party and Jan 2, 2026; largest Dec 31, 2025 Party at $90.00."
+    );
+    // An empty register says so, as any chart does.
+    let none = render_text("Top", &register(&[]));
+    assert!(none.alt_text.contains("No rows"), "{}", none.alt_text);
 }
 
 #[test]

@@ -86,7 +86,12 @@ test("n adds a tracker's block as its own section; alt+↑ moves it; mod+Backspa
     await expect(dialog).toBeVisible();
     await expect(page.getByTestId("add-tracker-fitness:run")).toBeVisible();
     await expect(page.getByTestId("add-filter")).toBeFocused();
+    // The ready-made blocks come first; typing picks the first match.
     await page.keyboard.press("ArrowDown");
+    await expect(page.locator("#add-block-1")).toContainText("Top payees");
+    await expect(page.locator("#add-block-1")).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.type("run");
+    await expect(page.locator("#add-block-1")).toContainText("fitness:run");
     await expect(page.locator("#add-block-1")).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Enter");
     await expect(dialog).toBeHidden();

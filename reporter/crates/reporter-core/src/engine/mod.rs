@@ -350,7 +350,8 @@ mod tests {
         table.columns = vec![
             crate::table::Column {
                 label: "x".into(),
-                period: None
+                period: None,
+                unsummed: false
             };
             MAX_CELLS
         ];

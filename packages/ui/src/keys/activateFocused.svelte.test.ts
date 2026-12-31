@@ -14,11 +14,14 @@ function focus(html: string): {el: HTMLElement; clicked: ReturnType<typeof vi.fn
 }
 
 describe("activateFocused", () => {
-    it.each(["<button>Save</button>", '<a href="#x">Link</a>', '<input type="checkbox">', '<input type="radio">'])("presses %s", (html) => {
-        const {clicked} = focus(html);
-        expect(activateFocused()).toBe(true);
-        expect(clicked).toHaveBeenCalledOnce();
-    });
+    it.each(["<button>Save</button>", '<a href="#x">Link</a>', '<input type="checkbox">', '<input type="radio">', '<summary tabindex="0">More</summary>'])(
+        "presses %s",
+        (html) => {
+            const {clicked} = focus(html);
+            expect(activateFocused()).toBe(true);
+            expect(clicked).toHaveBeenCalledOnce();
+        }
+    );
 
     it("leaves other elements alone", () => {
         const {clicked} = focus('<div tabindex="0">Row</div>');

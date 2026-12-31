@@ -161,6 +161,25 @@ impl DesktopHost for GuiHost {
     fn open_invoicer(&self, journal: &Path) -> Result<(), String> {
         shell::companion::open(&shell::companion::INVOICER, journal)
     }
+
+    fn pick_report(&self, folder: Option<&Path>) -> Option<PathBuf> {
+        let dialog = rfd::FileDialog::new()
+            .set_title("Choose a report")
+            .add_filter("Reports", &["md", "markdown"]);
+        match folder {
+            Some(folder) => dialog.set_directory(folder),
+            None => dialog,
+        }
+        .pick_file()
+    }
+
+    fn can_open_reporter(&self) -> bool {
+        self.can_open_invoicer()
+    }
+
+    fn open_reporter(&self, books: &Path, report: Option<&Path>) -> Result<(), String> {
+        shell::companion::open_at(&shell::companion::REPORTER, books, report)
+    }
 }
 
 /// GUI entry point: stand up the in-process server, then run the window.

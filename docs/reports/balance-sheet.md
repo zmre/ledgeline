@@ -8,9 +8,9 @@ tags: [reports, account-tags, prices]
 # The balance sheet, and the `bsgroup:` / `bsterm:` tags
 
 The balance sheet has three boxes: **Assets**, **Liabilities** and **Equity**.
-Their lines are _groups_ rather than raw accounts. As recorded, a line lists
-each commodity it holds; pick one under **Commodities** and every line is one
-number in it (see [Valuation](#valuation)). Under the boxes is a spreadsheet tie-out that
+Their lines are _groups_ rather than raw accounts, and each line is one number
+in your books' main currency until you pick something else under
+**Commodities** (see [Valuation](#valuation)). Under the boxes is a spreadsheet tie-out that
 checks the statement balances. There is no separate net-worth line. Net worth is
 assets minus liabilities, which is Total Equity, so it would print the same
 number twice. The [Net Worth tab](net-worth.md) shows it over time.
@@ -266,13 +266,17 @@ else follows alphabetically. The two computed equity lines always sort last.
 
 ## Valuation
 
-The sheet opens **as recorded**, as `hledger bs` prints it without `-V`: a line
-holding dollars and euros shows both. To read a portfolio as money rather than
-as a column of share counts, pick a commodity under **Show in** on the
-[Commodities button](index.md#commodities-and-valuation). Every line is then
-valued at the report date (in a multi-period sheet, at each column's end), with
-the journal's `P` directives and the prices implied by `@` and `@@` costs,
-matching `hledger bs -X '$' --infer-market-prices`. **At cost** shows the cost
+The sheet opens in your books'
+[main currency](index.md#commodities-and-valuation), so a portfolio reads as
+money rather than as a column of share counts. Every line is valued at the
+report date (in a multi-period sheet, at each column's end), with the journal's
+`P` directives and the prices implied by `@` and `@@` costs, matching
+`hledger bs -X '$' --infer-market-prices`.
+
+The [Commodities button](index.md#commodities-and-valuation) changes that.
+**Show in** picks another commodity. **As recorded** converts nothing, as
+`hledger bs` prints it without `-V`: a line holding dollars and euros shows
+both, and one holding sixty stocks shows sixty. **At cost** shows the cost
 basis instead, and **Include** leaves commodities out. The sheet remembers the
 choice for each ledger.
 
@@ -397,7 +401,7 @@ interval, for example `balance-sheet-2025-08-01-to-2026-07-08-quarterly.xlsx`.
 GET /api/reports/balancesheet/grouped
       ?asOf=YYYY-MM-DD        (default: today)
       &depth=N                (optional; omit for full depth, 0 for totals only)
-      &value=none|market|cost (default: none, as recorded)
+      &value=none|main|market|cost   (default: none, as recorded)
       &valueIn=$              (optional; show every amount in $)
       &atCost=1               (optional; amounts with a cost become that cost)
       &only=$,EUR             (optional; or except=AAPL, not both)
@@ -433,6 +437,12 @@ take the same parameters, each with its hledger equivalent:
   from other bad requests. `valueIn=` with nothing
   after it shows every amount in bare numbers. Leave `valueIn` out to convert
   nothing.
+- `value=main` shows every amount in the books' [main
+  currency](index.md#commodities-and-valuation), as `valueIn` with its name
+  would, and the response names it in `mainMoney`. The app sends it when the
+  user has chosen nothing. It is never a `400`: where the books have no
+  currency, or nothing on the report converts into it, the report comes back as
+  recorded with `mainMoney: null`. A `valueIn` beside it wins.
 - `value=market` without `valueIn` shows each commodity at market value, as Net
   Worth reads it: in the commodity of its own latest `P` directive, as `-V`
   does, or else of its purchase price. Money is valued only into other money.

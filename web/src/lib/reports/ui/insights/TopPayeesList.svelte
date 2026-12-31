@@ -8,6 +8,7 @@
     import {journalSearch} from "#lib/filters/journalTarget.js";
     import type {AmountStyle, ISODate} from "#lib/domain/types.js";
     import type {PayeeRow} from "#lib/reports/insightsTypes.js";
+    import {withinReport} from "#lib/stores/reportFilter.svelte.js";
     import {fmt, payeeChange} from "./format";
     import {METRIC_HELP} from "./metricHelp";
 
@@ -29,7 +30,7 @@
     } = $props();
 
     function journalLink(payee: string): string {
-        return `${resolve("/")}?${journalSearch({query: payee, from, to})}`;
+        return `${resolve("/")}?${journalSearch(withinReport({query: payee, from, to}))}`;
     }
 </script>
 

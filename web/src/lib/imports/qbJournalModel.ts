@@ -9,23 +9,16 @@
 // decided, server-side, before the SPA sees anything). `isQuickbooksJournal*`
 // below is that one branch and nothing more.
 //
-// Resolving an unmapped account reuses the account-alias screen's OWN
-// validation (`aliasModel.validateRow`) rather than re-deriving a second copy
-// of it: a QuickBooks account name becomes the alias PATTERN (fixed, not
-// user-editable — it is the exact string the export carries) and the user
-// types only the REPLACEMENT, but both still have to survive the same rules
-// the engine enforces, and `validateRow` already knows them.
+// What each name becomes is `bookMapping.ts`; what can't be read, `bookProblems.ts`.
 
-import {validateRow, type AliasDraft} from "./aliasModel";
-import type {QbDeclareBody, SaveAliasEdit} from "#lib/api/native.js";
 import type {
-    AliasFile,
     QbAccountListFit,
     QbDateFormat,
     QbFileOrdering,
     QbIdMatches,
     QbKeepAccount,
     QbKeepPlan,
+    QbListType,
     QbNameMode,
     QbOrdering,
     QbPreview,
@@ -105,75 +98,20 @@ export function bookChangedIn(format: string): string {
 // beyond asking the user to look at the sample before committing.
 // ---------------------------------------------------------------------------
 
+/** `%m/%d/%Y` as a person says it. */
+function dateOrder(format: string): string {
+    if (format.startsWith("%m")) return "the month first, so 02/03 is February 3";
+    if (format.startsWith("%d")) return "the day first, so 02/03 is 2 March";
+    return `as ${format}`;
+}
+
 /** The ambiguity notice, or null when the export contained enough evidence to be sure. */
 export function dateFormatNotice(dateFormat: QbDateFormat): string | null {
     if (!dateFormat.ambiguous) return null;
     return (
-        `Dates were read as ${dateFormat.format}, but this export doesn't contain a date with a day or month above 12 — the only evidence that ` +
-        "settles which is which. Check a few dates in the sample below before committing; if they read wrong, re-export a wider date range."
+        `Every date in this file could be read two ways. They were read with ${dateOrder(dateFormat.format)}. Look at a few under What will be ` +
+        "written. If they are wrong, export more months: any day after the 12th settles it."
     );
-}
-
-// ---------------------------------------------------------------------------
-// Records that can't be read
-// ---------------------------------------------------------------------------
-
-/** What an import leaves out, or has left out. */
-export function problemsHeading(count: number, imported: boolean): string {
-    if (imported) return `${count} ${count === 1 ? "record was" : "records were"} left out, because ${count === 1 ? "it" : "they"} can't be read.`;
-    return `${count} ${count === 1 ? "record" : "records"} can't be read, and will be left out.`;
-}
-
-// ---------------------------------------------------------------------------
-// Resolving unmapped accounts
-// ---------------------------------------------------------------------------
-
-/** One unmapped account's mapping row, in the alias editor's own draft shape — reused so it can reuse that editor's validation. */
-export function mappingDraft(account: string, replacement: string): AliasDraft {
-    return {index: null, pattern: account, replacement, regex: false, deleted: false, locked: false};
-}
-
-/** Every problem with one mapping row's typed replacement (or its fixed pattern), in the engine's own words. */
-export function mappingProblems(account: string, replacement: string): string[] {
-    return validateRow(mappingDraft(account, replacement));
-}
-
-/**
- * The `append` edits a "Map accounts" submit sends: one per unmapped account
- * with a non-blank, valid typed replacement.
- *
- * Silently skips a blank or invalid row rather than refusing the whole submit
- * — the user may only have finished typing some of them, and the ones that
- * land still shrink `unmappedAccounts` on the next preview; the ones left
- * blank simply stay listed for a later pass. {@link mappingProblems} is what
- * the form shows inline so a skip is never a silent one.
- */
-export function mappingEdits(unmapped: readonly string[], drafts: Readonly<Record<string, string>>): SaveAliasEdit[] {
-    return unmapped.reduce<SaveAliasEdit[]>((edits, account) => {
-        const replacement = (drafts[account] ?? "").trim();
-        if (replacement === "" || mappingProblems(account, replacement).length > 0) return edits;
-        edits.push({kind: "append", pattern: account, replacement, regex: false});
-        return edits;
-    }, []);
-}
-
-/** Whether at least one typed row is ready to submit — the "Map accounts" button's own gate. */
-export function hasMappingsToSave(unmapped: readonly string[], drafts: Readonly<Record<string, string>>): boolean {
-    return mappingEdits(unmapped, drafts).length > 0;
-}
-
-/**
- * Which journal file a new alias should be appended to: the first WRITABLE
- * one, in listing order.
- *
- * `GET /api/aliases` lists files root-first (`Journal::source_files` order —
- * see `alias_api.rs`), the same order the account-alias editor defaults its
- * own selection from (`AliasPanel.svelte`'s `files.find(...) ?? files[0]`),
- * so this mirrors that rather than inventing a second "which file" rule. Null
- * when nothing here can be written to at all.
- */
-export function defaultAliasTargetFile(files: readonly AliasFile[]): AliasFile | null {
-    return files.find((file) => file.writable) ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -248,7 +186,7 @@ export function typeSourceLabel(source: QbTypeSource | null): string {
         case "number":
             return "account number";
         case "sign":
-            return "postings";
+            return "a guess from its entries";
         case "children":
             return "sub-accounts";
         default:
@@ -261,12 +199,18 @@ export function tagsText(tags: readonly QbTag[]): string {
     return tags.map((tag) => `${tag.name}: ${tag.value}`).join(", ");
 }
 
+/** What the Account List says a name is: `Expense (Travel), kpi: travel`. */
+export function listTypeWords(listed: QbListType): string {
+    const detail = listed.detailType === null ? "" : ` (${listed.detailType})`;
+    return `${accountTypeLabel(listed.type)}${detail}${listed.tags.length > 0 ? `, ${tagsText(listed.tags)}` : ""}`;
+}
+
 /** The sentence under the mode switch: what each mode writes, and why this one was picked. */
 export function modeHelp(preview: Pick<QbPreview, "mode" | "defaultMode">): string {
     const what =
         preview.mode === "keep"
-            ? "QuickBooks' own account names are written as they are (made safe to write where needed), each declared with a type you confirm. No aliases."
-            : "Each QuickBooks account is mapped to an account of yours with a plain alias, the same mapping the Account Aliases tab edits.";
+            ? "QuickBooks' own account names are written as they are (made safe to write where needed), each declared with a type you confirm."
+            : "Each QuickBooks account becomes an account of yours, and Import remembers which for next time.";
     const why = preview.mode === preview.defaultMode ? " Picked from this ledger: it already uses these names this way, or it has no transactions yet." : "";
     return what + why;
 }
@@ -276,19 +220,25 @@ export function keptTypeFor(account: QbKeepAccount, picked: Readonly<Record<stri
     return picked[account.source] ?? account.type;
 }
 
-/** The kept accounts that still have no type. Import (and Declare) wait for every one. */
+/** The kept accounts that still have no type. Import waits for every one. */
 export function untypedAccounts(accounts: readonly QbKeepAccount[], picked: Readonly<Record<string, string>>): readonly QbKeepAccount[] {
     return accounts.filter((account) => keptTypeFor(account, picked) === null);
+}
+
+/** The kept accounts whose type is only a guess, from which way their entries go, and that nobody has picked one for. */
+export function guessedAccounts(accounts: readonly QbKeepAccount[], picked: Readonly<Record<string, string>>): readonly QbKeepAccount[] {
+    return accounts.filter((account) => account.typeSource === "sign" && picked[account.source] === undefined);
+}
+
+/** Beside Import, in keep mode: the types that are only guesses. Null when there are none. */
+export function guessedNote(count: number): string | null {
+    if (count === 0) return null;
+    return count === 1 ? "1 type is a guess, which goes in as shown." : `${count} types are guesses, which go in as shown.`;
 }
 
 /** Whether keep mode has anything to write: accounts to declare, or the list's tags for declared ones. */
 export function keepHasWork(plan: QbKeepPlan): boolean {
     return plan.accounts.length > 0 || plan.declared.some((account) => account.differs === null && account.addTags.length > 0);
-}
-
-/** Whether Declare accounts may be pressed: something to write, and every account typed. */
-export function canDeclareKept(plan: QbKeepPlan, picked: Readonly<Record<string, string>>): boolean {
-    return keepHasWork(plan) && untypedAccounts(plan.accounts, picked).length === 0;
 }
 
 /**
@@ -300,19 +250,9 @@ export function keptTagsFor(account: QbKeepAccount, picked: Readonly<Record<stri
     return keptTypeFor(account, picked) === account.type ? account.tags : [];
 }
 
-/** Keep mode's declare request: every pending account with its type. Null while any has none. */
-export function keepDeclareBody(stageId: string, plan: QbKeepPlan, picked: Readonly<Record<string, string>>): QbDeclareBody | null {
-    if (!canDeclareKept(plan, picked)) return null;
-    return {
-        stageId,
-        mode: "keep",
-        accounts: plan.accounts.map((account) => ({source: account.source, type: keptTypeFor(account, picked) ?? ""})),
-    };
-}
-
 /** The commit gate's hint, by mode: what is still in the way. */
 export function commitBlockedHint(mode: QbNameMode): string {
-    return mode === "keep" ? "Declare every account above, with its type, before importing." : "Map every account above before importing.";
+    return mode === "keep" ? "Pick a type for every account above first." : "Every name needs an account first.";
 }
 
 /** One line on how the Account List lines up with the export. */

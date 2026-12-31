@@ -13,9 +13,9 @@
 // Plain TypeScript (no runes), so nativeDecode.ts can name these types and
 // node-only tests can exercise every helper.
 
-import {cleanCommodityChoice} from "#lib/components/commodityChoice.js";
+import {chosenIn, cleanCommodityChoice, storedChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
 import {LOOKUP_PREFS, PIE_DIMENSIONS, type LookupPref, type PieDimension} from "#lib/holdings/profileTypes.js";
-import {asRecordedChoices, COMMODITY_VIEWS, type CommodityChoices} from "#lib/reports/ui/params.js";
+import {COMMODITY_VIEWS, opensInMainMoney, unchosenChoices, type CommodityChoices, type CommodityView} from "#lib/reports/ui/params.js";
 import {CHECK_PREF_DEFAULT, isCheckPref, type CheckPref} from "#ui/update/update.js";
 
 /** Journal table column toggles (defaults: Date, Status, Description, Accounts, Amount). */
@@ -175,6 +175,7 @@ export const PINNABLE_UI_PREF_KEYS = [
     "returnIncomeAccounts",
     "autoSortJournal",
     "importExplicitCosts",
+    "reconcileMarksCleared",
     "journalRows",
     "journalAmounts",
     "journalAutoRunning",
@@ -234,7 +235,7 @@ export interface UiPrefs {
     lastProjectionId: string | null;
     /** Which benchmark lines the Stocks value-over-time chart overlays, by catalog symbol. None by default. */
     benchmarks: string[];
-    /** Review Recents' cap: how many unreviewed transactions one run takes. Default 50. */
+    /** Check new entries' cap: how many unreviewed transactions one run takes. Default 50. */
     reviewRecentLimit: number;
     /** Both review queues' lookback window in days, and the journal's "unreviewed" stripe window. `0` means no limit. */
     reviewMaxDays: number;
@@ -313,6 +314,11 @@ export interface UiPrefs {
      */
     importExplicitCosts: boolean;
     /**
+     * Mark the entries ticked in a finished reconciliation cleared (`*`). On by
+     * default; off for books where `*` means something else.
+     */
+    reconcileMarksCleared: boolean;
+    /**
      * Check GitHub for a newer release on startup. "ask" until the
      * consent dialog is answered; app-wide (never in a ledger's file).
      */
@@ -346,8 +352,9 @@ export interface UiPrefs {
      */
     dismissedSuggestions: string[];
     /**
-     * Each Reports tab's Commodities choice (balance sheet, P&L, Accounts):
-     * what it shows its amounts in and which commodities it keeps. Per
+     * Each view's Commodities choice (balance sheet, P&L, Accounts, …): what
+     * it shows its amounts in and which commodities it keeps. Null on a view
+     * that opens in the main money is nothing chosen. Per
      * ledger: a commodity means nothing beside another journal. A link's own
      * choice wins over this one.
      */
@@ -397,6 +404,7 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "returnIncomeAccounts",
     "autoSortJournal",
     "importExplicitCosts",
+    "reconcileMarksCleared",
     "checkForUpdates",
     "skippedUpdateVersion",
     "externalEditor",
@@ -411,7 +419,19 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
 ];
 
 /** A partial update, as `PATCH /api/ui-prefs` takes it: `columns` may name only some members. */
-export type UiPrefsPatch = Partial<Omit<UiPrefs, "columns">> & {columns?: Partial<ColumnConfig>};
+export type UiPrefsPatch = Partial<Omit<UiPrefs, "columns" | "reportCommodities">> & {
+    columns?: Partial<ColumnConfig>;
+    reportCommodities?: Partial<CommodityChoices>;
+};
+
+/** `prefs` as the engine and localStorage hold them: a Commodities choice says when it is As recorded, and one nobody made isn't there. */
+export function storedPrefs(prefs: UiPrefsPatch): Record<string, unknown> {
+    if (prefs.reportCommodities === undefined) return {...prefs};
+    const chosen = Object.entries(prefs.reportCommodities as Record<CommodityView, CommodityChoice | null>)
+        .filter((entry): entry is [CommodityView, CommodityChoice] => entry[1] !== null)
+        .map(([view, choice]) => [view, opensInMainMoney(view) ? storedChoice(choice) : choice]);
+    return {...prefs, reportCommodities: Object.fromEntries(chosen)};
+}
 
 /**
  * Where the engine keeps this session's UI preferences.
@@ -444,7 +464,7 @@ export interface UiPrefsState {
     readonly issues: readonly UiPrefsIssue[];
 }
 
-/** Review Recents' default cap, and the queues' default window. */
+/** Check new entries' default cap, and the queues' default window. */
 export const REVIEW_RECENT_LIMIT = 50;
 export const REVIEW_MAX_DAYS = 365;
 /** Bounds the two review numbers are clamped to: a run of 1–1000, a window of 0 (no limit)–36500 days. */
@@ -539,6 +559,7 @@ export const defaultUiPrefs = (): UiPrefs => ({
     returnIncomeAccounts: [...RETURN_INCOME_DEFAULT],
     autoSortJournal: false,
     importExplicitCosts: true,
+    reconcileMarksCleared: true,
     checkForUpdates: CHECK_PREF_DEFAULT,
     skippedUpdateVersion: null,
     externalEditor: false,
@@ -549,13 +570,20 @@ export const defaultUiPrefs = (): UiPrefs => ({
     journalAutoRunning: false,
     lotsNoticeSeen: false,
     dismissedSuggestions: [],
-    reportCommodities: asRecordedChoices(),
+    reportCommodities: unchosenChoices(),
 });
 
-/** Every tab's choice from whatever `raw` holds; a tab missing or unusable reads as recorded. */
+const members = (raw: unknown): Record<string, unknown> =>
+    typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+
+/** Every view's choice from whatever `raw` holds; a view missing or unusable reads as nothing chosen, or as recorded where that is the default. */
 export function cleanReportCommodities(raw: unknown): CommodityChoices {
-    const record = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-    return Object.fromEntries(COMMODITY_VIEWS.map((view) => [view, cleanCommodityChoice(record[view])])) as unknown as CommodityChoices;
+    const record = members(raw);
+    const read = (view: CommodityView) => {
+        const choice = cleanCommodityChoice(record[view]);
+        return opensInMainMoney(view) ? chosenIn(choice, members(record[view]).asRecorded) : choice;
+    };
+    return Object.fromEntries(COMMODITY_VIEWS.map((view) => [view, read(view)])) as unknown as CommodityChoices;
 }
 
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === "boolean" ? value : fallback);
@@ -624,6 +652,7 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         returnIncomeAccounts: Array.isArray(parsed.returnIncomeAccounts) ? cleanFilters(parsed.returnIncomeAccounts) : [...base.returnIncomeAccounts],
         autoSortJournal: flag(parsed.autoSortJournal, base.autoSortJournal),
         importExplicitCosts: flag(parsed.importExplicitCosts, base.importExplicitCosts),
+        reconcileMarksCleared: flag(parsed.reconcileMarksCleared, base.reconcileMarksCleared),
         checkForUpdates: isCheckPref(parsed.checkForUpdates) ? parsed.checkForUpdates : base.checkForUpdates,
         // Checked by the engine, which compares it as a version; "" is none.
         skippedUpdateVersion: typeof parsed.skippedUpdateVersion === "string" && parsed.skippedUpdateVersion !== "" ? parsed.skippedUpdateVersion : null,
@@ -681,14 +710,21 @@ export function withoutLocalKeys(patch: UiPrefsPatch, localKeys: readonly string
     return kept as UiPrefsPatch;
 }
 
-/** `prefs` with `patch` applied, `columns` member by member. */
+/** `prefs` with `patch` applied, `columns` and `reportCommodities` member by member. */
 export function applyPatch(prefs: UiPrefs, patch: UiPrefsPatch): UiPrefs {
-    return {...prefs, ...patch, columns: {...prefs.columns, ...patch.columns}} as UiPrefs;
+    return {
+        ...prefs,
+        ...patch,
+        columns: {...prefs.columns, ...patch.columns},
+        reportCommodities: {...prefs.reportCommodities, ...patch.reportCommodities},
+    } as UiPrefs;
 }
 
-/** Merge `patch` into `into` (a pending save), `columns` member by member. */
+/** Merge `patch` into `into` (a pending save), `columns` and `reportCommodities` member by member. */
 export function mergePatch(into: UiPrefsPatch, patch: UiPrefsPatch): UiPrefsPatch {
     const merged: UiPrefsPatch = {...into, ...patch};
     if (into.columns !== undefined || patch.columns !== undefined) merged.columns = {...into.columns, ...patch.columns};
+    if (into.reportCommodities !== undefined || patch.reportCommodities !== undefined)
+        merged.reportCommodities = {...into.reportCommodities, ...patch.reportCommodities};
     return merged;
 }

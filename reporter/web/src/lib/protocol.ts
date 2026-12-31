@@ -1,6 +1,9 @@
 // The messages between the SPA and the widget inside a report frame.
 // Both sides are same-origin; every message carries `lr: 1` and
 // is checked here before it is acted on. The widget build imports this file.
+import type {MarkRef} from "#ui/report/marks.js";
+
+export type {MarkRef} from "#ui/report/marks.js";
 
 export type ScrollAction = "line-down" | "line-up" | "half-down" | "half-up" | "page-down" | "page-up" | "top" | "bottom";
 export type BlockMove = "next" | "prev" | "first" | "last";
@@ -15,12 +18,6 @@ export interface KeyMessage {
     meta: boolean;
     alt: boolean;
     shift: boolean;
-}
-
-export interface MarkRef {
-    series: string;
-    x: string;
-    value: string;
 }
 
 /** Frame → SPA. */

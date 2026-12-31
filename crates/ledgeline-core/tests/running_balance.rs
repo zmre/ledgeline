@@ -198,7 +198,7 @@ fn build_searched(journal: &Journal, root: &str, query: &str) -> RunningBalance 
     .undated();
     let keep = kept_mask(journal, Some(&haystacks), &filter);
     RunningBalance::build_matching(journal, &posting_order(journal), root, |at| {
-        keep[at as usize]
+        keep[at.position as usize].then(|| at.resolve(journal).1)
     })
     .expect("no overflow")
 }

@@ -1,0 +1,929 @@
+; Invented books that hold sixty stocks at two brokerages, and some euros.
+; For what a balance sheet looks like when it lists every commodity it holds.
+
+commodity $1,000.00
+commodity €1,000.00
+
+account assets                                     ; type: A
+account assets:bank:checking                       ; type: C
+account assets:bank:euro account                   ; type: C
+account assets:brokerage:Hollow Pine Securities individual taxable  ; type: A, bsgroup: Investments
+account assets:brokerage:Tern & Gull retirement plan rollover IRA   ; type: A, bsgroup: Investments
+account liabilities:card                           ; type: L
+account equity:opening                             ; type: E
+account income:salary                              ; type: R
+account income:dividends                           ; type: R
+account expenses:rent                              ; type: X
+account expenses:groceries                         ; type: X
+account expenses:travel                            ; type: X
+
+commodity 1. ALFO  ; name: Alder Foundry
+commodity 1. BIOP  ; name: Birch Optics
+commodity 1. CEEN  ; name: Cedar Energy
+commodity 1. DUDA  ; name: Dune Dairy
+commodity 1. EMHA  ; name: Ember Harvest
+commodity 1. FJMI  ; name: Fjord Mills
+commodity 1. GLRO  ; name: Glade Robotics
+commodity 1. HATR  ; name: Harbor Transit
+commodity 1. INFR  ; name: Inlet Freight
+commodity 1. JUPA  ; name: Juniper Paper
+commodity 1. KEFO  ; name: Kestrel Foundry
+commodity 1. LAOP  ; name: Larch Optics
+commodity 1. MEEN  ; name: Meadow Energy
+commodity 1. NEDA  ; name: Nettle Dairy
+commodity 1. ORHA  ; name: Orchard Harvest
+commodity 1. PEMI  ; name: Pebble Mills
+commodity 1. QURO  ; name: Quarry Robotics
+commodity 1. RITR  ; name: Ridge Transit
+commodity 1. SOFR  ; name: Sorrel Freight
+commodity 1. THPA  ; name: Thicket Paper
+commodity 1. UMFO  ; name: Umber Foundry
+commodity 1. VAOP  ; name: Vale Optics
+commodity 1. WIEN  ; name: Willow Energy
+commodity 1. YADA  ; name: Yarrow Dairy
+commodity 1. ZEHA  ; name: Zephyr Harvest
+commodity 1. ASMI  ; name: Aspen Mills
+commodity 1. BRRO  ; name: Bramble Robotics
+commodity 1. CLTR  ; name: Cliff Transit
+commodity 1. DEFR  ; name: Delta Freight
+commodity 1. ELPA  ; name: Elm Paper
+commodity 1. ALTR  ; name: Alder Transit
+commodity 1. BIFR  ; name: Birch Freight
+commodity 1. CEPA  ; name: Cedar Paper
+commodity 1. DUFO  ; name: Dune Foundry
+commodity 1. EMOP  ; name: Ember Optics
+commodity 1. FJEN  ; name: Fjord Energy
+commodity 1. GLDA  ; name: Glade Dairy
+commodity 1. HAHA  ; name: Harbor Harvest
+commodity 1. INMI  ; name: Inlet Mills
+commodity 1. JURO  ; name: Juniper Robotics
+commodity 1. KETR  ; name: Kestrel Transit
+commodity 1. LAFR  ; name: Larch Freight
+commodity 1. MEPA  ; name: Meadow Paper
+commodity 1. NEFO  ; name: Nettle Foundry
+commodity 1. OROP  ; name: Orchard Optics
+commodity 1. PEEN  ; name: Pebble Energy
+commodity 1. QUDA  ; name: Quarry Dairy
+commodity 1. RIHA  ; name: Ridge Harvest
+commodity 1. SOMI  ; name: Sorrel Mills
+commodity 1. THRO  ; name: Thicket Robotics
+commodity 1. UMTR  ; name: Umber Transit
+commodity 1. VAFR  ; name: Vale Freight
+commodity 1. WIPA  ; name: Willow Paper
+commodity 1. YAFO  ; name: Yarrow Foundry
+commodity 1. ZEOP  ; name: Zephyr Optics
+commodity 1. ASEN  ; name: Aspen Energy
+commodity 1. BRDA  ; name: Bramble Dairy
+commodity 1. CLHA  ; name: Cliff Harvest
+commodity 1. DEMI  ; name: Delta Mills
+commodity 1. ELRO  ; name: Elm Robotics
+
+P 2025-06-30 € $1.0500
+P 2025-06-30 ALFO $89.70
+P 2025-06-30 BIOP $45.35
+P 2025-06-30 CEEN $164.17
+P 2025-06-30 DUDA $28.84
+P 2025-06-30 EMHA $135.47
+P 2025-06-30 FJMI $94.88
+P 2025-06-30 GLRO $26.25
+P 2025-06-30 HATR $134.51
+P 2025-06-30 INFR $20.49
+P 2025-06-30 JUPA $113.05
+P 2025-06-30 KEFO $26.46
+P 2025-06-30 LAOP $33.47
+P 2025-06-30 MEEN $110.71
+P 2025-06-30 NEDA $212.39
+P 2025-06-30 ORHA $41.78
+P 2025-06-30 PEMI $61.27
+P 2025-06-30 QURO $152.93
+P 2025-06-30 RITR $232.70
+P 2025-06-30 SOFR $135.35
+P 2025-06-30 THPA $101.97
+P 2025-06-30 UMFO $225.25
+P 2025-06-30 VAOP $21.58
+P 2025-06-30 WIEN $196.74
+P 2025-06-30 YADA $80.54
+P 2025-06-30 ZEHA $42.89
+P 2025-06-30 ASMI $37.68
+P 2025-06-30 BRRO $81.25
+P 2025-06-30 CLTR $206.91
+P 2025-06-30 DEFR $50.53
+P 2025-06-30 ELPA $143.72
+P 2025-06-30 ALTR $158.61
+P 2025-06-30 BIFR $101.37
+P 2025-06-30 CEPA $142.13
+P 2025-06-30 DUFO $27.47
+P 2025-06-30 EMOP $24.91
+P 2025-06-30 FJEN $58.36
+P 2025-06-30 GLDA $164.30
+P 2025-06-30 HAHA $114.54
+P 2025-06-30 INMI $88.22
+P 2025-06-30 JURO $139.41
+P 2025-06-30 KETR $110.85
+P 2025-06-30 LAFR $77.77
+P 2025-06-30 MEPA $186.94
+P 2025-06-30 NEFO $171.06
+P 2025-06-30 OROP $68.37
+P 2025-06-30 PEEN $138.90
+P 2025-06-30 QUDA $123.90
+P 2025-06-30 RIHA $209.47
+P 2025-06-30 SOMI $175.51
+P 2025-06-30 THRO $78.27
+P 2025-06-30 UMTR $248.28
+P 2025-06-30 VAFR $39.81
+P 2025-06-30 WIPA $107.53
+P 2025-06-30 YAFO $187.24
+P 2025-06-30 ZEOP $47.64
+P 2025-06-30 ASEN $116.87
+P 2025-06-30 BRDA $21.94
+P 2025-06-30 CLHA $169.87
+P 2025-06-30 DEMI $194.69
+P 2025-06-30 ELRO $147.75
+P 2025-12-31 € $1.0550
+P 2025-12-31 ALFO $88.96
+P 2025-12-31 BIOP $48.12
+P 2025-12-31 CEEN $160.42
+P 2025-12-31 DUDA $30.43
+P 2025-12-31 EMHA $133.49
+P 2025-12-31 FJMI $94.95
+P 2025-12-31 GLRO $25.56
+P 2025-12-31 HATR $128.65
+P 2025-12-31 INFR $21.16
+P 2025-12-31 JUPA $110.16
+P 2025-12-31 KEFO $27.57
+P 2025-12-31 LAOP $32.88
+P 2025-12-31 MEEN $108.77
+P 2025-12-31 NEDA $207.10
+P 2025-12-31 ORHA $39.84
+P 2025-12-31 PEMI $69.01
+P 2025-12-31 QURO $165.03
+P 2025-12-31 RITR $229.38
+P 2025-12-31 SOFR $146.28
+P 2025-12-31 THPA $105.59
+P 2025-12-31 UMFO $242.30
+P 2025-12-31 VAOP $22.68
+P 2025-12-31 WIEN $227.25
+P 2025-12-31 YADA $86.78
+P 2025-12-31 ZEHA $46.94
+P 2025-12-31 ASMI $40.72
+P 2025-12-31 BRRO $82.15
+P 2025-12-31 CLTR $198.06
+P 2025-12-31 DEFR $54.82
+P 2025-12-31 ELPA $147.54
+P 2025-12-31 ALTR $172.09
+P 2025-12-31 BIFR $97.62
+P 2025-12-31 CEPA $135.51
+P 2025-12-31 DUFO $29.13
+P 2025-12-31 EMOP $26.96
+P 2025-12-31 FJEN $59.28
+P 2025-12-31 GLDA $176.40
+P 2025-12-31 HAHA $108.44
+P 2025-12-31 INMI $88.11
+P 2025-12-31 JURO $161.56
+P 2025-12-31 KETR $126.38
+P 2025-12-31 LAFR $86.35
+P 2025-12-31 MEPA $196.96
+P 2025-12-31 NEFO $177.06
+P 2025-12-31 OROP $68.19
+P 2025-12-31 PEEN $155.02
+P 2025-12-31 QUDA $138.87
+P 2025-12-31 RIHA $229.54
+P 2025-12-31 SOMI $183.40
+P 2025-12-31 THRO $78.82
+P 2025-12-31 UMTR $256.50
+P 2025-12-31 VAFR $43.24
+P 2025-12-31 WIPA $117.47
+P 2025-12-31 YAFO $200.98
+P 2025-12-31 ZEOP $50.85
+P 2025-12-31 ASEN $133.39
+P 2025-12-31 BRDA $21.27
+P 2025-12-31 CLHA $172.93
+P 2025-12-31 DEMI $192.25
+P 2025-12-31 ELRO $141.32
+P 2026-03-31 € $1.0520
+P 2026-03-31 ALFO $82.59
+P 2026-03-31 BIOP $46.07
+P 2026-03-31 CEEN $158.89
+P 2026-03-31 DUDA $29.76
+P 2026-03-31 EMHA $144.36
+P 2026-03-31 FJMI $96.67
+P 2026-03-31 GLRO $27.07
+P 2026-03-31 HATR $137.88
+P 2026-03-31 INFR $22.11
+P 2026-03-31 JUPA $111.25
+P 2026-03-31 KEFO $27.53
+P 2026-03-31 LAOP $32.24
+P 2026-03-31 MEEN $106.93
+P 2026-03-31 NEDA $197.27
+P 2026-03-31 ORHA $41.65
+P 2026-03-31 PEMI $67.24
+P 2026-03-31 QURO $164.61
+P 2026-03-31 RITR $232.07
+P 2026-03-31 SOFR $149.14
+P 2026-03-31 THPA $108.25
+P 2026-03-31 UMFO $227.36
+P 2026-03-31 VAOP $23.52
+P 2026-03-31 WIEN $222.30
+P 2026-03-31 YADA $82.29
+P 2026-03-31 ZEHA $47.16
+P 2026-03-31 ASMI $39.53
+P 2026-03-31 BRRO $80.74
+P 2026-03-31 CLTR $209.05
+P 2026-03-31 DEFR $53.18
+P 2026-03-31 ELPA $152.82
+P 2026-03-31 ALTR $169.93
+P 2026-03-31 BIFR $97.61
+P 2026-03-31 CEPA $137.98
+P 2026-03-31 DUFO $28.29
+P 2026-03-31 EMOP $26.81
+P 2026-03-31 FJEN $57.76
+P 2026-03-31 GLDA $162.84
+P 2026-03-31 HAHA $107.00
+P 2026-03-31 INMI $89.45
+P 2026-03-31 JURO $153.88
+P 2026-03-31 KETR $112.64
+P 2026-03-31 LAFR $85.17
+P 2026-03-31 MEPA $208.34
+P 2026-03-31 NEFO $178.10
+P 2026-03-31 OROP $67.76
+P 2026-03-31 PEEN $146.68
+P 2026-03-31 QUDA $128.42
+P 2026-03-31 RIHA $203.18
+P 2026-03-31 SOMI $192.15
+P 2026-03-31 THRO $80.63
+P 2026-03-31 UMTR $240.96
+P 2026-03-31 VAFR $41.76
+P 2026-03-31 WIPA $108.61
+P 2026-03-31 YAFO $196.72
+P 2026-03-31 ZEOP $49.45
+P 2026-03-31 ASEN $121.58
+P 2026-03-31 BRDA $20.72
+P 2026-03-31 CLHA $163.47
+P 2026-03-31 DEMI $184.13
+P 2026-03-31 ELRO $147.01
+P 2026-06-30 € $1.0610
+P 2026-06-30 ALFO $92.52
+P 2026-06-30 BIOP $50.99
+P 2026-06-30 CEEN $170.17
+P 2026-06-30 DUDA $33.21
+P 2026-06-30 EMHA $146.33
+P 2026-06-30 FJMI $105.34
+P 2026-06-30 GLRO $28.27
+P 2026-06-30 HATR $148.62
+P 2026-06-30 INFR $22.59
+P 2026-06-30 JUPA $129.23
+P 2026-06-30 KEFO $31.01
+P 2026-06-30 LAOP $36.41
+P 2026-06-30 MEEN $121.10
+P 2026-06-30 NEDA $209.72
+P 2026-06-30 ORHA $44.33
+P 2026-06-30 PEMI $67.16
+P 2026-06-30 QURO $161.86
+P 2026-06-30 RITR $262.26
+P 2026-06-30 SOFR $153.11
+P 2026-06-30 THPA $113.35
+P 2026-06-30 UMFO $267.43
+P 2026-06-30 VAOP $25.28
+P 2026-06-30 WIEN $225.77
+P 2026-06-30 YADA $86.80
+P 2026-06-30 ZEHA $50.16
+P 2026-06-30 ASMI $44.61
+P 2026-06-30 BRRO $87.07
+P 2026-06-30 CLTR $221.46
+P 2026-06-30 DEFR $57.28
+P 2026-06-30 ELPA $156.21
+P 2026-06-30 ALTR $180.73
+P 2026-06-30 BIFR $107.67
+P 2026-06-30 CEPA $153.07
+P 2026-06-30 DUFO $30.13
+P 2026-06-30 EMOP $29.81
+P 2026-06-30 FJEN $65.00
+P 2026-06-30 GLDA $188.02
+P 2026-06-30 HAHA $121.61
+P 2026-06-30 INMI $92.96
+P 2026-06-30 JURO $165.25
+P 2026-06-30 KETR $127.28
+P 2026-06-30 LAFR $89.54
+P 2026-06-30 MEPA $213.80
+P 2026-06-30 NEFO $200.30
+P 2026-06-30 OROP $76.89
+P 2026-06-30 PEEN $165.87
+P 2026-06-30 QUDA $153.99
+P 2026-06-30 RIHA $228.02
+P 2026-06-30 SOMI $199.34
+P 2026-06-30 THRO $90.78
+P 2026-06-30 UMTR $272.05
+P 2026-06-30 VAFR $41.32
+P 2026-06-30 WIPA $113.73
+P 2026-06-30 YAFO $203.52
+P 2026-06-30 ZEOP $49.13
+P 2026-06-30 ASEN $132.80
+P 2026-06-30 BRDA $22.05
+P 2026-06-30 CLHA $186.14
+P 2026-06-30 DEMI $213.86
+P 2026-06-30 ELRO $165.89
+P 2026-09-30 € $1.0650
+P 2026-09-30 ALFO $94.61
+P 2026-09-30 BIOP $54.73
+P 2026-09-30 CEEN $188.02
+P 2026-09-30 DUDA $31.39
+P 2026-09-30 EMHA $161.40
+P 2026-09-30 FJMI $115.84
+P 2026-09-30 GLRO $28.03
+P 2026-09-30 HATR $154.83
+P 2026-09-30 INFR $23.34
+P 2026-09-30 JUPA $127.31
+P 2026-09-30 KEFO $34.01
+P 2026-09-30 LAOP $39.08
+P 2026-09-30 MEEN $120.03
+P 2026-09-30 NEDA $228.70
+P 2026-09-30 ORHA $46.35
+P 2026-09-30 PEMI $70.94
+P 2026-09-30 QURO $171.80
+P 2026-09-30 RITR $256.58
+P 2026-09-30 SOFR $169.52
+P 2026-09-30 THPA $111.01
+P 2026-09-30 UMFO $271.53
+P 2026-09-30 VAOP $25.83
+P 2026-09-30 WIEN $225.07
+P 2026-09-30 YADA $87.92
+P 2026-09-30 ZEHA $52.39
+P 2026-09-30 ASMI $44.75
+P 2026-09-30 BRRO $89.73
+P 2026-09-30 CLTR $241.05
+P 2026-09-30 DEFR $63.31
+P 2026-09-30 ELPA $175.70
+P 2026-09-30 ALTR $172.72
+P 2026-09-30 BIFR $108.31
+P 2026-09-30 CEPA $148.73
+P 2026-09-30 DUFO $31.28
+P 2026-09-30 EMOP $28.62
+P 2026-09-30 FJEN $64.79
+P 2026-09-30 GLDA $190.41
+P 2026-09-30 HAHA $132.13
+P 2026-09-30 INMI $99.86
+P 2026-09-30 JURO $162.49
+P 2026-09-30 KETR $127.05
+P 2026-09-30 LAFR $97.05
+P 2026-09-30 MEPA $223.97
+P 2026-09-30 NEFO $201.82
+P 2026-09-30 OROP $73.96
+P 2026-09-30 PEEN $155.69
+P 2026-09-30 QUDA $154.92
+P 2026-09-30 RIHA $241.08
+P 2026-09-30 SOMI $194.53
+P 2026-09-30 THRO $93.99
+P 2026-09-30 UMTR $275.17
+P 2026-09-30 VAFR $46.38
+P 2026-09-30 WIPA $117.26
+P 2026-09-30 YAFO $221.40
+P 2026-09-30 ZEOP $50.86
+P 2026-09-30 ASEN $148.18
+P 2026-09-30 BRDA $23.95
+P 2026-09-30 CLHA $185.35
+P 2026-09-30 DEMI $215.63
+P 2026-09-30 ELRO $172.45
+P 2026-12-15 € $1.0700
+P 2026-12-15 ALFO $100.13
+P 2026-12-15 BIOP $53.19
+P 2026-12-15 CEEN $193.11
+P 2026-12-15 DUDA $33.15
+P 2026-12-15 EMHA $153.47
+P 2026-12-15 FJMI $109.81
+P 2026-12-15 GLRO $28.63
+P 2026-12-15 HATR $147.76
+P 2026-12-15 INFR $24.10
+P 2026-12-15 JUPA $129.93
+P 2026-12-15 KEFO $34.56
+P 2026-12-15 LAOP $38.23
+P 2026-12-15 MEEN $130.55
+P 2026-12-15 NEDA $231.32
+P 2026-12-15 ORHA $47.39
+P 2026-12-15 PEMI $71.12
+P 2026-12-15 QURO $180.49
+P 2026-12-15 RITR $257.78
+P 2026-12-15 SOFR $177.12
+P 2026-12-15 THPA $123.68
+P 2026-12-15 UMFO $271.02
+P 2026-12-15 VAOP $27.06
+P 2026-12-15 WIEN $262.28
+P 2026-12-15 YADA $89.21
+P 2026-12-15 ZEHA $55.93
+P 2026-12-15 ASMI $46.25
+P 2026-12-15 BRRO $98.74
+P 2026-12-15 CLTR $247.24
+P 2026-12-15 DEFR $63.03
+P 2026-12-15 ELPA $173.66
+P 2026-12-15 ALTR $193.47
+P 2026-12-15 BIFR $123.02
+P 2026-12-15 CEPA $161.17
+P 2026-12-15 DUFO $32.84
+P 2026-12-15 EMOP $31.47
+P 2026-12-15 FJEN $71.91
+P 2026-12-15 GLDA $198.26
+P 2026-12-15 HAHA $128.98
+P 2026-12-15 INMI $94.99
+P 2026-12-15 JURO $166.86
+P 2026-12-15 KETR $131.27
+P 2026-12-15 LAFR $99.21
+P 2026-12-15 MEPA $224.95
+P 2026-12-15 NEFO $197.33
+P 2026-12-15 OROP $77.13
+P 2026-12-15 PEEN $178.59
+P 2026-12-15 QUDA $165.12
+P 2026-12-15 RIHA $259.03
+P 2026-12-15 SOMI $208.37
+P 2026-12-15 THRO $90.30
+P 2026-12-15 UMTR $275.56
+P 2026-12-15 VAFR $46.48
+P 2026-12-15 WIPA $123.50
+P 2026-12-15 YAFO $220.12
+P 2026-12-15 ZEOP $54.39
+P 2026-12-15 ASEN $156.39
+P 2026-12-15 BRDA $26.55
+P 2026-12-15 CLHA $198.33
+P 2026-12-15 DEMI $216.73
+P 2026-12-15 ELRO $180.75
+
+2025-01-01 Opening balances
+    assets:bank:checking                                              $310,000.00
+    assets:bank:euro account                                            €6,000.00 @ $1.04
+    equity:opening
+
+2025-02-10 Hollow Pine | Buy
+    assets:brokerage:Hollow Pine Securities individual taxable  29 ALFO @ $75.76
+    assets:brokerage:Hollow Pine Securities individual taxable  21 BIOP @ $39.44
+    assets:brokerage:Hollow Pine Securities individual taxable  34 CEEN @ $138.37
+    assets:brokerage:Hollow Pine Securities individual taxable  27 DUDA @ $26.39
+    assets:brokerage:Hollow Pine Securities individual taxable  22 EMHA @ $119.05
+    assets:brokerage:Hollow Pine Securities individual taxable  59 FJMI @ $81.14
+    assets:brokerage:Hollow Pine Securities individual taxable  26 GLRO @ $24.53
+    assets:brokerage:Hollow Pine Securities individual taxable  19 HATR @ $116.20
+    assets:brokerage:Hollow Pine Securities individual taxable  12 INFR @ $18.68
+    assets:brokerage:Hollow Pine Securities individual taxable  29 JUPA @ $99.30
+    assets:bank:checking
+
+2025-04-10 Hollow Pine | Buy
+    assets:brokerage:Hollow Pine Securities individual taxable  24 KEFO @ $24.09
+    assets:brokerage:Hollow Pine Securities individual taxable  43 LAOP @ $31.96
+    assets:brokerage:Hollow Pine Securities individual taxable  19 MEEN @ $103.20
+    assets:brokerage:Hollow Pine Securities individual taxable  55 NEDA @ $194.02
+    assets:brokerage:Hollow Pine Securities individual taxable  48 ORHA @ $36.55
+    assets:brokerage:Hollow Pine Securities individual taxable  30 PEMI @ $60.26
+    assets:brokerage:Hollow Pine Securities individual taxable  41 QURO @ $135.27
+    assets:brokerage:Hollow Pine Securities individual taxable  56 RITR @ $215.04
+    assets:brokerage:Hollow Pine Securities individual taxable  19 SOFR @ $122.99
+    assets:brokerage:Hollow Pine Securities individual taxable  55 THPA @ $100.78
+    assets:bank:checking
+
+2025-06-10 Hollow Pine | Buy
+    assets:brokerage:Hollow Pine Securities individual taxable  50 UMFO @ $214.51
+    assets:brokerage:Hollow Pine Securities individual taxable  54 VAOP @ $21.98
+    assets:brokerage:Hollow Pine Securities individual taxable  18 WIEN @ $204.92
+    assets:brokerage:Hollow Pine Securities individual taxable  58 YADA @ $72.23
+    assets:brokerage:Hollow Pine Securities individual taxable  11 ZEHA @ $43.72
+    assets:brokerage:Hollow Pine Securities individual taxable  47 ASMI @ $37.68
+    assets:brokerage:Hollow Pine Securities individual taxable  55 BRRO @ $78.41
+    assets:brokerage:Hollow Pine Securities individual taxable  54 CLTR @ $187.47
+    assets:brokerage:Hollow Pine Securities individual taxable  15 DEFR @ $45.48
+    assets:brokerage:Hollow Pine Securities individual taxable  18 ELPA @ $136.73
+    assets:bank:checking
+
+2025-03-11 Tern & Gull | Buy
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  16 ALTR @ $142.93
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  38 BIFR @ $90.49
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  50 CEPA @ $116.74
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  44 DUFO @ $25.06
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  41 EMOP @ $22.76
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  39 FJEN @ $57.17
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  57 GLDA @ $165.44
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  44 HAHA @ $94.58
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  43 INMI @ $71.91
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  57 JURO @ $134.03
+    assets:bank:checking
+
+2025-05-11 Tern & Gull | Buy
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  14 KETR @ $112.67
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  25 LAFR @ $77.09
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  23 MEPA @ $170.84
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  51 NEFO @ $170.75
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  41 OROP @ $66.08
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  14 PEEN @ $131.80
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  53 QUDA @ $117.66
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  12 RIHA @ $199.38
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  51 SOMI @ $156.87
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  48 THRO @ $67.72
+    assets:bank:checking
+
+2025-07-11 Tern & Gull | Buy
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  26 UMTR @ $223.17
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  54 VAFR @ $34.86
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  46 WIPA @ $93.38
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  40 YAFO @ $158.62
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  27 ZEOP @ $46.46
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  16 ASEN @ $117.78
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  53 BRDA @ $19.34
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  55 CLHA @ $152.43
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  39 DEMI @ $171.39
+    assets:brokerage:Tern & Gull retirement plan rollover IRA  59 ELRO @ $123.79
+    assets:bank:checking
+
+2025-01-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2025-01-03 Greengrocer
+    expenses:groceries          $559.92
+    liabilities:card
+
+2025-01-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2025-01-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2025-02-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2025-02-03 Greengrocer
+    expenses:groceries          $445.29
+    liabilities:card
+
+2025-02-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2025-02-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2025-03-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2025-03-03 Greengrocer
+    expenses:groceries          $482.12
+    liabilities:card
+
+2025-03-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2025-03-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2025-04-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2025-04-03 Greengrocer
+    expenses:groceries          $408.13
+    liabilities:card
+
+2025-04-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2025-04-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2025-05-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2025-05-03 Greengrocer
+    expenses:groceries          $534.97
+    liabilities:card
+
+2025-05-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2025-05-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2025-06-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2025-06-03 Greengrocer
+    expenses:groceries          $385.73
+    liabilities:card
+
+2025-06-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2025-06-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2025-07-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2025-07-03 Greengrocer
+    expenses:groceries          $474.89
+    liabilities:card
+
+2025-07-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2025-07-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2025-08-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2025-08-03 Greengrocer
+    expenses:groceries          $530.39
+    liabilities:card
+
+2025-08-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2025-08-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2025-09-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2025-09-03 Greengrocer
+    expenses:groceries          $405.05
+    liabilities:card
+
+2025-09-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2025-09-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2025-10-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2025-10-03 Greengrocer
+    expenses:groceries          $546.00
+    liabilities:card
+
+2025-10-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2025-10-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2025-11-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2025-11-03 Greengrocer
+    expenses:groceries          $527.27
+    liabilities:card
+
+2025-11-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2025-11-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2025-12-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2025-12-03 Greengrocer
+    expenses:groceries          $468.03
+    liabilities:card
+
+2025-12-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2025-12-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2025-05-18 Hotel Lisboa | Trip
+    expenses:travel              €640.00
+    assets:bank:euro account
+
+2025-09-30 Hollow Pine | Dividends
+    assets:bank:checking        $812.40
+    income:dividends
+
+2026-01-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2026-01-03 Greengrocer
+    expenses:groceries          $506.76
+    liabilities:card
+
+2026-01-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2026-01-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2026-02-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2026-02-03 Greengrocer
+    expenses:groceries          $448.75
+    liabilities:card
+
+2026-02-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2026-02-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2026-03-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2026-03-03 Greengrocer
+    expenses:groceries          $449.04
+    liabilities:card
+
+2026-03-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2026-03-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2026-04-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2026-04-03 Greengrocer
+    expenses:groceries          $404.44
+    liabilities:card
+
+2026-04-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2026-04-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2026-05-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2026-05-03 Greengrocer
+    expenses:groceries          $570.53
+    liabilities:card
+
+2026-05-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2026-05-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2026-06-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2026-06-03 Greengrocer
+    expenses:groceries          $409.59
+    liabilities:card
+
+2026-06-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2026-06-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2026-07-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2026-07-03 Greengrocer
+    expenses:groceries          $426.44
+    liabilities:card
+
+2026-07-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2026-07-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2026-08-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2026-08-03 Greengrocer
+    expenses:groceries          $551.72
+    liabilities:card
+
+2026-08-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2026-08-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2026-09-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2026-09-03 Greengrocer
+    expenses:groceries          $465.78
+    liabilities:card
+
+2026-09-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2026-09-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2026-10-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2026-10-03 Greengrocer
+    expenses:groceries          $497.81
+    liabilities:card
+
+2026-10-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2026-10-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2026-11-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2026-11-03 Greengrocer
+    expenses:groceries          $423.45
+    liabilities:card
+
+2026-11-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2026-11-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2026-12-01 Landlord | Rent
+    expenses:rent             $1,850.00
+    assets:bank:checking
+
+2026-12-03 Greengrocer
+    expenses:groceries          $577.71
+    liabilities:card
+
+2026-12-15 Employer | Salary
+    assets:bank:checking      $6,400.00
+    income:salary
+
+2026-12-20 Card payment
+    liabilities:card            $450.00
+    assets:bank:checking
+
+2026-05-18 Hotel Lisboa | Trip
+    expenses:travel              €640.00
+    assets:bank:euro account
+
+2026-09-30 Hollow Pine | Dividends
+    assets:bank:checking        $812.40
+    income:dividends

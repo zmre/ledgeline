@@ -85,7 +85,7 @@ const JOURNAL = "/?from=2000-01-01&to=2099-12-31";
 
 /** The journal has mounted (and with it its key layer), rows or not. */
 async function journalReady(page: Page): Promise<void> {
-    await expect(page.getByRole("textbox", {name: "Search transactions"})).toBeVisible();
+    await expect(page.getByRole("combobox", {name: "Search transactions"})).toBeVisible();
     await expect(page.getByText(/\d+ transactions?/).first()).toBeVisible();
 }
 

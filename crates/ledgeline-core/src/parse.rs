@@ -4945,6 +4945,8 @@ fn lot_subaccount(
                 Ok(account)
             }
         },
+        // To hledger the final part of `a:{b:c}` is `c}`, which is no lot at all.
+        None if inner.contains(':') => Ok(account),
         None => {
             amt.note(format!(
                 "{}\nA final account name part enclosed in {{ }} must be a valid lot subaccount \

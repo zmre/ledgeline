@@ -5,6 +5,7 @@ import {tick} from "svelte";
 import {
     ensureSession,
     exportPdf,
+    exportWorkbook,
     fetchCapabilities,
     NO_CAPABILITIES,
     type Capabilities,
@@ -13,16 +14,12 @@ import {
     fetchReport,
     openFolder,
     openSample,
-    renderAll,
     renderBlock,
-    saveWorkbook,
     setLastReport,
     setView,
     UnavailableError,
 } from "./api.js";
 import {addRecent} from "./chooser.js";
-import {localTimestamp} from "./dates.js";
-import {blockSheets, coverSheet, workbookName} from "./excel.js";
 import {claimedKeys, keyEventFrom, postToFrame} from "./frame.js";
 import type {Insets} from "./native/insets.js";
 import {frameMessage, type BlockMove, type MarkRef, type ScrollAction, type SlidesAction} from "./protocol.js";
@@ -449,26 +446,15 @@ export class ReporterApp {
         }
     }
 
-    async exportXlsx(exported: () => string = localTimestamp): Promise<void> {
+    async exportXlsx(): Promise<void> {
         const path = this.path;
         if (path === null || this.#exporting) return;
         this.#exporting = true;
         this.exportMenuOpen = false;
         this.busy = "Exporting Excel…";
         try {
-            const rendered = await renderAll(path);
-            const sheets = blockSheets(rendered.blocks);
-            const {buildTablesWorkbook, exportTablesXlsx} = await import("#ui/export/xlsx.js");
-            const cover = coverSheet(rendered, this.detail?.journals ?? [], exported());
-            // The desktop saves it where PDF goes
-            // (the last export folder, else the books folder), not Downloads.
-            if (this.capabilities.dialogs || this.capabilities.share) {
-                const workbook = await buildTablesWorkbook(cover, sheets);
-                const outcome = await saveWorkbook(workbookName(path), (await workbook.xlsx.writeBuffer()) as ArrayBuffer);
-                if ("saved" in outcome) this.say(`Saved ${outcome.saved}`);
-                return;
-            }
-            await exportTablesXlsx(cover, sheets, workbookName(path));
+            const outcome = await exportWorkbook(path);
+            if (outcome !== null && "saved" in outcome) this.say(`Saved ${outcome.saved}`);
         } catch (error) {
             this.say(`The workbook wasn't exported: ${message(error)}`, "error");
         } finally {

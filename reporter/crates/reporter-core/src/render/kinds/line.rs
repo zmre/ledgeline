@@ -6,10 +6,11 @@
 
 use ledgeline_core::Dec;
 
+use super::super::chart::{Chart, Shape};
 use super::super::data::{Fmt, Frame, Grain, add, px};
 use super::super::metrics;
 use super::super::options::{Common, Labels, Legend, LineOptions};
-use super::super::scale::{Linear, ticks};
+use super::super::scale::{Linear, axis_places, ticks};
 use super::super::svg::{Anchor, Canvas, Font, Mark, n};
 use super::super::{Drawn, RenderContext, figure, theme};
 use super::bars::{chart_series, highest};
@@ -327,10 +328,18 @@ pub(super) fn draw(
         area: o.area,
         goal_line: figure::goal_line(goal, goal_label.as_ref()),
     };
+    let chart = Chart {
+        goal: o.goal_line.zip(goal_label.clone()),
+        legend: place,
+        end_labels: show_ends && k == 1,
+        axis_places: axis_places(t.step),
+        ..Chart::of_periods(Shape::Lines { area: o.area, dots }, &frame, &series, common)
+    };
     let goal_alt = goal_label.map(|g| format!("; {g}")).unwrap_or_default();
     Drawn {
         canvas: Some(c),
         figure: Ok(figure::Shape::Line(shown)),
+        chart: Some(chart),
         html: None,
         title: chart_title(common.title.as_deref(), || name_list(&series)),
         alt: format!(

@@ -1,7 +1,7 @@
 <!-- "Sync now": the twin of Holdings' Update prices — a
      primary button with a spinner, the click is the consent and writes, and a
      toast says what happened: "Synced 3 accounts · 9 new transactions ·
-     Review 4". Review opens Journal → Review Recents over what came in.
+     Review 4". Review opens Journal → Check new entries over what came in.
 
      Past SimpleFIN's comfortable daily count the line under the button warns,
      and at the hard stop the button is off with the reason. -->

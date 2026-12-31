@@ -218,6 +218,7 @@ InsightsReport {
     top_txns: [],
     top_payees: [],
     has_holdings: true,
+    holdings_left_out: false,
     not_shown: [],
     meta: ReportMeta {
         unpriced: [

@@ -29,6 +29,7 @@ export function sameScope(a: HoldingsScope, b: HoldingsScope): boolean {
         a.asOf === b.asOf &&
         a.mode === b.mode &&
         a.gainPeriod === b.gainPeriod &&
+        a.q === b.q &&
         sameMembers(a.accounts, b.accounts) &&
         sameMembers(a.holdings, b.holdings) &&
         sameChoice(a.commodities, b.commodities)
@@ -45,7 +46,8 @@ export interface HoldingOption {
 
 /**
  * The dropdown's options — the current tab's report rows — filtered by a
- * free-text search over key and label (case-insensitive). Selected keys the
+ * free-text search over key, label and detail (case-insensitive), so a stock
+ * is found by its name as well as its symbol. Selected keys the
  * report no longer lists (a URL from another scope) are kept, at the end, so
  * the dropdown always "lists exactly what is selected" and each can still
  * be unticked.
@@ -59,7 +61,16 @@ export function holdingOptions(rows: readonly HoldingOption[], selected: Readonl
     const needle = search.trim().toLowerCase();
     const all = [...rows, ...orphans];
     if (needle === "") return all;
-    return all.filter((row) => row.key.toLowerCase().includes(needle) || row.label.toLowerCase().includes(needle));
+    return all.filter((row) => [row.key, row.label, row.detail ?? ""].some((text) => text.toLowerCase().includes(needle)));
+}
+
+/**
+ * Whether a report's filter has left none of what is `selected`. The chart and
+ * the tiles would then be of nothing, below a table that has rows. With some of
+ * it left, they are of that.
+ */
+export function noneLeft(selected: ReadonlySet<string>, rows: readonly string[]): boolean {
+    return selected.size > 0 && !rows.some((key) => selected.has(key));
 }
 
 /** The holdings filter as the wire takes it: comma-joined, sorted (equal filters, equal URLs), undefined when empty (every row). */

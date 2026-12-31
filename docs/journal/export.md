@@ -18,7 +18,7 @@ In the iOS and iPadOS app both formats are in the page's menu, as **Export to Ex
 
 ## What gets exported
 
-The export contains exactly what the table shows. The date range, account and search [filters](filtering.md) all apply. To export everything, choose **All time** and clear the other filters first. The menu is hidden when no transactions match.
+The export contains exactly what the table shows. The date range, account and search [filters](filtering.md) all apply. A [report's filter](../reports/filtering.md#from-a-figure-to-the-journal) does too, and the file says so in its name and at its top. To export everything, choose **All time** and clear the other filters first. The menu is hidden when no transactions match.
 
 Each transaction is exported whole. An account filter picks which transactions go in, but every posting of a chosen transaction is written, so each group still balances.
 

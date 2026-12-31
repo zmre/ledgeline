@@ -100,10 +100,11 @@
     let debitCreditShown = $state(false);
     const debitCredit = $derived(debitCreditShown ? debitCreditFooter(journalView.summary?.debitCredit ?? [], filters.value.accounts) : null);
 
-    /** `journal-all-dates.<ext>`, or `journal-<from>-to-<to>.<ext>`: the date filter the file holds. */
+    /** `journal-all-dates.<ext>`, or `journal-<from>-to-<to>.<ext>`: the date filter the file holds. Inside a report's filter, `journal-filtered-…`. */
     function exportFilename(extension: string): string {
-        const {from, to} = filters.value;
-        return from === null && to === null ? `journal-all-dates.${extension}` : `journal-${from ?? "start"}-to-${to ?? "end"}.${extension}`;
+        const {from, to, within} = filters.value;
+        const name = within === undefined ? "journal" : "journal-filtered";
+        return from === null && to === null ? `${name}-all-dates.${extension}` : `${name}-${from ?? "start"}-to-${to ?? "end"}.${extension}`;
     }
 
     /**
@@ -114,6 +115,7 @@
     async function exportJournal(): Promise<void> {
         const {exportJournalXlsx} = await import("#lib/export/journalXlsx.js");
         const styles = journal.reportStyles;
+        const {within} = filters.value;
         const filename = exportFilename("xlsx");
         // Oldest first, as a journal is read (the table shows newest first): the
         // engine pages the filtered view in exactly that order.
@@ -128,7 +130,7 @@
         await exportJournalXlsx(
             ordered.map((row) => row.txn),
             (commodity) => styleOf(styles, commodity),
-            {title: journal.title, period, running: runningColumns},
+            {title: journal.title, period: within === undefined ? period : `Only: ${within} · ${period}`, running: runningColumns},
             filename
         );
     }
@@ -142,7 +144,8 @@
         const query = journalView.query;
         if (query === null) return;
         const text = await new LedgelineApi(query.serverUrl).journalHledger(query.filter, localToday());
-        downloadBlob(exportFilename("journal"), "text/plain", text);
+        const {within} = query.filter;
+        downloadBlob(exportFilename("journal"), "text/plain", within === undefined ? text : `; Only: ${within}\n${text}`);
     }
 
     /**

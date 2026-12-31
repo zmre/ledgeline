@@ -11,15 +11,13 @@
 //! for comparing the two by hand.
 //!
 //! The native side of each step lives here: reading the data
-//! ([`convert`]), `--alias` rewriting ([`CliAliases`]), writing the proposal
-//! ([`render_entries`]) and the balance a statement is reconciled against
-//! ([`account_balance`]). The pipeline ([`super::pipeline`]) decides which
+//! ([`convert`]), `--alias` rewriting ([`CliAliases`]), and writing the
+//! proposal ([`render_entries`]). The pipeline ([`super::pipeline`]) decides which
 //! engine a plan uses and calls one or the other.
 
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::decimal::Dec;
 use crate::model::{
     Amount, AmountStyle, Commodity, CommoditySide, DigitGroups, Journal, Transaction,
 };
@@ -552,95 +550,10 @@ fn write_inferred_costs(txn: Transaction, costs: ImpliedCosts) -> Transaction {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The balance a statement is reconciled against
-// ---------------------------------------------------------------------------
-
-/// The balance of `account` itself in `journal`, subaccounts left out: what a
-/// balance assertion on it checks, and what `hledger balance '^ACCOUNT$'
-/// --flat --no-total` reports. The name is taken literally, never as a query,
-/// so `assets:Bank (Chase)` is that account and `checking` is not
-/// `assets:checking`. `None` when it has no balance, which the caller reads as
-/// zero.
-#[must_use]
-pub fn account_balance(journal: &Journal, account: &str) -> Option<String> {
-    let mut amounts: Vec<Amount> = Vec::new();
-    let postings = journal.transactions.iter().flat_map(|txn| &txn.postings);
-    for amount in postings
-        .filter(|posting| posting.account.0 == account)
-        .flat_map(|posting| &posting.amounts)
-    {
-        match amounts.iter_mut().find(|t| t.commodity == amount.commodity) {
-            Some(sum) => {
-                sum.quantity = sum.quantity.add(amount.quantity).ok()?;
-            }
-            None => amounts.push(Amount {
-                cost: None,
-                lot: None,
-                ..amount.clone()
-            }),
-        }
-    }
-    amounts.retain(|amount| !amount.quantity.is_zero());
-    if amounts.is_empty() {
-        return None;
-    }
-    amounts.sort_by(|a, b| a.commodity.0.cmp(&b.commodity.0));
-    Some(
-        amounts
-            .iter()
-            .map(|amount| {
-                let mut shown = amount.clone();
-                shown.style.digit_groups = None;
-                shown.quantity = shown
-                    .quantity
-                    .max_places(display_precision(journal, &amount.commodity));
-                crate::edit::render_amount(&shown)
-            })
-            .collect::<Vec<_>>()
-            .join(", "),
-    )
-}
-
-/// The places hledger shows `commodity` with: a `commodity` directive's, else
-/// the most any amount in the journal was written with.
-fn display_precision(journal: &Journal, commodity: &Commodity) -> u32 {
-    if let Some((_, style)) = journal
-        .commodity_styles
-        .iter()
-        .find(|(c, _)| c == commodity)
-    {
-        return style.precision;
-    }
-    journal
-        .transactions
-        .iter()
-        .flat_map(|txn| &txn.postings)
-        .flat_map(|posting| &posting.amounts)
-        .filter(|amount| amount.commodity == *commodity)
-        .map(|amount| amount.style.precision)
-        .max()
-        .unwrap_or(0)
-}
-
-/// A quantity padded to at least `places` decimals, never rounded.
-trait MaxPlaces {
-    fn max_places(self, places: u32) -> Self;
-}
-
-impl MaxPlaces for Dec {
-    fn max_places(self, places: u32) -> Self {
-        if self.places < places {
-            self.rounded(places).unwrap_or(self)
-        } else {
-            self
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decimal::Dec;
 
     fn aliases(args: &[&str]) -> CliAliases {
         CliAliases::parse(&args.iter().map(ToString::to_string).collect::<Vec<_>>())
@@ -1168,29 +1081,5 @@ mod tests {
             ImpliedCosts::Explicit,
         );
         assert!(text.contains("EUR -925,50  = EUR -925,50"), "{text}");
-    }
-
-    #[test]
-    fn the_balance_is_the_named_accounts_own() {
-        let journal = crate::parse_journal(
-            "2026-01-01 a\n    assets:bank:checking  $10.00\n    equity\n\n\
-             2026-01-02 b\n    assets:bank:checking:sub  $1\n    assets:bank:other  $-1\n\n\
-             2026-01-03 c\n    assets:Bank (Chase)  $7\n    equity\n",
-            "j",
-        )
-        .expect("parses");
-        for (account, balance) in [
-            ("assets:bank:checking", Some("$10.00")),
-            ("assets:Bank (Chase)", Some("$7.00")),
-            // Part of a name, or a parent with nothing of its own, is not it.
-            ("checking", None),
-            ("assets:bank", None),
-        ] {
-            assert_eq!(
-                account_balance(&journal, account).as_deref(),
-                balance,
-                "{account}"
-            );
-        }
     }
 }

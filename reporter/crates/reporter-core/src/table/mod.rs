@@ -63,6 +63,7 @@ mod conversion;
 pub mod compare;
 mod format;
 mod group;
+mod number_format;
 #[cfg(test)]
 mod tests;
 
@@ -73,6 +74,8 @@ use ledgeline_core::model::AmountStyle;
 
 pub use build::TableError;
 pub use conversion::{Conversion, Converted};
+pub(crate) use format::plain_style;
+pub use number_format::number_format;
 
 /// The most cells (rows × columns, totals included) a report block may hold.
 /// Past it the block asks the author to narrow the query.
@@ -209,6 +212,9 @@ pub struct Column {
     pub label: String,
     /// The period it covers, for a periodic column.
     pub period: Option<Period>,
+    /// Whether its amounts don't add up to anything (what a subscription
+    /// typically costs), so that its cell in a total says nothing.
+    pub unsummed: bool,
 }
 
 /// A report period: `[start, end)`, ISO `YYYY-MM-DD`. Either end may be open.

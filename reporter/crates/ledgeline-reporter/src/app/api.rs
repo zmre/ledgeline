@@ -13,7 +13,7 @@
 //! | `GET`/`PATCH /api/ui-prefs` | token | theme, scale, `[reporter]` ([`super::prefs`]) |
 //! | `POST /api/open` | token | `{path?}`: open a folder, a journal or a protected file (no path: the dialog); `{unlock: true}` when the unlock page asks for its password first |
 //! | `POST /api/export/pdf` | token | `{path, to?}`: the report as PDF (desktop) |
-//! | `POST /api/export/xlsx?name=` | token | the workbook's bytes, saved where the user picks (desktop) |
+//! | `POST /api/export/xlsx` | token | `{path}`: the report as a workbook, saved where the user picks (desktop), else its bytes |
 //! | `POST /api/companion/ledgeline` | token | `{path?}`: the books in Ledgeline (desktop) |
 //! | `POST /api/blocks/render` | token or cookie | `{path, id? \| ordinal?, width?}`: one block |
 //! | `POST /api/blocks/render-all` | token or cookie | `{path, width?, widths?}`: every block (`widths`: each its own, by ordinal) |
@@ -32,14 +32,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{DefaultBodyLimit, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use ledgeline_core::ui_prefs::{Patch, UiPrefsError};
 use ledgeline_shell::locked_books::{BooksHost as _, Page, is_protected_file};
 use ledgeline_shell::security::no_store_json;
+use reporter_core::show::ExportError;
+use reporter_core::workbook;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -109,6 +111,15 @@ impl From<Missing> for ApiError {
     }
 }
 
+impl From<ExportError> for ApiError {
+    fn from(error: ExportError) -> Self {
+        match error {
+            ExportError::Missing(missing) => missing.into(),
+            ExportError::Workbook(error) => Self::internal(error.to_string()),
+        }
+    }
+}
+
 impl From<UiPrefsError> for ApiError {
     fn from(error: UiPrefsError) -> Self {
         match error {
@@ -138,10 +149,7 @@ pub(crate) fn token_routes(track: Arc<super::track::TrackState>) -> Router<AppSt
         .route("/api/open", post(open))
         .route("/api/export/pdf", post(export_pdf))
         // Excel saved through the same dialog and folder as PDF.
-        .route(
-            "/api/export/xlsx",
-            post(export_xlsx).layer(DefaultBodyLimit::max(MAX_XLSX_BYTES)),
-        )
+        .route("/api/export/xlsx", post(export_xlsx))
         .route("/api/companion/ledgeline", post(open_in_ledgeline))
         // The block editor and report creation.
         .merge(super::editor::routes())
@@ -638,53 +646,41 @@ async fn hand_over(
     Ok(true)
 }
 
-/// The largest workbook the SPA may hand over.
-const MAX_XLSX_BYTES: usize = 64 << 20;
-
 #[derive(Deserialize)]
-struct XlsxQuery {
-    /// The file name the dialog suggests (`health.xlsx`).
-    name: Option<String>,
+#[serde(deny_unknown_fields)]
+struct XlsxBody {
+    path: String,
 }
 
-/// A suggested file name: its last path segment, `.xlsx`, no control
-/// characters; `report.xlsx` when nothing is left.
-fn xlsx_name(name: Option<&str>) -> String {
-    let base: String = name
-        .unwrap_or_default()
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or_default()
-        .chars()
-        .filter(|c| !c.is_control())
-        .collect();
-    let stem = base
-        .trim()
-        .trim_end_matches(".xlsx")
-        .trim_start_matches('.')
-        .to_string();
-    if stem.is_empty() {
-        "report.xlsx".to_string()
-    } else {
-        format!("{stem}.xlsx")
-    }
-}
-
-/// Excel goes through the desktop's save dialog, starting where
-/// PDF does (the last export folder, else the books folder), not the
-/// browser's Downloads; on iOS, to the share sheet. Without the desktop (`--server`) this is `503` and
-/// the SPA downloads the workbook instead.
+/// Excel goes through the desktop's save dialog, starting where PDF does (the
+/// last export folder, else the books folder), not the browser's Downloads;
+/// on iOS, to the share sheet. Without either (`--server`) the workbook is
+/// the answer, for the SPA to download.
 async fn export_xlsx(
     State(state): State<AppState>,
-    Query(query): Query<XlsxQuery>,
-    bytes: axum::body::Bytes,
+    payload: Result<Json<XlsxBody>, JsonRejection>,
 ) -> ApiResult {
+    let XlsxBody { path } = body(payload)?;
     let folder = open_folder(&state)?;
-    let native = state
+    let report = blocks::report_path(&path)?;
+    let name = workbook::file_name(report.as_str());
+    let engines = state.engines();
+    let books = Arc::clone(&folder);
+    let bytes = blocking(move || Ok(blocks::workbook(&books, &engines, &report)?.bytes)).await?;
+    let Some(native) = state
         .native()
         .filter(|n| n.capabilities().dialogs || n.capabilities().share)
-        .ok_or_else(|| ApiError::unavailable("saving needs the desktop app"))?;
-    let name = xlsx_name(query.name.as_deref());
+    else {
+        return Ok((
+            [
+                (header::CONTENT_TYPE, workbook::MIME.to_string()),
+                (header::CONTENT_DISPOSITION, workbook::attachment(&name)),
+                (header::CACHE_CONTROL, "no-store".to_string()),
+            ],
+            bytes,
+        )
+            .into_response());
+    };
     let start = folder.export_dir();
     let dialog = Arc::clone(&native);
     let chosen = blocking(move || {
@@ -769,14 +765,6 @@ pub(crate) async fn export_report(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn workbook_names_are_plain_xlsx_names() {
-        assert_eq!(xlsx_name(Some("health.xlsx")), "health.xlsx");
-        assert_eq!(xlsx_name(Some("../../etc/x")), "x.xlsx");
-        assert_eq!(xlsx_name(Some(".xlsx")), "report.xlsx");
-        assert_eq!(xlsx_name(None), "report.xlsx");
-    }
 
     #[test]
     fn pdf_destinations_are_absolute_pdfs_in_a_folder_that_exists() {

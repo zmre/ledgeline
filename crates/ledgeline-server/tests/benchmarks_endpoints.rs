@@ -221,6 +221,32 @@ async fn the_line_is_the_same_money_into_the_benchmark() {
     assert_eq!(spy["error"], Value::Null);
 }
 
+/// Under a report's filter, the line is what the accounts it picks put in; one
+/// that picks single transactions leaves no money to follow.
+#[tokio::test]
+async fn the_line_follows_the_accounts_a_filter_picks() {
+    let journal = format!(
+        "{JOURNAL}\n2025-01-02 another account\n    assets:other    7 VTI @ $100.00\n    assets:cash\n"
+    );
+    let tree = Tree::with(&journal, FakeHistory::new([("SPY", spy())]));
+    let uri = format!("/api/holdings/benchmarks?symbols=SPY&{WINDOW}");
+    let line = async |uri: &str| {
+        let (status, body) = tree.get(uri).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        values(&body["benchmarks"][0])
+    };
+    assert_ne!(line(&uri).await[0], Some(1100.0));
+    assert_eq!(
+        line(&format!("{uri}&q=broker")).await,
+        [Some(1100.0), Some(1210.0), Some(2112.0)]
+    );
+    let nothing = line(&format!("{uri}&q=payee:buy")).await;
+    assert!(
+        nothing.iter().all(|value| value.is_none_or(|v| v == 0.0)),
+        "{nothing:?}"
+    );
+}
+
 /// Beside the simulated value, each point carries the
 /// benchmark's own total return since the line's first point — the adjusted
 /// close's growth from January's $100: +10 % in February, +32 % in March,

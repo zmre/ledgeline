@@ -18,7 +18,7 @@
 import {fieldBindings, handleKey, helpSections, inScope, resolveBindings, type HelpSection} from "./dispatch";
 import {isAltLetter} from "./chord";
 import {imeComposing} from "./ime";
-import {isTypingTarget, type TargetLike} from "./target";
+import {isTypingTarget, ownsKey, type TargetLike} from "./target";
 import {keyTrace, recordKey} from "./trace";
 import {CHORD_TIMEOUT_MS, type KeyGroup, type Layer, type RegisteredLayer, type ResolvedBinding} from "./types";
 
@@ -164,6 +164,13 @@ export const keymap = {
                 event.preventDefault();
                 if (!(event.repeat && decision.binding.once === true)) decision.binding.run();
             }
+            return;
+        }
+        // A focused radio or slider moves with the arrows. The browser does that
+        // after this handler, so the key is left alone, not prevented.
+        if (ownsKey(event.target as TargetLike | null, event)) {
+            disarm();
+            if (trace) recordKey(trace, event, "control");
             return;
         }
         // Escape always disarms a half-typed chord, then falls through so an

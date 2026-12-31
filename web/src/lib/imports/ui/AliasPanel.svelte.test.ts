@@ -144,4 +144,28 @@ describe("COMPONENT AliasPanel", () => {
         expect(patternFields(container)).toHaveLength(6);
         expect(screen.getByDisplayValue("CHASE CHECKING")).toBeDefined();
     });
+
+    it("shows what would move onto the accounts before anything is written", async () => {
+        const kept = [{name: "AMEX EPAYMENT", account: "liabilities:card:amex", message: "Bank imports may need it: amex.csv.rules can use this name."}];
+        await connectFakeEngine({
+            "/api/aliases": ALIASES,
+            "/api/import/original-names": {moved: [{name: "CHASE CHECKING", account: "assets:bank:checking"}], kept, declared: [], tagged: []},
+        });
+        const methods: string[] = [];
+        const answer = globalThis.fetch;
+        vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+            if (url.includes("original-names")) methods.push(init?.method ?? "GET");
+            return answer(url, init);
+        });
+        render(AliasPanel);
+
+        await fireEvent.click(screen.getByTestId("imports-alias-move"));
+        expect((await screen.findByTestId("imports-alias-move-moved")).textContent).toContain("CHASE CHECKING → assets:bank:checking");
+        expect(screen.getByTestId("imports-alias-move-kept").textContent).toContain("amex.csv.rules can use this name");
+        expect(methods).toEqual(["GET"]);
+
+        await fireEvent.click(screen.getByTestId("imports-alias-move-confirm"));
+        expect((await screen.findByTestId("imports-alias-move-done")).textContent).toContain("1 name is now kept on its account");
+        expect(methods).toEqual(["GET", "POST"]);
+    });
 });

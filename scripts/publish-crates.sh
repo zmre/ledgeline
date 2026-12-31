@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Publish ledgeline-core, ledgeline-shell, ledgeline-assistant,
-# ledgeline-apple-email-import, ledgeline,
-# ledgeline-invoicer-core, ledgeline-invoicer, ledgeline-reporter-core,
-# ledgeline-reporter and ledgeline-sync to crates.io.
+# ledgeline-apple-email-import, ledgeline-sync, ledgeline-reporter-core,
+# ledgeline, ledgeline-invoicer-core, ledgeline-invoicer and
+# ledgeline-reporter to crates.io.
 #
 #   scripts/publish-crates.sh --dry-run   package and verify-build all ten
 #   scripts/publish-crates.sh             ...and upload them
@@ -25,8 +25,9 @@
 # (yank-only, never deletable) while `cargo install ledgeline` still gave the
 # previous version. Uploads go in dependency order: core, shell, then the
 # apps (ledgeline-invoicer-core before ledgeline-invoicer,
-# ledgeline-reporter-core before ledgeline-reporter; Reporter also needs
-# ledgeline-assistant, already ahead of it; ledgeline needs
+# ledgeline-reporter-core before both ledgeline, whose Custom report draws
+# with it, and ledgeline-reporter; it needs only ledgeline-core. Reporter also
+# needs ledgeline-assistant, already ahead of it; ledgeline needs
 # ledgeline-apple-email-import, which needs ledgeline-shell, and
 # ledgeline-sync, which needs ledgeline-core and
 # ledgeline-apple-email-import).
@@ -64,9 +65,9 @@ case "${1:-}" in
 esac
 
 crates="ledgeline-core ledgeline-shell ledgeline-assistant
-  ledgeline-apple-email-import ledgeline-sync ledgeline
-  ledgeline-invoicer-core ledgeline-invoicer
-  ledgeline-reporter-core ledgeline-reporter"
+  ledgeline-apple-email-import ledgeline-sync ledgeline-reporter-core
+  ledgeline ledgeline-invoicer-core ledgeline-invoicer
+  ledgeline-reporter"
 
 # on_registry <crate> <version>: whether crates.io has it. The sparse index has
 # one JSON line per version; a crate never published is a 404. Any other answer

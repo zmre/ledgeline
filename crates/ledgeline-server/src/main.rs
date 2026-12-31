@@ -299,8 +299,18 @@ fn run_import(args: &ledgeline::CliImport, app_dirs: AppDirs) -> Result<(), AppE
 
     let report = ledgeline::run_cli_import(&state, args).map_err(AppError::Import)?;
     match report {
-        ledgeline::CliRunReport::Csv(report) => print_csv_report(&report),
-        ledgeline::CliRunReport::QbJournal(report) => print_qb_report(&report),
+        ledgeline::CliRunReport::Csv(report) => {
+            print_csv_report(&report);
+            if let Some(why) = report.incomplete {
+                return Err(AppError::Import(why));
+            }
+        }
+        ledgeline::CliRunReport::QbJournal(report) => {
+            print_qb_report(&report);
+            if let Some(why) = report.incomplete {
+                return Err(AppError::Import(why));
+            }
+        }
     }
     Ok(())
 }
@@ -353,6 +363,16 @@ fn run_sync(args: &ledgeline::CliSync, app_dirs: AppDirs) -> Result<(), AppError
     Ok(())
 }
 
+/// What the file's own lines hold, and what became of it.
+fn print_arrival(lines: &[String]) {
+    if !lines.is_empty() {
+        println!("in the file, counted from its own lines:");
+    }
+    for line in lines {
+        println!("  {line}");
+    }
+}
+
 /// Render a CSV/OFX/spreadsheet run's report — exactly what `run_import`
 /// printed before the QuickBooks Journal branch split this in two.
 fn print_csv_report(report: &ledgeline::CliImportReport) {
@@ -360,6 +380,10 @@ fn print_csv_report(report: &ledgeline::CliImportReport) {
     // a log of an unattended run still says what it did in a re-runnable form.
     eprintln!("ledgeline: {}", report.command);
     println!("{}", report.status.trim_end());
+    for line in &report.filled {
+        println!("{line}");
+    }
+    print_arrival(&report.arrival);
     match &report.written {
         None => println!(
             "{} transaction{} would be imported. Nothing was written (--dry-run).",
@@ -507,6 +531,18 @@ fn print_qb_report(report: &ledgeline::CliQbReport) {
             );
         }
     }
+    for line in report.filled.iter().chain(&report.reconciled) {
+        println!("{line}");
+    }
+    if report.similar > 0 {
+        println!(
+            "{} of the new transactions look{} like ones the journal has from somewhere else. \
+             The import screen lists them, and can leave them out.",
+            report.similar,
+            if report.similar == 1 { "s" } else { "" },
+        );
+    }
+    print_arrival(&report.arrival);
     match &report.written {
         None if report.update_changed => println!(
             "{} transaction{} would be imported and {} updated. Nothing was written (--dry-run).",

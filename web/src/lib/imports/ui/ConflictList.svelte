@@ -11,6 +11,7 @@
     // A row's `index` is only good for the journal generation the list was
     // built against, so Open in journal reads the transaction first and checks
     // it still carries the row's id before opening it.
+    import {untrack} from "svelte";
     import {goto} from "$app/navigation";
     import {resolve} from "$app/paths";
     import {decodeRow} from "#lib/api/journalViewDecode.js";
@@ -42,6 +43,7 @@
         total,
         incomingLabel = "In the export",
         incomingTxn,
+        onShowWhole,
         choices = null,
         onStale,
         testid = "conflict-list",
@@ -53,6 +55,8 @@
         incomingLabel?: string;
         /** The import's own version of row `id`, for Show whole transactions; absent or null shows the journal's side only. */
         incomingTxn?: (id: string) => Transaction | null;
+        /** The whole transactions of these rows are on screen: read what `incomingTxn` needs. */
+        onShowWhole?: (ids: readonly string[]) => void;
         choices?: ConflictChoices | null;
         /** The list named a journal transaction that has since moved: re-read whatever built it. */
         onStale?: () => void;
@@ -66,6 +70,13 @@
 
     const qbConflicts = $derived(conflicts.filter((conflict): conflict is QbConflict => "updatable" in conflict));
     const anyUpdatable = $derived(qbConflicts.some((conflict) => conflict.updatable));
+
+    // Again for each new list, which a re-read of the preview brings.
+    $effect(() => {
+        if (!showWhole) return;
+        const ids = conflicts.map((conflict) => conflict.id);
+        untrack(() => onShowWhole?.(ids));
+    });
 
     async function openInJournal(conflict: Conflict): Promise<void> {
         const serverUrl = settings.serverUrl;
