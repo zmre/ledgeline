@@ -1,7 +1,7 @@
 // A folder in a protected file, against :5190 (the `editor` fixture in a
 // made-up world, scripts/stage-locked-books.sh, staged fresh per run): unlock,
-// a drive that goes away under the block editor, and Lock Books saving the
-// block first.
+// a drive that goes away under the block editor, Lock Books saving the block
+// first, and books that are open elsewhere.
 
 import {expect, test, type Page} from "@playwright/test";
 import {MadeUpWorld, PASSWORD} from "../../../packages/ui/src/lockedBooks/madeUpWorld";
@@ -49,4 +49,14 @@ test("the folder opens with its password, and a report's edit outlives its drive
     await expect(page.getByRole("heading", {name: "Our Books is locked"})).toBeVisible();
     expect(world.isLocked).toBe(true);
     expect(world.read(REPORT)).toContain(COMMAND);
+});
+
+test("books that are open elsewhere open with no password, and lock from here", async ({page}) => {
+    world.openElsewhere();
+    await page.goto(`${LOCKED_SERVER_URL}/app/#token=${API_TOKEN}`);
+    await expect(page.getByTestId("lock-books")).toBeVisible();
+    await expect(page.getByTestId("unlock-page")).toBeHidden();
+    await page.getByTestId("lock-books").click();
+    await expect(page.getByRole("heading", {name: "Our Books is locked"})).toBeVisible();
+    expect(world.isLocked).toBe(true);
 });

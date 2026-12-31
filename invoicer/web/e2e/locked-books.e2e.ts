@@ -1,7 +1,7 @@
 // The invoicer's books in a protected file, against :5191 (a made-up world,
 // scripts/stage-locked-books.sh, staged fresh per run): unlock, then Lock
 // Books from an editing page, where a save that fails keeps the edit and the
-// books open, and one that works locks them.
+// books open, and one that works locks them. Then books that are open elsewhere.
 //
 // Loads the SPA the server embeds. A binary given by $LEDGELINE_INVOICER_BIN
 // has no fakes, so the config starts no such server for it.
@@ -54,4 +54,14 @@ test("a save that fails keeps the edit, and one that works locks the books", asy
     await expect(page.getByRole("heading", {name: "Our Books is locked"})).toBeVisible();
     expect(world.isLocked).toBe(true);
     expect(world.read(CATALOG)).toContain("Principal architect hours");
+});
+
+test("books that are open elsewhere open with no password, and lock from here", async ({page}) => {
+    world.openElsewhere();
+    await page.goto(`/app/#token=${API_TOKEN}`);
+    await expect(page.getByRole("heading", {name: "Home"})).toBeVisible();
+    await expect(page.getByTestId("unlock-page")).toBeHidden();
+    await page.getByTestId("lock-books").filter({visible: true}).click();
+    await expect(page.getByRole("heading", {name: "Our Books is locked"})).toBeVisible();
+    expect(world.isLocked).toBe(true);
 });

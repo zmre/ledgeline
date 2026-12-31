@@ -1,7 +1,7 @@
 // The made-up protected file of the browser tests, from outside the app: what
 // scripts/stage-locked-books.sh staged. Node only, for Playwright.
 
-import {existsSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
 export const PASSWORD = "four unrelated words";
@@ -29,6 +29,14 @@ export class MadeUpWorld {
     pullOut(): void {
         renameSync(this.#open, this.#locked);
         rmSync(join(this.root, ".unlocked", NAME));
+    }
+
+    /** The file is unlocked in Finder, behind the app's back. */
+    openElsewhere(): void {
+        mkdirSync(join(this.root, "Volumes"), {recursive: true});
+        mkdirSync(join(this.root, ".unlocked"), {recursive: true});
+        renameSync(this.#locked, this.#open);
+        writeFileSync(join(this.root, ".unlocked", NAME), "in Finder\nBooks");
     }
 
     /** What else the file says about itself: `busy = Microsoft Excel|march.xlsx`. */

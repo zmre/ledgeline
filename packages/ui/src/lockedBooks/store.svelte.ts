@@ -44,6 +44,8 @@ export class LockedBooks {
     working = $state(false);
     /** Why the page's last request didn't work. */
     problem = $state<string | null>(null);
+    /** What a program said about `problem`: for whoever helps the user, not for them. */
+    detail = $state<string | null>(null);
     /** A password was given for a file that is still downloading. */
     waiting = $state(false);
     /** Another page is on its way. */
@@ -125,6 +127,8 @@ export class LockedBooks {
             this.#stopWaiting();
             await this.unlock(password);
         }
+        // Not over other books that are open behind the question.
+        if (this.status?.openElsewhere === true && turn === this.#turn && this.covers(this.#onUnlockPage())) await this.unlock(null);
         this.#lookAgain();
     }
 
@@ -138,6 +142,11 @@ export class LockedBooks {
         }, this.#options.pollMs ?? POLL_MS);
     }
 
+    #say(problem: string | null, detail: string | null = null): void {
+        this.problem = problem;
+        this.detail = detail;
+    }
+
     #stopWaiting(): void {
         this.waiting = false;
         this.#password = null;
@@ -149,7 +158,7 @@ export class LockedBooks {
         if (api === null || this.working) return null;
         this.working = true;
         this.#turn += 1;
-        this.problem = null;
+        this.#say(null);
         try {
             const {outcome, status} = await request(api);
             this.status = status;
@@ -186,8 +195,11 @@ export class LockedBooks {
             case "missing":
                 this.problem = "This file isn't there any more. It may have been moved or renamed, or its drive isn't connected.";
                 return null;
+            case "inUse":
+                this.problem = "Another program is still using this file. Wait a moment, then try again.";
+                return null;
             case "failed":
-                this.problem = outcome.message;
+                this.#say(outcome.message, outcome.detail);
                 return null;
             case "needsPassword":
             case "chooseMain":
@@ -204,7 +216,7 @@ export class LockedBooks {
         const gone = this.status?.gone === true;
         const outcome = await this.#ask((api) => api.choose(choice));
         if (outcome?.result === "ok") this.#opened(gone);
-        else if (outcome?.result === "failed") this.problem = outcome.message;
+        else if (outcome?.result === "failed") this.#say(outcome.message, outcome.detail);
     }
 
     #opened(gone: boolean): void {
@@ -238,7 +250,7 @@ export class LockedBooks {
     async #tell(request: (api: LockedBooksApi) => Promise<void>): Promise<void> {
         const api = this.#api();
         if (api === null) return;
-        this.problem = null;
+        this.#say(null);
         try {
             await request(api);
         } catch (error) {
@@ -282,6 +294,6 @@ export class LockedBooks {
     /** Leave them unlocked. */
     keepOpen(): void {
         this.question = null;
-        this.problem = null;
+        this.#say(null);
     }
 }

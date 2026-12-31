@@ -12,7 +12,7 @@
 import {authHeaders, withDeadline} from "#ui/api/client.js";
 
 /** `none`: ordinary books, or no books. `open`: protected books are open. The rest are what the unlock page asks. */
-export const STATES = ["none", "open", "locked", "chooseMain", "empty", "unsupported", "away"] as const;
+export const STATES = ["none", "open", "locked", "chooseMain", "empty", "unsupported", "inUse", "away"] as const;
 export type StateName = (typeof STATES)[number];
 
 /** The `GET /api/locked-books` body. */
@@ -36,6 +36,8 @@ export interface Status {
     readonly cloud: string | null;
     /** The file is still on its way from there. */
     readonly downloading: boolean;
+    /** The file asked for has been unlocked since, in Finder or by another app: it opens with no password. */
+    readonly openElsewhere: boolean;
     /** Nothing can be saved in them. */
     readonly readOnly: boolean;
     /** How many bytes still fit, when that is few. */
@@ -53,6 +55,7 @@ export const NO_LOCKED_BOOKS: Status = {
     justLocked: false,
     cloud: null,
     downloading: false,
+    openElsewhere: false,
     readOnly: false,
     left: null,
 };
@@ -65,9 +68,10 @@ export interface Holder {
 
 /** How something the page asked for went. */
 export type Outcome =
-    | {readonly result: "ok" | "needsPassword" | "wrongPassword" | "chooseMain" | "empty" | "downloading" | "unsupported" | "missing"}
+    | {readonly result: "ok" | "needsPassword" | "wrongPassword" | "chooseMain" | "empty" | "downloading" | "unsupported" | "inUse" | "missing"}
     | {readonly result: "busy"; readonly holders: readonly Holder[]}
-    | {readonly result: "failed"; readonly message: string};
+    /** `detail` is what a program said about it, perhaps not in plain words. */
+    | {readonly result: "failed"; readonly message: string; readonly detail: string | null};
 
 export interface Answer {
     readonly outcome: Outcome;
@@ -93,12 +97,13 @@ export function decodeStatus(body: unknown): Status | null {
         justLocked: body.justLocked === true,
         cloud: typeof body.cloud === "string" ? body.cloud : null,
         downloading: body.downloading === true,
+        openElsewhere: body.openElsewhere === true,
         readOnly: body.readOnly === true,
         left: typeof body.left === "number" ? body.left : null,
     };
 }
 
-const PLAIN_RESULTS = ["ok", "needsPassword", "wrongPassword", "chooseMain", "empty", "downloading", "unsupported", "missing"] as const;
+const PLAIN_RESULTS = ["ok", "needsPassword", "wrongPassword", "chooseMain", "empty", "downloading", "unsupported", "inUse", "missing"] as const;
 
 function decodeOutcome(body: Record<string, unknown>): Outcome | null {
     const plain = PLAIN_RESULTS.find((result) => result === body.result);
@@ -107,7 +112,10 @@ function decodeOutcome(body: Record<string, unknown>): Outcome | null {
         const holders = Array.isArray(body.holders) ? body.holders.filter(isObject) : [];
         return {result: "busy", holders: holders.map((one) => ({program: typeof one.program === "string" ? one.program : "", files: texts(one.files)}))};
     }
-    if (body.result === "failed") return {result: "failed", message: typeof body.message === "string" ? body.message : "That didn't work."};
+    if (body.result === "failed") {
+        const {message, detail} = body;
+        return {result: "failed", message: typeof message === "string" ? message : "That didn't work.", detail: typeof detail === "string" ? detail : null};
+    }
     return null;
 }
 

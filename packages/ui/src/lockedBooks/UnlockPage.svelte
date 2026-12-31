@@ -4,8 +4,8 @@
 
      The answer is usually a password, so its field has the focus and Enter
      unlocks. The other things it can ask or say: which journal is the main
-     one, that there is none, that the file can't be opened here, and that the
-     drive the last books are on isn't there. Escape goes to "Open other
+     one, that there is none, that the file can't be opened here, that another
+     program is using it, and that the drive the last books are on isn't there. Escape goes to "Open other
      books…" (or back to the books behind the question): there is nothing to
      close. -->
 <script lang="ts">
@@ -23,6 +23,7 @@
 
     const uid = $props.id();
     const status = $derived(store.status);
+    const asksPassword = $derived(status?.state === "locked" && status.hasPassword);
 
     let password = $state("");
     let field = $state<HTMLInputElement | null>(null);
@@ -33,11 +34,11 @@
     async function unlock(event: SubmitEvent): Promise<void> {
         event.preventDefault();
         if (store.working || store.waiting) return;
-        if (status?.hasPassword === true && password === "") {
+        if (asksPassword && password === "") {
             field?.focus();
             return;
         }
-        const wrong = await store.unlock(status?.hasPassword === true ? password : null);
+        const wrong = await store.unlock(asksPassword ? password : null);
         if (wrong === null) return;
         await tick();
         field?.focus();
@@ -56,6 +57,9 @@
 
 {#snippet problem()}
     <p class="min-h-5 text-sm text-error" role="alert" data-testid="unlock-problem">{store.problem ?? ""}</p>
+    {#if store.detail !== null}
+        <p class="text-xs break-words text-muted" data-testid="unlock-detail">{store.detail}</p>
+    {/if}
 {/snippet}
 
 {#snippet busyButton(label: string, doing: string)}
@@ -67,6 +71,13 @@
             {label}
         {/if}
     </button>
+{/snippet}
+
+{#snippet tryAgain()}
+    <form onsubmit={(event) => void unlock(event)}>
+        <button type="submit" class="btn btn-primary" aria-disabled={store.working} data-primary data-testid="unlock-retry">Try again</button>
+    </form>
+    {@render problem()}
 {/snippet}
 
 {#snippet help(label: string)}
@@ -96,6 +107,8 @@
                                 Which file is the main one?
                             {:else if status.state === "empty"}
                                 There are no books in <strong>{status.name}</strong> yet
+                            {:else if status.state === "inUse"}
+                                <strong>{status.name}</strong> is in use
                             {:else}
                                 <strong>{status.name}</strong> can’t be opened
                             {/if}
@@ -207,12 +220,14 @@
                         {@render problem()}
                     {:else if status.state === "away"}
                         <p class="text-sm">These books may be in a locked drive. Unlock it, then try again.</p>
-                        <form onsubmit={(event) => void unlock(event)}>
-                            <button type="submit" class="btn btn-primary" aria-disabled={store.working} data-primary data-testid="unlock-retry">
-                                Try again
-                            </button>
-                        </form>
-                        {@render problem()}
+                        {@render tryAgain()}
+                    {:else if status.state === "inUse"}
+                        <p class="text-sm">
+                            Another program is using this file, so it can’t be opened yet. A cloud drive or a backup may be copying it. Wait a moment, then try
+                            again.
+                        </p>
+                        <p class="text-sm">If you unlocked it in Finder and then renamed or moved it, eject it in Finder first.</p>
+                        {@render tryAgain()}
                     {/if}
 
                     {#if status.canGoBack || status.canOpenOther}

@@ -9,6 +9,7 @@ const answering = (status: number, body: unknown) => vi.fn<typeof fetch>(() => P
 describe("UNIT the wire", () => {
     it("reads a status, and treats what is missing as not so", () => {
         expect(decodeStatus(LOCKED)).toEqual({...NO_LOCKED_BOOKS, state: "locked", name: "Our Books", hasPassword: true, canOpenOther: true, cloud: "iCloud"});
+        expect(decodeStatus({...LOCKED, openElsewhere: true})?.openElsewhere).toBe(true);
         expect(decodeStatus({state: "something new"})).toBeNull();
         expect(decodeStatus("no")).toBeNull();
     });
@@ -19,7 +20,9 @@ describe("UNIT the wire", () => {
             result: "busy",
             holders: [{program: "Excel", files: ["march.xlsx"]}],
         });
-        expect(decodeAnswer({result: "failed", message: "Why", status: LOCKED})?.outcome).toEqual({result: "failed", message: "Why"});
+        expect(decodeAnswer({result: "failed", message: "Why", status: LOCKED})?.outcome).toEqual({result: "failed", message: "Why", detail: null});
+        expect(decodeAnswer({result: "failed", message: "Why", detail: "macOS said: no", status: LOCKED})?.outcome).toMatchObject({detail: "macOS said: no"});
+        expect(decodeAnswer({result: "inUse", status: {...LOCKED, state: "inUse"}})).toMatchObject({outcome: {result: "inUse"}, status: {state: "inUse"}});
         expect(decodeAnswer({result: "ok"})).toBeNull();
     });
 

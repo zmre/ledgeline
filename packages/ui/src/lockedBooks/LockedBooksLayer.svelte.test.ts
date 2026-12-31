@@ -140,6 +140,68 @@ describe("COMPONENT the unlock page", () => {
         expect(fake.asked).toContain("show");
     });
 
+    it("tries again when the drive is back", async () => {
+        const fake = new FakeUnlocker({state: "away"});
+        mount(fake, {onUnlockPage: true});
+        const again = await screen.findByTestId<HTMLButtonElement>("unlock-retry");
+        await fireEvent.submit(again.form as HTMLFormElement);
+        expect(fake.passwords).toEqual([null]);
+    });
+
+    it("says another program is using the file, and tries again", async () => {
+        const fake = new FakeUnlocker({state: "inUse"});
+        fake.inUse = true;
+        mount(fake, {onUnlockPage: true});
+        const again = await screen.findByTestId<HTMLButtonElement>("unlock-retry");
+        expect(screen.getByRole("heading").textContent).toContain("Our Books is in use");
+        await waitFor(() => expect(document.activeElement).toBe(again));
+        await fireEvent.submit(again.form as HTMLFormElement);
+        await waitFor(() => expect(screen.getByTestId("unlock-problem").textContent).toContain("still using this file"));
+        fake.inUse = false;
+        await fireEvent.submit(again.form as HTMLFormElement);
+        expect(await password()).toBeTruthy();
+        expect(screen.getByTestId("unlock-problem").textContent).toBe("");
+    });
+
+    it("keeps the password that was typed when another program gets in the way", async () => {
+        const fake = new FakeUnlocker();
+        fake.inUse = true;
+        const {load} = mount(fake, {onUnlockPage: true});
+        await type(PASSWORD);
+        await waitFor(() => expect(screen.getByTestId("unlock-problem").textContent).toContain("try again"));
+        const field = await password();
+        expect(field.value).toBe(PASSWORD);
+        fake.inUse = false;
+        await fireEvent.submit(field.form as HTMLFormElement);
+        await waitFor(() => expect(load).toHaveBeenCalledWith("/"));
+    });
+
+    it("puts what a program said below its own words", async () => {
+        const fake = new FakeUnlocker();
+        fake.failure = {message: "These books couldn't be unlocked.", detail: "Details: attach failed"};
+        mount(fake, {onUnlockPage: true});
+        await type(PASSWORD);
+        expect((await screen.findByTestId("unlock-detail")).textContent).toBe("Details: attach failed");
+        expect(screen.getByTestId("unlock-problem").textContent).toBe("These books couldn't be unlocked.");
+    });
+
+    it("goes to the books when the file was unlocked elsewhere meanwhile", async () => {
+        const fake = new FakeUnlocker();
+        const {load} = mount(fake, {onUnlockPage: true});
+        await password();
+        fake.now({openElsewhere: true});
+        window.dispatchEvent(new Event("focus"));
+        await waitFor(() => expect(load).toHaveBeenCalledWith("/"));
+        expect(fake.passwords).toEqual([null]);
+    });
+
+    it("leaves other open books alone when that happens behind them", async () => {
+        const fake = new FakeUnlocker({canGoBack: true, openElsewhere: true});
+        const {store} = mount(fake);
+        await waitFor(() => expect(store.status).not.toBeNull());
+        expect(fake.asked).not.toContain("unlock");
+    });
+
     it("goes to the books when there is nothing to ask", async () => {
         const {load} = mount(new FakeUnlocker({state: "none"}), {onUnlockPage: true});
         await waitFor(() => expect(load).toHaveBeenCalledWith("/"));

@@ -11,6 +11,10 @@ export class FakeUnlocker implements LockedBooksApi {
     holders: Holder[] = [];
     /** The journals to choose from when more than one could be the main one. */
     journals: string[] = [];
+    /** Another program is using the file. */
+    inUse = false;
+    /** Why it can't be unlocked, whatever the password. */
+    failure: {message: string; detail: string | null} | null = null;
     /** Every request, without what was in it. */
     readonly asked: string[] = [];
     passwords: (string | null)[] = [];
@@ -38,7 +42,10 @@ export class FakeUnlocker implements LockedBooksApi {
         this.asked.push("unlock");
         this.passwords.push(password);
         if (this.status_.downloading) return this.#answer({result: "downloading"});
-        if (this.status_.hasPassword && password === null) return this.#answer({result: "needsPassword"});
+        if (this.inUse) return this.#answer({result: "inUse"});
+        if (this.status_.openElsewhere) return this.#answer({result: "ok"}, {state: "open", openElsewhere: false});
+        if (this.failure !== null) return this.#answer({result: "failed", ...this.failure});
+        if (this.status_.hasPassword && password === null) return this.#answer({result: "needsPassword"}, {state: "locked"});
         if (this.status_.hasPassword && password !== PASSWORD) return this.#answer({result: "wrongPassword"});
         if (this.journals.length > 0) return this.#answer({result: "chooseMain"}, {state: "chooseMain", candidates: this.journals});
         return this.#answer({result: "ok"}, {state: "open", gone: false, justLocked: false});

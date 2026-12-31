@@ -1,7 +1,8 @@
-// Books in a protected file, end to end against :5087, whose world is made up
+// Books in a protected file, end to end against :5085, whose world is made up
 // (target/e2e-locked/, scripts/stage-locked-books.sh, staged fresh per run):
 // unlock, a wrong password, Lock Books with something unsaved and with another
-// program in the way, and a drive that goes away under typed text.
+// program in the way, a drive that goes away under typed text, and a file that is
+// open elsewhere or in use.
 //
 // CI's Nix binary has no fakes, so the config starts no such server and the
 // spec skips there ($LEDGELINE_BIN is set).
@@ -18,7 +19,7 @@ test.describe.configure({mode: "serial"});
 test.beforeEach(async ({page}) => {
     await page.addInitScript(
         ([url, token]) => localStorage.setItem("ledgeline.settings.v1", JSON.stringify({serverUrl: url, serverToken: token})),
-        ["http://127.0.0.1:5087", API_TOKEN]
+        ["http://127.0.0.1:5085", API_TOKEN]
     );
 });
 
@@ -97,4 +98,35 @@ test("a file that is nearly full says so once", async ({page}) => {
     await expect(page.getByTestId("lock-books")).toBeVisible();
     await expect(page.getByTestId("locked-books-note")).toBeHidden();
     world.say();
+});
+
+/** The books, locked, and the page asking for their password. */
+async function lockBooks(page: Page): Promise<void> {
+    await openBooks(page);
+    await page.getByTestId("lock-books").click();
+    await expect(page.getByRole("heading", {name: "Our Books is locked"})).toBeVisible();
+    expect(world.isLocked).toBe(true);
+}
+
+test("books that are open elsewhere open with no password, and lock from here", async ({page}) => {
+    await lockBooks(page);
+    world.openElsewhere();
+    await page.goto("/journal");
+    await expect(page.getByTestId("lock-books")).toBeVisible();
+    await expect(page.getByTestId("unlock-page")).toBeHidden();
+    await page.getByTestId("lock-books").click();
+    await expect(page.getByRole("heading", {name: "Our Books is locked"})).toBeVisible();
+    expect(world.isLocked).toBe(true);
+});
+
+test("a file another program is using says so, and keeps the password for another try", async ({page}) => {
+    await lockBooks(page);
+    world.say("in-use = yes");
+    await page.getByTestId("unlock-password").fill(PASSWORD);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("unlock-problem")).toHaveText("Another program is still using this file. Wait a moment, then try again.");
+    await expect(page.getByTestId("unlock-password")).toHaveValue(PASSWORD);
+    world.say();
+    await page.getByTestId("unlock-submit").click();
+    await expect(page.getByTestId("lock-books")).toBeVisible();
 });
