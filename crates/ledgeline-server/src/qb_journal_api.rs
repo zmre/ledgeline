@@ -102,6 +102,7 @@ use crate::import_details::WireFill;
 use crate::import_fixes::{ProblemIds, WireFix, WireProblems};
 use crate::import_marks::{self, Marks, PlannedMarks, WireMarks};
 use crate::import_review::{StagedEdit, StagedText, WireQbOverride};
+use crate::import_similar::{self, WireSame};
 use crate::qb_accounts_api::{DeclareBatch, WireQbDeclared};
 use crate::redact::Redactor;
 use crate::review_api::BatchEditIn;
@@ -388,6 +389,9 @@ pub(crate) struct WireQbPreview {
     /// What a commit with `fillDetails` adds to what the journal holds already.
     /// `null` when `idMatches` is.
     fill: Option<WireFill>,
+    /// How many new entries look like ones the journal has from elsewhere;
+    /// `similar` lists them. `null` when `idMatches` is.
+    similar: Option<usize>,
     /// Everything the file holds, counted from its own lines, and what a
     /// commit would leave out of the books. `null` when `idMatches` is, or
     /// when the format's lines aren't counted.
@@ -504,6 +508,9 @@ pub(crate) struct WireQbCommit {
     pub(crate) marks: WireMarks,
     /// What `fillDetails` added. `null` without it.
     pub(crate) filled: Option<WireFill>,
+    /// How many new entries were ones the journal had already, so that nothing
+    /// was added for them.
+    same: usize,
     /// Everything the file holds, looked for in the journal's files as they
     /// were saved. `null` when the format's lines aren't counted.
     pub(crate) arrival: Option<Check>,
@@ -580,6 +587,10 @@ pub(crate) struct WireQbCommitRequest {
     /// are missing of what the file says. Absent means `false`.
     #[serde(default)]
     fill_details: bool,
+    /// Don't add the entries that `similar` lists, apart from some: the
+    /// journal's own get their ids. Absent means that each is added.
+    #[serde(default)]
+    same: Option<WireSame>,
 }
 
 /// What the user says one of the export's names is.
@@ -868,6 +879,8 @@ impl UpdateScope {
 pub(crate) struct QbReview<'a> {
     pub(crate) overrides: &'a [WireQbOverride],
     pub(crate) journal_edits: &'a [BatchEditIn],
+    /// Which new entries are ones the journal has already.
+    pub(crate) same: Option<&'a WireSame>,
 }
 
 // ===========================================================================
@@ -1119,7 +1132,7 @@ fn preview_of(
         .map(|used| crate::import_sources_api::wire_source(used, original, journal, &redactor))
         .collect();
 
-    let (id_matches, review, marks, fill, arrival) = if unmapped.is_empty() {
+    let (id_matches, review, marks, fill, similar, arrival) = if unmapped.is_empty() {
         let (declaring, _) = naming.declarations(journal, original, mode);
         let built = build_and_classify(journal, &index, &names, parsed, &declaring.declare)?;
         let marks = Marks::of(original, parsed, |name| names.resolve(name));
@@ -1148,10 +1161,11 @@ fn preview_of(
             Some(review),
             marks,
             Some(fill),
+            Some(import_similar::find(journal, &classes, &built).len()),
             arrival.map(|check| import_arrival::wire(check, &redactor)),
         )
     } else {
-        (None, None, WireMarks::default(), None, None)
+        (None, None, WireMarks::default(), None, None, None)
     };
 
     let posting_count = parsed
@@ -1191,6 +1205,7 @@ fn preview_of(
         problems: WireProblems::of(parsed, ids, &redactor),
         marks,
         fill,
+        similar,
         arrival,
     })
 }
@@ -1428,6 +1443,16 @@ pub(crate) struct Classified {
     pub(crate) flags: Vec<Option<bool>>,
     /// The posting that earlier versions wrote the entry's own note on.
     pub(crate) noted: Option<usize>,
+    /// The journal's entry that this new one is, as the user said: it is known
+    /// by this id from then on, and nothing is added.
+    pub(crate) same: Option<Tindex>,
+}
+
+impl Classified {
+    /// Whether an import adds it.
+    pub(crate) fn is_added(&self) -> bool {
+        self.classification == RowClassification::New && self.same.is_none()
+    }
 }
 
 /// Build every transaction and classify it by id, in export order.
@@ -1489,6 +1514,7 @@ fn build_and_classify(
                 transaction,
                 classification,
                 noted,
+                same: None,
                 flags: reconciled
                     .into_iter()
                     .map(|flag| parsed.source.marks_reconciled().then_some(flag))
@@ -2103,6 +2129,7 @@ pub(crate) fn run_commit(
         &QbReview {
             overrides: &request.overrides,
             journal_edits: &request.journal_edits,
+            same: request.same.as_ref(),
         },
     )
 }
@@ -2164,15 +2191,17 @@ fn commit_scoped(
         scope,
         parsed.source,
     )?;
+    let same = match review.same {
+        Some(same) => same.mark(&snapshot.raw, &snapshot.classes(), &mut built)?,
+        None => 0,
+    };
     let marks = marks.as_ref();
     let nothing_to_write = {
         let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
         let editable = import_marks::editable_from(&snapshot);
         let none = std::collections::BTreeSet::new();
         // An import that adds something is planned below, once.
-        let adds = built
-            .iter()
-            .any(|row| row.classification == RowClassification::New);
+        let adds = built.iter().any(Classified::is_added);
         let (declares, _) = naming.declarations(&snapshot.raw, parsed, mode);
         if adds || !review.journal_edits.is_empty() || !declares.is_empty() {
             None
@@ -2241,6 +2270,7 @@ fn commit_scoped(
             problems,
             marks: report(&snapshot.raw, &planned),
             filled: filled(&planned, &[]),
+            same,
         });
     }
 
@@ -2283,7 +2313,7 @@ fn commit_scoped(
     let redactor = Redactor::for_journal(&snapshot.journal);
     let new = built
         .iter()
-        .filter(|row| row.classification == RowClassification::New)
+        .filter(|row| row.is_added())
         .map(|row| row.id.as_str());
     let replaced = written.replaced_ids.iter().map(String::as_str);
     let (balances, arrival, arrival_failed) = outcome(&new.chain(replaced).collect())?;
@@ -2310,6 +2340,7 @@ fn commit_scoped(
         problems,
         marks: report(&snapshot.raw, &planned),
         filled: filled(&planned, &accounts),
+        same,
     })
 }
 
@@ -2407,6 +2438,8 @@ pub(crate) struct QbClassifyReport {
     pub(crate) marks: WireMarks,
     /// What it would add to what the journal holds, when that was asked for.
     pub(crate) fill: Option<WireFill>,
+    /// How many of `new` look like entries the journal has from elsewhere.
+    pub(crate) similar: usize,
     /// What the commit would leave out of the books.
     pub(crate) arrival: Option<Check>,
 }
@@ -2467,6 +2500,7 @@ pub(crate) fn classify_report(
         |row| scope.writes(row),
         |row| filled.contains(&row.id),
     )?;
+    let similar = import_similar::find(&snapshot.raw, &snapshot.classes(), &built).len();
     let updatable = built
         .iter()
         .filter(|row| matches!(row.classification, RowClassification::Conflicting { .. }))
@@ -2489,6 +2523,7 @@ pub(crate) fn classify_report(
         updatable,
         marks,
         fill,
+        similar,
         arrival,
     })
 }

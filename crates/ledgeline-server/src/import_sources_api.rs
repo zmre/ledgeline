@@ -5,6 +5,8 @@
 //!   the user's answers so far.
 //! - `GET …/{stageId}/examples?name=`: a few entries that use one name.
 //! - `POST …/{stageId}/entries`: the entries as review rows, a page at a time.
+//! - `POST …/{stageId}/similar`: the new entries that look like ones the journal
+//!   has from elsewhere.
 //! - `POST …/{stageId}/details`: what the entries the journal holds already are
 //!   missing of what the file says, a page at a time.
 //! - `GET …/{stageId}/problems`: the records that can't be read, a page at a
@@ -40,6 +42,7 @@ use crate::import_details::{self, WireFoundAccount};
 use crate::import_fixes::{ProblemIds, WireFix, WireProblems};
 use crate::import_marks::{self, money};
 use crate::import_review::{StagedPlace, WireStagedTxn, wire_txns};
+use crate::import_similar::{self, WireSimilar};
 use crate::qb_journal_api::{
     self as book, Classified, ClassifiedExport, Naming, PreviewAsk, StagedFile, UpdateScope,
     WireQbChoice, parse_mode, reported, resolve_stage,
@@ -375,6 +378,70 @@ fn run_details(
             .missing(journal, &parsed, mode)
             .iter()
             .map(|change| import_details::wire_account(change, &redactor))
+            .collect(),
+    })
+}
+
+// ===========================================================================
+// Probably the same
+// ===========================================================================
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct WireSimilarRequest {
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    mapping: BTreeMap<String, WireQbChoice>,
+    #[serde(default)]
+    fixes: Vec<WireFix>,
+    #[serde(default)]
+    offset: usize,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+#[derive(Serialize)]
+struct WireSimilarPage {
+    /// How many there are, on every page.
+    total: usize,
+    entries: Vec<WireSimilar>,
+}
+
+/// `POST /api/import/qb-journal/{stageId}/similar`.
+pub(crate) async fn similar(
+    State(state): State<AppState>,
+    AxumPath(stage_id): AxumPath<String>,
+    payload: Result<Json<WireSimilarRequest>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let request = json_body(payload)?;
+    let limit = page_size(request.limit)?;
+    let Json(body) = compute(move || run_similar(&state, &stage_id, &request, limit)).await?;
+    Ok(no_store(body))
+}
+
+fn run_similar(
+    state: &AppState,
+    stage_id: &str,
+    request: &WireSimilarRequest,
+    limit: usize,
+) -> Result<WireSimilarPage, AppError> {
+    let (_, stage) = resolve_stage(state, stage_id)?;
+    let (parsed, _) = stage.journal_with(&request.fixes)?;
+    let list = stage.account_list();
+    let mode = parse_mode(request.mode.as_deref())?;
+    let answers = book::answers_of(&parsed, &state.snapshot().raw, &request.mapping)?;
+    let naming = Naming::answered(answers.mapping, list.as_ref());
+    let ClassifiedExport {
+        snapshot, built, ..
+    } = book::classify_parsed(state, &parsed, mode, &naming)?;
+    let found = import_similar::find(&snapshot.raw, &snapshot.classes(), &built);
+    let redactor = Redactor::for_journal(&snapshot.raw);
+    let page = found.iter().skip(request.offset).take(limit);
+    Ok(WireSimilarPage {
+        total: found.len(),
+        entries: page
+            .map(|pair| import_similar::wire(&snapshot.raw, &built, pair, &redactor))
             .collect(),
     })
 }

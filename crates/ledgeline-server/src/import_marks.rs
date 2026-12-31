@@ -15,7 +15,7 @@ use ledgeline_core::qb_journal::{ImportSource, QbJournal, SourceRole};
 use ledgeline_core::reconcile::{
     AccountFlags, CheckpointSpec, FlaggedEntry, HeldLines, NoCheckpoint, Place, plan_flags_with,
 };
-use ledgeline_core::reimport::{IdIndex, RowClassification};
+use ledgeline_core::reimport::{ID_TAG, IdIndex, RowClassification};
 use ledgeline_core::{Dec, JournalEditor};
 use serde::Serialize;
 
@@ -400,7 +400,8 @@ pub(crate) fn carried_flags(
 /// Work out everything an import of `rows` writes to `journal`: the entries
 /// `scope` covers, and what records the source's reconciled marks. With `fill`
 /// the entries it holds also get what they are missing of what the source says.
-/// Each account in `refused` gets no balance check.
+/// A new entry that is one the journal has already isn't added: that one gets
+/// its id. Each account in `refused` gets no balance check.
 ///
 /// # Errors
 /// `500` when a total overflows.
@@ -422,6 +423,10 @@ pub(crate) fn plan(
     let mut replacements: Vec<(Replacement, &Classified)> = Vec::new();
     let mut held: Vec<(usize, &Classified)> = Vec::new();
     for row in rows {
+        if let Some(index) = row.same {
+            held.extend(position_of(journal, index).map(|position| (position, row)));
+            continue;
+        }
         if row.classification == RowClassification::New {
             additions.push((row.transaction.clone(), row));
             continue;
@@ -446,6 +451,18 @@ pub(crate) fn plan(
         planned.found = import_details::find(journal, index, &held, editable);
         for entry in planned.found.iter().filter(|entry| entry.is_filled()) {
             tags.insert(entry.index.0, entry.missing.ops.clone());
+        }
+    }
+    for &(position, row) in held.iter().filter(|(_, row)| row.same.is_some()) {
+        let entry = &journal.transactions[position];
+        if editable(entry) {
+            // After what is filled in, which writes the whole comment.
+            tags.entry(entry.index.0)
+                .or_default()
+                .push(EditOp::AddTxnTagValue {
+                    name: ID_TAG.to_string(),
+                    value: row.id.clone(),
+                });
         }
     }
     if let Some(marks) = marks {

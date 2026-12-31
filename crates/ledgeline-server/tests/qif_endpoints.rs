@@ -1750,3 +1750,81 @@ async fn ynab_and_gnucash_marks_are_recorded_the_same_way() {
     );
     hledger_accepts(&tree);
 }
+
+/// Books kept by hand before the export: groceries typed with a payee of the
+/// person's own, a check the bank dated two days later, and one that only
+/// happened once.
+const TYPED: &str = "2025-02-07 Corner Market  ; milk\n    assets:bank:checking  $-42.10\n    \
+    expenses:groceries\n\n2025-02-12 Garden Shop\n    assets:bank:checking  $-30.00\n    \
+    expenses:garden\n\n2025-02-20 Barber\n    assets:bank:checking  $-18.00\n    \
+    expenses:hair\n\n";
+
+#[tokio::test]
+async fn entries_typed_before_the_export_are_listed_and_get_its_ids() {
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{TYPED}"));
+    let text = registers(&[(
+        "Checking",
+        &[
+            record("2/7'25", "-42.10", "X", "MARKET 0042", "Food"),
+            record("2/10'25", "-30.00", "", "Garden Shop", "Food"),
+            record("2/21'25", "-55.00", "", "Bookstore", "Food"),
+        ]
+        .concat(),
+    )]);
+    let stage_id = stage_text(&tree, &text).await;
+    let shown = preview(&tree, &stage_id).await;
+    assert_eq!(shown["similar"], 2, "{shown}");
+    let uri = format!("/api/import/qb-journal/{stage_id}/similar");
+    let (status, list) = with_json(&tree, "POST", &uri, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["total"], 2, "{list}");
+    let garden = &list["entries"][1];
+    assert_eq!(garden["same"], json!(["payee", "amount"]), "{list}");
+    assert_eq!(
+        garden["existing"],
+        json!({"index": 2, "date": "2025-02-12", "description": "Garden Shop", "amount": "$-30.00"})
+    );
+    let garden_id = garden["id"].as_str().expect("an id").to_string();
+
+    // A list of another length was made for other books.
+    let send = |body: Value| with_json(&tree, "POST", "/api/import/qb-journal/commit", body);
+    let stale = send(json!({"stageId": stage_id, "same": {"count": 3}})).await;
+    assert_eq!(stale.0, StatusCode::CONFLICT, "{}", stale.1);
+
+    // The groceries are the same; the garden shop was a second visit.
+    let same = json!({"count": 2, "except": [garden_id]});
+    let (status, result) =
+        send(json!({"stageId": stage_id, "same": same, "fillDetails": true})).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!([&result["imported"], &result["same"]], [2, 1], "{result}");
+    let written = tree.journal_text();
+    assert!(
+        written.contains("2025-02-07 Corner Market  ; milk, id:qif-"),
+        "{written}"
+    );
+    assert!(!written.contains("MARKET 0042"), "{written}");
+    assert_eq!(written.matches("Garden Shop").count(), 2, "{written}");
+    assert!(
+        written.contains("reconciled:2025-02-07"),
+        "what the file says is reconciled reaches the typed entry: {written}"
+    );
+    hledger_accepts(&tree);
+
+    // Known from now on.
+    let again = stage_text(&tree, &text).await;
+    let shown = preview(&tree, &again).await;
+    assert_eq!(shown["idMatches"]["new"], 0, "{shown}");
+    assert_eq!(shown["similar"], 0, "{shown}");
+}
+
+#[tokio::test]
+async fn entries_that_look_the_same_are_added_unless_it_is_said_that_they_are() {
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{TYPED}"));
+    let text = registers(&[(
+        "Checking",
+        &record("2/7'25", "-42.10", "", "MARKET 0042", "Food"),
+    )]);
+    let stage_id = stage_text(&tree, &text).await;
+    let result = commit(&tree, &stage_id).await;
+    assert_eq!([&result["imported"], &result["same"]], [1, 0], "{result}");
+}

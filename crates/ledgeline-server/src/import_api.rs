@@ -2239,6 +2239,9 @@ pub struct CliQbReport {
     /// What `--fill-details` adds to the entries already there, in words.
     /// Empty without it.
     pub filled: Vec<String>,
+    /// How many of the new entries look like ones the journal has from
+    /// elsewhere. They are added all the same.
+    pub similar: usize,
     /// How many of `conflicts` `--update-changed` would replace: an id
     /// carried by more than one transaction, or one differing only in what an
     /// update keeps (status, code, secondary date, header comment), is not.
@@ -2830,6 +2833,7 @@ fn cli_import_qb_journal(
             filled: report
                 .fill
                 .map_or_else(Vec::new, |fill| fill.sentences(false)),
+            similar: report.similar,
             updatable: report.updatable,
             names: mode.as_str(),
             account_list,
@@ -2915,6 +2919,7 @@ fn cli_import_qb_journal(
         filled: commit
             .filled
             .map_or_else(Vec::new, |fill| fill.sentences(true)),
+        similar: report.similar,
         updatable: report.updatable,
         names: mode.as_str(),
         account_list,

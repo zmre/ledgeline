@@ -26,7 +26,7 @@ pub(crate) fn find(
     editable: &dyn Fn(&Transaction) -> bool,
 ) -> Vec<Found> {
     held.iter()
-        .filter(|(_, row)| index.get(&row.id).is_some_and(|(_, copies)| copies == 1))
+        .filter(|(_, row)| index.get(&row.id).is_none_or(|(_, copies)| copies == 1))
         .filter_map(|&(position, row)| {
             let entry = &journal.transactions[position];
             let missing = details::missing(entry, &row.transaction, row.noted);
