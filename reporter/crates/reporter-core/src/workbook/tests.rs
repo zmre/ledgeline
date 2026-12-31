@@ -402,9 +402,21 @@ fn a_total_nobody_added_up_is_blank_and_one_that_is_zero_is_zero() {
     ));
     assert_eq!(book.text("T", "A4"), "Total");
     assert_eq!(book.number("T", "B4"), 0.0);
+    // A month with no income beside one with only spending: its total is 0.
+    let book = export(&block("is -M cur:\\$ -b 2026-10-01 -e 2026-12-01"));
+    let total = (1..20)
+        .find(|n| {
+            book.at("T", &format!("A{n}"))
+                .to_string()
+                .starts_with("Total")
+        })
+        .expect("the first section's total");
+    assert_eq!(book.number("T", &format!("B{total}")), 0.0);
+    assert_eq!(book.number("T", &format!("C{total}")), 1500.0);
 
     let mut table = money(&[("a", &[500, 700]), ("b", &[200, 100])]);
     table.totals = Some(row("Total", vec![cell(&[]), cell(&[("$", 800, 2)])]));
+    table.columns[0].unsummed = true;
     table.show.grand_total = true;
     let book = Book::open(&super::write(&cover(), &[sheet("T", &table)]).expect("a workbook"));
     assert_eq!(book.at("T", "B4"), Data::Empty);

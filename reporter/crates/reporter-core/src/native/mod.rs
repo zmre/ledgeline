@@ -246,6 +246,7 @@ fn named(labels: &[impl AsRef<str>]) -> Vec<Column> {
         .map(|label| Column {
             label: label.as_ref().to_string(),
             period: None,
+            unsummed: false,
         })
         .collect()
 }

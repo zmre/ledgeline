@@ -102,7 +102,12 @@ impl Grid {
                     .zip(&row.values)
                     .enumerate()
                     .flat_map(|(i, (label, value))| {
+                        let nothing = row.strong
+                            && i.checked_sub(text_columns)
+                                .and_then(|i| table.columns.get(i))
+                                .is_some_and(|column| column.unsummed);
                         let shown = match value {
+                            Some(_) if nothing => Cell::Blank,
                             Some(cell) => amount(&cell.value, &table.styles),
                             None if label.is_empty() => Cell::Blank,
                             None => Cell::Text(label.clone()),
@@ -120,7 +125,6 @@ impl Grid {
                 series: row.series.to_string(),
             })
             .collect();
-        blank_unsummed(&mut rows);
         date_columns(&mut rows, text_columns, table.kind.is_detail());
         let mut grid = Self {
             header,
@@ -274,36 +278,6 @@ pub(super) fn quantity_format(q: &Quantity, styles: &Styles) -> String {
         style.spaced,
         display_places(q.value, style.precision, MAX_QUANTITY_DECIMALS),
     )
-}
-
-/// Blank the totals of columns that aren't added up (a subscription's typical
-/// charge): the table has nothing there, which reads as 0. A column of
-/// amounts that are all above zero, or all below it, can't add up to nothing.
-fn blank_unsummed(rows: &mut [GridRow]) {
-    let width = rows.iter().map(|row| row.cells.len()).max().unwrap_or(0);
-    for col in 0..width {
-        let values = || {
-            rows.iter()
-                .filter(|row| !row.strong)
-                .filter_map(move |row| match row.cells.get(col) {
-                    Some(Cell::Amount(q)) => Some(q.value),
-                    _ => None,
-                })
-        };
-        let some = values().any(|v| !v.is_zero());
-        let one_sign = values().all(|v| !v.mantissa.is_negative())
-            || values().all(|v| v.is_zero() || v.mantissa.is_negative());
-        if !(some && one_sign) {
-            continue;
-        }
-        for row in rows.iter_mut().filter(|row| row.strong) {
-            if let Some(cell @ Cell::Amount(_)) = row.cells.get_mut(col)
-                && matches!(cell, Cell::Amount(q) if q.value.is_zero() && q.commodity.is_empty())
-            {
-                *cell = Cell::Blank;
-            }
-        }
-    }
 }
 
 /// Make dates of a detail table's first column, and of any other text column

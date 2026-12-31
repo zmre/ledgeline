@@ -44,6 +44,7 @@ fn money() -> DataTable {
         columns: vec![Column {
             label: "Amount".to_string(),
             period: None,
+            unsummed: false,
         }],
         rows: ["blue", "red"]
             .iter()

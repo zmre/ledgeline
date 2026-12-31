@@ -69,6 +69,7 @@ pub(super) fn months(n: usize) -> Vec<Column> {
                     start: Some(start.iso()),
                     end: Some(start.next_month().iso()),
                 }),
+                unsummed: false,
             }
         })
         .collect()
@@ -86,6 +87,7 @@ pub(super) fn days(first: &str, n: usize) -> Vec<Column> {
                     start: Some(d.iso()),
                     end: Some(d.plus(1).iso()),
                 }),
+                unsummed: false,
             }
         })
         .collect()
@@ -496,6 +498,7 @@ fn pie_folds_past_others_after() {
         vec![Column {
             label: "Amount".into(),
             period: None,
+            unsummed: false,
         }],
         ["a", "b", "c", "d", "e"]
             .iter()
@@ -1367,6 +1370,7 @@ fn a_week_is_compared_with_the_one_52_weeks_before() {
                     start: Some(d.iso()),
                     end: Some(d.plus(7).iso()),
                 }),
+                unsummed: false,
             }
         })
         .collect();
@@ -1648,6 +1652,7 @@ fn a_pie_colours_its_largest_slices_and_names_them_on_hover() {
         vec![Column {
             label: "Amount".to_string(),
             period: None,
+            unsummed: false,
         }],
         rows.iter()
             .map(|(n, v)| row(n, vec![cell(&[("$", *v, 2)])]))
@@ -1723,6 +1728,7 @@ fn register(lines: &[(&str, &str, &str, i128, i128)]) -> DataTable {
     let named = |label: &str| Column {
         label: label.to_string(),
         period: None,
+        unsummed: false,
     };
     let mut t = table(
         TableKind::Register,

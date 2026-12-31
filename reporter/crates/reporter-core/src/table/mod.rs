@@ -212,6 +212,9 @@ pub struct Column {
     pub label: String,
     /// The period it covers, for a periodic column.
     pub period: Option<Period>,
+    /// Whether its amounts don't add up to anything (what a subscription
+    /// typically costs), so that its cell in a total says nothing.
+    pub unsummed: bool,
 }
 
 /// A report period: `[start, end)`, ISO `YYYY-MM-DD`. Either end may be open.
