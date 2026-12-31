@@ -22,9 +22,10 @@ export interface LockedBooksOptions {
     unlockPage: string;
     /** The books are open again under the page that was up: read them again. */
     refresh: () => void;
-    /** For tests: the requests, loading a page, and how often to look. */
+    /** For tests, and for a file that new books go in: the requests, and what happens instead of loading a page. */
     api?: (base: string) => LockedBooksApi;
     load?: (href: string) => void;
+    /** For tests: how often to look. */
     pollMs?: number;
 }
 

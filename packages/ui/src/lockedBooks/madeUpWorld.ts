@@ -2,7 +2,7 @@
 // scripts/stage-locked-books.sh staged. Node only, for Playwright.
 
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {join, resolve} from "node:path";
 
 export const PASSWORD = "four unrelated words";
 const NAME = "Our Books";
@@ -37,6 +37,19 @@ export class MadeUpWorld {
         mkdirSync(join(this.root, ".unlocked"), {recursive: true});
         renameSync(this.#locked, this.#open);
         writeFileSync(join(this.root, ".unlocked", NAME), "in Finder\nBooks");
+    }
+
+    /** Another file, new and empty, which the app's folder picker answers with next. */
+    pickNew(name: string): void {
+        mkdirSync(join(this.root, ".locked", name, name), {recursive: true});
+        const file = resolve(this.root, `${name}.dmg`);
+        writeFileSync(file, `password = ${PASSWORD}\n`);
+        writeFileSync(join(this.root, "picks"), file);
+    }
+
+    /** The folder the file called `name` is unlocked as. */
+    unlockedAs(name: string): string {
+        return join(this.root, "Volumes", name);
     }
 
     /** What else the file says about itself: `busy = Microsoft Excel|march.xlsx`. */

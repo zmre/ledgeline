@@ -183,6 +183,8 @@ export default defineConfig({
                           LEDGELINE_LOCKED_BOOKS_FAKE: "../target/e2e-locked",
                           LEDGELINE_CONFIG_DIR: "../target/e2e-locked/config",
                           LEDGELINE_FEED_FAKE: "../fixtures/feeds/fake-bridge",
+                          // What the New ledger wizard's folder picker answers.
+                          LEDGELINE_PICKS_FAKE: "../target/e2e-locked/picks",
                       },
                       url: "http://127.0.0.1:5085/",
                       reuseExistingServer: false,

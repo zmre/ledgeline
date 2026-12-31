@@ -17,7 +17,14 @@
     import PadlockIcon from "./PadlockIcon.svelte";
     import type {LockedBooks} from "./store.svelte.js";
 
-    let {store}: {store: LockedBooks} = $props();
+    let {
+        store,
+        back = null,
+    }: {
+        store: LockedBooks;
+        /** The way back, where the file isn't unlocked to open the books in it (a new ledger goes there). */
+        back?: {readonly label: string; readonly go: () => void} | null;
+    } = $props();
 
     registerKeys({id: "unlock-books", priority: PRIORITY.overlay, modal: true, bindings: []});
 
@@ -215,7 +222,7 @@
                     {:else if status.state === "unsupported"}
                         <p class="text-sm">
                             Ledgeline can’t open this kind of protected file on this Mac. It may need a newer version of macOS. If Finder can open it, unlock it
-                            there, then choose File &gt; Open.
+                            there, then {back === null ? "choose File > Open" : "choose its disk here"}.
                         </p>
                         {@render problem()}
                     {:else if status.state === "away"}
@@ -230,7 +237,11 @@
                         {@render tryAgain()}
                     {/if}
 
-                    {#if status.canGoBack || status.canOpenOther}
+                    {#if back !== null}
+                        <div class="border-t border-base-300 pt-3">
+                            <button type="button" class="btn btn-ghost btn-sm" onclick={back.go} data-elsewhere data-testid="unlock-back">{back.label}</button>
+                        </div>
+                    {:else if status.canGoBack || status.canOpenOther}
                         <div class="flex flex-wrap gap-2 border-t border-base-300 pt-3">
                             {#if status.canGoBack}
                                 <button type="button" class="btn btn-ghost btn-sm" onclick={() => void store.goBack()} data-elsewhere data-testid="unlock-back">

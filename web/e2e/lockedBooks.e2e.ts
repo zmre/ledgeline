@@ -2,11 +2,13 @@
 // (target/e2e-locked/, scripts/stage-locked-books.sh, staged fresh per run):
 // unlock, a wrong password, Lock Books with something unsaved and with another
 // program in the way, a drive that goes away under typed text, and a file that is
-// open elsewhere or in use.
+// open elsewhere or in use. Last, new books in a file of their own.
 //
 // CI's Nix binary has no fakes, so the config starts no such server and the
 // spec skips there ($LEDGELINE_BIN is set).
 
+import {existsSync, readFileSync} from "node:fs";
+import {join} from "node:path";
 import {expect, test, type Page} from "@playwright/test";
 import {MadeUpWorld, PASSWORD} from "../../packages/ui/src/lockedBooks/madeUpWorld";
 import {API_TOKEN} from "../playwright.config";
@@ -129,4 +131,55 @@ test("a file another program is using says so, and keeps the password for anothe
     world.say();
     await page.getByTestId("unlock-submit").click();
     await expect(page.getByTestId("lock-books")).toBeVisible();
+});
+
+const QIF = "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD3/21/2026\nT-9.80\nPCorner Bakery\nLFood\n^\n";
+
+// Last: these books stay open in place of the others.
+test("a new ledger goes into a locked file, with an import under way", async ({page}, {retry}) => {
+    const name = `New Books ${retry}`;
+    const made = join(world.unlockedAs(name), "main.journal");
+    world.pickNew(name);
+    await openBooks(page);
+    await page.goto("/new");
+    await page.getByTestId("new-ledger-path-import").click();
+    await page.getByTestId("new-ledger-next").click();
+    await page.getByTestId("new-ledger-source").selectOption("banktivity");
+    await page.getByTestId("new-ledger-source-file").setInputFiles({name: "home.qif", mimeType: "application/qif", buffer: Buffer.from(QIF)});
+    await page.getByTestId("new-ledger-next").click();
+    await page.getByTestId("new-ledger-currency").selectOption("eur");
+    await page.getByTestId("new-ledger-next").click();
+
+    // Left at the question: the file stays locked, and the wizard where it was.
+    const pick = page.getByTestId("new-ledger-pick-folder");
+    await pick.press("Enter");
+    await expect(page.getByRole("heading", {name: `${name} is locked`})).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", {name: "Back to the new ledger"})).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("unlock-page")).toBeHidden();
+    await expect(pick).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("unlock-password")).toBeFocused();
+    await page.keyboard.type("wrong");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("unlock-problem")).toHaveText("That password didn't work. Check Caps Lock.");
+    await unlock(page);
+    await expect(page.getByTestId("new-ledger-folder")).toContainText(name);
+    await expect(page.getByTestId("new-ledger-inside")).toBeFocused();
+    await expect(page.getByTestId("new-ledger-title")).toHaveValue(name);
+    expect(existsSync(made)).toBe(false);
+
+    await page.getByTestId("new-ledger-create").click();
+    await expect(page).toHaveURL(/\/imports/);
+    await expect(page.getByText("home.qif").first()).toBeVisible();
+    await expect(page.getByTestId("lock-books")).toBeVisible();
+    expect(readFileSync(made, "utf8")).toContain("€");
+
+    await page.getByTestId("lock-books").click();
+    await expect(page.getByTestId("lock-question").or(page.getByRole("heading", {name: `${name} is locked`}))).toBeVisible();
+    if (await page.getByTestId("lock-question").isVisible()) await page.getByTestId("lock-lose").click();
+    await expect(page.getByRole("heading", {name: `${name} is locked`})).toBeVisible();
+    expect(existsSync(made)).toBe(false);
 });
