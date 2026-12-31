@@ -1147,8 +1147,12 @@ fn a_line_in_both_currencies_keeps_the_tag_the_other_one_needs() {
     );
     let before = books.read("books.journal");
     let (usd, eur) = (paypal("$", "2026-03-15"), paypal("EUR", "2026-03-31"));
-    books.finish_as(&usd, "40", &["In"], false, PLAIN).expect("dollars");
-    books.finish_as(&eur, "30", &["In euros"], false, PLAIN).expect("euros");
+    books
+        .finish_as(&usd, "40", &["In"], false, PLAIN)
+        .expect("dollars");
+    books
+        .finish_as(&eur, "30", &["In euros"], false, PLAIN)
+        .expect("euros");
     again(&mut books, &usd, "40");
     assert_eq!(books.states(), [PeriodState::Matches; 2]);
     // Taken back in the order they were made, and the last leaves nothing.
@@ -1514,7 +1518,10 @@ fn the_question_says_what_would_become_of_the_books() {
         value: Some("700.00".into()),
     };
     let question = asked(setting(&books, "Statement balance", figure));
-    assert!(question.contains("it won't match its statement"), "{question}");
+    assert!(
+        question.contains("it won't match its statement"),
+        "{question}"
+    );
 }
 
 #[test]

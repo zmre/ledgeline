@@ -212,9 +212,7 @@ pub fn into_reconciled<'a>(
                 }
                 reaches = true;
                 let next_day = add_days(date, 1);
-                if let Some(next) =
-                    checkpoints.first_from(account, &amount.commodity, &next_day)
-                {
+                if let Some(next) = checkpoints.first_from(account, &amount.commodity, &next_day) {
                     let total = moved
                         .entry((&next.account.0, &next.commodity, &next.date))
                         .or_insert_with(|| Some(Dec::zero()));

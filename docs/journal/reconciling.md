@@ -23,6 +23,8 @@ Banks are the accounts whose [type](../settings/accounts.md) is Cash, and cards 
 
 Enter the date the statement ends and the balance on it, then press <kbd>Enter</kbd>.
 
+A date that hasn't come yet is refused. With a mistyped year, everything until then would count as reconciled.
+
 For a card or a loan, enter what you owe as a positive number, as the statement prints it. Ledgeline shows payments and charges the same way round as the statement.
 
 If bank sync knows a recent balance, the page offers it with **Use it**. It is the bank's figure for that day and not a statement, so check it against the paper first.
@@ -100,7 +102,7 @@ If you change its amount, date or account, delete it, or add an entry to a perio
 - **Save it anyway** appears when neither of those can be done, for example when a later statement was reconciled too. The statement stops matching, hledger may refuse the journal, and [Problems](problems.md#reconciled-period-changed) lists it until you put it right.
 - **Don't save**, or **Don't delete**, leaves everything as it was.
 
-An import that would add to a reconciled period asks as well. From a terminal, [`ledgeline import`](../cli/ledgeline.md#import) refuses unless you give `--into-reconciled`.
+An import that would add to a reconciled period, or change an entry in one, asks as well. From a terminal, [`ledgeline import`](../cli/ledgeline.md#import) refuses unless you give `--into-reconciled`.
 
 Ledgeline can't ask when the change comes from a text editor or bank sync. The account is then marked **Changed since**, and Problems reports it. Open the account to see how far off it is and which entry probably did it. From there you can say that it wasn't on that statement, delete it as a duplicate, or reopen the statement.
 
