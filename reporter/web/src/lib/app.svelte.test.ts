@@ -123,6 +123,19 @@ describe("requests waiting for a report", () => {
         expect(focusPosts(post)).toHaveLength(1);
     });
 
+    it("leaves the focus in a dialog opened before the report reloaded", () => {
+        const {frame, post} = framed();
+        const dialog = document.createElement("div");
+        dialog.setAttribute("aria-modal", "true");
+        document.body.append(dialog);
+        app.focusAfterReload("lr-1");
+        app.onFrameMessage(settled(frame), () => {});
+        dialog.remove();
+        app.onFrameMessage(settled(frame), () => {});
+        expect(focusPosts(post)).toEqual([]);
+        expect(app.focusedBlock).toBe("lr-1");
+    });
+
     it("drops a block focus when another report is shown", async () => {
         const {frame, post} = framed();
         vi.mocked(api.fetchReport).mockImplementation(async (path) => detail(path));

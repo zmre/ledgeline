@@ -236,10 +236,7 @@ export class ReporterApp {
                 postToFrame(this.frame, {lr: 1, type: "claim", keys: claimedKeys()});
                 this.#postInsets();
                 const pending = this.#pendingFocus();
-                if (pending !== null && msg.blocks.some((b) => b.id === pending)) {
-                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: pending, keys: this.navigatingByKeys});
-                    this.#clearFocusAfterReload();
-                }
+                if (pending !== null && msg.blocks.some((b) => b.id === pending)) this.#focusInFrame(pending);
                 break;
             }
             case "key":
@@ -271,10 +268,7 @@ export class ReporterApp {
                 // A write the page re-rendered in place (no reload, so no
                 // `ready`): focus the block now, with the input that made it.
                 const pending = this.#pendingFocus();
-                if (pending !== null) {
-                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: pending, keys: this.navigatingByKeys});
-                    this.#clearFocusAfterReload();
-                }
+                if (pending !== null) this.#focusInFrame(pending);
                 break;
             }
         }
@@ -301,6 +295,12 @@ export class ReporterApp {
     #pendingFocus(): string | null {
         const pending = this.#focusAfterReload;
         return pending !== null && pending.path === this.path ? pending.id : null;
+    }
+
+    /** Give waiting block `id` the focus, unless a dialog opened meanwhile: the keys are the dialog's. */
+    #focusInFrame(id: string): void {
+        if (openDialog() === null) postToFrame(this.frame, {lr: 1, type: "focus-block", id, keys: this.navigatingByKeys});
+        this.#clearFocusAfterReload();
     }
 
     #clearFocusAfterReload(): void {
@@ -465,9 +465,11 @@ function message(error: unknown): string {
 
 export const app = new ReporterApp();
 
+const openDialog = (): HTMLElement | null => document.querySelector<HTMLElement>('[aria-modal="true"]');
+
 /** Focus the open modal dialog in this document (its autofocus field, else its first control), unless focus is already in it. */
 function focusOpenDialog(): void {
-    const dialog = document.querySelector<HTMLElement>('[aria-modal="true"]');
+    const dialog = openDialog();
     if (dialog === null || dialog.contains(document.activeElement)) return;
     const target = dialog.querySelector<HTMLElement>("[autofocus], input, button, [tabindex]:not([tabindex='-1'])") ?? dialog;
     // The frame holds the focus: the window takes it back first.
