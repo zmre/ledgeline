@@ -9,7 +9,7 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::fake::FAKE_ENV;
 use super::{BookDirs, FakeUnlocker, LockedBooks, ProtectedBooks, canonical};
@@ -27,6 +27,7 @@ const PATIENCE: Duration = Duration::from_secs(60);
 #[cfg(unix)]
 pub fn editor_that_notes_its_folder(dirs: &AppDirs) -> impl Fn() -> String + use<> {
     use std::os::unix::fs::PermissionsExt as _;
+    use std::time::Instant;
     let prefs = dirs.config_file("ui-prefs.toml").expect("a config folder");
     let beside = |name: &str| prefs.with_file_name(name);
     let (editor, noted) = (beside("editor"), beside("editor-folder"));
