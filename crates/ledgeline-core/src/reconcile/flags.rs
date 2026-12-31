@@ -142,6 +142,8 @@ pub struct AccountFlags {
     pub no_checkpoint: Option<NoCheckpoint>,
     /// How many lines are newly recorded as reconciled.
     pub recorded: usize,
+    /// How many of those are of entries the journal had already.
+    pub recorded_held: usize,
     /// How many lines the source says are reconciled and the journal still
     /// doesn't.
     pub unrecorded: usize,
@@ -397,6 +399,7 @@ impl<'a> Group<'a> {
                     balance: Some(balance),
                     no_checkpoint: Some(NoCheckpoint::NotRecorded),
                     recorded: 0,
+                    recorded_held: 0,
                     unrecorded: pending.len(),
                     breaks: None,
                 });
@@ -461,6 +464,8 @@ impl<'a> Group<'a> {
             });
         }
 
+        let is_held = |line: &&&Line<'_>| matches!(line.place, Some(Place::Held { .. }));
+        let held_pending = pending.iter().filter(is_held).count();
         let balance = last
             .map(|on| {
                 let only_tagged = mode != Mode::Usual;
@@ -486,6 +491,8 @@ impl<'a> Group<'a> {
             balance,
             no_checkpoint: reason,
             recorded: pending.len() - unrecorded,
+            // Only those can be in a file that isn't changed.
+            recorded_held: held_pending - unrecorded,
             unrecorded,
             breaks: self.broken_checkpoint(checkpoints)?,
         });

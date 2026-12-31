@@ -1137,7 +1137,14 @@ fn preview_of(
         let built = build_and_classify(journal, &index, &names, parsed, &declaring.declare)?;
         let marks = Marks::of(original, parsed, |name| names.resolve(name));
         let accounts = naming.missing(journal, original, mode);
-        let (fill, _) = preview_fill(&snapshot, &index, &built, marks.as_ref(), &accounts)?;
+        let (fill, _) = preview_fill(
+            &snapshot,
+            &index,
+            &built,
+            &UpdateScope::None,
+            marks.as_ref(),
+            &accounts,
+        )?;
         let marks = preview_marks(
             &snapshot,
             &index,
@@ -1210,26 +1217,24 @@ fn preview_of(
     })
 }
 
-/// What filling in would add to the entries of `built` that the journal holds,
-/// and to its `accounts`, and the ids of those that then say everything their
-/// file does. Nothing here is written.
+/// What filling in would add to the entries of `built` that the journal holds
+/// and `scope` doesn't replace, and to its `accounts`, and the ids of those that
+/// then say everything their file does. What is recorded as reconciled is that of
+/// the whole import: a new entry can move the day an account is reconciled
+/// through. Nothing here is written.
 fn preview_fill(
     snapshot: &crate::Snapshot,
     index: &reimport::IdIndex<'_>,
     built: &[Classified],
+    scope: &UpdateScope,
     marks: Option<&Marks>,
     accounts: &[AccountChange],
 ) -> Result<(WireFill, HashSet<String>), AppError> {
-    let held: Vec<Classified> = built
-        .iter()
-        .filter(|row| row.classification != RowClassification::New)
-        .cloned()
-        .collect();
     let (_, planned) = import_marks::plan(
         &snapshot.raw,
         index,
-        &held,
-        &UpdateScope::None,
+        built,
+        scope,
         true,
         marks,
         &import_marks::editable_from(snapshot),
@@ -1242,10 +1247,8 @@ fn preview_fill(
     let fill = WireFill {
         counts: details::Counts::of(&planned.found),
         accounts: accounts.len(),
-        marked: planned.recorded(),
-        marks: marks.map_or_else(WireMarks::default, |marks| {
-            marks.report(&snapshot.raw, &planned, &redactor)
-        }),
+        marked: planned.recorded_held(),
+        marks: import_marks::report(marks, &snapshot.raw, &planned, &redactor),
     };
     Ok((fill, whole))
 }
@@ -1260,21 +1263,26 @@ fn preview_marks(
     fill: bool,
     marks: Option<&Marks>,
 ) -> Result<WireMarks, AppError> {
-    let Some(marks) = marks else {
+    if marks.is_none() && matches!(scope, UpdateScope::None) {
         return Ok(WireMarks::default());
-    };
+    }
     let (_, planned) = import_marks::plan(
         &snapshot.raw,
         index,
         built,
         scope,
         fill,
-        Some(marks),
+        marks,
         &import_marks::editable_from(snapshot),
         &std::collections::BTreeSet::new(),
     )?;
     let redactor = Redactor::for_journal(&snapshot.raw);
-    Ok(marks.report(&snapshot.raw, &planned, &redactor))
+    Ok(import_marks::report(
+        marks,
+        &snapshot.raw,
+        &planned,
+        &redactor,
+    ))
 }
 
 /// A classification as the review rows spell it.
@@ -2220,15 +2228,13 @@ fn commit_scoped(
         }
     };
     let report = |journal: &Journal, planned: &PlannedMarks| {
-        marks.map_or_else(WireMarks::default, |marks| {
-            marks.report(journal, planned, &Redactor::for_journal(journal))
-        })
+        import_marks::report(marks, journal, planned, &Redactor::for_journal(journal))
     };
     let filled = |planned: &PlannedMarks, accounts: &[AccountChange]| {
         naming.fill.then(|| WireFill {
             counts: details::Counts::of(&planned.found),
             accounts: accounts.len(),
-            marked: planned.recorded(),
+            marked: planned.recorded_held(),
             marks: WireMarks::default(),
         })
     };
@@ -2392,23 +2398,55 @@ pub(crate) fn replacement_for(
     })
 }
 
-/// `incoming`, each line with the mark and the statement tags of the line of
-/// `existing` it replaces: the next one for the same account. A line for an
-/// account the entry didn't have keeps its own.
-fn with_marks_of(existing: &[Posting], incoming: &[Posting]) -> Vec<Posting> {
-    let mut left: Vec<&Posting> = existing.iter().collect();
+/// Which line of `existing` each of `incoming` replaces, and whether it has the
+/// same amount: the one with its account and amount, else the next one left for
+/// its account.
+pub(crate) fn replaced_lines(
+    existing: &[Posting],
+    incoming: &[Posting],
+) -> Vec<Option<(usize, bool)>> {
+    let same = details::pair_postings(incoming, existing, false);
+    let mut left: Vec<usize> = (0..existing.len())
+        .filter(|at| !same.contains(&Some(*at)))
+        .collect();
+    let of_account = |posting: &Posting, left: &mut Vec<usize>| {
+        let next = left
+            .iter()
+            .position(|&at| existing[at].account == posting.account)?;
+        Some((left.remove(next), false))
+    };
     incoming
         .iter()
-        .map(|posting| {
-            let was = left.iter().position(|was| was.account == posting.account);
-            let Some(was) = was.map(|at| left.remove(at)) else {
+        .zip(same)
+        .map(|(posting, same)| match same {
+            Some(at) => Some((at, true)),
+            None => of_account(posting, &mut left),
+        })
+        .collect()
+}
+
+/// `incoming`, each line with the mark and the statement tags of the line of
+/// `existing` it replaces. A line for an account the entry didn't have keeps its
+/// own. One with another amount isn't reconciled any more: the statement it was
+/// on has the old amount.
+fn with_marks_of(existing: &[Posting], incoming: &[Posting]) -> Vec<Posting> {
+    incoming
+        .iter()
+        .zip(replaced_lines(existing, incoming))
+        .map(|(posting, was)| {
+            let Some((was, same_amount)) = was else {
                 return posting.clone();
             };
+            let was = &existing[was];
             let mut kept = Posting {
                 status: was.status,
                 ..posting.clone()
             };
-            for name in [reconcile::OUTSTANDING, reconcile::RECONCILED] {
+            let reconciled = same_amount.then_some(reconcile::RECONCILED);
+            for name in [Some(reconcile::OUTSTANDING), reconciled]
+                .into_iter()
+                .flatten()
+            {
                 if let Some(value) = ledgeline_core::accrual::tag_value(&was.tags, name) {
                     reconcile::set_tag(&mut kept, name, Some(value));
                 }
@@ -2480,7 +2518,8 @@ pub(crate) fn classify_report(
     let matches = wire_id_matches(&index, &built, &Redactor::default());
     let (fill, filled) = if naming.fill {
         let accounts = naming.missing(&snapshot.raw, parsed, mode);
-        let (fill, filled) = preview_fill(&snapshot, &index, &built, marks.as_ref(), &accounts)?;
+        let (fill, filled) =
+            preview_fill(&snapshot, &index, &built, scope, marks.as_ref(), &accounts)?;
         (Some(fill), filled)
     } else {
         (None, HashSet::new())
@@ -3286,6 +3325,46 @@ mod tests {
             posting_comment(&posting, ImportSource::Qif, false),
             "and [ 1/2] / No. 88, class: Ann, class: Lake house\n"
         );
+    }
+
+    /// What a statement had goes with the amount it had it for.
+    #[test]
+    fn a_replaced_entrys_statement_tags_follow_the_amount() {
+        let line = |cents, tag: Option<&str>| {
+            let mut line = posting("a", "", cents);
+            if let Some(name) = tag {
+                line.status = Status::Cleared;
+                line.tags = vec![(name.to_string(), "2026-01-31".to_string())];
+            }
+            line
+        };
+        let says = |lines: &[Posting]| -> Vec<Option<&'static str>> {
+            let has = |line: &Posting, name: &str| line.comment.contains(name);
+            let names = [reconcile::RECONCILED, reconcile::OUTSTANDING];
+            let said = |line: &Posting| names.into_iter().find(|name| has(line, name));
+            lines.iter().map(said).collect()
+        };
+        let existing = [
+            line(-1000, Some(reconcile::RECONCILED)),
+            line(-900, Some(reconcile::OUTSTANDING)),
+        ];
+        let kept = with_marks_of(
+            &existing,
+            &[line(-800, None), line(-1000, None), line(-900, None)],
+        );
+        assert_eq!(
+            says(&kept),
+            [
+                None,
+                Some(reconcile::RECONCILED),
+                Some(reconcile::OUTSTANDING)
+            ]
+        );
+        assert_eq!(kept[0].status, Status::Unmarked);
+
+        // A line with another amount keeps no claim about a statement.
+        let kept = with_marks_of(&existing, &[line(-800, None), line(-900, None)]);
+        assert_eq!(says(&kept), [None, Some(reconcile::OUTSTANDING)]);
     }
 
     #[test]

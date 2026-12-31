@@ -1328,7 +1328,8 @@ async fn importing_again_keeps_what_was_reconciled_since() {
     commit(&tree, &stage_id).await;
     assert_eq!(tree.journal_text(), finished);
 
-    // Updating an entry from the file keeps its mark and its tag.
+    // Updating an entry from the file keeps its mark. What a statement had with
+    // another amount isn't known to be on it any more, and that is said.
     let tree = Tree::with_journal(
         &finished
             .replace("$40.00", "$41.00")
@@ -1343,7 +1344,45 @@ async fn importing_again_keeps_what_was_reconciled_since() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{result}");
-    assert_eq!(tree.journal_text(), finished);
+    assert_eq!(
+        tree.journal_text(),
+        finished.replace("  ; reconciled:2026-02-28", "")
+    );
+    assert_eq!(
+        result["reconciledNotes"],
+        json!([
+            "1 line is no longer marked reconciled: the file has another amount for it. \
+             It is in Jan 8, 2026 Groceries."
+        ]),
+        "{result}"
+    );
+}
+
+/// The offer is about what the journal has; what is recorded is all of it.
+#[tokio::test]
+async fn a_preview_of_filling_in_counts_what_the_import_then_writes() {
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    let paycheck = record("1/5/26", "1000.00", "", "Paycheck", "Salary");
+    let stage_id = stage_text(&tree, &registers(&[("Checking", &paycheck)])).await;
+    commit(&tree, &stage_id).await;
+
+    // Since then the paycheck was reconciled, and so was a new entry.
+    let records = [
+        record("1/5/26", "1000.00", "X", "Paycheck", "Salary"),
+        record("1/8/26", "-40.00", "X", "Groceries", "Food"),
+    ];
+    let stage_id = stage_text(&tree, &registers(&[("Checking", &records.concat())])).await;
+    let shown = preview(&tree, &stage_id).await;
+    assert_eq!(shown["fill"]["marked"], 1, "{shown}");
+    let account = shown["fill"]["reconciled"][0].clone();
+    assert_eq!(account["recorded"], 2, "{shown}");
+    assert_eq!(account["through"], "2026-01-08", "{shown}");
+    assert_eq!(account["balance"], "$960.00", "{shown}");
+
+    let result = fill(&tree, &stage_id).await;
+    assert_eq!(result["filled"]["marked"], 1, "{result}");
+    assert_eq!(result["reconciled"][0], account, "{result}");
+    hledger_accepts(&tree);
 }
 
 #[tokio::test]

@@ -23,7 +23,7 @@ use crate::Snapshot;
 use crate::edit_api::{ImportWrite, Replacement};
 use crate::error::AppError;
 use crate::import_details;
-use crate::qb_journal_api::{Classified, UpdateScope, replacement_for};
+use crate::qb_journal_api::{Classified, UpdateScope, replaced_lines, replacement_for};
 use crate::redact::Redactor;
 
 /// What an export says about reconciling, besides its lines.
@@ -128,30 +128,6 @@ impl Marks {
             .collect()
     }
 
-    /// The accounts `planned` has something to say about, ready to send.
-    pub(crate) fn report(
-        &self,
-        journal: &Journal,
-        planned: &PlannedMarks,
-        redactor: &Redactor,
-    ) -> WireMarks {
-        let mut notes = self.unplaced.clone();
-        if planned.unmatched > 0 {
-            notes.push(format!(
-                "{} not marked reconciled: the journal's copy has another amount or account.",
-                counted(planned.unmatched, "line is", "lines are")
-            ));
-        }
-        WireMarks {
-            reconciled: planned
-                .accounts
-                .iter()
-                .map(|account| self.wire(journal, account, redactor))
-                .collect(),
-            reconciled_notes: notes.iter().map(|note| redactor.apply(note)).collect(),
-        }
-    }
-
     fn wire(&self, journal: &Journal, flags: &AccountFlags, redactor: &Redactor) -> WireReconciled {
         let fed = self.fed.get(&flags.account.0);
         let sources: Vec<String> = fed.map_or_else(
@@ -247,6 +223,65 @@ impl Marks {
         }
         said.join(" ")
     }
+}
+
+/// What `planned` comes to, ready to send: the accounts it has something to say
+/// about, and the marks that aren't kept. `marks` is `None` for a source that
+/// doesn't say what is reconciled; the journal can have marks all the same.
+pub(crate) fn report(
+    marks: Option<&Marks>,
+    journal: &Journal,
+    planned: &PlannedMarks,
+    redactor: &Redactor,
+) -> WireMarks {
+    let mut notes = marks.map_or_else(Vec::new, |marks| marks.unplaced.clone());
+    if planned.unmatched > 0 {
+        notes.push(format!(
+            "{} not marked reconciled: the journal's copy has another amount or account.",
+            counted(planned.unmatched, "line is", "lines are")
+        ));
+    }
+    if let Some((date, description)) = &planned.first_dropped {
+        let one = planned.dropped == 1;
+        notes.push(format!(
+            "{} no longer marked reconciled: the file has another amount for {}. {} in {} \
+             {description}.",
+            counted(planned.dropped, "line is", "lines are"),
+            if one { "it" } else { "them" },
+            if one { "It is" } else { "The first is" },
+            readable_date(date)
+        ));
+    }
+    let accounts = marks.map_or_else(Vec::new, |marks| {
+        let accounts = planned.accounts.iter();
+        accounts
+            .map(|account| marks.wire(journal, account, redactor))
+            .collect()
+    });
+    WireMarks {
+        reconciled: accounts,
+        reconciled_notes: notes.iter().map(|note| redactor.apply(note)).collect(),
+    }
+}
+
+/// How many of `existing`'s reconciled lines aren't after `incoming` replaces
+/// them, and `flags` don't say that they are.
+fn dropped_marks(existing: &[Posting], incoming: &[Posting], flags: &[Option<bool>]) -> usize {
+    let lines = replaced_lines(existing, incoming);
+    let kept = |was: usize| {
+        lines.iter().enumerate().any(|(at, line)| {
+            let is_reconciled = || flags.get(at).copied().flatten() == Some(true);
+            line.is_some_and(|(from, same)| from == was && (same || is_reconciled()))
+        })
+    };
+    let was_reconciled = |line: &Posting| {
+        ledgeline_core::accrual::tag_value(&line.tags, ledgeline_core::reconcile::RECONCILED)
+            .is_some()
+    };
+    let lines = existing.iter().enumerate();
+    lines
+        .filter(|(at, line)| was_reconciled(line) && !kept(*at))
+        .count()
 }
 
 /// The marks with no line to go on, one sentence per account.
@@ -367,14 +402,21 @@ pub(crate) struct PlannedMarks {
     /// Reconciled lines of entries the journal holds with another amount or
     /// account.
     unmatched: usize,
+    /// Lines the journal has as reconciled and that an update gives another
+    /// amount, so they aren't any more.
+    dropped: usize,
+    /// The date and the description of the first entry with one.
+    first_dropped: Option<(String, String)>,
     /// What the entries the journal holds are missing, when they are to get it.
     pub(crate) found: Vec<Found>,
 }
 
 impl PlannedMarks {
-    /// How many lines are newly recorded as reconciled.
-    pub(crate) fn recorded(&self) -> usize {
-        self.accounts.iter().map(|account| account.recorded).sum()
+    /// How many lines of entries the journal had already are newly recorded as
+    /// reconciled.
+    pub(crate) fn recorded_held(&self) -> usize {
+        let held = self.accounts.iter().map(|account| account.recorded_held);
+        held.sum()
     }
 }
 
@@ -463,6 +505,19 @@ pub(crate) fn plan(
                     name: ID_TAG.to_string(),
                     value: row.id.clone(),
                 });
+        }
+    }
+    for (replacement, row) in &replacements {
+        let written = &replacement.transaction;
+        let dropped = position_of(journal, replacement.index).map_or(0, |position| {
+            let existing = &journal.transactions[position].postings;
+            dropped_marks(existing, &written.postings, &row.flags)
+        });
+        if dropped > 0 {
+            planned.dropped += dropped;
+            planned
+                .first_dropped
+                .get_or_insert_with(|| (written.date.clone(), written.description.clone()));
         }
     }
     if let Some(marks) = marks {
