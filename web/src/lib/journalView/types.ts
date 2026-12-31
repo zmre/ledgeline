@@ -65,6 +65,12 @@ export interface JournalRow {
     /** Review marker: it carries a `reviewed` tag of any value (`ignore` included), so Recents skips it. */
     reviewed: boolean;
     /**
+     * On a statement that agreed with the books: the green circle, and never
+     * offered for review unless `unknown`. The engine decides; absent (a row
+     * built outside the decoder) reads as false.
+     */
+    reconciled?: boolean;
+    /**
      * The pinned account's running balance at this row: null when
      * nothing is pinned, absent on rows from routes that never carry one (the
      * review queue).

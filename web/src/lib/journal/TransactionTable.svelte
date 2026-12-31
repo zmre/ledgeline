@@ -753,7 +753,9 @@
         if (!editing.canEdit || txn.csv !== undefined) return [];
         const item = (label: string, action: () => void, extra: Partial<DetailAction> = {}): DetailAction => ({label, run: () => fromMenu(action), ...extra});
         const edit = item("Edit", () => txnModal.openEdit(txn.index), {tone: "primary", testid: "detail-edit"});
-        return !shows.reviewed && !shows.unknown ? [edit, item("Mark reviewed", () => void reviewRow(txn), {testid: "detail-reviewed"})] : [edit];
+        return !shows.reviewed && !shows.unknown && shows.reconciled !== true
+            ? [edit, item("Mark reviewed", () => void reviewRow(txn), {testid: "detail-reviewed"})]
+            : [edit];
     }
 
     /** A transfer row's two real accounts, for the sheet's note. */
@@ -1338,6 +1340,7 @@
         {pinned}
         running={shows.running ?? null}
         at={slot.at}
+        reconciled={shows.reconciled === true}
         transfer={slot.half === null ? shows.transfer : undefined}
         expanded={openPositions.includes(slot.position)}
         nested={slot.half !== null || memberMonth(shows) !== null}
@@ -1833,6 +1836,12 @@
     {#if rowMenu !== null}
         <!-- The detail sheet of a card, or of an entry made from CSV data: the whole transaction, read-only,
              then everything the row offers a mouse and a keyboard. -->
-        <TxnDetailSheet txn={rowMenu.txn} note={transferNote(rowMenu)} actions={detailActions(rowMenu)} onClose={closeRowMenu} />
+        <TxnDetailSheet
+            txn={rowMenu.txn}
+            reconciled={rowMenu.reconciled === true}
+            note={transferNote(rowMenu)}
+            actions={detailActions(rowMenu)}
+            onClose={closeRowMenu}
+        />
     {/if}
 </section>

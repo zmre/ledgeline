@@ -500,14 +500,20 @@ export function minusDays(date: ISODate, days: number): ISODate {
  * A journal row's stripe: amber when unknown, faint when unreviewed — each
  * only inside the review window (`today − maxDays` … `today`, inclusive; 0 =
  * no lower bound), so old history and future-dated rows stay clean and the
- * faint stripe marks exactly what Review Recents would pick up.
+ * faint stripe marks exactly what Review Recents would pick up. A reconciled
+ * row has been checked against the bank, so only an unknown category marks it.
  */
-export function rowMarker(row: {txn: {date: ISODate}; unknown: boolean; reviewed: boolean}, today: ISODate, maxDays: number, enabled: boolean): RowMarker {
+export function rowMarker(
+    row: {txn: {date: ISODate}; unknown: boolean; reviewed: boolean; reconciled?: boolean},
+    today: ISODate,
+    maxDays: number,
+    enabled: boolean
+): RowMarker {
     if (!enabled) return null;
     const date = row.txn.date;
     if (date > today || (maxDays > 0 && date < minusDays(today, maxDays))) return null;
     if (row.unknown) return "unknown";
-    return row.reviewed ? null : "unreviewed";
+    return row.reviewed || row.reconciled === true ? null : "unreviewed";
 }
 
 const STRIPE: Record<Exclude<RowMarker, null>, string> = {

@@ -16,11 +16,14 @@
 
     let {
         txn,
+        reconciled = false,
         note = null,
         highlight = null,
         compact = false,
     }: {
         txn: Transaction;
+        /** On a statement that agreed with the books. */
+        reconciled?: boolean;
         /** A line under the heading, e.g. a transfer's two accounts or a rejection. */
         note?: string | null;
         /** The posting (index into `txn.postings`) to mark, or null. */
@@ -46,8 +49,8 @@
 <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
     <span class="font-mono whitespace-nowrap tabular-nums" data-testid="detail-date">{txn.date}</span>
     {#if txn.date2 !== undefined}<span class="font-mono text-xs" title="Secondary date">={txn.date2}</span>{/if}
-    <StatusBadge status={txn.status} />
-    <span>{STATUS_LABEL[txn.status]}</span>
+    <StatusBadge status={txn.status} {reconciled} />
+    <span>{reconciled ? "Reconciled" : STATUS_LABEL[txn.status]}</span>
     {#if txn.code !== ""}<span class="font-mono text-xs">({txn.code})</span>{/if}
 </div>
 {#if compact}

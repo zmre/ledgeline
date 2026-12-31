@@ -26,11 +26,14 @@
 
     let {
         txn,
+        reconciled = false,
         note = null,
         actions,
         onClose,
     }: {
         txn: Transaction;
+        /** On a statement that agreed with the books. */
+        reconciled?: boolean;
         /** A line under the heading, e.g. a transfer's two accounts or a rejection. */
         note?: string | null;
         actions: DetailAction[];
@@ -49,7 +52,7 @@
     <!-- The body scrolls; the actions stay at the bottom of the sheet. -->
     <div class="modal-box flex max-h-[85dvh] min-w-0 flex-col overflow-x-hidden p-0" data-testid="txn-detail">
         <div class="min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-4 pb-2">
-            <TxnDetailBody {txn} {note} />
+            <TxnDetailBody {txn} {reconciled} {note} />
         </div>
         <!-- Natural widths that wrap, never truncate: at a big interface scale
              "Mark reviewed" needs most of a line. -->

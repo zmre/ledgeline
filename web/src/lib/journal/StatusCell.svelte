@@ -15,7 +15,7 @@
     // cannot drift into cycling in different orders.
     import {nextStatus} from "./rowModel";
 
-    let {txn}: {txn: Transaction} = $props();
+    let {txn, reconciled = false}: {txn: Transaction; reconciled?: boolean} = $props();
 
     const canEdit = $derived(editing.canEdit && txn.csv === undefined);
 
@@ -36,11 +36,11 @@
         class="cursor-pointer disabled:cursor-wait"
         onclick={cycle}
         disabled={busy}
-        title="Status: {txn.status} · click to cycle"
-        aria-label="Cycle status (currently {txn.status})"
+        title="Status: {reconciled ? 'reconciled' : txn.status} · click to cycle"
+        aria-label="Cycle status (currently {reconciled ? 'reconciled' : txn.status})"
     >
-        <StatusBadge status={txn.status} />
+        <StatusBadge status={txn.status} {reconciled} />
     </button>
 {:else}
-    <StatusBadge status={txn.status} />
+    <StatusBadge status={txn.status} {reconciled} />
 {/if}
