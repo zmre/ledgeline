@@ -70,10 +70,12 @@ use crate::parse::{
     tag_name_span,
 };
 use crate::reconcile::{CheckpointSpec, Checkpoints, checkpoint_entry};
+use crate::reports::account_types::is_category;
+use crate::reports::{AccountType, account_decls_from, declared_types, resolve_account_type};
 use crate::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
 use ropey::Rope;
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
@@ -410,6 +412,22 @@ pub enum EditOp {
     SetDate2(Option<String>),
     /// The transaction's clearing status, as [`JournalEditor::set_status`].
     SetStatus(Status),
+    /// The status of the `posting`-th WRITTEN posting: what hledger counts it
+    /// as, whether the mark is on its line or on the entry.
+    ///
+    /// Each side of a transfer is cleared by its own bank, so an entry's asset
+    /// and liability postings speak for it. When they all come to the same
+    /// status, that is the entry's mark and their own are dropped, which also
+    /// is the whole story for an entry with one such posting. Otherwise each
+    /// that differs from the entry has its own mark. Taking the mark off one
+    /// side of a cleared transfer takes it off the entry, and puts it on the
+    /// other side.
+    SetPostingStatus {
+        /// 0-based posting position, counting the postings the file writes.
+        posting: usize,
+        /// What its status is to be.
+        status: Status,
+    },
     /// Set (`Some`) or remove (`None`) the `(CODE)`. A code is what hledger
     /// reads between the parentheses, so it may not hold `)`, nor `;` (which
     /// starts the header comment), nor be empty or padded with spaces.
@@ -3493,6 +3511,7 @@ impl JournalEditor {
                 .or_default()
                 .push(at);
         }
+        let types = MoneyAccounts::of(&self.journal);
         let mut rewrites: Vec<Option<Rewrite>> = entries.iter().map(|_| None).collect();
         let mut candidates: HashMap<PathBuf, Rope> = HashMap::new();
         for (key, members) in by_file {
@@ -3525,8 +3544,9 @@ impl JournalEditor {
                     }
                     _ => ops,
                 };
-                let rewrite = rewrite_transaction(&self.journal, txn, &old, ops, terminator)
-                    .map_err(|error| attributed(at, error))?;
+                let rewrite =
+                    rewrite_transaction(&self.journal, txn, &old, ops, terminator, &types)
+                        .map_err(|error| attributed(at, error))?;
                 if rewrite.text != old {
                     splices.push((start, end, rewrite.text.clone()));
                 }
@@ -5724,13 +5744,15 @@ fn stored_comment(lines: &[String]) -> String {
 /// Build `txn`'s new source text from `old` (its current span text), applying
 /// `ops` in order, and record what the reparse must show. `terminator` is the
 /// file's line ending, for the lines a replace renders and a comment op adds.
-/// `journal` is the books `txn` is in, for the balance check of a replaced body.
+/// `journal` is the books `txn` is in, for the balance check of a replaced body,
+/// and `types` says which of its accounts a bank keeps a record of.
 fn rewrite_transaction(
     journal: &Journal,
     txn: &Transaction,
     old: &str,
     ops: &[EditOp],
     terminator: &str,
+    types: &MoneyAccounts<'_>,
 ) -> Result<Rewrite, EditError> {
     let mut text = old.to_string();
     let mut expected = Expected {
@@ -5880,6 +5902,26 @@ fn rewrite_transaction(
                 expected.model.status = *status;
                 text = rewrite_header(&text, &expected.model, None)?;
             }
+            EditOp::SetPostingStatus { posting, status } => {
+                written_posting(&mut expected.model, txn.index, *posting)?;
+                let was = expected.model.clone();
+                settle_status(&mut expected.model, *posting, *status, &|account| {
+                    types.is_money(account)
+                });
+                if expected.model.status != was.status {
+                    text = rewrite_header(&text, &expected.model, None)?;
+                }
+                for (at, (was, now)) in was
+                    .postings
+                    .iter()
+                    .zip(&expected.model.postings)
+                    .enumerate()
+                {
+                    if was.status != now.status {
+                        text = rewrite_posting_mark(&text, at, now.status)?;
+                    }
+                }
+            }
             EditOp::SetCode(code) => {
                 if let Some(code) = code {
                     check_code(code)?;
@@ -5961,6 +6003,97 @@ fn rewrite_transaction(
         }
     }
     Ok(Rewrite { text, expected })
+}
+
+/// Which of a journal's accounts are assets or liabilities, worked out when
+/// first asked.
+struct MoneyAccounts<'j> {
+    journal: &'j Journal,
+    declared: std::cell::OnceCell<BTreeMap<String, AccountType>>,
+}
+
+impl<'j> MoneyAccounts<'j> {
+    fn of(journal: &'j Journal) -> Self {
+        Self {
+            journal,
+            declared: std::cell::OnceCell::new(),
+        }
+    }
+
+    fn is_money(&self, account: &str) -> bool {
+        let declared = self
+            .declared
+            .get_or_init(|| declared_types(&account_decls_from(&self.journal.accounts)));
+        let kind = resolve_account_type(account, declared);
+        is_category(kind, AccountType::Asset) || is_category(kind, AccountType::Liability)
+    }
+}
+
+/// Give the `posting`-th posting of `model` the status `status`, by the rule
+/// [`EditOp::SetPostingStatus`] states.
+fn settle_status(
+    model: &mut Transaction,
+    posting: usize,
+    status: Status,
+    is_money: &dyn Fn(&str) -> bool,
+) {
+    let entry = model.status;
+    let counts_as = |posting: &Posting| match posting.status {
+        Status::Unmarked => entry,
+        own => own,
+    };
+    if counts_as(&model.postings[posting]) == status {
+        return;
+    }
+    let speaks: Vec<bool> = model
+        .postings
+        .iter()
+        .enumerate()
+        .map(|(at, p)| at == posting || (p.ptype == PostingType::Regular && is_money(&p.account.0)))
+        .collect();
+    let sides = || (0..speaks.len()).filter(|&at| speaks[at]);
+    if sides().all(|at| at == posting || counts_as(&model.postings[at]) == status) {
+        model.status = status;
+        for at in sides() {
+            model.postings[at].status = Status::Unmarked;
+        }
+        return;
+    }
+    if status == Status::Unmarked && entry != Status::Unmarked {
+        model.status = Status::Unmarked;
+        for at in sides().filter(|&at| at != posting) {
+            let side = &mut model.postings[at];
+            if side.status == Status::Unmarked {
+                side.status = entry;
+            }
+        }
+    }
+    let own = if status == model.status {
+        Status::Unmarked
+    } else {
+        status
+    };
+    model.postings[posting].status = own;
+}
+
+/// `text` with the `posting`-th posting line's own `*` or `!` set to `status`.
+fn rewrite_posting_mark(text: &str, posting: usize, status: Status) -> Result<String, EditError> {
+    let mut lines = span_lines(text);
+    let at = posting_line_at(&lines, posting)?;
+    let content = &lines[at].content;
+    let indent = indent_of(content);
+    let rest = &content[indent.len()..];
+    let rest = match rest.strip_prefix(['*', '!']) {
+        Some(rest) => rest.trim_start_matches([' ', '\t']),
+        None => rest,
+    };
+    let mark = match status {
+        Status::Cleared => "* ",
+        Status::Pending => "! ",
+        Status::Unmarked => "",
+    };
+    lines[at].content = format!("{indent}{mark}{rest}");
+    Ok(join_span(&lines))
 }
 
 /// `text` with the written postings `postings` (ascending) — each one's line
