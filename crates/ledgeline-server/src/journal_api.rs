@@ -35,6 +35,7 @@ use ledgeline_core::reports::{
     Conversion, Interval, Money, ReportCommodities, ReportError, ReportMeta, ReportPrices,
 };
 use ledgeline_core::review::ReviewIndex;
+use ledgeline_core::scope::{Filter, Scope};
 use ledgeline_core::view::Classes;
 use ledgeline_core::view::cash::{CashBalancesView, cash_balances_view, cash_balances_view_shown};
 use ledgeline_core::view::checks::{
@@ -118,6 +119,10 @@ pub(crate) struct ViewCache {
     shapes: OnceLock<Arc<Vec<Shape>>>,
     /// Recent filter results, most recently used last ([`FILTER_CACHE`]).
     filters: Mutex<Vec<(JournalFilter, Arc<Filtered>)>>,
+    /// What recent report filters pick, most recently used last
+    /// ([`SCOPE_CACHE`]). Each is built once: the reports on a page ask for
+    /// the same one at the same time.
+    scopes: Mutex<Vec<(Filter, ScopeSlot)>>,
     /// Every posting in hledger's evaluation order. Lazy, NOT
     /// prewarmed: most sessions never pin an account.
     posting_order: OnceLock<Arc<Vec<PostingRef>>>,
@@ -166,6 +171,13 @@ fn overflowed(root: &str, error: &impl std::fmt::Display) -> AppError {
 /// the same filter block after block, and the summary, chart and position
 /// routes ask for it again; a handful covers flipping between recent filters.
 const FILTER_CACHE: usize = 8;
+
+/// How many report filters each snapshot keeps what they pick of. The reports
+/// share one, so this covers changing it back and forth.
+const SCOPE_CACHE: usize = 4;
+
+/// What one filter picks, once the first request for it has worked it out.
+type ScopeSlot = Arc<OnceLock<Arc<Scope>>>;
 
 /// How many pinned roots each snapshot keeps a running balance for.
 const RUNNING_CACHE: usize = 4;
@@ -554,6 +566,29 @@ impl ViewCache {
         }
         cache.push((filter.clone(), Arc::clone(&positions)));
         positions
+    }
+
+    /// What `filter` picks of `journal`, from the cache when a recent request
+    /// used the same filter.
+    pub(crate) fn scope(&self, journal: &Journal, filter: &Filter) -> Arc<Scope> {
+        let slot = {
+            // Entries are pushed and removed whole; a poisoned lock is still
+            // sound.
+            let mut cache = self.scopes.lock().unwrap_or_else(PoisonError::into_inner);
+            let entry = match cache.iter().position(|(held, _)| held == filter) {
+                Some(at) => cache.remove(at),
+                None => {
+                    if cache.len() == SCOPE_CACHE {
+                        cache.remove(0);
+                    }
+                    (filter.clone(), Arc::default())
+                }
+            };
+            let slot = Arc::clone(&entry.1);
+            cache.push(entry);
+            slot
+        };
+        Arc::clone(slot.get_or_init(|| Arc::new(filter.apply(journal))))
     }
 
     fn lock_filters(&self) -> std::sync::MutexGuard<'_, Vec<(JournalFilter, Arc<Filtered>)>> {

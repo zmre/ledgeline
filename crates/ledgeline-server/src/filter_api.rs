@@ -1,0 +1,291 @@
+//! The reports' filter: an hledger query (`q=`) that narrows what a report
+//! counts, over [`ledgeline_core::scope`].
+//!
+//! Every report route takes `q=`. Without one, its answer is what it was before
+//! there were filters, byte for byte. With one, the same report comes back over
+//! the matching postings, plus a `filter` object ([`WireFilter`]) that says what
+//! was picked and anything the page should tell the reader about it. A route
+//! that can't apply the filter says so there (`applied: false`) rather than
+//! passing off figures for the whole books as filtered ones.
+//!
+//! A filter that can't be used is a `400` whose `x-ledgeline-error` is
+//! `filter`: the client keeps the figures it has and shows the sentence beside
+//! the field.
+//!
+//! `GET /api/filter/preview` answers what a filter picks without a report.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Query, State};
+use axum::http::HeaderMap;
+use axum::response::Response;
+use ledgeline_core::Journal;
+use ledgeline_core::reports::{Conversion, ShowIn};
+use ledgeline_core::scope::{Entries, Filter, Scope};
+use serde::{Deserialize, Serialize};
+
+use crate::error::AppError;
+use crate::journal_api::{conditional_tagged, dated_etag, to_bytes};
+use crate::reports_api::{compute, parse_date, today_utc};
+use crate::{AppState, Snapshot};
+
+/// `?q=&today=` — the filter, and the client's local date (default: today,
+/// UTC), which a `find:` naming a relative period is read against.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct FilterQuery {
+    q: Option<String>,
+    today: Option<String>,
+}
+
+impl FilterQuery {
+    /// The filter asked for; `None` for the whole books.
+    pub(crate) fn parse(&self) -> Result<Option<Filter>, AppError> {
+        let Some(text) = &self.q else {
+            return Ok(None);
+        };
+        let today = parse_date("today", self.today.clone(), today_utc)?;
+        Filter::parse(text, &today).map_err(|error| AppError::Filter(error.to_string()))
+    }
+}
+
+/// Something the page should say about a filtered report.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct FilterNote {
+    /// What it is about: `not-filtered`, `as-recorded` or `no-goals`.
+    kind: &'static str,
+    /// The sentence to show.
+    message: String,
+}
+
+impl FilterNote {
+    /// The Budget column is left out: a goal has no payee to match.
+    pub(crate) fn no_goals() -> Self {
+        Self {
+            kind: "no-goals",
+            message: "Budget goals are for whole accounts, and this filter picks single \
+                      transactions, so the Budget column is left out."
+                .to_string(),
+        }
+    }
+
+    /// Nothing picked converts to `target`.
+    fn as_recorded(target: &str) -> Self {
+        Self {
+            kind: "as-recorded",
+            message: format!(
+                "Nothing in this filter can be shown in {target}, so amounts are shown in the \
+                 money they were recorded in."
+            ),
+        }
+    }
+}
+
+/// `{query, applied, transactions?, postings?, notes}`: what a filter did to a
+/// report.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireFilter {
+    /// The filter as typed.
+    query: String,
+    /// `false` when the figures are for the whole books.
+    applied: bool,
+    /// How many transactions have a posting that is counted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transactions: Option<usize>,
+    /// How many postings are counted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    postings: Option<usize>,
+    notes: Vec<FilterNote>,
+}
+
+/// A report, with what the request's filter did to it.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum Answer<T> {
+    /// No filter: the report alone.
+    Whole(T),
+    /// The report's own fields, and `filter`.
+    Filtered {
+        #[serde(flatten)]
+        report: T,
+        filter: WireFilter,
+    },
+}
+
+/// The books as one request reads them: whole, or through its filter.
+pub(crate) struct Reading {
+    snapshot: Arc<Snapshot>,
+    picked: Option<(Filter, Arc<Scope>)>,
+}
+
+impl Reading {
+    /// Walks the journal the first time a snapshot meets `filter`, so call it
+    /// on the blocking pool.
+    pub(crate) fn new(snapshot: Arc<Snapshot>, filter: Option<Filter>) -> Self {
+        let picked = filter.map(|filter| {
+            let scope = snapshot.view.scope(&snapshot.journal, &filter);
+            (filter, scope)
+        });
+        Self { snapshot, picked }
+    }
+
+    pub(crate) fn snapshot(&self) -> &Snapshot {
+        &self.snapshot
+    }
+
+    pub(crate) fn journal(&self) -> &Journal {
+        &self.snapshot.journal
+    }
+
+    /// What a report counts.
+    pub(crate) fn entries(&self) -> Entries<'_> {
+        match &self.picked {
+            Some((_, scope)) => scope.entries(self.journal()),
+            None => (&self.journal().transactions).into(),
+        }
+    }
+
+    pub(crate) fn filter(&self) -> Option<&Filter> {
+        self.picked.as_ref().map(|(filter, _)| filter)
+    }
+
+    fn answer<T>(self, report: T, notes: Vec<FilterNote>) -> Answer<T> {
+        match self.picked {
+            None => Answer::Whole(report),
+            Some((filter, scope)) => Answer::Filtered {
+                report,
+                filter: WireFilter {
+                    query: filter.text().to_string(),
+                    applied: true,
+                    transactions: Some(scope.transactions()),
+                    postings: Some(scope.postings()),
+                    notes,
+                },
+            },
+        }
+    }
+}
+
+/// Run `job` on the blocking pool over what `filter` picks, shown as
+/// `conversion` says. A filter can leave only money that `conversion` can't
+/// show in the commodity it names, though the whole books can be: the report
+/// then comes back as recorded, with a note, where without a filter it is
+/// refused. `notes` are the caller's own.
+pub(crate) async fn filtered<T, F>(
+    snapshot: Arc<Snapshot>,
+    filter: Option<Filter>,
+    conversion: Conversion,
+    mut notes: Vec<FilterNote>,
+    job: F,
+) -> Result<Json<Answer<T>>, AppError>
+where
+    F: Fn(&Reading, &Conversion) -> Result<T, AppError> + Send + 'static,
+    T: Send + 'static,
+{
+    compute(move || {
+        let reading = Reading::new(snapshot, filter);
+        let report = match (job(&reading, &conversion), &conversion.show_in) {
+            (Err(AppError::Unconvertible(_)), ShowIn::In(target)) if reading.filter().is_some() => {
+                notes.push(FilterNote::as_recorded(&target.0));
+                let recorded = Conversion {
+                    show_in: ShowIn::AsRecorded,
+                    ..conversion.clone()
+                };
+                job(&reading, &recorded)?
+            }
+            (report, _) => report?,
+        };
+        Ok(reading.answer(report, notes))
+    })
+    .await
+}
+
+/// `answer`, a report over the whole books, marked as such when the request
+/// asked for a filter it can't apply. `message` says why.
+pub(crate) fn unfiltered<T>(
+    filter: Option<Filter>,
+    message: &str,
+    answer: Json<T>,
+) -> Json<Answer<T>> {
+    let Json(report) = answer;
+    Json(match filter {
+        None => Answer::Whole(report),
+        Some(filter) => Answer::Filtered {
+            report,
+            filter: WireFilter {
+                query: filter.text().to_string(),
+                applied: false,
+                transactions: None,
+                postings: None,
+                notes: vec![FilterNote {
+                    kind: "not-filtered",
+                    message: message.to_string(),
+                }],
+            },
+        },
+    })
+}
+
+/// `GET /api/filter/preview`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FilterPreview {
+    /// How many transactions have a matching posting; `null` with an `error`.
+    transactions: Option<usize>,
+    /// How many postings match; `null` with an `error`.
+    postings: Option<usize>,
+    /// How many transactions there are.
+    total_transactions: usize,
+    /// Whether the filter picks whole accounts: account, `type:` and `tag:`
+    /// terms only. What a holding or a budget goal can be narrowed by.
+    accounts_only: bool,
+    /// Why the filter can't be used, in a sentence; `null` when it can.
+    error: Option<String>,
+}
+
+/// `GET /api/filter/preview?q=&today=` — what a filter picks, for the line
+/// under the field. A filter that can't be used is an answer here, not a
+/// failure: `error` holds the sentence to show, and the counts are `null`.
+/// Without `q`, or with an empty one, it counts the whole books.
+pub(crate) async fn preview(
+    State(state): State<AppState>,
+    Query(query): Query<FilterQuery>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let today = parse_date("today", query.today.clone(), today_utc)?;
+    let snapshot = state.snapshot();
+    let etag = dated_etag(&snapshot, &today);
+    let parsed = Filter::parse(query.q.as_deref().unwrap_or_default(), &today);
+    conditional_tagged(snapshot, etag, &headers, move |snapshot| {
+        let journal = &snapshot.journal;
+        let total_transactions = journal.transactions.len();
+        to_bytes(&match parsed {
+            Err(error) => FilterPreview {
+                transactions: None,
+                postings: None,
+                total_transactions,
+                accounts_only: false,
+                error: Some(error.to_string()),
+            },
+            Ok(None) => FilterPreview {
+                transactions: Some(total_transactions),
+                postings: Some(journal.transactions.iter().map(|t| t.postings.len()).sum()),
+                total_transactions,
+                accounts_only: true,
+                error: None,
+            },
+            Ok(Some(filter)) => {
+                let scope = snapshot.view.scope(journal, &filter);
+                FilterPreview {
+                    transactions: Some(scope.transactions()),
+                    postings: Some(scope.postings()),
+                    total_transactions,
+                    accounts_only: filter.accounts_only(),
+                    error: None,
+                }
+            }
+        })
+    })
+    .await
+}

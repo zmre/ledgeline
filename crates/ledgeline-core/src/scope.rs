@@ -121,6 +121,9 @@ pub enum FilterError {
 pub struct Filter {
     text: String,
     query: Query,
+    /// The day a `find:` was read against. Two queries are equal when their
+    /// text is, and `find:lastmonth` is another filter next month.
+    day: Option<String>,
 }
 
 impl Filter {
@@ -153,6 +156,7 @@ impl Filter {
         }
         Ok(Some(Self {
             text: text.to_string(),
+            day: query.finds().then(|| today.to_string()),
             query,
         }))
     }

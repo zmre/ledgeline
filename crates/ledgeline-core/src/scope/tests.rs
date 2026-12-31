@@ -414,4 +414,11 @@ fn a_relative_find_is_read_against_today() {
     };
     assert_eq!(on("2026-02-10"), 3);
     assert_eq!(on("2026-06-10"), 0);
+    // So it isn't the same filter on another day, as one without dates is.
+    let read = |text: &str, today: &str| Filter::parse(text, today).expect("reads");
+    assert_ne!(
+        read("find:lastmonth", "2026-02-10"),
+        read("find:lastmonth", "2026-06-10")
+    );
+    assert_eq!(read("biz", "2026-02-10"), read("biz", "2026-06-10"));
 }

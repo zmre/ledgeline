@@ -63,6 +63,7 @@ mod edit_api;
 mod error;
 mod export_cli;
 mod external_editor_api;
+mod filter_api;
 mod fx_rates;
 mod hledger;
 mod import_api;
@@ -1824,6 +1825,8 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/reports/cashflow", get(reports_api::cashflow))
         .route("/api/reports/accounts", get(reports_api::accounts))
         .route("/api/reports/networth", get(reports_api::networth))
+        // What a report filter picks, for the line under the field.
+        .route("/api/filter/preview", get(filter_api::preview))
         .route("/api/insights", get(reports_api::insights_report))
         // The startup metrics under Insights' boxes: the same span,
         // fetched in parallel with `/api/insights`.
