@@ -19,12 +19,19 @@ pub fn find_root(start: &Path) -> PathBuf {
 }
 
 /// [`find_root`] with the home folder given.
+///
+/// On Windows a canonical path has a prefix (`\\?\C:\…`) the home folder
+/// doesn't, so the two are compared without it. What is returned is spelled as
+/// `start` is.
 fn find_root_below(start: &Path, home: Option<&Path>) -> PathBuf {
-    let under_home = home.is_some_and(|home| start.starts_with(home) && start != home);
+    let home = home.map(dunce::simplified);
+    let is_home = |dir: &Path| home == Some(dunce::simplified(dir));
+    let under_home =
+        home.is_some_and(|home| dunce::simplified(start).starts_with(home)) && !is_home(start);
     let device = device_of(start);
     start
         .ancestors()
-        .take_while(|dir| home != Some(*dir))
+        .take_while(|dir| !is_home(dir))
         .take_while(|dir| {
             under_home
                 || (dir.parent().is_some() && device_of(dir) == device && !anyone_writes(dir))
@@ -97,5 +104,26 @@ mod tests {
         std::fs::remove_dir(shared.join("project/.git")).expect("rm");
         assert_eq!(find_root_below(&reports, Some(&base)), shared);
         std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    /// A canonical folder is verbatim and the home folder isn't: the climb
+    /// still stops at home, whatever marker is there.
+    #[test]
+    fn the_climb_stops_at_a_home_spelled_the_plain_way() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let base = std::fs::canonicalize(temp.path()).expect("canonical");
+        let reports = base.join("notes").join("reports");
+        std::fs::create_dir_all(&reports).expect("mkdir");
+        std::fs::create_dir(base.join(".git")).expect("mkdir");
+        let home = dunce::simplified(&base).to_path_buf();
+        assert_ne!(home, base, "one is verbatim");
+        assert_eq!(find_root_below(&reports, Some(&home)), reports);
+        std::fs::create_dir(base.join("notes").join(".git")).expect("mkdir");
+        assert_eq!(find_root_below(&reports, Some(&home)), base.join("notes"));
     }
 }

@@ -64,7 +64,8 @@ const MAX_LISTED: usize = 500;
 enum Place {
     /// In the books' vault.
     Books(VaultPath),
-    /// Elsewhere on this computer (canonical).
+    /// Elsewhere on this computer: canonical, and on Windows without the
+    /// `\\?\` prefix that gives a path, which nobody should have to read.
     Elsewhere(PathBuf),
 }
 
@@ -171,9 +172,13 @@ fn missing(file: &str) -> String {
 
 /// `file` with the home folder as `~`.
 fn home_relative(file: &Path) -> String {
+    let file = dunce::simplified(file);
     let below = std::env::home_dir()
         .filter(|home| !home.as_os_str().is_empty())
-        .and_then(|home| file.strip_prefix(home).ok().map(Path::to_path_buf));
+        .and_then(|home| {
+            let below = file.strip_prefix(dunce::simplified(&home)).ok()?;
+            Some(below.to_path_buf())
+        });
     match below {
         Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
         None => file.display().to_string(),
@@ -736,7 +741,7 @@ pub(crate) async fn browse(State(state): State<AppState>) -> Result<Response, Ap
         // One of the books' own reports is read as one of those.
         let place = match location.vault().vault_path(&file) {
             Ok(path) if !path.is_outside() => Place::Books(path),
-            _ => Place::Elsewhere(file),
+            _ => Place::Elsewhere(dunce::simplified(&file).to_path_buf()),
         };
         let located = Located::of(&state, &place)?;
         let not_a_report = || {

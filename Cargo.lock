@@ -3075,6 +3075,7 @@ dependencies = [
  "chrono",
  "clap",
  "dirs 7.0.0",
+ "dunce",
  "futures",
  "getrandom 0.4.4",
  "http-body-util",

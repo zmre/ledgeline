@@ -105,6 +105,8 @@ mimalloc = { version = "0.1", default-features = false, optional = true }
 # `http-client` is the outbound `reqwest` builder (prices, sync, assistant),
 # with the bundled-roots fallback.
 ledgeline-shell = { workspace = true, features = ["http-client"] }
+# Windows: a path without the `\\?\` prefix `canonicalize` gives it.
+dunce = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

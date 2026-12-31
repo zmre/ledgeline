@@ -610,6 +610,8 @@ async fn the_desktop_browses_to_a_report_anywhere() {
     *host.pick.lock().unwrap() = Some(file.clone());
     let picked = browse().await["report"].clone();
     assert_eq!(picked["title"], "Rent");
+    let verbatim = |file: &Value| file.as_str().expect("a path").starts_with(r"\\?\");
+    assert!(!verbatim(&picked["file"]), "{picked}");
     let id = picked["id"].clone();
     ok(
         state,
@@ -620,6 +622,7 @@ async fn the_desktop_browses_to_a_report_anywhere() {
     .await;
     let now = shown(state).await;
     assert_eq!(now["title"], "Rent");
+    assert!(!verbatim(&now["file"]) && !books.settings().contains(r"\\?\"));
     assert_eq!(now["journals"], json!(["rent.journal"]));
     assert_eq!(now["problem"], Value::Null, "{now}");
 
