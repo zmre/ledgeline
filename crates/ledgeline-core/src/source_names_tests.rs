@@ -417,3 +417,68 @@ fn a_long_name_is_cut_the_same_way_every_time() {
     let parsed = categories(&[&long]);
     remembered("", &parsed, &[(&long, "expenses:long")]);
 }
+
+#[test]
+fn what_is_known_of_a_category_is_added_to_an_account_that_says_nothing() {
+    let mut parsed = categories(&["Gifts", "Books", "Fees", "New"]);
+    for (name, note, schedule) in [
+        ("Gifts", "To charity", Some("280")),
+        ("Books", "Reading", Some("Schedule C")),
+        ("Fees", "Bank charges", None),
+        ("New", "Unknown here", None),
+    ] {
+        let source = parsed.sources.get_mut(name).expect("a source");
+        source.description = Some(note.to_string());
+        source.tax_related = true;
+        source.tax_schedule = schedule.map(str::to_string);
+    }
+    let book = journal(
+        "alias Gifts = expenses:gifts\n\
+         account expenses:gifts\n\
+         account expenses:books  ; mine, tax: Schedule A, original: Books\n\
+         account expenses:fees  ; original: Fees\n",
+    );
+    let changes = missing_details(&book, &parsed, None, NameMode::Rename);
+    let said: Vec<_> = changes
+        .iter()
+        .map(|change| {
+            let tags = change
+                .add
+                .iter()
+                .map(|(name, value)| format!("{name}: {value}"));
+            let tags: Vec<String> = tags.collect();
+            (
+                change.account.as_str(),
+                change.note.as_deref(),
+                tags.join(", "),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (
+                "expenses:fees",
+                Some("Bank charges"),
+                "tax: yes".to_string()
+            ),
+            (
+                "expenses:gifts",
+                Some("To charity"),
+                "tax: Schedule A, tax-line: Cash charity contributions".to_string()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_tax_line_goes_on_a_new_account() {
+    let mut parsed = categories(&["Gifts"]);
+    let source = parsed.sources.get_mut("Gifts").expect("a source");
+    source.tax_schedule = Some("280".to_string());
+    assert_eq!(
+        remembered("", &parsed, &[("Gifts", "expenses:Gifts")]),
+        "account expenses:Gifts  ; type: X, tax: Schedule A, \
+         tax-line: Cash charity contributions, original: Gifts\n"
+    );
+}

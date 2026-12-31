@@ -136,6 +136,16 @@ Text that would mean something to hledger is changed just enough to stay text. A
 
 If a transaction's split lines don't add up to its total, the difference goes to `Uncategorized` with a memo saying so, and Ledgeline imports the file instead of refusing it.
 
+### Categories and tax
+
+What Quicken says a category is for becomes the note on its account. When the category is marked for tax, the account also gets tags for the form and the line on it:
+
+```journal
+account expenses:Gifts:Charity  ; Gifts to registered charities, type: X, tax: Schedule A, tax-line: Cash charity contributions
+```
+
+A QIF file has the line in words or as a number. Ledgeline knows the common US numbers. It writes any other as it is, `tax: 4592`, and a category that is only marked as tax-related gets `tax: yes`. To add up a year by tax line, pivot on the tag: `hledger bal tag:tax --pivot tax-line`.
+
 ### Notes
 
 A transaction can have more notes than its memo: a second memo line, a memo that wrapped onto the next line, or the message under a payee's address. All of them are written after the memo, with ` / ` between them.

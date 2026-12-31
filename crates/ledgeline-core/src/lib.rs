@@ -131,6 +131,7 @@ pub mod sample_books;
 pub mod single_entry;
 pub mod sort;
 pub mod source_names;
+pub mod tax_lines;
 pub mod text;
 pub mod time;
 pub mod title;

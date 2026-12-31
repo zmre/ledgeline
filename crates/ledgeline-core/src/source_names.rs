@@ -48,6 +48,7 @@ use crate::qb_accounts::{
 use crate::qb_import::{self, CATEGORY_SUFFIX};
 use crate::qb_journal::{QbJournal, SourceAccountKind, SourceRole};
 use crate::reports::{AccountType, AccountTypes, account_decls, declared_types};
+use crate::tax_lines;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -391,7 +392,7 @@ pub struct NamePlan {
 ///   account's own, nor for one that a parent's answer or an alias covers. A tag
 ///   for it on another account is taken off.
 /// - An account already declared keeps what is written there, and gets the
-///   source's note only when it has none.
+///   source's note, and its tax tags, only when it has none.
 #[must_use]
 pub fn plan(
     journal: &Journal,
@@ -424,48 +425,107 @@ pub fn plan(
     for (name, account) in &answers {
         named.entry(account).or_default().push(name);
     }
-    let note_for = |names: &[&str]| -> String {
-        let mut seen = BTreeSet::new();
-        let notes: Vec<&str> = names
-            .iter()
-            .filter_map(|name| description(parsed, list, name))
-            .filter(|note| seen.insert(*note))
-            .collect();
-        declaration_note(&notes.join(" / "))
-    };
     let declare: Vec<NewDeclaration> = named
         .iter()
         .filter(|(account, _)| !is_declared(journal, account))
         .map(|(account, names)| NewDeclaration {
             name: (*account).to_string(),
             tags: tags_for(account, names, parsed, list, mapping, &types),
-            note: note_for(names),
+            note: note_for(names, parsed, list),
         })
         .collect();
     let mut declare = qb_accounts::without_inherited(journal, declare);
 
-    let mut changes: BTreeMap<String, AccountChange> = BTreeMap::new();
-    for (account, names) in &named {
-        let Some(decl) = journal.accounts.iter().find(|decl| decl.name.0 == *account) else {
-            continue;
-        };
-        let note = note_for(names);
-        if !note.is_empty() && has_no_note(decl) {
-            changes.entry((*account).to_string()).or_default().note = Some(note);
-        }
-    }
-
+    let mut changes = said_of_accounts(journal, parsed, list, &named);
     let remembered = remember(SourceNames::of(journal, parsed, mode), &answers, &declare);
-    let mut changes: Vec<AccountChange> = changes
-        .into_iter()
-        .map(|(account, change)| AccountChange { account, ..change })
-        .collect();
     remembered.write_on(&mut declare, &mut changes);
     NamePlan {
         declare,
         changes,
         not_remembered: remembered.left,
     }
+}
+
+/// What the source says about the accounts the journal already knows its names
+/// by, and the journal doesn't: a note, and where it goes on a tax return.
+#[must_use]
+pub fn missing_details(
+    journal: &Journal,
+    parsed: &QbJournal,
+    list: Option<&AccountList>,
+    mode: NameMode,
+) -> Vec<AccountChange> {
+    let names = SourceNames::of(journal, parsed, mode);
+    let mut named: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    for name in parsed.sources.keys() {
+        if let Some(account) = names.resolve(name) {
+            named.entry(account).or_default().push(name);
+        }
+    }
+    let named = named
+        .iter()
+        .map(|(account, names)| (account.as_str(), names.clone()))
+        .collect();
+    said_of_accounts(journal, parsed, list, &named)
+}
+
+/// [`missing_details`] of the declared accounts among `named`, which has the
+/// source's names for each.
+fn said_of_accounts(
+    journal: &Journal,
+    parsed: &QbJournal,
+    list: Option<&AccountList>,
+    named: &BTreeMap<&str, Vec<&str>>,
+) -> Vec<AccountChange> {
+    let mut changes: Vec<AccountChange> = Vec::new();
+    for (account, names) in named {
+        let Some(decl) = journal.accounts.iter().find(|decl| decl.name.0 == *account) else {
+            continue;
+        };
+        let note = note_for(names, parsed, list);
+        let has_tax = decl
+            .tags
+            .iter()
+            .any(|(name, _)| [tax_lines::TAX, tax_lines::TAX_LINE].contains(&name.as_str()));
+        let change = AccountChange {
+            note: (!note.is_empty() && has_no_note(decl)).then_some(note),
+            add: if has_tax {
+                Vec::new()
+            } else {
+                tax_tags(names, parsed)
+            },
+            ..AccountChange::of(account)
+        };
+        if !change.is_empty() {
+            changes.push(change);
+        }
+    }
+    changes
+}
+
+/// What the source says each of `names` is for, as one account's note.
+fn note_for(names: &[&str], parsed: &QbJournal, list: Option<&AccountList>) -> String {
+    let mut seen = BTreeSet::new();
+    let notes: Vec<&str> = names
+        .iter()
+        .filter_map(|name| description(parsed, list, name))
+        .filter(|note| seen.insert(*note))
+        .collect();
+    declaration_note(&notes.join(" / "))
+}
+
+/// Where the source puts `names` on a tax return, each said once.
+fn tax_tags(names: &[&str], parsed: &QbJournal) -> Vec<(String, String)> {
+    let mut tags = Vec::new();
+    let sources = names.iter().filter_map(|name| parsed.sources.get(*name));
+    for source in sources {
+        for tag in tax_lines::tags(source.tax_related, source.tax_schedule.as_deref()) {
+            if !tags.contains(&tag) {
+                tags.push(tag);
+            }
+        }
+    }
+    tags
 }
 
 /// [`remember`]'s result.
@@ -660,6 +720,7 @@ fn tags_for(
     {
         tags.push((crate::matching::CLEARING_TAG.to_string(), String::new()));
     }
+    tags.extend(tax_tags(names, parsed));
     tags
 }
 
