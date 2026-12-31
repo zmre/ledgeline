@@ -723,7 +723,8 @@ fn apply_import(
         .map_err(|error| labeled(error, "changing the entries you have".to_string()))?;
     apply_replacements(editor, &write.replacements)
         .map_err(|(label, error)| labeled(error, format!("transaction {label}")))?;
-    apply_removals(editor, &write.removals)
+    editor
+        .delete_transactions(&write.removals)
         .map_err(|error| labeled(error, "joining a transfer".to_string()))?;
     apply_additions(editor, &write.additions, position).map_err(|(index, error)| {
         let context = match index {
@@ -814,44 +815,42 @@ fn sort_changed(editor: &mut JournalEditor) -> usize {
         .sum()
 }
 
-/// Replace each of `replacements` in order, stopping at the first error and
-/// naming it by its label. Separate for [`apply_statuses`]' borrow-checking
-/// reason.
+/// Make each of `replacements`, in one edit, and name the one that can't be made
+/// by its label.
 fn apply_replacements(
     editor: &mut JournalEditor,
     replacements: &[Replacement],
 ) -> Result<(), (String, EditError)> {
-    replacements.iter().try_for_each(|replacement| {
-        // An update the export asks for is the app's write, not the user's
-        // edit: never into a shared file outside the books (#157).
-        if let Some(file) = editor.outside_folder_source(replacement.index) {
-            return Err((
-                replacement.label.clone(),
-                EditError::OutsideFolder {
-                    file: file.to_string(),
-                },
-            ));
+    let tags: Vec<(Tindex, Vec<EditOp>)> = replacements
+        .iter()
+        .map(|replacement| {
+            // An update the export asks for is the app's write, not the user's
+            // edit: never into a shared file outside the books (#157).
+            if let Some(file) = editor.outside_folder_source(replacement.index) {
+                return Err((
+                    replacement.label.clone(),
+                    EditError::OutsideFolder {
+                        file: file.to_string(),
+                    },
+                ));
+            }
+            // A replacement is built whole from the export, every amount
+            // explicit; a leg the journal leaves blank stays blank.
+            let transaction = editor
+                .with_elisions_restored(replacement.index, &replacement.transaction)
+                .into_owned();
+            Ok((
+                replacement.index,
+                vec![EditOp::Replace(Box::new(transaction))],
+            ))
+        })
+        .collect::<Result<_, _>>()?;
+    apply_tags(editor, &tags).map_err(|error| match error {
+        EditError::BulkTransaction { index, source } if index < replacements.len() => {
+            (replacements[index].label.clone(), *source)
         }
-        // A replacement is built whole from the export, every amount
-        // explicit; a leg the journal leaves blank stays blank (this choice moved out of the core replace, which now writes what
-        // it is given).
-        let transaction = editor
-            .with_elisions_restored(replacement.index, &replacement.transaction)
-            .into_owned();
-        editor
-            .replace_transaction(replacement.index, &transaction)
-            .map_err(|error| (replacement.label.clone(), error))
+        error => (format!("batch of {}", replacements.len()), error),
     })
-}
-
-/// Take out each of `removals`, the last first: the others keep their place.
-fn apply_removals(editor: &mut JournalEditor, removals: &[Tindex]) -> Result<(), EditError> {
-    let mut removals = removals.to_vec();
-    removals.sort_unstable_by_key(|index| index.0);
-    removals
-        .into_iter()
-        .rev()
-        .try_for_each(|index| editor.delete_transaction(index))
 }
 
 /// Call the core bulk [`JournalEditor::add_transactions`] once and unwrap its
