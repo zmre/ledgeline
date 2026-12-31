@@ -77,7 +77,7 @@ mod tree;
 use crate::lots::config::AcctType;
 use crate::model::{Amount, Journal, Posting, Transaction};
 
-pub(crate) use parse::{tokens, words};
+pub(crate) use parse::{ReportTerm, report_term, tokens, words};
 pub use rows::RowQuery;
 pub(crate) use tree::Sight;
 use tree::{Node, Seen, Term};
@@ -264,6 +264,15 @@ impl Query {
             tree::has_term(node, &|term| {
                 matches!(term, Term::Cur(_) | Term::Amt(_) | Term::Find(..))
             })
+        })
+    }
+
+    /// Whether this query reads the tags a posting inherits (it holds a
+    /// `tag:` or `find:` term), so they are worth gathering.
+    #[must_use]
+    pub(crate) fn reads_tags(&self) -> bool {
+        self.compiled.as_ref().is_ok_and(|node| {
+            tree::has_term(node, &|term| matches!(term, Term::Tag(..) | Term::Find(..)))
         })
     }
 

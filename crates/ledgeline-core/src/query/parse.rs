@@ -444,6 +444,14 @@ impl<'a> Boolean<'a> {
     /// value, quoted or running to the next space or `)` (and not one of
     /// the words `not`, `and`, `or` then a space).
     fn query_term(&mut self) -> Result<Option<Node>, String> {
+        match self.query_word()? {
+            Some(word) => term(&word, self.today).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The text of one term ([`Self::query_term`]), its value unquoted.
+    fn query_word(&mut self) -> Result<Option<String>, String> {
         let start = self.at;
         let mut prefix = String::new();
         loop {
@@ -483,8 +491,104 @@ impl<'a> Boolean<'a> {
                 &rest[..end]
             }
         };
-        term(&format!("{prefix}{value}"), self.today).map(Some)
+        Ok(Some(format!("{prefix}{value}")))
     }
+}
+
+/// A term that belongs to the report rather than to what it counts: its
+/// dates, its detail, a test of its totals, or the account it is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReportTerm {
+    Date,
+    Date2,
+    Depth,
+    Change,
+    Balance,
+    InAcct,
+    InAcctOnly,
+}
+
+impl ReportTerm {
+    const ALL: [Self; 7] = [
+        Self::Date,
+        Self::Date2,
+        Self::Depth,
+        Self::Change,
+        Self::Balance,
+        Self::InAcct,
+        Self::InAcctOnly,
+    ];
+
+    /// The prefix it is written with.
+    pub(crate) fn prefix(self) -> &'static str {
+        match self {
+            Self::Date => "date:",
+            Self::Date2 => "date2:",
+            Self::Depth => "depth:",
+            Self::Change => "change:",
+            Self::Balance => "balance:",
+            Self::InAcct => "inacct:",
+            Self::InAcctOnly => "inacctonly:",
+        }
+    }
+
+    /// The one `word` is, negated or not.
+    fn of(word: &str) -> Option<Self> {
+        let word = without_nots(word);
+        Self::ALL
+            .into_iter()
+            .find(|term| word.starts_with(term.prefix()))
+    }
+}
+
+/// `word` without its `not:` prefixes.
+fn without_nots(word: &str) -> &str {
+    let mut rest = word;
+    while let Some(after) = rest.strip_prefix("not:") {
+        rest = after;
+    }
+    rest
+}
+
+/// The first [`ReportTerm`] in the query `raw`, inside a boolean query too,
+/// whether or not the rest of it can be read.
+pub(crate) fn report_term(raw: &str) -> Option<ReportTerm> {
+    tokens(raw).iter().find_map(|word| {
+        let boolean = ["expr:", "any:", "all:"]
+            .iter()
+            .find_map(|prefix| without_nots(word).strip_prefix(prefix));
+        match boolean {
+            Some(value) => boolean_words(value).find_map(|word| ReportTerm::of(&word)),
+            None => ReportTerm::of(word),
+        }
+    })
+}
+
+/// The terms of a boolean query, in order, whatever joins or groups them.
+fn boolean_words(value: &str) -> impl Iterator<Item = String> + '_ {
+    let mut parser = Boolean {
+        text: value,
+        at: 0,
+        today: None,
+    };
+    std::iter::from_fn(move || {
+        loop {
+            let rest = parser.rest();
+            let term = rest.trim_start_matches(|c: char| c.is_whitespace() || "()".contains(c));
+            parser.at += rest.len() - term.len();
+            if term.is_empty() {
+                return None;
+            }
+            let start = parser.at;
+            if let Ok(Some(word)) = parser.query_word() {
+                return Some(word);
+            }
+            // `and`, `or` or `not`, or a prefix with one of them after it.
+            if parser.at == start {
+                parser.at += term.find(char::is_whitespace).unwrap_or(term.len());
+            }
+        }
+    })
 }
 
 /// `amt:` — `[<|<=|>|>=|=]AMOUNT`, signed when the number is written with a

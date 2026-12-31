@@ -1,0 +1,593 @@
+//! A filter over the books: the postings an hledger query picks out, for
+//! reports to count, and what is left over where it splits an entry in two.
+//!
+//! [`Filter::parse`] reads the text, [`Filter::apply`] runs it over a journal
+//! once, and the [`Scope`] that gives can then be read by any number of
+//! reports: [`Scope::entries`] hands each one the transactions with a matching
+//! posting, and in each the postings to count, beside the WHOLE transaction.
+//!
+//! # What a filtered report counts
+//!
+//! What hledger's `bs`, `is`, `cf` and `bal` count for the same query: every
+//! posting that matches it, on its own. A sale booked to `assets:biz:checking`
+//! and `income:biz:sales` is counted whole under `:biz`; of an owner's draw
+//! from `assets:biz:checking` to `assets:bank:checking` only the business side
+//! is. Positive `cur:` and `amt:` terms also narrow a posting that holds
+//! several amounts to the ones they match, as hledger does.
+//!
+//! Everything that judges rather than counts reads the whole books: account
+//! types and tags, prices, and what kind of entry a transaction is. So an
+//! [`Entry`] carries its whole transaction, and [`Entries::books`] every one.
+//!
+//! # What is left over
+//!
+//! An entry whose postings all match sums to zero, as it does without a
+//! filter. One the filter splits does not: the business side of that draw is
+//! `$-450` with nothing against it. That is its [leftover](Entry::leftover),
+//! at cost and per commodity: money that moved between what is shown and the
+//! rest of the books, positive when it came in. hledger prints no such figure,
+//! and a balance sheet of matching postings alone doesn't tie without it, so
+//! the statements add it as a line of their own.
+//!
+//! A year-end closing entry is the exception ([`Crossing::Closing`]). It moves
+//! a year's profit into equity, and a filter often matches its income side
+//! only. Its leftover is profit already earned, not money from elsewhere, so
+//! it belongs to retained earnings.
+//!
+//! # What it doesn't hold
+//!
+//! A [`Scope`] is positions into the journal it was made from, plus a copy of
+//! the few postings `cur:` or `amt:` cut down. It borrows nothing, so it can be
+//! kept beside the journal and used until the journal changes.
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use thiserror::Error;
+
+use crate::commands::load::LazyTypes;
+use crate::decimal::DecError;
+use crate::lots::config::canonical_styles;
+use crate::model::{Journal, Posting, PostingType, Transaction};
+use crate::query::{Query, ReportTerm, Sight};
+use crate::reports::cash_flow_statement::is_closing_entry;
+use crate::reports::mixed_amount::MixedAmount;
+use crate::reports::{AccountTypes, account_decls};
+
+/// Why the text of a filter can't be used, in words for the person typing it.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum FilterError {
+    /// `date:` or `date2:`.
+    #[error(
+        "`{term}` can't be used in this filter. Take it out, and choose the dates with the \
+         page's own date controls."
+    )]
+    Dates {
+        /// The term's prefix.
+        term: &'static str,
+    },
+    /// `depth:`.
+    #[error(
+        "`{term}` can't be used in this filter. A filter picks what is counted, not how much \
+         detail is shown. Take it out, and use the page's own controls to show more or less."
+    )]
+    Detail {
+        /// The term's prefix.
+        term: &'static str,
+    },
+    /// `change:` or `balance:`.
+    #[error(
+        "`{term}` can't be used in this filter. It picks lines by their total, and a filter \
+         picks what goes into the totals. To pick single amounts, use `amt:`, such as `amt:>100`."
+    )]
+    Totals {
+        /// The term's prefix.
+        term: &'static str,
+    },
+    /// `inacct:` or `inacctonly:`.
+    #[error(
+        "`{term}` can't be used in this filter. To pick an account, type part of its name, such \
+         as `checking`."
+    )]
+    OpenAccount {
+        /// The term's prefix.
+        term: &'static str,
+    },
+    /// Text right after a closing quote, which hledger drops along with
+    /// everything after it.
+    #[error("There is something right after a closing quote: `{rest}`. Put a space before it.")]
+    AfterQuote {
+        /// The text that would be ignored.
+        rest: String,
+    },
+    /// The query engine can't read it.
+    #[error("This filter can't be read: {reason}")]
+    Unreadable {
+        /// The query engine's reason.
+        reason: String,
+    },
+}
+
+/// The text of a filter, read and found usable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Filter {
+    text: String,
+    query: Query,
+}
+
+impl Filter {
+    /// `text` as an hledger query, so a bare word is part of an account's
+    /// name. `None` when there is nothing in it: the whole books. `today`
+    /// (`YYYY-MM-DD`) places a `find:` that names a period relative to it.
+    ///
+    /// # Errors
+    /// [`FilterError`] when `text` can't be read, or has a term that would
+    /// fight a report's own controls.
+    pub fn parse(text: &str, today: &str) -> Result<Option<Self>, FilterError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Ok(None);
+        }
+        if let Some(term) = crate::query::report_term(text) {
+            return Err(refused(term));
+        }
+        let (_, rest) = crate::query::words(text);
+        if !rest.is_empty() {
+            return Err(FilterError::AfterQuote {
+                rest: rest.to_string(),
+            });
+        }
+        let query = Query::from_terms_on(&crate::query::tokens(text), today);
+        if let Some(reason) = query.unsupported() {
+            return Err(FilterError::Unreadable {
+                reason: reason.to_string(),
+            });
+        }
+        Ok(Some(Self {
+            text: text.to_string(),
+            query,
+        }))
+    }
+
+    /// The filter as typed, without the spaces around it.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The postings of `journal` this picks out.
+    #[must_use]
+    pub fn apply(&self, journal: &Journal) -> Scope {
+        Builder::new(journal, &self.query).build()
+    }
+}
+
+fn refused(term: ReportTerm) -> FilterError {
+    let prefix = term.prefix();
+    match term {
+        ReportTerm::Date | ReportTerm::Date2 => FilterError::Dates { term: prefix },
+        ReportTerm::Depth => FilterError::Detail { term: prefix },
+        ReportTerm::Change | ReportTerm::Balance => FilterError::Totals { term: prefix },
+        ReportTerm::InAcct | ReportTerm::InAcctOnly => FilterError::OpenAccount { term: prefix },
+    }
+}
+
+/// How an entry's counted postings stand to the rest of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Crossing {
+    /// Every posting that balances the entry is counted, so nothing is left
+    /// over. (Unbalanced virtual postings, `(account)`, are no part of that.)
+    None,
+    /// Some of it is not: the leftover came from, or went to, the rest of the
+    /// books.
+    Rest,
+    /// The same, in a year-end closing entry: the leftover is profit.
+    Closing,
+}
+
+/// A transaction a report reads, with the postings it counts.
+#[derive(Debug, Clone)]
+pub struct Entry<'j> {
+    /// The whole transaction, whatever the filter left out of it: what decides
+    /// its date, and what kind of entry it is.
+    pub txn: &'j Transaction,
+    /// Whether the postings counted leave part of it out.
+    pub crossing: Crossing,
+    postings: Postings<'j>,
+}
+
+impl<'j> Entry<'j> {
+    /// The postings to count, in the transaction's order.
+    #[must_use]
+    pub fn postings(&self) -> Postings<'j> {
+        self.postings.clone()
+    }
+
+    /// What `posting`, one of those counted, is part of the
+    /// [leftover](Self::leftover) of, for a report that places each on its own
+    /// date. An unbalanced virtual posting is part of none.
+    #[must_use]
+    pub fn crossing_of(&self, posting: &Posting) -> Crossing {
+        if posting.ptype == PostingType::Virtual {
+            Crossing::None
+        } else {
+            self.crossing
+        }
+    }
+
+    /// What the postings counted add up to where they leave part of the entry
+    /// out: at cost, per commodity, positive for money that came in. Empty for
+    /// an entry counted whole, and where two sides of what is shown cancel.
+    ///
+    /// # Errors
+    /// [`DecError`] on decimal overflow.
+    pub fn leftover(&self) -> Result<MixedAmount, DecError> {
+        let mut sum = MixedAmount::new();
+        let crossing = self
+            .postings()
+            .filter(|posting| self.crossing_of(posting) != Crossing::None);
+        for amount in crossing.flat_map(Posting::amounts_at_cost) {
+            let (commodity, quantity) = amount.at_cost_basis()?;
+            sum.accumulate(commodity, quantity)?;
+        }
+        sum.drop_zeros();
+        Ok(sum)
+    }
+}
+
+/// A transaction counted whole.
+impl<'j> From<&'j Transaction> for Entry<'j> {
+    fn from(txn: &'j Transaction) -> Self {
+        Self {
+            txn,
+            crossing: Crossing::None,
+            postings: Postings(Counted::All(txn.postings.iter())),
+        }
+    }
+}
+
+/// The postings of an [`Entry`].
+#[derive(Debug, Clone)]
+pub struct Postings<'j>(Counted<'j>);
+
+#[derive(Debug, Clone)]
+enum Counted<'j> {
+    /// Every one of the transaction's.
+    All(std::slice::Iter<'j, Posting>),
+    /// Those a filter picked, out of the transaction's own or the scope's
+    /// cut-down copies.
+    Picked {
+        own: &'j [Posting],
+        narrowed: &'j [Posting],
+        picks: std::slice::Iter<'j, Pick>,
+    },
+}
+
+/// One posting a filter picked.
+#[derive(Debug, Clone, Copy)]
+enum Pick {
+    /// Its position in the transaction.
+    Own(u32),
+    /// Its position among the scope's cut-down copies.
+    Narrowed(u32),
+}
+
+impl<'j> Iterator for Postings<'j> {
+    type Item = &'j Posting;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        match &mut self.0 {
+            Counted::All(postings) => postings.next(),
+            Counted::Picked {
+                own,
+                narrowed,
+                picks,
+            } => picks.next().map(|pick| match pick {
+                Pick::Own(at) => &own[*at as usize],
+                Pick::Narrowed(at) => &narrowed[*at as usize],
+            }),
+        }
+    }
+}
+
+/// What a report reads: every transaction whole, or a [`Scope`] of them.
+///
+/// Made from a list of transactions by [`From`], so a report that takes
+/// `impl Into<Entries>` is called with one as it always was.
+#[derive(Debug, Clone, Copy)]
+pub struct Entries<'j> {
+    books: &'j [Transaction],
+    scope: Option<&'j Scope>,
+}
+
+impl<'j> Entries<'j> {
+    /// Every transaction there is, for what a report reads off the whole
+    /// books whatever is counted.
+    #[must_use]
+    pub fn books(self) -> &'j [Transaction] {
+        self.books
+    }
+
+    /// Whether a filter is on.
+    #[must_use]
+    pub fn is_filtered(self) -> bool {
+        self.scope.is_some()
+    }
+}
+
+impl<'j> From<&'j [Transaction]> for Entries<'j> {
+    fn from(books: &'j [Transaction]) -> Self {
+        Self { books, scope: None }
+    }
+}
+
+impl<'j> From<&'j Vec<Transaction>> for Entries<'j> {
+    fn from(books: &'j Vec<Transaction>) -> Self {
+        books.as_slice().into()
+    }
+}
+
+impl<'j, const N: usize> From<&'j [Transaction; N]> for Entries<'j> {
+    fn from(books: &'j [Transaction; N]) -> Self {
+        books.as_slice().into()
+    }
+}
+
+impl<'j> IntoIterator for Entries<'j> {
+    type Item = Entry<'j>;
+    type IntoIter = EntryIter<'j>;
+
+    fn into_iter(self) -> EntryIter<'j> {
+        EntryIter(match self.scope {
+            None => Listed::All(self.books.iter()),
+            Some(scope) => Listed::Picked {
+                books: self.books,
+                scope,
+                parts: scope.parts.iter(),
+            },
+        })
+    }
+}
+
+/// The entries of an [`Entries`], in file order.
+#[derive(Debug, Clone)]
+pub struct EntryIter<'j>(Listed<'j>);
+
+#[derive(Debug, Clone)]
+enum Listed<'j> {
+    All(std::slice::Iter<'j, Transaction>),
+    Picked {
+        books: &'j [Transaction],
+        scope: &'j Scope,
+        parts: std::slice::Iter<'j, Part>,
+    },
+}
+
+impl<'j> Iterator for EntryIter<'j> {
+    type Item = Entry<'j>;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        match &mut self.0 {
+            Listed::All(books) => books.next().map(Entry::from),
+            Listed::Picked {
+                books,
+                scope,
+                parts,
+            } => parts.next().map(|part| {
+                let txn = &books[part.at as usize];
+                Entry {
+                    txn,
+                    crossing: part.crossing,
+                    postings: Postings(match &part.picks {
+                        None => Counted::All(txn.postings.iter()),
+                        Some(picks) => Counted::Picked {
+                            own: &txn.postings,
+                            narrowed: &scope.narrowed,
+                            picks: scope.picks[picks.start as usize..picks.end as usize].iter(),
+                        },
+                    }),
+                }
+            }),
+        }
+    }
+}
+
+/// The part of a journal a [`Filter`] picks out.
+#[derive(Debug, Clone, Default)]
+pub struct Scope {
+    /// The transactions with a posting to count, in file order.
+    parts: Vec<Part>,
+    /// The postings picked, each part's in one run.
+    picks: Vec<Pick>,
+    /// The postings `cur:` or `amt:` cut down to some of their amounts.
+    narrowed: Vec<Posting>,
+    /// How many postings are counted, over every part.
+    postings: usize,
+}
+
+/// One transaction of a [`Scope`].
+#[derive(Debug, Clone)]
+struct Part {
+    /// Its position in the journal.
+    at: u32,
+    crossing: Crossing,
+    /// Its run of [`Scope::picks`]; `None` when every posting is counted as
+    /// it is.
+    picks: Option<Range<u32>>,
+}
+
+impl Scope {
+    /// What a report counts of `journal`, which must be the one this was made
+    /// from ([`Filter::apply`]).
+    ///
+    /// # Panics
+    /// Reading the entries can panic when `journal` is a different one:
+    /// showing another journal's entries would be worse.
+    #[must_use]
+    pub fn entries<'j>(&'j self, journal: &'j Journal) -> Entries<'j> {
+        Entries {
+            books: &journal.transactions,
+            scope: Some(self),
+        }
+    }
+
+    /// How many transactions have a posting that is counted.
+    #[must_use]
+    pub fn transactions(&self) -> usize {
+        self.parts.len()
+    }
+
+    /// How many postings are counted.
+    #[must_use]
+    pub fn postings(&self) -> usize {
+        self.postings
+    }
+}
+
+/// `at` as a position; a journal holds far fewer than four billion of
+/// anything.
+fn position(at: usize) -> u32 {
+    u32::try_from(at).unwrap_or(u32::MAX)
+}
+
+/// One pass of a query over a journal.
+struct Builder<'a> {
+    journal: &'a Journal,
+    query: &'a Query,
+    types: AccountTypes,
+    scope: Scope,
+}
+
+impl<'a> Builder<'a> {
+    fn new(journal: &'a Journal, query: &'a Query) -> Self {
+        Self {
+            journal,
+            query,
+            types: AccountTypes::new(&account_decls(journal)),
+            scope: Scope::default(),
+        }
+    }
+
+    fn build(mut self) -> Scope {
+        let (query, journal) = (self.query, self.journal);
+        let (account_tags, commodity_tags) = crate::wire::inherited_tag_maps(journal);
+        let reads_tags = query.reads_tags();
+        let tags_of = |posting: &Posting| {
+            if reads_tags {
+                crate::wire::posting_tags_for_query(posting, &account_tags, &commodity_tags)
+            } else {
+                Vec::new()
+            }
+        };
+        let types = LazyTypes::of(journal);
+        let styles = query.finds().then(|| canonical_styles(journal));
+        let sight = Sight {
+            inherited: &tags_of,
+            names: &|_, posting| vec![posting.account.0.clone()],
+            type_of: &|name, _| types.account_type(name),
+            styles: styles.as_ref(),
+        };
+        let cuts_amounts = query.filters_amounts();
+        for (at, txn) in journal.transactions.iter().enumerate() {
+            let start = self.scope.picks.len();
+            let copies = self.scope.narrowed.len();
+            for (k, posting) in txn.postings.iter().enumerate() {
+                let matched = query.matches_as(
+                    txn,
+                    posting,
+                    &tags_of(posting),
+                    &[&posting.account.0],
+                    &sight,
+                );
+                if !matched {
+                    continue;
+                }
+                if cuts_amounts {
+                    self.pick_amounts(k, posting);
+                } else {
+                    self.scope.picks.push(Pick::Own(position(k)));
+                }
+            }
+            self.finish(at, txn, start, copies);
+        }
+        self.scope
+    }
+
+    /// Pick `posting`, the transaction's `k`th, down to the amounts the query
+    /// keeps: none of it when it keeps none.
+    fn pick_amounts(&mut self, k: usize, posting: &Posting) {
+        let kept = posting
+            .amounts
+            .iter()
+            .filter(|amount| self.query.keeps_amount(amount))
+            .count();
+        if kept == 0 {
+            return;
+        }
+        if kept == posting.amounts.len() {
+            self.scope.picks.push(Pick::Own(position(k)));
+            return;
+        }
+        let mut copy = posting.clone();
+        copy.amounts
+            .retain(|amount| self.query.keeps_amount(amount));
+        if let Some(lot) = &mut copy.lot {
+            // Its lots' parts, which are what it costs.
+            Arc::make_mut(lot).fragments.retain(|fragment| {
+                copy.amounts
+                    .iter()
+                    .any(|amount| amount.commodity == fragment.amount.commodity)
+            });
+        }
+        self.scope
+            .picks
+            .push(Pick::Narrowed(position(self.scope.narrowed.len())));
+        self.scope.narrowed.push(copy);
+    }
+
+    /// Note what was picked of `txn`, the journal's `at`th: the picks since
+    /// `start` and the cut-down copies since `copies`.
+    fn finish(&mut self, at: usize, txn: &Transaction, start: usize, copies: usize) {
+        let scope = &mut self.scope;
+        let picked = scope.picks.len() - start;
+        if picked == 0 {
+            return;
+        }
+        scope.postings += picked;
+        let uncut = scope.narrowed.len() == copies;
+        let picks = if picked == txn.postings.len() && uncut {
+            scope.picks.truncate(start);
+            None
+        } else {
+            Some(position(start)..position(scope.picks.len()))
+        };
+        let crossing = match &picks {
+            None => Crossing::None,
+            Some(_) if uncut && balances(txn, &scope.picks[start..]) => Crossing::None,
+            Some(_) if is_closing_entry(txn, &self.types) => Crossing::Closing,
+            Some(_) => Crossing::Rest,
+        };
+        scope.parts.push(Part {
+            at: position(at),
+            crossing,
+            picks,
+        });
+    }
+}
+
+/// Whether `picks` hold every posting that takes part in balancing `txn`: all
+/// but unbalanced virtual ones and any with no amount.
+fn balances(txn: &Transaction, picks: &[Pick]) -> bool {
+    txn.postings.iter().enumerate().all(|(k, posting)| {
+        posting.ptype == PostingType::Virtual
+            || posting.amounts.is_empty()
+            || picks
+                .iter()
+                .any(|pick| matches!(pick, Pick::Own(at) if *at as usize == k))
+    })
+}
+
+#[cfg(test)]
+mod tests;

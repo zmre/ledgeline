@@ -126,6 +126,7 @@ pub mod reports;
 pub mod review;
 pub mod rules;
 pub mod sample_books;
+pub mod scope;
 pub mod single_entry;
 pub mod sort;
 pub mod text;
