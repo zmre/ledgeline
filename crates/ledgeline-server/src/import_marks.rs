@@ -296,7 +296,8 @@ fn readable_date(iso: &str) -> String {
     read.unwrap_or_else(|| iso.to_string())
 }
 
-fn money(journal: &Journal, commodity: &Commodity, quantity: Dec) -> String {
+/// `quantity` of `commodity`, as `journal` writes it.
+pub(crate) fn money(journal: &Journal, commodity: &Commodity, quantity: Dec) -> String {
     let style = infer_style(journal, commodity, quantity.places);
     render_amount(&Amount {
         quantity: quantity

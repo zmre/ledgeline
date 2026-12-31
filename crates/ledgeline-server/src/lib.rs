@@ -66,6 +66,8 @@ mod external_editor_api;
 mod fx_rates;
 mod hledger;
 mod import_api;
+mod import_arrival;
+mod import_fixes;
 mod import_host;
 mod import_mail;
 mod import_marks;

@@ -296,7 +296,12 @@ fn run_import(args: &ledgeline::CliImport, app_dirs: AppDirs) -> Result<(), AppE
     let report = ledgeline::run_cli_import(&state, args).map_err(AppError::Import)?;
     match report {
         ledgeline::CliRunReport::Csv(report) => print_csv_report(&report),
-        ledgeline::CliRunReport::QbJournal(report) => print_qb_report(&report),
+        ledgeline::CliRunReport::QbJournal(report) => {
+            print_qb_report(&report);
+            if let Some(why) = report.incomplete {
+                return Err(AppError::Import(why));
+            }
+        }
     }
     Ok(())
 }
@@ -477,6 +482,12 @@ fn print_qb_report(report: &ledgeline::CliQbReport) {
     }
     for line in &report.reconciled {
         println!("{line}");
+    }
+    if !report.arrival.is_empty() {
+        println!("in the file, counted from its own lines:");
+    }
+    for line in &report.arrival {
+        println!("  {line}");
     }
     match &report.written {
         None if report.update_changed => println!(

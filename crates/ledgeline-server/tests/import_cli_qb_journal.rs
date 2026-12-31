@@ -716,3 +716,18 @@ fn an_unknown_names_mode_is_refused() {
     ]);
     assert!(!output.status.success(), "{}", transcript(&output));
 }
+
+/// Nothing counts a workbook's rows apart from its reader, and `--strict`
+/// passing would say that something had.
+#[test]
+fn strict_is_refused_for_a_quickbooks_journal_export() {
+    let tree = Tree::with_aliases();
+    let before = tree.snapshot();
+    let input = qb_fixture_path("simple.xlsx");
+    let input = input.to_str().expect("utf-8");
+    let output = tree.import(&["-i", input, "-j", "main.journal", "--strict"]);
+    assert!(!output.status.success(), "{}", transcript(&output));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--strict"), "{stderr}");
+    assert_eq!(tree.snapshot(), before);
+}

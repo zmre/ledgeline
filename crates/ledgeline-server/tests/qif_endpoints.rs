@@ -587,24 +587,37 @@ async fn records_that_cannot_be_read_are_listed_and_the_rest_imported() {
         Tree::with_journal("alias Checking = assets:bank:checking\nalias Food = expenses:food\n");
     let stage_id = stage_text(&tree, BAD_RECORDS).await;
     let body = preview(&tree, &stage_id).await;
+    let id = |at: usize| body["problems"][at]["id"].clone();
     let problems = json!([
         {
+            "id": id(0),
             "line": 11,
             "account": "Checking",
             "text": "T-41.10\nPHardware\nLHome",
             "reason": "no date",
+            "fix": "date",
+            "amount": "-41.10",
+            "reconciled": false,
         },
         {
+            "id": id(1),
             "line": 15,
             "account": "Checking",
             "text": "D13/32/19\nT-12\nPBookshop\nLFood",
             "reason": "\"13/32/19\" isn't a date",
+            "fix": "date",
+            "amount": "-12",
+            "reconciled": false,
         },
         {
+            "id": id(2),
             "line": 21,
             "account": "Checking",
             "text": "D1/14/26\nT1O.00\nPKiosk\nLFood",
             "reason": "\"1O.00\" isn't an amount",
+            "fix": "amount",
+            "amount": null,
+            "reconciled": false,
         },
     ]);
     assert_eq!(body["problems"], problems);

@@ -20,8 +20,9 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use ledgeline_core::edit::render_dec;
 use ledgeline_core::import::sources::{self, Example, SourceGroup, SourceUse};
+use ledgeline_core::model::Journal;
 use ledgeline_core::qb_import;
-use ledgeline_core::qb_journal::{SourceAccountKind, SourceRole};
+use ledgeline_core::qb_journal::{QbJournal, SourceAccountKind, SourceRole};
 use ledgeline_core::review::is_unknown;
 use ledgeline_core::source_names::AnsweredBy;
 use serde::{Deserialize, Serialize};
@@ -31,10 +32,12 @@ use crate::AppState;
 use crate::edit_api::json_body;
 use crate::error::AppError;
 use crate::import_api::{self, export_noun};
+use crate::import_fixes::{ProblemIds, WireFix, WireProblems};
+use crate::import_marks::money;
 use crate::import_review::{StagedPlace, WireStagedTxn, wire_txns};
 use crate::qb_journal_api::{
-    self as book, Classified, ClassifiedExport, Naming, WireProblems, WireQbChoice, parse_mode,
-    reported, resolve_stage,
+    self as book, Classified, ClassifiedExport, Naming, PreviewAsk, StagedFile, WireQbChoice,
+    parse_mode, reported, resolve_stage,
 };
 use crate::redact::Redactor;
 use crate::reports_api::compute;
@@ -72,6 +75,15 @@ pub(crate) struct WireSource {
     account: Option<String>,
     /// What says so. `null` when `account` is only a suggestion.
     answered_by: Option<AnsweredBy>,
+    /// The balance the file itself gives it, from its last statement.
+    statement: Option<WireStatement>,
+}
+
+#[derive(Serialize)]
+struct WireStatement {
+    date: String,
+    /// As the journal writes amounts.
+    balance: String,
 }
 
 #[derive(Serialize)]
@@ -80,8 +92,21 @@ struct WireCheck {
     message: String,
 }
 
-pub(crate) fn wire_source(used: SourceUse<'_>, redactor: &Redactor) -> WireSource {
+pub(crate) fn wire_source(
+    used: SourceUse<'_>,
+    parsed: &QbJournal,
+    journal: &Journal,
+    redactor: &Redactor,
+) -> WireSource {
+    let stated = parsed
+        .sources
+        .get(used.name)
+        .and_then(|s| s.stated.as_ref());
     WireSource {
+        statement: stated.map(|stated| WireStatement {
+            date: stated.date.clone(),
+            balance: money(journal, &book::commodity_for(journal), stated.amount),
+        }),
         // Whole: it is the key of the answer the client sends back.
         name: used.name.to_string(),
         role: used.role,
@@ -113,6 +138,14 @@ pub(crate) struct WirePreviewRequest {
     /// As in a commit, but a name may have a `kind` and no `account` yet.
     #[serde(default)]
     mapping: BTreeMap<String, WireQbChoice>,
+    /// As in a commit.
+    #[serde(default)]
+    fixes: Vec<WireFix>,
+    /// Count each suggestion not answered yet as the answer, so that
+    /// `idMatches`, `review`, `reconciled` and `arrival` say what importing
+    /// now would do. `sources` still tells suggestions from answers.
+    #[serde(default)]
+    suggested: bool,
 }
 
 /// `POST /api/import/qb-journal/{stageId}/preview`.
@@ -123,8 +156,13 @@ pub(crate) async fn preview(
 ) -> Result<Response, AppError> {
     let request = json_body(payload)?;
     let Json(body) = compute(move || {
-        let mode = parse_mode(request.mode.as_deref())?;
-        book::run_preview_with(&state, &stage_id, mode, &request.mapping)
+        let ask = PreviewAsk {
+            mode: parse_mode(request.mode.as_deref())?,
+            mapping: request.mapping,
+            fixes: request.fixes,
+            suggested: request.suggested,
+        };
+        book::run_preview_with(&state, &stage_id, &ask)
     })
     .await?;
     Ok(no_store(body))
@@ -141,6 +179,8 @@ pub(crate) struct WireEntriesRequest {
     mode: Option<String>,
     #[serde(default)]
     mapping: BTreeMap<String, WireQbChoice>,
+    #[serde(default)]
+    fixes: Vec<WireFix>,
     #[serde(default)]
     show: Show,
     /// Only these entries, by id.
@@ -198,7 +238,7 @@ fn run_entries(
     limit: usize,
 ) -> Result<WireEntries, AppError> {
     let (_, stage) = resolve_stage(state, stage_id)?;
-    let parsed = stage.journal();
+    let (parsed, _) = stage.journal_with(&request.fixes)?;
     let list = stage.account_list();
     let mode = parse_mode(request.mode.as_deref())?;
     let answers = book::answers_of(&parsed, &state.snapshot().raw, &request.mapping)?;
@@ -343,8 +383,10 @@ pub(crate) async fn problems(
     let Json(body) = compute(move || {
         let (_, stage) = resolve_stage(&state, &stage_id)?;
         let redactor = Redactor::for_journal(&state.snapshot().raw);
+        let parsed = stage.journal();
         Ok(WireProblems::page(
-            &stage.journal(),
+            &parsed,
+            &ProblemIds::of(&parsed),
             &redactor,
             query.offset,
             limit,
@@ -408,7 +450,8 @@ fn run_reread(
         transaction_count: parsed.transactions.len(),
         problem_count: parsed.problems.len(),
     };
-    stage.set_journal(parsed);
+    let file = StagedFile::of(name, bytes, &parsed);
+    stage.set_journal(parsed, file);
     Ok(answer)
 }
 

@@ -215,3 +215,52 @@ fn what_the_file_says_is_reconciled_is_told_before_and_after() {
     assert!(!stdout.contains("reconciled"), "{}", transcript(&again));
     assert_eq!(tree.journal_text(), text);
 }
+
+/// Books an earlier import of `transfers.qif` left without one of its notes.
+fn imported() -> Tree {
+    let tree = Tree::write(&format!("{ALIASES}\n{OPENING}"));
+    let output = tree.import(&["-i", &input(), "-j", "main.journal", "--strict"]);
+    assert!(output.status.success(), "{}", transcript(&output));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("in the file, counted from its own lines:"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("4 transactions: all in the books"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("missing"), "{stdout}");
+    tree
+}
+
+#[test]
+fn what_is_missing_is_named_and_strict_refuses_it() {
+    let file = "!Account\nNChecking\nTBank\n^\n!Type:Bank\n\
+                D1/5/26\nT-3\nPHarbor Cafe\nMtwo coffees\nN7\nLBank Charges\n^\n";
+    let tree = imported();
+    std::fs::write(tree.dir.path().join("cafe.qif"), file).expect("write");
+    let run = |more: &[&str]| {
+        let args = [&["-i", "cafe.qif", "-j", "main.journal"], more].concat();
+        tree.import(&args)
+    };
+    assert!(run(&["--strict"]).status.success());
+    let without = tree.journal_text().replace("two coffees", "");
+    std::fs::write(tree.dir.path().join("main.journal"), &without).expect("write");
+
+    let output = run(&[]);
+    assert!(output.status.success(), "{}", transcript(&output));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let named = "line 9 (1/5/26, Harbor Cafe): note \"two coffees\"";
+    assert!(stdout.contains(named), "{stdout}");
+    assert!(stdout.contains("imported before"), "{stdout}");
+
+    for more in [&["--strict"][..], &["--strict", "--dry-run"]] {
+        let output = run(more);
+        assert!(!output.status.success(), "{}", transcript(&output));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("nothing was written"), "{stderr}");
+        assert!(stderr.contains(named), "{stderr}");
+    }
+    assert_eq!(tree.journal_text(), without);
+}
