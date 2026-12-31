@@ -40,6 +40,8 @@
             <p class="text-sm text-error-text" role="alert">These entries couldn't be read. Close this and open it again to retry.</p>
         {:else if entries === null}
             <p class="text-sm text-muted"><span class="loading loading-xs loading-spinner"></span> Reading the first entries</p>
+        {:else if entries.length === 0}
+            <p class="text-sm text-muted">There is no new entry to write.</p>
         {:else}
             <p class="text-sm text-muted">The first {counted(entries.length, "entry", "entries")}. Use Review All to go through every one.</p>
             <ul class="grid gap-2 @3xl:grid-cols-2">

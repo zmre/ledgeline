@@ -259,6 +259,7 @@ fn try_import(
                     place: Place::Held {
                         position,
                         editable: true,
+                        joined: false,
                     },
                 },
             })
@@ -298,12 +299,11 @@ fn assert_checks_pass(journal: &Journal) {
     let failures = check_balance_assertions(journal).expect("adds up");
     assert!(failures.is_empty(), "{failures:?}");
     let checkpoints = Checkpoints::find(journal);
-    for checkpoint in checkpoints.all() {
-        assert_eq!(
-            checkpoints.statement_total(journal, checkpoint).ok(),
-            checkpoint.statement,
-            "{checkpoint:?}"
-        );
+    let totals = checkpoints.statement_totals(journal);
+    for (checkpoint, total) in checkpoints.all().iter().zip(totals) {
+        let alone = checkpoints.statement_total(journal, checkpoint).ok();
+        assert_eq!(alone, checkpoint.statement, "{checkpoint:?}");
+        assert_eq!(alone, total, "{checkpoint:?}");
     }
 }
 
@@ -488,6 +488,15 @@ fn lines_added_to_a_period_an_import_closed_are_counted_in_it() {
     assert!(text.contains("statement:1039.00, from-import:"), "{text}");
     assert!(text.contains("= $1032.00\n"), "{text}");
     assert_checks_pass(books.journal());
+}
+
+/// A line that moves nothing can still be marked, or not.
+#[test]
+fn a_line_of_zero_added_to_a_closed_period_is_not_on_its_statement() {
+    let mut books = editor("");
+    import(&mut books, &entry("2026-02-28", "pay", "* ", "1000.00"));
+    import(&mut books, &entry("2026-01-24", "nothing", "", "0.00"));
+    assert_eq!(reconciled(books.journal(), CHECKING), ["pay"]);
 }
 
 #[test]

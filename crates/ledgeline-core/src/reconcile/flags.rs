@@ -38,7 +38,13 @@ pub enum Place {
     New,
     /// Already in the journal, at this place in [`Journal::transactions`].
     /// Only tags can change, and not even those when it isn't `editable`.
-    Held { position: usize, editable: bool },
+    Held {
+        position: usize,
+        editable: bool,
+        /// It is new to the source's side of it: a line of it is the other side
+        /// of a transfer that is being imported.
+        joined: bool,
+    },
     /// About to be written over the entry at this place.
     Replaces { position: usize },
 }
@@ -597,7 +603,9 @@ impl<'a> Group<'a> {
         let has_record =
             previous.is_some() || self.lines.iter().any(|line| line.own != OwnTag::None);
         let adds = pending.iter().any(|line| match line.place {
-            Some(Place::Held { editable, .. }) => editable && held == HeldLines::Record,
+            Some(Place::Held {
+                editable, joined, ..
+            }) => editable && (joined || held == HeldLines::Record),
             _ => true,
         });
         if !adds && (pending.is_empty() || !has_record) {

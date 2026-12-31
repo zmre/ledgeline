@@ -220,7 +220,7 @@ describe("COMPONENT DryRunPanel — rows matched by id", () => {
 });
 
 describe("COMPONENT DryRunPanel — what the rules file leaves out", () => {
-    const tally = (inFile: number, missing = 0) => ({inFile, inBooks: inFile - missing, joined: 0, skipped: 0, missing});
+    const tally = (inFile: number, missing = 0) => ({inFile, inBooks: inFile - missing, joined: 0, matched: 0, skipped: 0, missing});
     const arrival = (missing: number): Arrival => ({
         transactions: tally(6),
         notes: tally(0),

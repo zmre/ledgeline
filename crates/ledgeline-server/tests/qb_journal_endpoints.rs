@@ -644,6 +644,32 @@ async fn a_wider_re_download_imports_only_the_new_group_and_leaves_the_overlap_a
     );
 }
 
+/// A bank's reference number can be all digits, as a Trans # is, but it is
+/// longer.
+#[tokio::test]
+async fn an_entry_with_a_banks_digits_for_its_id_can_be_the_same() {
+    let tree = Tree::bare();
+    let id = staged(&tree, "simple.xlsx").await;
+    map_every_unmapped_account(&tree, &id).await;
+    let commit = json!({ "stageId": id });
+    let (status, body) = post(&tree, "/api/import/qb-journal/commit", commit).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let imported = tree.journal_text();
+
+    let similar = async |before: &str| {
+        let text = imported.replace("id: ", &format!("id: {before}"));
+        let tree = Tree::with_journal(&text);
+        let id = staged(&tree, "simple.xlsx").await;
+        let (status, preview) = get(&tree, &format!("/api/import/qb-journal/{id}")).await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        assert_eq!(preview["idMatches"]["new"], 2, "{preview}\n{text}");
+        preview["similar"].clone()
+    };
+    assert_eq!(similar("20260105000").await, 2);
+    // Another Trans #, so another transaction.
+    assert_eq!(similar("9").await, 0);
+}
+
 #[tokio::test]
 async fn a_second_commit_of_the_same_export_imports_nothing_new() {
     let tree = Tree::bare();

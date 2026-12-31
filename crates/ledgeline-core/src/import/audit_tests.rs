@@ -421,6 +421,61 @@ fn an_entry_from_an_earlier_import_is_said_to_be_one() {
     );
 }
 
+/// The user corrected it since. The file still says what it said, and every
+/// import of it would report that.
+#[test]
+fn a_date_or_an_amount_corrected_since_an_earlier_import_is_not_missing() {
+    let parsed = parse_and_import("x.qif", EVERYTHING.as_bytes()).expect("imports");
+    let id = parsed.transactions[0].id.clone();
+    let mut corrected = written(&parsed);
+    corrected[0].date = "2026-01-07".to_string();
+    for posting in &mut corrected[0].postings {
+        posting.amounts[0].quantity = Dec::new(4321, 2);
+    }
+    let entries = Entries::new(&corrected);
+    let just_added = check(&parsed, &entries, &Known::default()).expect("counted");
+    assert!(just_added.missing.iter().any(|lost| lost.text == "D1/5/26"));
+    let known = Known {
+        earlier: HashSet::from([id.as_str()]),
+        ..Known::default()
+    };
+    let found = check(&parsed, &entries, &known).expect("counted");
+    assert_eq!(missing(&found), []);
+}
+
+#[test]
+fn a_record_left_out_for_an_entry_of_the_books_own_is_counted_as_that() {
+    let parsed = parse_and_import("x.qif", EVERYTHING.as_bytes()).expect("imports");
+    let id = parsed.transactions[0].id.clone();
+    let all = written(&parsed);
+    let typed = crate::parse_journal(
+        "2026-01-04 grocer  ; second note\n    a  $-42.50\n    b\n",
+        "journal",
+    )
+    .expect("it reads");
+    let mut entries = Entries::new(&all[1..]);
+    entries.know_as(&id, &typed.transactions[0]);
+    let known = Known {
+        matched: HashSet::from([id.as_str()]),
+        ..Known::default()
+    };
+    let found = check(&parsed, &entries, &known).expect("counted");
+    assert_eq!(missing(&found), []);
+    let transactions = Tally {
+        matched: 1,
+        ..tally(2, 1, 0)
+    };
+    assert_eq!(found.transactions, transactions);
+    // One of its notes is there, and nothing says that the others are.
+    assert_eq!(found.notes.missing, 0);
+    assert!(found.notes.matched > 0, "{:?}", found.notes);
+    assert!(
+        found.report(false)[0].ends_with("1 to go in the books, 1 left out, matched to yours"),
+        "{:?}",
+        found.report(false)
+    );
+}
+
 #[test]
 fn a_byte_order_mark_read_as_windows_text_hides_nothing() {
     // `é` in Windows-1252 makes the whole file that, the mark included.
@@ -460,6 +515,44 @@ fn every_fixture_arrives_whole() {
         }
     }
     assert!(read > 15, "{read}");
+}
+
+/// An id says which records an entry is made of, and only its lines say that
+/// each of them is there.
+#[test]
+fn a_record_whose_entry_has_no_line_left_for_it_is_missing() {
+    let transfer = "D1/5/26\nT-100.00\nPMoved\nL[Savings]\n^\n";
+    let text = format!("!Account\nNChecking\nTBank\n^\n!Type:Bank\n{transfer}{transfer}");
+    let parsed = parse_and_import("x.qif", text.as_bytes()).expect("imports");
+    let [first, second] = &parsed.places[..] else {
+        panic!("{:?}", parsed.places);
+    };
+    let known = Known {
+        accounts: HashMap::from([("Checking", "assets:checking".to_string())]),
+        ..Known::default()
+    };
+    let against = |lines: &str| {
+        let ids = format!("2026-01-05 Moved  ; id: {}, id: {}\n", first.id, second.id);
+        let journal = parse_journal(&format!("{ids}{lines}"), "a.journal").expect("parses");
+        check(&parsed, &Entries::new(&journal.transactions), &known).expect("counted")
+    };
+    let one = "    assets:checking  $-100.00\n";
+    let to = "    assets:savings\n";
+    assert_eq!(missing(&against(&format!("{one}{one}{to}"))), []);
+    let lost = against(&format!("{one}{to}"));
+    assert_eq!(missing(&lost), [(Part::Transaction, second.line, "")]);
+    assert_eq!(
+        (lost.transactions.in_books, lost.transactions.missing),
+        (1, 1)
+    );
+    // One amount that is another now is only that: no record took the line.
+    let changed = against(&format!("{}{to}", one.replace("100", "90")));
+    assert_eq!(changed.transactions.missing, 0);
+    assert!(
+        missing(&changed)
+            .iter()
+            .all(|(part, ..)| *part == Part::Line)
+    );
 }
 
 proptest::proptest! {

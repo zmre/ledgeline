@@ -90,9 +90,9 @@ use crate::grouped_csv::day_number;
 use crate::import::audit;
 use crate::qb_import::{is_no_category, name_suggests_other};
 use crate::qb_journal::{
-    CheckReason, ImportProblem, ImportSource, ImportStatus, Mark, ProblemReason, QbJournal,
-    QbPosting, QbTransaction, RecordFix, RecordPlace, SourceAccount, SourceAccountKind, SourceRole,
-    StatedBalance, Units, UnplacedMark, mark_lines,
+    CheckReason, ImportProblem, ImportSource, ImportStatus, Mark, Origin, ProblemReason, QbJournal,
+    QbPosting, QbTransaction, RecordFix, RecordPlace, Registers, SourceAccount, SourceAccountKind,
+    SourceRole, StatedBalance, Units, UnplacedMark, mark_lines,
 };
 use crate::qif::{self, QifError, QifFile, QifRecord, RegisterKind, bracketed, category_and_class};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -265,7 +265,9 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
             source.stated = Some(StatedBalance { date, amount });
         }
     }
-    let lines: Vec<usize> = built.iter().map(|row| row.line).collect();
+    let records: Vec<(usize, String, Dec)> = built.iter().map(Built::record).collect();
+    let origins = origins(&built, &ids, &copies, &names);
+    let in_file = built.iter().map(|row| row.register.clone()).collect();
     // Such a record is never the one dropped as a transfer's second copy: that
     // one has a line for its own account.
     let unplaced_marks = built
@@ -282,7 +284,14 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
         dates.guess,
         ImportSource::Qif,
     );
-    parsed.places = places(&lines, &copies, &parsed.transactions);
+    parsed.places = places(records, &copies, &parsed.transactions);
+    let origins = parsed.transactions.iter().zip(origins);
+    parsed.registers = Registers {
+        in_file,
+        origins: origins
+            .filter_map(|(txn, origin)| Some((txn.id.clone(), origin?)))
+            .collect(),
+    };
     parsed.unplaced_marks = unplaced_marks;
     parsed.earlier_names = earlier_names(&names, &parsed.transactions);
     parsed.problems = problems;
@@ -293,25 +302,68 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
     Ok(parsed)
 }
 
-/// Where the record at each of `lines` went. `transactions` are the records
-/// that were kept, in the same order.
-fn places(lines: &[usize], copies: &[Copied], transactions: &[QbTransaction]) -> Vec<RecordPlace> {
+/// Where each of `built` that stays is from, in order, when it has a line for
+/// another account. `ids` are those of all of them.
+fn origins(
+    built: &[Built],
+    ids: &[String],
+    copies: &[Copied],
+    names: &Names,
+) -> Vec<Option<Origin>> {
+    let dropped: HashSet<usize> = copies.iter().map(|copy| copy.dropped).collect();
+    let mut copied: HashMap<usize, Vec<(usize, String)>> = HashMap::new();
+    for copy in copies {
+        let of = copied.entry(copy.kept).or_default();
+        of.push((copy.leg, ids[copy.dropped].clone()));
+    }
+    built
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| !dropped.contains(at))
+        .map(|(at, row)| {
+            let others: Vec<(usize, String)> = row
+                .postings
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.account != row.register && names.is_account(&p.account))
+                .map(|(leg, p)| (leg, p.account.clone()))
+                .collect();
+            (!others.is_empty()).then(|| Origin {
+                register: row.register.clone(),
+                is_transfer: row.transfer_to.is_some(),
+                own: row.own.clone(),
+                others,
+                copies: copied.remove(&at).unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+/// Where each of `records` went: its line, its account and what it moves there.
+/// `transactions` are the records that were kept, in the same order.
+fn places(
+    records: Vec<(usize, String, Dec)>,
+    copies: &[Copied],
+    transactions: &[QbTransaction],
+) -> Vec<RecordPlace> {
     let kept_for: HashMap<usize, usize> = copies.iter().map(|c| (c.dropped, c.kept)).collect();
     let mut transactions = transactions.iter();
-    let ids: HashMap<usize, &String> = (0..lines.len())
+    let ids: HashMap<usize, &String> = (0..records.len())
         .filter(|at| !kept_for.contains_key(at))
         .zip(transactions.by_ref().map(|txn| &txn.id))
         .collect();
-    let place = |(at, line): (usize, &usize)| {
+    let place = |(at, (line, account, amount))| {
         let kept = kept_for.get(&at);
         let id = ids.get(kept.unwrap_or(&at))?;
         Some(RecordPlace {
-            line: *line,
+            line,
             id: (*id).clone(),
             copy: kept.is_some(),
+            account,
+            amount,
         })
     };
-    lines.iter().enumerate().filter_map(place).collect()
+    records.into_iter().enumerate().filter_map(place).collect()
 }
 
 /// Which records say what their account began with, by index, if they name
@@ -952,6 +1004,18 @@ impl Built {
         }
     }
 
+    /// Its line in the file, its account, and what it moves there: nothing,
+    /// when all of it went to another one.
+    fn record(&self) -> (usize, String, Dec) {
+        let mut lines = self.postings.iter();
+        let own = lines.find(|posting| posting.account == self.register);
+        (
+            self.line,
+            self.register.clone(),
+            own.map_or_else(Dec::zero, |posting| posting.amount),
+        )
+    }
+
     /// The register posting's amount (always the first posting).
     fn amount(&self) -> Dec {
         self.postings.first().map_or_else(Dec::zero, |p| p.amount)
@@ -1502,11 +1566,71 @@ fn mirrored(built: &[Built]) -> Vec<Copied> {
 // ---------------------------------------------------------------------------
 
 /// FNV-1a, 64-bit: fixed forever, unlike `std`'s hasher, so an id made today
-/// matches the one a re-import makes next year.
-fn fnv1a(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+/// matches the one a re-import makes next year. `hash` is that of what comes
+/// before `text`: [`FNV_START`] for nothing.
+fn fnv1a(hash: u64, text: &str) -> u64 {
+    text.bytes().fold(hash, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     })
+}
+
+const FNV_START: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// The id of the `occurrence`-th record with `key`, where `hash` is `key`'s.
+fn id_after(hash: u64, occurrence: usize) -> String {
+    format!("qif-{:016x}", occurrence_of(hash, occurrence))
+}
+
+fn occurrence_of(hash: u64, occurrence: usize) -> u64 {
+    fnv1a(hash, &format!("\u{1f}{occurrence}"))
+}
+
+/// How many records of one day can be alike before the ids of the rest prove
+/// nothing.
+const ALIKE: usize = 32;
+
+/// Whether `id` is one that a record with `key` gets.
+fn is_id_of(id: &str, key: &str) -> bool {
+    // A repeat has `-2` after it.
+    let digits = id.strip_prefix("qif-").and_then(|id| id.get(..16));
+    let Some(id) = digits.and_then(|digits| u64::from_str_radix(digits, 16).ok()) else {
+        return false;
+    };
+    let hash = fnv1a(FNV_START, key);
+    (0..ALIKE).any(|occurrence| occurrence_of(hash, occurrence) == id)
+}
+
+/// Whether `id` proves that its entry is a transfer of `date` that moves
+/// `amount` in `account` and is between it and `other`, whichever of their
+/// registers it was read from. The names are the file's.
+///
+/// A transfer to a name with a `/` in it has an id that says less:
+/// [`is_record_id`].
+#[must_use]
+pub fn is_transfer_id(id: &str, date: &str, account: &str, other: &str, amount: Dec) -> bool {
+    is_id_of(id, &transfer_key(date, account, other, amount))
+}
+
+/// Whether `id` proves that its entry is a record of `date` in `register`, the
+/// file's name for an account, with `payee`. `amount` is that of its first line.
+#[must_use]
+pub fn is_record_id(id: &str, date: &str, register: &str, amount: Dec, payee: &str) -> bool {
+    is_id_of(id, &record_key(date, register, amount, payee))
+}
+
+fn transfer_key(date: &str, account: &str, other: &str, amount: Dec) -> String {
+    let (low, high, signed) = if account <= other {
+        (account, other, amount)
+    } else {
+        (other, account, amount.neg().unwrap_or(amount))
+    };
+    let signed = render_dec(signed.normalized(), '.');
+    ["transfer", date, low, high, &signed].join("\u{1f}")
+}
+
+fn record_key(date: &str, register: &str, amount: Dec, payee: &str) -> String {
+    let amount = render_dec(amount.normalized(), '.');
+    ["record", date, register, &amount, payee].join("\u{1f}")
 }
 
 /// What identifies a record, before its occurrence index.
@@ -1515,29 +1639,13 @@ fn fnv1a(text: &str) -> u64 {
 /// record is: earlier versions took it for a category, and an id never changes.
 fn key(row: &Built) -> String {
     let amount = row.amount();
-    let render = |value: Dec| render_dec(value.normalized(), '.');
     let register = row.earlier_register.as_ref().unwrap_or(&row.register);
     match row.transfer_to.as_ref().filter(|to| !to.contains('/')) {
-        Some(other) => {
-            let (low, high, signed) = if register <= other {
-                (register.as_str(), other.as_str(), amount)
-            } else {
-                (
-                    other.as_str(),
-                    register.as_str(),
-                    amount.neg().unwrap_or(amount),
-                )
-            };
-            ["transfer", &row.date, low, high, &render(signed)].join("\u{1f}")
+        Some(other) => transfer_key(&row.date, register, other, amount),
+        None => {
+            let payee = row.payee.as_deref().unwrap_or("");
+            record_key(&row.date, register, amount, payee)
         }
-        None => [
-            "record",
-            &row.date,
-            register,
-            &render(amount),
-            row.payee.as_deref().unwrap_or(""),
-        ]
-        .join("\u{1f}"),
     }
 }
 
@@ -1555,7 +1663,7 @@ fn ids(built: &[Built]) -> Vec<String> {
                 .or_default();
             let occurrence = *count;
             *count += 1;
-            format!("qif-{:016x}", fnv1a(&format!("{key}\u{1f}{occurrence}")))
+            id_after(fnv1a(FNV_START, &key), occurrence)
         })
         .collect()
 }
@@ -1606,6 +1714,53 @@ mod tests {
                 .expect("sums");
             assert!(sum.is_zero(), "{} does not balance: {txn:?}", txn.id);
         }
+    }
+
+    /// An id says which register a record is from, and which accounts a
+    /// transfer is between.
+    #[test]
+    fn an_id_proves_what_its_entry_is() {
+        let journal = import_text(
+            "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD1/5/26\nT-100\nL[Savings]\n^\nD1/5/26\n\
+             T-100\nL[Savings]\n^\nD1/5/26\nT900\nPAcme\nS[Savings]\n$-100\nSPay\n$1000\n^\n\
+             !Account\nNSavings\nTBank\n^\n!Type:Bank\nD1/5/26\nT100\nL[Checking]\n^\n",
+        );
+        let [plain, second, split] = journal.transactions.as_slice() else {
+            panic!("{journal:#?}");
+        };
+        let date = "2026-01-05";
+        for txn in [plain, second] {
+            let is_transfer = |account: &str, other: &str, amount: &str| {
+                is_transfer_id(&txn.id, date, account, other, dec(amount))
+            };
+            assert!(is_transfer("Checking", "Savings", "-100.00"));
+            assert!(is_transfer("Savings", "Checking", "100"));
+            assert!(!is_transfer("Savings", "Checking", "-100"));
+            assert!(!is_transfer("Old Checking", "Savings", "-100"));
+        }
+        assert!(is_record_id(
+            &split.id,
+            date,
+            "Checking",
+            dec("900"),
+            "Acme"
+        ));
+        assert!(!is_record_id(
+            &split.id,
+            date,
+            "Savings",
+            dec("900"),
+            "Acme"
+        ));
+        assert!(!is_record_id(&split.id, date, "Checking", dec("900"), ""));
+
+        let origins = &journal.registers.origins;
+        let copy = |txn: &QbTransaction| origins[&txn.id].copies.clone();
+        assert_eq!(copy(plain), [(1, plain.id.clone())]);
+        assert_eq!(copy(second), []);
+        assert_eq!(origins[&split.id].others, [(1, "Savings".to_string())]);
+        assert!(!origins[&split.id].is_transfer && origins[&plain.id].is_transfer);
+        assert_eq!(journal.registers.in_file.len(), 2);
     }
 
     #[test]

@@ -307,3 +307,53 @@ const COMMENTS: [&str; 14] = [
     "Nails, screws, https://example.com/x",
     "/",
 ];
+
+/// An entry that is all `text`'s first line says, and one transfer.
+fn side(first: &str, comment: &str) -> Transaction {
+    entry(&format!(
+        "2024-03-05 {first}\n    assets:savings  $50.00  ; {comment}\n    assets:checking\n"
+    ))
+}
+
+#[test]
+fn a_line_says_what_the_other_side_of_its_transfer_does() {
+    let held = entry(
+        "2024-03-05 (7) Acme  ; Pay day, id: q-1\n\
+        \x20   assets:savings   $50.00  ; House, class: Lake\n\
+        \x20   income:salary   $-90.00\n\
+        \x20   assets:checking\n",
+    );
+    let said = |held: &Transaction, other: &Transaction| with_side(held, 0, other);
+    let other = side("(12) From checking  ; Pay day, id: q-2", "Roof, class: Sea");
+    // Not what the entry says already, whoever it says it of, nor a second class.
+    assert_eq!(said(&held, &other), "House / Roof / No. 12, class: Lake\n");
+    let again = entry(
+        "2024-03-05 (12) Acme  ; id: q-1\n    assets:savings  $50.00  ; House / Roof\n    a\n",
+    );
+    assert_eq!(said(&again, &side("(12) x", "Roof")), "House / Roof\n");
+
+    let mut file = held;
+    say_side(&mut file, 0, &side("(7) From checking", "Roof, class: Sea"));
+    let line = &file.postings[0].comment;
+    assert!(line.starts_with("House / Roof, class: "), "{line}");
+    assert!(!line.contains("No. 7"), "{line}");
+}
+
+#[test]
+fn two_comments_become_one_and_keep_every_word() {
+    for (own, more, all) in [
+        ("", "", ""),
+        ("House", "", "House\n"),
+        ("", "Roof, class: Sea", "Roof, class: Sea\n"),
+        ("House, class: Lake", "Roof", "House / Roof, class: Lake\n"),
+        ("House / Roof", "Roof", "House / Roof\n"),
+        (
+            "House\nmine",
+            "Roof\ntheirs",
+            "House / Roof\nmine\ntheirs\n",
+        ),
+        ("class: Lake", "House, class: Lake", "House, class: Lake\n"),
+    ] {
+        assert_eq!(both(own, more), all, "{own:?} and {more:?}");
+    }
+}

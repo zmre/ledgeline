@@ -186,7 +186,7 @@ use crate::import::audit::RawFile;
 use crate::rules::generate::{DateFormatGuess, guess_date_format};
 use calamine::{Data, Ods, Range, Reader, Xls, Xlsx, open_workbook_from_rs};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use thiserror::Error;
 
@@ -414,6 +414,37 @@ pub struct QbJournal {
     /// [`crate::import::audit`].
     #[serde(default)]
     pub raw: Option<RawFile>,
+    /// Which account's register each transaction is from. Only for a source
+    /// that keeps a register per account (QIF).
+    #[serde(default)]
+    pub registers: Registers,
+}
+
+/// The registers of a file, and the transactions that move money between them.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Registers {
+    /// Each account whose own records the file has.
+    pub in_file: BTreeSet<String>,
+    /// By [`QbTransaction::id`], where each transaction with a line for
+    /// another account is from.
+    pub origins: BTreeMap<String, Origin>,
+}
+
+/// Where a transaction with a line for another account is from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origin {
+    /// The account whose register it is in.
+    pub register: String,
+    /// It moves money from that account to one other and does nothing else.
+    pub is_transfer: bool,
+    /// Its lines for that account, or for what is held there.
+    pub own: Vec<usize>,
+    /// Its lines for other accounts that have registers, and what the file calls
+    /// each of those.
+    pub others: Vec<(usize, String)>,
+    /// The lines whose other copy, a record of the account the line is for, is
+    /// in the file too, and that copy's id.
+    pub copies: Vec<(usize, String)>,
 }
 
 /// Where one record of the file went.
@@ -425,6 +456,9 @@ pub struct RecordPlace {
     pub id: String,
     /// It is the second copy of a transfer the transaction already is.
     pub copy: bool,
+    /// The account it is a record of, and what it moves there.
+    pub account: String,
+    pub amount: Dec,
 }
 
 /// A correction to a record that can't be read, made without changing the file.
@@ -494,6 +528,7 @@ impl QbJournal {
             unplaced_marks: Vec::new(),
             places: Vec::new(),
             raw: None,
+            registers: Registers::default(),
         }
     }
 }

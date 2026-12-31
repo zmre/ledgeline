@@ -75,7 +75,7 @@ use crate::reports::{AccountType, account_decls_from, declared_types, resolve_ac
 use crate::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
 use ropey::Rope;
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
@@ -1492,6 +1492,26 @@ impl JournalEditor {
         Ok(())
     }
 
+    /// [`commit`](Self::commit) for several files at once.
+    fn commit_all(
+        &mut self,
+        candidates: BulkCandidates,
+        reparsed: Journal,
+    ) -> Result<(), EditError> {
+        for (key, candidate) in candidates {
+            let file = self.files.get_mut(&key).ok_or_else(|| {
+                EditError::Internal(format!(
+                    "no loaded buffer for source file {}",
+                    key.display()
+                ))
+            })?;
+            file.rope = candidate;
+            file.dirty = true;
+        }
+        self.journal = Arc::new(reparsed);
+        Ok(())
+    }
+
     /// Append directive lines (`account`, `commodity`, `P` prices…) to the end
     /// of the main file, through the same whole-journal validation every edit
     /// gets: the result must re-parse, every transaction must stay byte for
@@ -2194,7 +2214,7 @@ impl JournalEditor {
     /// [`EditError::ParseInvalidAfterEdit`] if (unexpectedly) the result does not
     /// re-parse. On any error `self` is unchanged.
     pub fn delete_transaction(&mut self, index: Tindex) -> Result<(), EditError> {
-        self.delete(index, false)
+        self.delete_transactions(&[index])
     }
 
     /// Delete an entry [`add_checkpoints`](Self::add_checkpoints) wrote, with
@@ -2204,50 +2224,120 @@ impl JournalEditor {
     /// # Errors
     /// As [`delete_transaction`](Self::delete_transaction).
     pub(crate) fn delete_checkpoint(&mut self, index: Tindex) -> Result<(), EditError> {
-        self.delete(index, true)
+        self.delete(&[index], true)
     }
 
-    fn delete(&mut self, index: Tindex, was_inserted: bool) -> Result<(), EditError> {
-        let (source_file, start_span, end_span) = {
-            let txn = self
-                .find_transaction(index)
-                .ok_or(EditError::TransactionNotFound(index.0))?;
-            (
-                txn.source_file.clone(),
-                carried_comment_start(txn),
-                txn.source_span.1.line.saturating_sub(1) as usize,
-            )
-        };
-        let rope = self.rope_for(&source_file)?;
+    /// [`delete_transaction`](Self::delete_transaction) for each of `indices`,
+    /// as one edit with one reparse: they all go, or `self` is unchanged.
+    ///
+    /// # Errors
+    /// As [`delete_transaction`](Self::delete_transaction).
+    pub fn delete_transactions(&mut self, indices: &[Tindex]) -> Result<(), EditError> {
+        self.delete(indices, false)
+    }
+
+    fn delete(&mut self, indices: &[Tindex], were_inserted: bool) -> Result<(), EditError> {
+        let removed = indices
+            .iter()
+            .map(|index| {
+                self.position_of(*index)
+                    .ok_or(EditError::TransactionNotFound(index.0))
+            })
+            .collect::<Result<BTreeSet<usize>, EditError>>()?;
+        if removed.is_empty() {
+            return Ok(());
+        }
+        let mut by_file: HashMap<&Path, Vec<&Transaction>> = HashMap::new();
+        for &position in &removed {
+            let txn = &self.journal.transactions[position];
+            by_file.entry(&txn.source_file).or_default().push(txn);
+        }
+        let candidates = by_file
+            .into_iter()
+            .map(|(key, members)| {
+                let text = self.without(key, members, were_inserted)?;
+                Ok((key.to_path_buf(), text))
+            })
+            .collect::<Result<BulkCandidates, EditError>>()?;
+        let reparsed = self.validate_without(&candidates, &removed)?;
+        self.commit_all(candidates, reparsed)
+    }
+
+    /// The text of the file keyed by `key` without `members`, which are in it.
+    /// Where they `were_inserted`, the blank line above goes if none is below.
+    fn without(
+        &self,
+        key: &Path,
+        members: Vec<&Transaction>,
+        were_inserted: bool,
+    ) -> Result<Rope, EditError> {
+        let rope = self.rope_for(key)?;
         let lines = Lines::new(rope);
-
-        let len_lines = lines.len();
-        let start_line0 = start_span.min(len_lines);
-        let mut end_line0 = end_span.min(len_lines);
-        // (a) trailing indented comment lines are part of this transaction.
-        // Since PARSE-7 the parser already carries them inside `source_span`, so
-        // this is now a no-op kept as a backstop rather than the load-bearing rule.
-        while end_line0 < len_lines && lines.is_indented_content(end_line0) {
-            end_line0 += 1;
+        let mut ranges: Vec<(usize, usize)> = members
+            .into_iter()
+            .map(|txn| deleted_lines(&lines, txn))
+            .collect();
+        ranges.sort_unstable();
+        // Neighbours go as one, for what is left around them.
+        let mut merged: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
+        for (first, last) in ranges {
+            match merged.last_mut() {
+                Some(before) if first <= before.1 => before.1 = before.1.max(last),
+                _ => merged.push((first, last)),
+            }
         }
-        // (b) consume one following blank separator line, if present.
-        let blank_below = end_line0 < len_lines && lines.is_blank(end_line0);
-        if blank_below {
-            end_line0 += 1;
-        }
-        let mut start = lines.line_to_char(start_line0)?;
-        let end = lines.line_to_char(end_line0.min(len_lines))?;
-        // (c) if the deletion runs to end-of-file, drop one preceding blank so the
-        // file does not end on a dangling separator blank.
-        let alone_below = end == rope.len_chars() || (was_inserted && !blank_below);
-        if alone_below && start_line0 > 0 && lines.is_blank(start_line0 - 1) {
-            start = lines.line_to_char(start_line0 - 1)?;
-        }
-
-        let expected = self.journal.transactions.len() - 1;
         let mut candidate = rope.clone();
-        candidate.remove(start..end);
-        self.apply(&source_file, candidate, expected)
+        for (first, last) in merged.into_iter().rev() {
+            let end = lines.line_to_char(last)?;
+            // If the deletion runs to end-of-file, drop one preceding blank so
+            // the file does not end on a dangling separator.
+            let is_tight = were_inserted && !lines.is_blank(last - 1);
+            let alone_below = end == rope.len_chars() || is_tight;
+            let dangling = alone_below && first > 0 && lines.is_blank(first - 1);
+            let start = lines.line_to_char(first - usize::from(dangling))?;
+            candidate.remove(start..end);
+        }
+        Ok(candidate)
+    }
+
+    /// The journal with `candidates` in place of what it has of those files, once
+    /// it is shown to be this one without the transactions at `removed`.
+    fn validate_without(
+        &self,
+        candidates: &BulkCandidates,
+        removed: &BTreeSet<usize>,
+    ) -> Result<Journal, EditError> {
+        let mut texts = self.rope_texts();
+        let mut replaced = HashMap::new();
+        for (key, candidate) in candidates {
+            let path = self.vault_path_of(key)?;
+            if let Some(old) = texts.insert(path.clone(), candidate.to_string()) {
+                replaced.insert(path, old);
+            }
+        }
+        let before = transaction_sources(&self.journal, &self.text_before(&texts, &replaced))?;
+        let reparsed = self.reparse(&texts)?;
+        let after = transaction_sources(&reparsed, &self.text_of(&texts))?;
+        let kept: Vec<&TxnSource<'_>> = before
+            .iter()
+            .enumerate()
+            .filter(|(position, _)| !removed.contains(position))
+            .map(|(_, source)| source)
+            .collect();
+        let only_those = kept.len() == after.len()
+            && kept.iter().zip(&after).all(|(was, now)| {
+                was.0 == now.0 && strip_terminator(was.1) == strip_terminator(now.1)
+            });
+        if !only_those {
+            return Err(EditError::Internal(
+                "taking a transaction out changed another one; only the addressed transactions \
+                 may change"
+                    .to_string(),
+            ));
+        }
+        check_no_new_imbalance(&self.journal, &before, &reparsed, &after)?;
+        check_no_new_strict_finding(&self.journal, &reparsed)?;
+        Ok(reparsed)
     }
 
     /// Add `txn` to the journal at `position`.
@@ -2542,18 +2632,7 @@ impl JournalEditor {
         check(&reparsed)?;
 
         // 6. Commit every touched file + adopt the reparsed journal.
-        for (key, candidate) in candidates {
-            let file = self.files.get_mut(&key).ok_or_else(|| {
-                EditError::Internal(format!(
-                    "no loaded buffer for source file {}",
-                    key.display()
-                ))
-            })?;
-            file.rope = candidate;
-            file.dirty = true;
-        }
-        self.journal = Arc::new(reparsed);
-        Ok(())
+        self.commit_all(candidates, reparsed)
     }
 
     /// [`add_checkpoints`](Self::add_checkpoints) for one account.
@@ -3763,18 +3842,7 @@ impl JournalEditor {
             .collect();
         let reparsed = self.validate_batch(&candidates, &targets)?;
 
-        for (key, candidate) in candidates {
-            let file = self.files.get_mut(&key).ok_or_else(|| {
-                EditError::Internal(format!(
-                    "no loaded buffer for source file {}",
-                    key.display()
-                ))
-            })?;
-            file.rope = candidate;
-            file.dirty = true;
-        }
-        self.journal = Arc::new(reparsed);
-        Ok(())
+        self.commit_all(candidates, reparsed)
     }
 
     /// The batch analogue of [`validate_with`](Self::validate_with): reparse
@@ -4406,20 +4474,26 @@ fn checkpoints_hold(journal: &Journal, specs: &[CheckpointSpec]) -> Result<(), E
         return Ok(());
     }
     let checkpoints = Checkpoints::find(journal);
+    let totals = checkpoints.statement_totals(journal);
     let failures = crate::assertions::check_balance_assertions(journal)?;
     let mut refused = Vec::new();
     for spec in specs {
-        let written = checkpoints.all().iter().rev().find(|checkpoint| {
-            checkpoint.account == spec.account
-                && checkpoint.commodity == spec.commodity
-                && checkpoint.date == spec.date
-        });
+        let written = checkpoints
+            .all()
+            .iter()
+            .zip(&totals)
+            .rev()
+            .find(|(checkpoint, _)| {
+                checkpoint.account == spec.account
+                    && checkpoint.commodity == spec.commodity
+                    && checkpoint.date == spec.date
+            });
         let holds = match written {
-            Some(checkpoint) => {
+            Some((checkpoint, total)) => {
                 !failures.iter().any(|failure| {
                     failure.transaction_index == checkpoint.position
                         && failure.account == checkpoint.account
-                }) && checkpoints.statement_total(journal, checkpoint)? == spec.statement
+                }) && *total == Some(spec.statement)
             }
             None => false,
         };
@@ -4622,6 +4696,23 @@ impl<'a> Lines<'a> {
 fn strip_terminator(text: &str) -> &str {
     let text = text.strip_suffix('\n').unwrap_or(text);
     text.strip_suffix('\r').unwrap_or(text)
+}
+
+/// The lines that go with `txn`, first and end, 0-based: the comment block above
+/// it, and one blank line after it, if there is one.
+fn deleted_lines(lines: &Lines, txn: &Transaction) -> (usize, usize) {
+    let count = lines.len();
+    // The parser carries trailing indented comment lines inside `source_span`;
+    // looking for more is a backstop.
+    let end = (txn.source_span.1.line.saturating_sub(1) as usize).min(count);
+    let end = (end..count)
+        .find(|&line| !lines.is_indented_content(line))
+        .unwrap_or(count);
+    let blank = end < count && lines.is_blank(end);
+    (
+        carried_comment_start(txn).min(count),
+        end + usize::from(blank),
+    )
 }
 
 /// The half-open rope char range `[start, end)` covering a transaction's
@@ -9277,6 +9368,46 @@ mod tests {
         REPARSES.with(|count| count.set(0));
         assert!(editor.apply_batch(&stale).is_err());
         assert_eq!(REPARSES.with(std::cell::Cell::get), 0);
+    }
+
+    /// Taking many out is one edit as well, and leaves what taking them out one
+    /// at a time does.
+    #[test]
+    fn delete_transactions_reparses_the_whole_journal_exactly_once() {
+        let text: String = (0..60)
+            .map(|n| {
+                format!(
+                    "; about {n}\n2026-01-{:02} Cafe {n}\n    expenses:unknown  $1.00\n    \
+                     assets:cash\n\n",
+                    1 + n % 28
+                )
+            })
+            .collect();
+        for gone in [
+            (1..=60).step_by(3).collect::<Vec<u32>>(),
+            vec![7, 8, 9, 59, 60],
+            vec![60, 1],
+            (1..=60).collect(),
+        ] {
+            let open = || JournalEditor::from_text("mem.journal", text.trim_end()).expect("opens");
+            let gone: Vec<Tindex> = gone.into_iter().map(Tindex).collect();
+            let mut at_once = open();
+            REPARSES.with(|count| count.set(0));
+            at_once.delete_transactions(&gone).expect("they go");
+            assert_eq!(REPARSES.with(std::cell::Cell::get), 1);
+
+            let mut each = open();
+            let mut last_first = gone.clone();
+            last_first.sort_by_key(|index| std::cmp::Reverse(index.0));
+            for index in last_first {
+                each.delete_transaction(index).expect("it goes");
+            }
+            assert_eq!(at_once.text(), each.text(), "{gone:?}");
+        }
+        let mut editor = JournalEditor::from_text("mem.journal", &text).expect("opens");
+        let missing = editor.delete_transactions(&[Tindex(1), Tindex(99)]);
+        assert!(matches!(missing, Err(EditError::TransactionNotFound(99))));
+        assert_eq!(editor.text(), text);
     }
 
     /// An exchange written with equity conversion postings for its cost. hledger

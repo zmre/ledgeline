@@ -27,6 +27,17 @@ const entry = (index: number, over: Record<string, unknown> = {}): Record<string
     ...over,
 });
 
+/** A new entry that looks like one held. */
+const alike = (id: string): Record<string, unknown> => ({
+    id,
+    date: "2024-02-03",
+    description: "MARKET",
+    amount: "$-12.00",
+    account: "assets:bank",
+    existing: {index: 4, date: "2024-02-02", description: "Corner Market", amount: "$-12.00"},
+    same: ["amount"],
+});
+
 async function mount(stageId: string, over: Record<string, unknown>, more: Record<string, unknown> = {}, commit?: Record<string, unknown>): Promise<Asked[]> {
     const engine = bookEngine({preview: bookPreview(stageId, over), commit}, {"/version": "1.52", ...more});
     vi.stubGlobal("fetch", engine.fetch);
@@ -88,7 +99,7 @@ describe("COMPONENT FillDetails, on a whole-book export", () => {
 
     it("is on too when every new entry is probably one held already", async () => {
         const idMatches = {new: 2, unchanged: 9, conflicting: [], conflictingTotal: 0};
-        await mount("fill-same", {...NOTHING_NEW, idMatches, similar: 2, fill: bookFill()}, {"/similar": {total: 0, entries: []}});
+        await mount("fill-same", {...NOTHING_NEW, idMatches, similar: 2, fill: bookFill()}, {"/similar": {total: 2, entries: [alike("a"), alike("b")]}});
         expect(text("qb-commit")).toBe("Fill in");
     });
 
@@ -113,6 +124,16 @@ describe("COMPONENT FillDetails, on a whole-book export", () => {
         await screen.findByTestId("qb-result");
         expect(sent(asked, "/commit")[0]).not.toHaveProperty("fillDetails");
         expect(text("qb-imported")).toBe("There was nothing new to import");
+    });
+
+    it("doesn't list what an account gains among what isn't added", async () => {
+        const accounts = [{account: "expenses:Garden", note: "Beds and seeds", tags: []}];
+        const page = {total: 1, entries: [entry(1, {kept: [{kind: "note", text: "other", account: null}]})], accounts};
+        await mount("fill-kept-accounts", {...NOTHING_NEW, fill: bookFill({accounts: 1, kept: 1})}, {"/details": page});
+        await fireEvent.click(screen.getByTestId("fill-left"));
+        const list = await screen.findByTestId("fill-kept");
+        expect(within(list).getAllByTestId("fill-entry")).toHaveLength(1);
+        expect(within(list).queryByTestId("fill-account")).toBeNull();
     });
 
     it("lists what changes, a page at a time, and what doesn't", async () => {

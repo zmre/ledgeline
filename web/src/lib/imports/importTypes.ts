@@ -500,8 +500,10 @@ export interface SimilarEntry {
     /** The account both move. */
     readonly account: string;
     readonly existing: {readonly index: number; readonly date: string; readonly description: string; readonly amount: string};
-    /** What the two have in common. */
-    readonly same: readonly ("payee" | "date" | "amount")[];
+    /** What the two have in common. `transfer`: they may be the two sides of one. */
+    readonly same: readonly ("payee" | "date" | "amount" | "transfer")[];
+    /** The new one takes the place of the journal's when they are the same, so it is added all the same. */
+    readonly replaces: boolean;
 }
 
 /** `POST /api/import/qb-journal/{stageId}/similar`: one page of them. */
@@ -732,6 +734,8 @@ export interface CommitResult {
     readonly arrival: Arrival | null;
     /** As {@link DryRunOk.corrected}, of those that were. */
     readonly corrected: readonly CorrectedPeriod[];
+    /** Why `arrival` couldn't be worked out, though the import was written. */
+    readonly arrivalFailed: string | null;
 }
 
 /** `POST /api/import/sort` — how many transactions the confirmed re-sort moved. */
@@ -999,7 +1003,9 @@ export interface ArrivalTally {
     readonly inBooks: number;
     /** The other half of a transfer that another record has already. */
     readonly joined: number;
-    /** In a record that is left out. */
+    /** In a record left out because the journal had an entry of its own for it. */
+    readonly matched: number;
+    /** In a record that is left out because it can't be read. */
     readonly skipped: number;
     readonly missing: number;
 }
@@ -1118,4 +1124,6 @@ export interface QbCommitResult {
     readonly filled: BookFill | null;
     /** How many new entries weren't added, because the journal had them from somewhere else. */
     readonly same: number;
+    /** Each of those, beside the journal's own. */
+    readonly leftOut: readonly SimilarEntry[];
 }

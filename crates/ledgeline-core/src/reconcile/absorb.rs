@@ -184,6 +184,8 @@ fn changed_from(was: &[Closed], after: &Journal) -> Result<Vec<Affected>, Reconc
             .sub(new.asserted)?
             .sub(old.held.sub(old.asserted)?)?;
         if !statement.is_zero() || !book.is_zero() {
+            // Nothing refuses a check that passes, whatever it did before.
+            let book = if new.passes() { Dec::zero() } else { book };
             found.push(affected(statement, book, false));
         }
     }

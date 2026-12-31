@@ -2561,6 +2561,7 @@ describe("UNIT nativeDecode — QuickBooks Journal commit result", () => {
             balances: [],
             filled: null,
             same: 0,
+            leftOut: [],
         });
     });
 

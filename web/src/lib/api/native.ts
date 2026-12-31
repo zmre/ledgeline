@@ -819,8 +819,8 @@ export interface QbJournalCommitBody {
     journalEdits?: WireBatchEdit[];
     /** Add what the entries held already are missing of the file, in the same write. Omitted means off. */
     fillDetails?: boolean;
-    /** Don't add the entries that are probably the same as ones held already: how many were listed, and the ids to add after all. Omitted adds every one. */
-    same?: {count: number; except: string[]};
+    /** Don't add these entries: each is the same as one held already, at `index` as `qbJournalSimilar` listed it. Any other is added. Omitted when none. */
+    same?: {id: string; index: number}[];
 }
 
 /** What the export's names are. A `kind` alone settles nothing but what is suggested, so only a preview takes one. */
@@ -859,8 +859,8 @@ export interface QbEntriesBody {
     mode?: "rename" | "keep";
     mapping?: QbMapping;
     fixes?: QbFixBody[];
-    /** Every entry, or those whose category is unknown. */
-    show: "all" | "unknown";
+    /** Every entry, those whose category is unknown, or those Import adds: not held already, nor probably the same as one that is. */
+    show: "all" | "unknown" | "added";
     /** Only these entries, by id. */
     ids?: string[];
     offset: number;

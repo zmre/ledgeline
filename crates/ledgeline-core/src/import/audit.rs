@@ -26,11 +26,16 @@
 //! # What is explained
 //!
 //! A record in [`QbJournal::problems`] was skipped, and says so there. The
-//! second copy of a transfer is in the entry that has the first. A line the
+//! second copy of a transfer is in the entry that has the first. An entry has a
+//! line for each record that is in it: where two records need the one it has,
+//! only one of them is in the books, whatever ids it has. A line the
 //! reader says it didn't use ([`QbJournal::ignored`]) is listed as left out. A
 //! line that is none of these, and is nowhere in the entry, is missing. A date
 //! or a total is never explained by the reader saying it didn't use it: a
 //! record with two of either is two records, and one of them is lost.
+//!
+//! A record left out because the books had an entry for it ([`Known::matched`])
+//! is counted as that, never as being in the books.
 
 use crate::decimal::Dec;
 use crate::model::{Posting, Transaction};
@@ -175,6 +180,9 @@ pub struct Tally {
     pub joined: usize,
     /// In a record that couldn't be read.
     pub skipped: usize,
+    /// In a record left out because the books had an entry of their own for it,
+    /// and not in that one.
+    pub matched: usize,
     pub missing: usize,
 }
 
@@ -245,6 +253,11 @@ impl<'a> Entries<'a> {
             }
         }
         Self { by_id }
+    }
+
+    /// These, and `txn` known by `id` as well.
+    pub fn know_as(&mut self, id: &'a str, txn: &'a Transaction) {
+        self.by_id.entry(id).or_default().push(txn);
     }
 }
 
@@ -320,6 +333,7 @@ impl Tally {
         for (count, what) in [
             (self.joined, "joined with the other half of a transfer"),
             (self.skipped, "in records that can't be read"),
+            (self.matched, "left out, matched to yours"),
             (self.missing, "missing"),
         ] {
             if count > 0 {
@@ -375,11 +389,63 @@ impl LeftOut {
 /// What to know about some entries, by their ids.
 #[derive(Debug, Default)]
 pub struct Known<'a> {
-    /// They were in the books before, and stay as they are.
+    /// They were in the books before, and stay as they are. Their dates and
+    /// amounts may be ones the user has corrected since.
     pub earlier: HashSet<&'a str>,
     /// The user changed them while reviewing the import. What isn't in one is
     /// what they chose to leave out.
     pub edited: HashSet<&'a str>,
+    /// They weren't added: the user said that an entry of the books' own is the
+    /// same. That one says what it did before.
+    pub matched: HashSet<&'a str>,
+    /// The journal's account for each of the file's.
+    pub accounts: HashMap<&'a str, String>,
+}
+
+/// The records, by their first lines, that have an entry and no line in it: the
+/// one they need is another record's.
+fn without_a_line(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) -> HashSet<usize> {
+    let mut used: HashSet<(*const Transaction, usize)> = HashSet::new();
+    let mut unpaired = Vec::new();
+    for place in &parsed.places {
+        let id = place.id.as_str();
+        let is_changed = known.edited.contains(id) || known.matched.contains(id);
+        let (Some(account), Some(holders), false) = (
+            known.accounts.get(place.account.as_str()),
+            entries.by_id.get(id),
+            is_changed || place.amount.is_zero(),
+        ) else {
+            continue;
+        };
+        let lines: Vec<((*const Transaction, usize), &Posting)> = holders
+            .iter()
+            .flat_map(|&entry| {
+                let lines = entry.postings.iter().enumerate();
+                lines.map(move |(at, line)| ((std::ptr::from_ref(entry), at), line))
+            })
+            .filter(|(_, line)| line.account.0 == *account)
+            .collect();
+        let free = lines.iter().find(|(at, line)| {
+            let is_all = matches!(line.amounts.as_slice(), [only]
+                if only.cost.is_none() && only.quantity == place.amount);
+            is_all && !used.contains(at)
+        });
+        match free {
+            Some((at, _)) => {
+                used.insert(*at);
+            }
+            None => unpaired.push((place.line, lines)),
+        }
+    }
+    // One with an amount of its own there is the record's, and was changed.
+    let is_taken = |lines: &[((*const Transaction, usize), &Posting)]| {
+        !lines.is_empty() && lines.iter().all(|(at, _)| used.contains(at))
+    };
+    let unpaired = unpaired.into_iter();
+    unpaired
+        .filter(|(_, lines)| is_taken(lines))
+        .map(|(line, _)| line)
+        .collect()
 }
 
 /// Compare what `parsed`'s file holds with `entries`.
@@ -400,6 +466,8 @@ pub fn check(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) -> Op
         .iter()
         .flat_map(|lines| lines.lines.iter().copied())
         .collect();
+
+    let without_a_line = without_a_line(parsed, entries, known);
 
     let mut tallies = Tallies::default();
     let mut missing: Vec<Missing> = Vec::new();
@@ -491,14 +559,21 @@ pub fn check(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) -> Op
             }
             continue;
         };
-        if place.is_some_and(|(_, copy)| copy) {
+        let is_matched = place.is_some_and(|(id, _)| known.matched.contains(id));
+        if without_a_line.contains(&record.first) {
+            transactions.missing += 1;
+            missing.push(lost(Part::Transaction, record.first, ""));
+        } else if place.is_some_and(|(_, copy)| copy) {
             transactions.joined += 1;
+        } else if is_matched {
+            transactions.matched += 1;
         } else {
             transactions.in_books += 1;
         }
 
         let is_edited = place.is_some_and(|(id, _)| known.edited.contains(id));
-        if !is_edited {
+        let is_earlier = place.is_some_and(|(id, _)| known.earlier.contains(id));
+        if !is_edited && !is_matched && !is_earlier {
             let dates = record.dates.iter().filter(|date| !said.is_dated(date));
             let added_up = || {
                 let read = place.and_then(|(id, _)| as_read(id));
@@ -538,7 +613,7 @@ pub fn check(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) -> Op
                         Part::Transaction => true,
                     };
                 if part == Part::Line {
-                    if !there {
+                    if !there && !is_matched {
                         missing.push(lost(part, text.line, &text.whole));
                     }
                     continue;
@@ -547,6 +622,8 @@ pub fn check(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) -> Op
                 tally.in_file += 1;
                 if there {
                     tally.in_books += 1;
+                } else if is_matched {
+                    tally.matched += 1;
                 } else {
                     tally.missing += 1;
                     missing.push(lost(part, text.line, &text.text));

@@ -74,6 +74,7 @@ mod import_mail;
 mod import_marks;
 mod import_similar;
 mod import_sources_api;
+mod import_transfers;
 mod intraday;
 mod invoicer_api;
 mod journal_api;

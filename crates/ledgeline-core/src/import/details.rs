@@ -151,6 +151,96 @@ pub fn missing(held: &Transaction, file: &Transaction, noted: Option<usize>) -> 
     found
 }
 
+/// What `side`, one side of a transfer that is a line of another entry, says of
+/// it: its notes, its tags, and its number where `is_numbered` doesn't say that
+/// is there.
+fn of_side(side: &Transaction, is_numbered: impl Fn(&str) -> bool) -> Comment {
+    let number = (!side.code.is_empty() && !is_numbered(&side.code)).then(|| Comment {
+        note: format!("No. {}", side.code),
+        tags: Vec::new(),
+    });
+    let lines = side.postings.iter().map(|posting| &posting.comment);
+    let comments = [&side.comment].into_iter().chain(lines);
+    let comments = comments.map(|comment| Comment::of(comment));
+    Comment::together(comments.chain(number))
+}
+
+/// The comment of `held`'s posting `line`, with what `side`, the other side of
+/// that transfer, says and `held` doesn't.
+#[must_use]
+pub fn with_side(held: &Transaction, line: usize, side: &Transaction) -> String {
+    let said = Written::of(&[held]);
+    let own = &held.postings[line].comment;
+    let theirs = of_side(side, |number| said.has_code(number));
+    let notes = theirs.note.split(BETWEEN).filter(|note| !said.says(note));
+    let own_tags = Comment::of(own).tags;
+    let has = |name: &str| own_tags.iter().any(|(tag, _)| tag == name);
+    let theirs = Comment {
+        note: notes.collect::<Vec<_>>().join(BETWEEN),
+        tags: theirs
+            .tags
+            .into_iter()
+            .filter(|(name, _)| !has(name))
+            .collect(),
+    };
+    with_first_line(own, &with_comment(own, &theirs))
+}
+
+/// `own`, a comment, with what `more`, another one, says as well. Its notes come
+/// after the notes that are there, each still a note by itself, and nothing is
+/// said twice.
+#[must_use]
+pub fn both(own: &str, more: &str) -> String {
+    let (first, below) = more.split_once('\n').unwrap_or((more, ""));
+    let mut theirs = Comment::of(first);
+    let ours = Comment::of(own);
+    let is_said = |note: &str| ours.note.split(BETWEEN).any(|own| own == note);
+    let notes = theirs.note.split(BETWEEN).filter(|note| !is_said(note));
+    theirs.note = notes.collect::<Vec<_>>().join(BETWEEN);
+    theirs.tags.retain(|tag| !ours.tags.contains(tag));
+    let own_below = own.split_once('\n').map_or("", |(_, below)| below);
+    let below = [own_below, below].map(str::trim_end);
+    let below = below.into_iter().filter(|text| !text.is_empty());
+    let text = below.fold(with_comment(own, &theirs), |text, below| {
+        format!("{text}\n{below}")
+    });
+    if text.is_empty() {
+        text
+    } else {
+        format!("{text}\n")
+    }
+}
+
+/// The first line of `own`, a comment, with `theirs` in it.
+fn with_comment(own: &str, theirs: &Comment) -> String {
+    let first = own.lines().next().unwrap_or_default().trim();
+    let before = Comment::of(first).note;
+    // After the note that is there, and before the tags.
+    let text = match first.find(&before) {
+        _ if theirs.note.is_empty() => first.to_string(),
+        Some(at) if !before.is_empty() => {
+            let (note, tags) = first.split_at(at + before.len());
+            format!("{note}{BETWEEN}{}{tags}", theirs.note)
+        }
+        _ => joined(&theirs.note, first),
+    };
+    theirs.tags.iter().fold(text, |text, (name, value)| {
+        joined(&text, &format!("{name}: {value}"))
+    })
+}
+
+/// `file` with what `side`, the other side of its transfer `line`, says as well.
+pub fn say_side(file: &mut Transaction, line: usize, side: &Transaction) {
+    let own = Comment::of(&file.postings[line].comment);
+    let code = &file.code;
+    let all = Comment::together([own, of_side(side, |number| number == code)].into_iter());
+    let tags = all
+        .tags
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}"));
+    file.postings[line].comment = tags.fold(all.note, |line, tag| joined(&line, &tag));
+}
+
 /// `held`'s comment with `file`'s note in it, when it has none.
 #[must_use]
 pub fn with_note(held: &Transaction, file: &Transaction) -> String {
@@ -164,8 +254,8 @@ pub fn with_note(held: &Transaction, file: &Transaction) -> String {
 /// An entry of the journal, and what its file says that it doesn't.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
-    /// The id both have.
-    pub id: String,
+    /// The ids of what the file has of it.
+    pub ids: Vec<String>,
     pub index: Tindex,
     pub missing: Missing,
     /// False when Ledgeline doesn't change its file.

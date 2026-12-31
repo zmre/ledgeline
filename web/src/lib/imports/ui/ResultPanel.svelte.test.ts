@@ -22,6 +22,7 @@ function commit(ordering: CommitResult["ordering"]): CommitResult {
         overrides: 0,
         journalEdited: 0,
         arrival: null,
+        arrivalFailed: null,
     } as CommitResult;
 }
 
@@ -60,8 +61,15 @@ describe("COMPONENT ResultPanel — automatic date order", () => {
 });
 
 describe("COMPONENT ResultPanel — what the rules file left out", () => {
+    it("says so when the count couldn't be made, and that the import was written", () => {
+        show({...commit({inOrder: true, moves: [], sorted: 0}), arrivalFailed: "main.journal can't be read"});
+        const said = screen.getByTestId("arrival-failed").textContent;
+        expect(said).toContain("The import was written");
+        expect(said).toContain("main.journal can't be read");
+    });
+
     it("says which details of the file the journal doesn't have", () => {
-        const none = {inFile: 0, inBooks: 0, joined: 0, skipped: 0, missing: 0};
+        const none = {inFile: 0, inBooks: 0, joined: 0, matched: 0, skipped: 0, missing: 0};
         show({
             ...commit({inOrder: true, moves: [], sorted: 0} as unknown as CommitResult["ordering"]),
             arrival: {

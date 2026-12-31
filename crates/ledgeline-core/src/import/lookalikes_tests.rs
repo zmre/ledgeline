@@ -34,7 +34,7 @@ fn pairs(
 }
 
 #[test]
-fn two_of_three_are_enough() {
+fn the_amount_and_either_the_day_or_the_payee_have_to_agree() {
     use Same::{Amount, Date, Payee};
     let new = [(DAY, "Garden Shop", "$-30.00")];
     let with = |held| {
@@ -53,22 +53,46 @@ fn two_of_three_are_enough() {
         Some(vec![Payee, Amount])
     );
     assert_eq!(
-        with((DAY, "garden shop", "$-31.00")),
-        Some(vec![Payee, Date])
+        with(("2024-02-29", "garden shop", "$-30.00")),
+        Some(vec![Payee, Amount])
     );
 
     assert_eq!(with(("2024-03-11", "Garden Shop", "$-30.00")), None);
     assert_eq!(with(("2024-03-06", "Corner Cafe", "$-30.00")), None);
-    // A word in common isn't who, when the amount differs.
-    assert_eq!(with((DAY, "Garden Centre", "$-31.00")), None);
-    assert_eq!(
-        with((DAY, "Garden Shop", "$30.00")),
-        Some(vec![Payee, Date])
+    // Whatever else agrees, another amount is another entry.
+    for amount in ["$-31.00", "$-300.00", "$30.00", "30.00 EUR"] {
+        assert_eq!(with((DAY, "Garden Shop", amount)), None, "{amount}");
+    }
+}
+
+/// Many equal amounts, a day apart: a bus fare for years.
+#[test]
+fn many_equal_amounts_are_compared_by_day_first() {
+    let days = |payee: &'static str| -> Vec<Transaction> {
+        let text: String = (0..6000)
+            .map(|at| {
+                let (year, month, day) = (2000 + at / 336, at / 28 % 12 + 1, at % 28 + 1);
+                format!(
+                    "{year}-{month:02}-{day:02} {payee} {at}\n    assets:checking  $-2.75\n    \
+                     expenses:x\n\n"
+                )
+            })
+            .collect();
+        parse_journal(&text, "journal")
+            .expect("it reads")
+            .transactions
+    };
+    let (new, held) = (days("FARE"), days("Bus fare"));
+    let started = std::time::Instant::now();
+    let found = find(
+        &new.iter().collect::<Vec<_>>(),
+        &held.iter().collect::<Vec<_>>(),
+        &|account| account.starts_with("assets"),
     );
-    assert_eq!(
-        with((DAY, "Garden Shop", "30.00 EUR")),
-        Some(vec![Payee, Date])
-    );
+    assert_eq!(found.len(), 6000);
+    assert!(found.iter().all(|pair| pair.new == pair.held));
+    let took = started.elapsed();
+    assert!(took.as_secs() < 5, "{took:?}");
 }
 
 #[test]

@@ -673,8 +673,11 @@ pub(crate) struct ImportWrite {
     /// Tags to set on entries the journal holds.
     pub(crate) tags: Vec<(Tindex, Vec<EditOp>)>,
     pub(crate) replacements: Vec<Replacement>,
-    /// The export's id of each of `replacements`.
+    /// The export's id of each of `replacements` that is a newer version of what
+    /// it replaces.
     pub(crate) replaced_ids: Vec<String>,
+    /// Entries that are in one of `replacements` now.
+    pub(crate) removals: Vec<Tindex>,
     pub(crate) additions: Vec<Transaction>,
     /// Names each of `additions` in an error. May be shorter.
     pub(crate) labels: Vec<String>,
@@ -689,6 +692,7 @@ impl ImportWrite {
         self.declarations.is_empty()
             && self.tags.is_empty()
             && self.replacements.is_empty()
+            && self.removals.is_empty()
             && self.additions.is_empty()
             && self.checkpoints.is_empty()
     }
@@ -705,7 +709,8 @@ pub(crate) struct ImportWritten {
     pub(crate) touched: Vec<std::path::PathBuf>,
     /// How many transactions the `autoSortJournal` preference moved.
     pub(crate) sorted: usize,
-    pub(crate) imported: usize,
+    /// How many entries it added.
+    imported: usize,
     pub(crate) replaced_ids: Vec<String>,
     pub(crate) declared: crate::qb_accounts_api::WireQbDeclared,
     /// [`ImportWrite::restated`].
@@ -716,8 +721,8 @@ pub(crate) struct ImportWritten {
 ///
 /// `plan` works out what to write against the journal the editor holds, after
 /// `edits` (a review's edits to entries already there) are in. It goes in as:
-/// account declarations, tags on existing entries, replacements, additions, then the entries that
-/// close a reconciled period, which need everything else in place to know what
+/// account declarations, tags on existing entries, replacements, the entries those
+/// make needless out, additions, then the entries that close a reconciled period, which need everything else in place to know what
 /// the books hold. The ones of earlier periods that it adds entries before are
 /// corrected first ([`reconcile::keep`]). A multi-year import has thousands of
 /// additions, so they are one bulk edit ([`JournalEditor::add_transactions`]),
@@ -857,6 +862,9 @@ fn apply_import(
         .map_err(|error| labeled(error, "changing the entries you have".to_string()))?;
     apply_replacements(editor, &write.replacements)
         .map_err(|(label, error)| labeled(error, format!("transaction {label}")))?;
+    editor
+        .delete_transactions(&write.removals)
+        .map_err(|error| labeled(error, "joining a transfer".to_string()))?;
     apply_additions(editor, &write.additions, position).map_err(|(index, error)| {
         // An entry the journal has stops adding up with these: say which.
         if let (None, EditError::Unbalanced(_)) = (index, &error)
@@ -955,33 +963,41 @@ fn sort_changed(editor: &mut JournalEditor) -> usize {
         .sum()
 }
 
-/// Replace each of `replacements` in order, stopping at the first error and
-/// naming it by its label. Separate for [`apply_statuses`]' borrow-checking
-/// reason.
+/// Make each of `replacements`, in one edit, and name the one that can't be made
+/// by its label.
 fn apply_replacements(
     editor: &mut JournalEditor,
     replacements: &[Replacement],
 ) -> Result<(), (String, EditError)> {
-    replacements.iter().try_for_each(|replacement| {
-        // An update the export asks for is the app's write, not the user's
-        // edit: never into a shared file outside the books (#157).
-        if let Some(file) = editor.outside_folder_source(replacement.index) {
-            return Err((
-                replacement.label.clone(),
-                EditError::OutsideFolder {
-                    file: file.to_string(),
-                },
-            ));
+    let tags: Vec<(Tindex, Vec<EditOp>)> = replacements
+        .iter()
+        .map(|replacement| {
+            // An update the export asks for is the app's write, not the user's
+            // edit: never into a shared file outside the books (#157).
+            if let Some(file) = editor.outside_folder_source(replacement.index) {
+                return Err((
+                    replacement.label.clone(),
+                    EditError::OutsideFolder {
+                        file: file.to_string(),
+                    },
+                ));
+            }
+            // A replacement is built whole from the export, every amount
+            // explicit; a leg the journal leaves blank stays blank.
+            let transaction = editor
+                .with_elisions_restored(replacement.index, &replacement.transaction)
+                .into_owned();
+            Ok((
+                replacement.index,
+                vec![EditOp::Replace(Box::new(transaction))],
+            ))
+        })
+        .collect::<Result<_, _>>()?;
+    apply_tags(editor, &tags).map_err(|error| match error {
+        EditError::BulkTransaction { index, source } if index < replacements.len() => {
+            (replacements[index].label.clone(), *source)
         }
-        // A replacement is built whole from the export, every amount
-        // explicit; a leg the journal leaves blank stays blank (this choice moved out of the core replace, which now writes what
-        // it is given).
-        let transaction = editor
-            .with_elisions_restored(replacement.index, &replacement.transaction)
-            .into_owned();
-        editor
-            .replace_transaction(replacement.index, &transaction)
-            .map_err(|error| (replacement.label.clone(), error))
+        error => (format!("batch of {}", replacements.len()), error),
     })
 }
 

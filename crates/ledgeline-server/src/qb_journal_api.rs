@@ -64,6 +64,7 @@ use axum::extract::{Path as AxumPath, Query, State};
 use axum::response::Response;
 use ledgeline_core::accounts::tags::AccountChange;
 use ledgeline_core::edit::InsertPosition;
+use ledgeline_core::holdings::Currencies;
 use ledgeline_core::import::audit::Check;
 use ledgeline_core::import::details;
 use ledgeline_core::import::sources;
@@ -89,7 +90,7 @@ use ledgeline_core::review::is_unknown;
 use ledgeline_core::sort;
 use ledgeline_core::source_names::{self, Choice, SourceNames};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -102,7 +103,8 @@ use crate::import_details::WireFill;
 use crate::import_fixes::{ProblemIds, WireFix, WireProblems};
 use crate::import_marks::{self, Marks, PlannedMarks, WireMarks};
 use crate::import_review::{StagedEdit, StagedText, WireQbOverride};
-use crate::import_similar::{self, WireSame};
+use crate::import_similar::{self, SameAs, WireSame, WireSimilar};
+use crate::import_transfers::{self, Join, Maybe, PartOf};
 use crate::qb_accounts_api::{DeclareBatch, WireQbDeclared};
 use crate::redact::Redactor;
 use crate::review_api::BatchEditIn;
@@ -145,8 +147,7 @@ pub(crate) struct QbStage {
     file: Mutex<Option<StagedFile>>,
     /// The file read with the last fixes asked for.
     fixed: Mutex<Option<(Vec<RecordFix>, Arc<QbJournal>)>>,
-    /// The last [`import_arrival::before`], for the parse and the journal it
-    /// was about: which account a name is changes nothing in it.
+    /// The last [`import_arrival::before`], and what it was about.
     arrival: Mutex<Option<Arrival>>,
     /// The QuickBooks Account List given alongside the export, if any, and
     /// the file name it came in as. Replaced or removed by its own route
@@ -159,8 +160,16 @@ pub(crate) struct QbStage {
 struct Arrival {
     parsed: Arc<QbJournal>,
     journal: axum::http::HeaderValue,
+    /// What each entry goes with in the journal, and each account of the
+    /// export's is there: both depend on what the names were said to be.
+    goes_with: Vec<GoesWith>,
+    accounts: Vec<Option<String>>,
     check: Option<Check>,
 }
+
+/// Whether an entry of the export is one that the journal has from somewhere
+/// else, how it is joined with one, and which.
+type GoesWith = (bool, Option<bool>, Option<PartOf>);
 
 /// An upload, kept so that it can be read again with fixes.
 #[derive(Debug, Clone)]
@@ -243,19 +252,39 @@ impl QbStage {
         parsed: &Arc<QbJournal>,
         snapshot: &crate::Snapshot,
         built: &[Classified],
+        resolve: impl Fn(&str) -> Option<String>,
     ) -> Result<Option<Check>, AppError> {
+        let goes_with = |row: &Classified| {
+            let joined = row.join.as_ref().map(|join| *join == Join::Into);
+            (row.same.is_some(), joined, row.part_of.clone())
+        };
+        let goes_with: Vec<GoesWith> = built.iter().map(goes_with).collect();
+        let accounts: Vec<Option<String>> =
+            parsed.sources.keys().map(|name| resolve(name)).collect();
         let mut held = self.arrival.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(known) = held.as_ref()
             && Arc::ptr_eq(&known.parsed, parsed)
             && known.journal == snapshot.etag
+            && known.goes_with == goes_with
+            && known.accounts == accounts
         {
             return Ok(known.check.clone());
         }
         let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
-        let check = import_arrival::before(parsed, &index, built, |_| false, |_| false)?;
+        let check = import_arrival::before(
+            parsed,
+            &snapshot.raw,
+            &index,
+            built,
+            |_| false,
+            |_| false,
+            resolve,
+        )?;
         *held = Some(Arrival {
             parsed: Arc::clone(parsed),
             journal: snapshot.etag.clone(),
+            goes_with,
+            accounts,
             check: check.clone(),
         });
         Ok(check)
@@ -511,6 +540,8 @@ pub(crate) struct WireQbCommit {
     /// How many new entries were ones the journal had already, so that nothing
     /// was added for them.
     same: usize,
+    /// Each of those, beside the journal's own.
+    left_out: Vec<WireSimilar>,
     /// Everything the file holds, looked for in the journal's files as they
     /// were saved. `null` when the format's lines aren't counted.
     pub(crate) arrival: Option<Check>,
@@ -591,10 +622,10 @@ pub(crate) struct WireQbCommitRequest {
     /// are missing of what the file says. Absent means `false`.
     #[serde(default)]
     fill_details: bool,
-    /// Don't add the entries that `similar` lists, apart from some: the
-    /// journal's own get their ids. Absent means that each is added.
+    /// Don't add these entries of the ones that `similar` lists: the journal's
+    /// own get their ids. Any other is added.
     #[serde(default)]
-    same: Option<WireSame>,
+    same: Vec<WireSame>,
 }
 
 /// What the user says one of the export's names is.
@@ -773,19 +804,31 @@ impl<'a> Naming<'a> {
                 .map_or_else(|_| Vec::new(), |tags| tags.changes);
         }
         if self.fill {
-            plan.changes.extend(self.missing(journal, parsed, mode));
+            // One in a file that isn't to be changed is left alone when it is
+            // its turn.
+            plan.changes
+                .extend(self.missing(journal, parsed, mode, &|_| true));
         }
         (batch.with_names(plan), left)
     }
 
     /// What `journal`'s accounts are missing of what the export says of them.
+    /// `writable` says whether an import may change a file of the journal.
     pub(crate) fn missing(
         &self,
         journal: &Journal,
         parsed: &QbJournal,
         mode: NameMode,
+        writable: &dyn Fn(&std::path::Path) -> bool,
     ) -> Vec<AccountChange> {
-        source_names::missing_details(journal, parsed, self.list, mode)
+        let mut missing = source_names::missing_details(journal, parsed, self.list, mode);
+        missing.retain(|change| {
+            let mut declared = journal.accounts.iter();
+            let declared = declared.find(|decl| decl.name.0 == change.account);
+            let first = declared.and_then(|decl| decl.directives().next());
+            first.is_none_or(|directive| writable(&directive.source_file))
+        });
+        missing
     }
 }
 
@@ -886,7 +929,7 @@ pub(crate) struct QbReview<'a> {
     /// It may change a period that is already reconciled.
     pub(crate) into_reconciled: bool,
     /// Which new entries are ones the journal has already.
-    pub(crate) same: Option<&'a WireSame>,
+    pub(crate) same: &'a [WireSame],
 }
 
 // ===========================================================================
@@ -1140,9 +1183,20 @@ fn preview_of(
 
     let (id_matches, review, marks, fill, similar, arrival) = if unmapped.is_empty() {
         let (declaring, _) = naming.declarations(journal, original, mode);
-        let built = build_and_classify(journal, &index, &names, parsed, &declaring.declare)?;
+        let mut built = build_and_classify(journal, &index, &names, parsed, &declaring.declare)?;
+        let known = import_transfers::join(
+            parsed,
+            |name| names.resolve(name),
+            journal,
+            import_marks::editable_from(&snapshot),
+            &mut built,
+        );
+        let similar = import_similar::find(&snapshot, original.source, &built, &known);
+        import_similar::mark_all(journal, &mut built, &similar);
+        let built = built;
         let marks = Some(Marks::of(original, parsed, |name| names.resolve(name)));
-        let accounts = naming.missing(journal, original, mode);
+        let writable = import_marks::in_folder(&snapshot);
+        let accounts = naming.missing(journal, original, mode, &writable);
         let (fill, _) = preview_fill(
             &snapshot,
             &index,
@@ -1168,13 +1222,13 @@ fn preview_of(
             all: built.len(),
             unknown,
         };
-        let arrival = stage.arrival(held, &snapshot, &built)?;
+        let arrival = stage.arrival(held, &snapshot, &built, |name| names.resolve(name))?;
         (
             Some(wire_id_matches(&index, &built, &redactor)),
             Some(review),
             marks,
             Some(fill),
-            Some(import_similar::find(journal, &classes, &built).len()),
+            Some(similar.len()),
             arrival.map(|check| import_arrival::wire(check, &redactor)),
         )
     } else {
@@ -1249,7 +1303,7 @@ fn preview_fill(
     let redactor = Redactor::for_journal(&snapshot.raw);
     let whole = planned.found.iter();
     let whole = whole.filter(|entry| entry.is_filled() && entry.missing.kept.is_empty());
-    let whole = whole.map(|entry| entry.id.clone()).collect();
+    let whole = whole.flat_map(|entry| entry.ids.clone()).collect();
     let fill = WireFill {
         counts: details::Counts::of(&planned.found),
         accounts: accounts.len(),
@@ -1459,7 +1513,14 @@ pub(crate) struct Classified {
     pub(crate) noted: Option<usize>,
     /// The journal's entry that this new one is, as the user said: it is known
     /// by this id from then on, and nothing is added.
-    pub(crate) same: Option<Tindex>,
+    pub(crate) same: Option<SameAs>,
+    /// How it goes with the other side of its transfer, which the journal has.
+    pub(crate) join: Option<Join>,
+    /// The line of the journal's entry that it is, when that entry is more than
+    /// this one or is found by another id.
+    pub(crate) part_of: Option<PartOf>,
+    /// What can be the other side, though nothing shows that it is.
+    pub(crate) maybe: Vec<Maybe>,
 }
 
 impl Classified {
@@ -1490,7 +1551,7 @@ fn build_and_classify(
 ) -> Result<Vec<Classified>, AppError> {
     let commodity = commodity_for(journal);
     let customer_lines = CustomerLines::new(journal, declaring);
-    let build = |qb_txn: &QbTransaction| {
+    let build = |qb_txn: &QbTransaction, transfers: &[(usize, String)]| {
         build_transaction(
             journal,
             qb_txn,
@@ -1498,30 +1559,35 @@ fn build_and_classify(
             names,
             &commodity,
             &customer_lines,
+            transfers,
         )
     };
     parsed
         .transactions
         .iter()
         .map(|qb_txn| {
+            let origin = parsed.registers.origins.get(&qb_txn.id);
+            let transfers = origin.map_or(&[][..], |origin| &origin.others);
             let Built {
                 transaction,
                 reconciled,
                 noted,
-            } = build(qb_txn)?;
+            } = build(qb_txn, transfers)?;
             let mut classification = classify(index, &qb_txn.id, &transaction, parsed.source);
             // Lines of one account are kept apart by marks and notes that
-            // earlier versions didn't read, and so wrote as one line.
-            if matches!(classification, RowClassification::Conflicting { .. })
-                && let Some(earlier) = as_earlier_versions_read(qb_txn)
-                && classify(
-                    index,
-                    &qb_txn.id,
-                    &build(&earlier)?.transaction,
-                    parsed.source,
-                ) == RowClassification::Unchanged
-            {
-                classification = RowClassification::Unchanged;
+            // earlier versions didn't read, and for each transfer to have its
+            // own. Those wrote them as one line.
+            if matches!(classification, RowClassification::Conflicting { .. }) {
+                let earlier = as_earlier_versions_read(qb_txn);
+                let whole = (transfers.len() > 1).then(|| qb_txn.clone());
+                for earlier in whole.into_iter().chain(earlier) {
+                    let earlier = build(&earlier, &[])?.transaction;
+                    let read = classify(index, &qb_txn.id, &earlier, parsed.source);
+                    if read == RowClassification::Unchanged {
+                        classification = read;
+                        break;
+                    }
+                }
             }
             Ok(Classified {
                 id: qb_txn.id.clone(),
@@ -1529,6 +1595,9 @@ fn build_and_classify(
                 classification,
                 noted,
                 same: None,
+                join: None,
+                part_of: None,
+                maybe: Vec::new(),
                 flags: reconciled
                     .into_iter()
                     .map(|flag| parsed.source.marks_reconciled().then_some(flag))
@@ -1664,8 +1733,11 @@ fn wire_id_matches(
 /// 1. The journal's own declared default (a `D AMOUNT` directive —
 ///    [`Journal::default_commodity`]).
 /// 2. The commodity used most often across the journal's own posting amounts
-///    already, first-seen order breaking a tie (the same "first occurrence"
-///    precedent [`Journal::commodity_styles`]'s own docs name).
+///    already. Something other than a currency that has a cost or a lot, at
+///    least as often as it is spent or held as money, is an investment. It is
+///    never the answer, and counts as what it cost: a brokerage's file has more
+///    lines of shares than of money. First-seen order breaking a tie (the same
+///    "first occurrence" precedent [`Journal::commodity_styles`]'s own docs name).
 /// 3. The journal's ONE declared [`Journal::commodity_styles`] entry, if it
 ///    has exactly one — found necessary against a real, freshly-split
 ///    multi-file journal: a `commodity $1,000.00` line (hledger's DISPLAY-
@@ -1693,21 +1765,55 @@ pub(crate) fn commodity_for(journal: &Journal) -> Commodity {
     if let Some(commodity) = &journal.default_commodity {
         return commodity.clone();
     }
-    let mut counts: Vec<(Commodity, usize)> = Vec::new();
-    for txn in &journal.transactions {
-        for posting in &txn.postings {
-            for amount in &posting.amounts {
-                match counts
-                    .iter_mut()
-                    .find(|(seen, _)| seen == &amount.commodity)
-                {
-                    Some((_, count)) => *count += 1,
-                    None => counts.push((amount.commodity.clone(), 1)),
-                }
+    let amounts = || {
+        let postings = journal.transactions.iter().flat_map(|txn| &txn.postings);
+        postings.flat_map(|posting| &posting.amounts)
+    };
+    let declared = declared_types(&account_decls_from(&journal.accounts));
+    let currencies = Currencies::from_declared(&journal.transactions, &declared)
+        .with_currency_tags(&journal.commodity_tags);
+    // Euros bought with dollars are still money.
+    let is_unit =
+        |amount: &Amount| amount.is_annotated() && !currencies.is_currency(&amount.commodity.0);
+    let types = AccountTypes::from_declared(declared);
+    let is_spent = |posting: &Posting| {
+        types.is_cash(&posting.account.0) || types.is_type(&posting.account.0, AccountType::Expense)
+    };
+    // How often each has a cost, and how often it is used as money.
+    let mut uses: HashMap<&Commodity, (usize, usize)> = HashMap::new();
+    for posting in journal.transactions.iter().flat_map(|txn| &txn.postings) {
+        for amount in &posting.amounts {
+            if is_unit(amount) {
+                uses.entry(&amount.commodity).or_default().0 += 1;
+                uses.entry(&paid_in(amount).commodity).or_default().1 += 1;
+            } else if is_spent(posting) {
+                uses.entry(&amount.commodity).or_default().1 += 1;
             }
         }
     }
-    let mut best: Option<(Commodity, usize)> = None;
+    let uses = uses.into_iter();
+    let investments: HashSet<&Commodity> = uses
+        .filter(|(_, (costed, spent))| *costed > 0 && costed >= spent)
+        .map(|(commodity, _)| commodity)
+        .collect();
+    let mut counts: Vec<(&Commodity, usize)> = Vec::new();
+    let money = amounts()
+        .map(|amount| {
+            if is_unit(amount) {
+                paid_in(amount)
+            } else {
+                amount
+            }
+        })
+        .map(|amount| &amount.commodity)
+        .filter(|commodity| !investments.contains(commodity));
+    for commodity in money {
+        match counts.iter_mut().find(|(seen, _)| *seen == commodity) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((commodity, 1)),
+        }
+    }
+    let mut best: Option<(&Commodity, usize)> = None;
     for (commodity, count) in counts {
         let beats_current = best.as_ref().is_none_or(|(_, current)| count > *current);
         if beats_current {
@@ -1715,12 +1821,19 @@ pub(crate) fn commodity_for(journal: &Journal) -> Commodity {
         }
     }
     if let Some((commodity, _)) = best {
-        return commodity;
+        return commodity.clone();
     }
     match &journal.commodity_styles[..] {
-        [(commodity, _)] => commodity.clone(),
+        [(commodity, _)] if !investments.contains(commodity) => commodity.clone(),
         _ => Commodity(String::new()),
     }
+}
+
+/// What `amount` cost, or itself.
+fn paid_in(amount: &Amount) -> &Amount {
+    let cost = amount.cost.as_ref().map(|cost| &cost.amount);
+    let lot = || amount.lot_cost().map(|cost| &cost.amount);
+    cost.or_else(lot).unwrap_or(amount)
 }
 
 /// Which of the TARGET journal's accounts a QuickBooks line's per-line `Name`
@@ -1776,7 +1889,8 @@ struct Built {
     noted: Option<usize>,
 }
 
-/// `qb_txn` as a journal entry.
+/// `qb_txn` as a journal entry. Each of `transfers` is one of its postings, and
+/// keeps a line of its own.
 fn build_transaction(
     journal: &Journal,
     qb_txn: &QbTransaction,
@@ -1784,6 +1898,7 @@ fn build_transaction(
     names: &SourceNames<'_>,
     commodity: &Commodity,
     customer_lines: &CustomerLines,
+    transfers: &[(usize, String)],
 ) -> Result<Built, AppError> {
     let postings: Vec<(Posting, bool)> = qb_txn
         .postings
@@ -1804,9 +1919,13 @@ fn build_transaction(
     let noted = qb_txn.postings.iter().position(|p| p.notes_on_entry);
     let noted = noted.map(|at| postings[at].clone());
     let (postings, reconciled): (Vec<Posting>, Vec<bool>) =
-        merge_same_account_postings(&qb_txn.id, postings)?
-            .into_iter()
-            .unzip();
+        merge_same_account_postings(&qb_txn.id, postings, |at| {
+            // One that moves nothing is no transfer, and goes with another.
+            let is_other = transfers.iter().any(|(leg, _)| *leg == at);
+            is_other && !qb_txn.postings[at].amount.is_zero()
+        })?
+        .into_iter()
+        .unzip();
     // What merging keeps is the first line that says the same.
     let noted = noted.and_then(|(noted, _)| {
         postings.iter().position(|posting| {
@@ -1922,7 +2041,9 @@ fn code_for(qb_txn: &QbTransaction, source: ImportSource) -> String {
 ///
 /// Each posting comes with whether the source says it is reconciled. Lines on
 /// which that or the clearing mark differs are not summed either: what is left
-/// could say neither.
+/// could say neither. Nor are those `is_transfer` says are the other side of a
+/// transfer, by their places: each is an entry of another account's register, which
+/// has to find it here.
 ///
 /// # Errors
 /// [`AppError::BadRequest`], naming `id`, if summing two real QuickBooks
@@ -1933,20 +2054,27 @@ fn code_for(qb_txn: &QbTransaction, source: ImportSource) -> String {
 fn merge_same_account_postings(
     id: &str,
     postings: Vec<(Posting, bool)>,
+    is_transfer: impl Fn(usize) -> bool,
 ) -> Result<Vec<(Posting, bool)>, AppError> {
     let mut merged: Vec<(Posting, bool)> = Vec::with_capacity(postings.len());
-    for (posting, reconciled) in postings {
-        let existing = merged.iter_mut().find(|(other, other_reconciled)| {
-            other.account == posting.account
+    // Where each was before.
+    let mut from: Vec<usize> = Vec::with_capacity(postings.len());
+    for (at, (posting, reconciled)) in postings.into_iter().enumerate() {
+        let existing = merged
+            .iter_mut()
+            .zip(&from)
+            .find(|((other, other_reconciled), from)| {
+                !(is_transfer(at) || is_transfer(**from))
+                    && other.account == posting.account
                     && other.comment == posting.comment
                     && other.status == posting.status
                     && *other_reconciled == reconciled
                     // Units at a price are a trade each: never summed.
                     && is_plain_money(other)
                     && is_plain_money(&posting)
-        });
+            });
         match existing {
-            Some((target, _)) => {
+            Some(((target, _), _)) => {
                 let summed = target.amounts[0]
                     .quantity
                     .add(posting.amounts[0].quantity)
@@ -1958,7 +2086,10 @@ fn merge_same_account_postings(
                     })?;
                 target.amounts[0].quantity = summed;
             }
-            None => merged.push((posting, reconciled)),
+            None => {
+                merged.push((posting, reconciled));
+                from.push(at);
+            }
         }
     }
     Ok(merged)
@@ -2144,7 +2275,7 @@ pub(crate) fn run_commit(
             overrides: &request.overrides,
             journal_edits: &request.journal_edits,
             into_reconciled: request.into_reconciled,
-            same: request.same.as_ref(),
+            same: &request.same,
         },
     )
 }
@@ -2188,6 +2319,7 @@ fn commit_scoped(
     let ClassifiedExport {
         snapshot,
         mut built,
+        known,
         marks,
         mode,
     } = classify_parsed(state, parsed, mode, naming)?;
@@ -2201,10 +2333,25 @@ fn commit_scoped(
     let problems = WireProblems::of(parsed, ids, &redactor);
     let edited: HashSet<&str> = review.overrides.iter().map(|o| o.id.as_str()).collect();
     // The list was of the entries as the file has them.
-    let same = match review.same {
-        Some(same) => same.mark(&snapshot.raw, &snapshot.classes(), &mut built, &edited)?,
-        None => 0,
-    };
+    let left_out = import_similar::mark(
+        review.same,
+        &snapshot,
+        parsed.source,
+        &mut built,
+        &known,
+        &edited,
+        review.journal_edits,
+    )?;
+    let left_out: Vec<WireSimilar> = left_out
+        .iter()
+        .map(|pair| import_similar::wire(&snapshot.raw, &built, pair, &redactor))
+        .collect();
+    let matched: Vec<String> = built
+        .iter()
+        .filter(|row| row.same.is_some())
+        .map(|row| row.id.clone())
+        .collect();
+    let matched: HashSet<&str> = matched.iter().map(String::as_str).collect();
     apply_overrides(
         &snapshot.raw,
         &mut built,
@@ -2254,12 +2401,15 @@ fn commit_scoped(
         let names = naming.names(&snapshot.raw, parsed, mode);
         let balances =
             import_arrival::balances(&snapshot.raw, parsed, |name| names.resolve(name), &redactor)?;
-        let (arrival, failed) = match import_arrival::after(state, parsed, written, &edited) {
-            Ok(check) => (check, None),
-            // The import is saved. Not being able to check it is no reason to
-            // say that it isn't.
-            Err(error) => (None, Some(redactor.apply(&error.to_string()))),
-        };
+        let (arrival, failed) =
+            match import_arrival::after(state, parsed, written, &edited, &matched, |name| {
+                names.resolve(name)
+            }) {
+                Ok(check) => (check, None),
+                // The import is saved. Not being able to check it is no reason to
+                // say that it isn't.
+                Err(error) => (None, Some(redactor.apply(&error.to_string()))),
+            };
         let arrival = arrival.map(|check| import_arrival::wire(check, &redactor));
         Ok::<_, AppError>((balances, arrival, failed))
     };
@@ -2284,7 +2434,8 @@ fn commit_scoped(
             problems,
             marks: report(&snapshot.raw, &planned),
             filled: filled(&planned, &[]),
-            same,
+            same: left_out.len(),
+            left_out,
         });
     }
 
@@ -2312,7 +2463,9 @@ fn commit_scoped(
             let (declarations, left) = naming.declarations(editor.journal(), parsed, mode);
             not_remembered = left;
             if naming.fill {
-                accounts = naming.missing(editor.journal(), parsed, mode);
+                accounts = naming.missing(editor.journal(), parsed, mode, &|file| {
+                    crate::qb_accounts_api::inside(editor, file).is_some()
+                });
             }
             Ok(edit_api::ImportWrite {
                 declarations,
@@ -2336,7 +2489,7 @@ fn commit_scoped(
         arrival,
         arrival_failed,
         balances,
-        imported: written.imported,
+        imported: built.iter().filter(|row| row.is_added()).count(),
         updated: written.replaced_ids.len(),
         updated_ids: written
             .replaced_ids
@@ -2355,7 +2508,8 @@ fn commit_scoped(
         problems,
         marks: report(&snapshot.raw, &planned),
         filled: filled(&planned, &accounts),
-        same,
+        same: left_out.len(),
+        left_out,
     })
 }
 
@@ -2382,6 +2536,11 @@ pub(crate) fn replacement_for(
     let (existing, 1) = index.get(id)? else {
         return None;
     };
+    // The entry is another's, and has this transfer in it. The other says more.
+    let ids = reimport::ids_of(existing, reimport::ID_TAG);
+    if ids.first() != Some(&id) && incoming.postings.len() < existing.postings.len() {
+        return None;
+    }
     let mut transaction = Transaction {
         index: existing.index,
         status: existing.status,
@@ -2525,13 +2684,15 @@ pub(crate) fn classify_report(
     let ClassifiedExport {
         snapshot,
         built,
+        known,
         marks,
         mode,
     } = classify_parsed(state, parsed, mode, naming)?;
     let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
     let matches = wire_id_matches(&index, &built, &Redactor::default());
     let (fill, filled) = if naming.fill {
-        let accounts = naming.missing(&snapshot.raw, parsed, mode);
+        let writable = import_marks::in_folder(&snapshot);
+        let accounts = naming.missing(&snapshot.raw, parsed, mode, &writable);
         let (fill, filled) =
             preview_fill(&snapshot, &index, &built, scope, marks.as_ref(), &accounts)?;
         (Some(fill), filled)
@@ -2546,14 +2707,17 @@ pub(crate) fn classify_report(
         naming.fill,
         marks.as_ref(),
     )?;
+    let names = naming.names(&snapshot.raw, parsed, mode);
     let arrival = import_arrival::before(
         parsed,
+        &snapshot.raw,
         &index,
         &built,
         |row| scope.writes(row),
         |row| filled.contains(&row.id),
+        |name| names.resolve(name),
     )?;
-    let similar = import_similar::find(&snapshot.raw, &snapshot.classes(), &built).len();
+    let similar = import_similar::find(&snapshot, parsed.source, &built, &known).len();
     let updatable = built
         .iter()
         .filter(|row| matches!(row.classification, RowClassification::Conflicting { .. }))
@@ -2586,6 +2750,7 @@ pub(crate) struct ClassifiedExport {
     /// The journal it was classified against.
     pub(crate) snapshot: Arc<crate::Snapshot>,
     pub(crate) built: Vec<Classified>,
+    pub(crate) known: import_transfers::Known,
     /// `None` for a source that doesn't say what is reconciled.
     pub(crate) marks: Option<Marks>,
     pub(crate) mode: NameMode,
@@ -2628,12 +2793,20 @@ pub(crate) fn classify_parsed(
         }
     }
     let (declaring, _) = naming.declarations(&snapshot.raw, original, mode);
-    let built = build_and_classify(&snapshot.raw, &index, &names, parsed, &declaring.declare)?;
+    let mut built = build_and_classify(&snapshot.raw, &index, &names, parsed, &declaring.declare)?;
+    let known = import_transfers::join(
+        parsed,
+        |name| names.resolve(name),
+        &snapshot.raw,
+        import_marks::editable_from(&snapshot),
+        &mut built,
+    );
     let marks = Some(Marks::of(original, parsed, |name| names.resolve(name)));
     drop(names);
     Ok(ClassifiedExport {
         snapshot,
         built,
+        known,
         marks,
         mode,
     })
@@ -2827,6 +3000,31 @@ mod tests {
         );
     }
 
+    /// A brokerage's shares are bought with the money, and aren't it.
+    #[test]
+    fn shares_are_never_the_money_however_often_they_are_posted() {
+        let bought = journal(
+            "commodity $1000.00\n\
+             2026-01-01 a\n    x:ACME  1 ACME @ $2.00\n    x  $-2.00\n\n\
+             2026-01-02 b\n    x:ACME  1 ACME @ $2.00\n    x:ACME  1 ACME @ $2.00\n    x\n\n\
+             2026-01-03 c\n    x:ACME  -1 ACME\n    y:ACME  1 ACME\n",
+        );
+        assert_eq!(commodity_for(&bought), Commodity("$".to_string()));
+        // Its price is the only money there is.
+        let paid_by_transfer =
+            journal("2026-01-01 a\n    x  1 ACME @ $2.00\n    y  -1 ACME @ $2.00\n");
+        assert_eq!(commodity_for(&paid_by_transfer), Commodity("$".to_string()));
+        // Held by lot.
+        let lots = journal("2026-01-01 a\n    x  1 ACME {$2.00}\n    y  -1 ACME {$2.00}\n");
+        assert_eq!(commodity_for(&lots), Commodity("$".to_string()));
+        // Money that was bought is money.
+        let euros = journal(
+            "2026-01-01 a\n    assets:bank  EUR 10 @ $1.10\n    assets:usd\n\n\
+             2026-01-02 b\n    assets:bank  EUR -5\n    expenses:food  EUR 5\n",
+        );
+        assert_eq!(commodity_for(&euros), Commodity("EUR".to_string()));
+    }
+
     /// The real report: a freshly-split multi-file journal whose main file
     /// declares `commodity $1,000.00` (hledger's DISPLAY-STYLE directive) but
     /// has no `D` line and, because the split just happened, no transactions
@@ -2898,7 +3096,8 @@ mod tests {
     /// `postings` merged, none of them reconciled.
     fn merged(id: &str, postings: Vec<Posting>) -> Vec<Posting> {
         let postings = postings.into_iter().map(|posting| (posting, false));
-        let merged = merge_same_account_postings(id, postings.collect()).expect("no overflow");
+        let merged =
+            merge_same_account_postings(id, postings.collect(), |_| false).expect("no overflow");
         merged.into_iter().map(|(posting, _)| posting).collect()
     }
 
@@ -3176,6 +3375,7 @@ mod tests {
             &SourceNames::of(&journal, &parsed, NameMode::Rename),
             &commodity_for(&journal),
             &CustomerLines::new(&journal, &[]),
+            &[],
         )
         .expect("builds");
         let written: Vec<(&str, i128, &str)> = built
@@ -3242,6 +3442,7 @@ mod tests {
             &SourceNames::of(&journal, &parsed, NameMode::Rename),
             &commodity_for(&journal),
             &CustomerLines::new(&journal, &[]),
+            &[],
         )
         .expect("builds");
         let written: Vec<(&str, i128, &str)> = built
@@ -3311,6 +3512,7 @@ mod tests {
                 (cleared(800), true),
                 (line(1600), false),
             ],
+            |_| false,
         )
         .expect("no overflow");
         let cents: Vec<(i128, bool)> = merged
@@ -3318,6 +3520,19 @@ mod tests {
             .map(|(posting, reconciled)| (cents_of(posting), *reconciled))
             .collect();
         assert_eq!(cents, [(900, true), (200, false), (2000, false)]);
+    }
+
+    #[test]
+    fn each_transfer_keeps_a_line_of_its_own() {
+        let line = |cents| (posting("assets:savings", "", cents), false);
+        let lines = vec![line(100), line(200), line(400), line(800)];
+        let merged = merge_same_account_postings("1", lines, |at| at == 1 || at == 2);
+        let merged = merged.expect("no overflow");
+        let cents: Vec<i128> = merged
+            .iter()
+            .map(|(posting, _)| cents_of(posting))
+            .collect();
+        assert_eq!(cents, [900, 200, 400]);
     }
 
     #[test]

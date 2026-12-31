@@ -122,6 +122,7 @@ import type {
     OrderingReport,
     Prefs,
     ProposedTxn,
+    SimilarEntry,
     SimilarPage,
     Arrival,
     ArrivalPart,
@@ -1615,6 +1616,7 @@ interface RawCommitResult {
     journalEdited?: number;
     arrival?: unknown;
     corrected?: unknown;
+    arrivalFailed?: string | null;
 }
 
 interface RawSortResult {
@@ -1720,6 +1722,7 @@ interface RawQbCommitResult {
     filled?: unknown;
     // Absent from an engine that doesn't look for entries held already.
     same?: number;
+    leftOut?: unknown;
 }
 
 interface RawPrefs {
@@ -5336,33 +5339,35 @@ export function decodeFoundPage(raw: unknown): FoundPage {
     });
 }
 
-const ALIKE = ["payee", "date", "amount"] as const;
+const ALIKE = ["payee", "date", "amount", "transfer"] as const;
+
+function decodeSimilar(raw: unknown, context: string): readonly SimilarEntry[] {
+    return frozen(
+        qbArray(raw, context).map((item, i) => {
+            const at = `${context}[${i}]`;
+            const entry = qbObject(item, at);
+            const existing = qbObject(entry.existing, `${at} existing`);
+            const side = (from: typeof entry, context: string) => ({
+                date: str(from.date, `${context} date`),
+                description: optStr(from.description, `${context} description`) ?? "",
+                amount: str(from.amount, `${context} amount`),
+            });
+            return Object.freeze({
+                id: str(entry.id, `${at} id`),
+                ...side(entry, at),
+                account: str(entry.account, `${at} account`),
+                existing: Object.freeze({index: num(existing.index, `${at} existing index`), ...side(existing, `${at} existing`)}),
+                same: frozen(qbArray(entry.same, `${at} same`).map((part, n) => decodeEnum(ALIKE, part as string, `${at} same[${n}]`))),
+                replaces: entry.replaces === true,
+            });
+        })
+    );
+}
 
 /** `POST …/similar` → one page of the new entries that look like ones held already. */
 export function decodeSimilarPage(raw: unknown): SimilarPage {
     const page = qbObject(raw, "similar");
-    return Object.freeze({
-        total: num(page.total, "similar total"),
-        entries: frozen(
-            qbArray(page.entries, "similar entries").map((item, i) => {
-                const at = `similar entries[${i}]`;
-                const entry = qbObject(item, at);
-                const existing = qbObject(entry.existing, `${at} existing`);
-                const side = (from: typeof entry, context: string) => ({
-                    date: str(from.date, `${context} date`),
-                    description: optStr(from.description, `${context} description`) ?? "",
-                    amount: str(from.amount, `${context} amount`),
-                });
-                return Object.freeze({
-                    id: str(entry.id, `${at} id`),
-                    ...side(entry, at),
-                    account: str(entry.account, `${at} account`),
-                    existing: Object.freeze({index: num(existing.index, `${at} existing index`), ...side(existing, `${at} existing`)}),
-                    same: frozen(qbArray(entry.same, `${at} same`).map((part, n) => decodeEnum(ALIKE, part as string, `${at} same[${n}]`))),
-                });
-            })
-        ),
-    });
+    return Object.freeze({total: num(page.total, "similar total"), entries: decodeSimilar(page.entries, "similar entries")});
 }
 
 function decodeBalanceCheck(raw: RawBalanceCheck | null | undefined, context: string): BalanceCheck | null {
@@ -5513,6 +5518,7 @@ export function decodeCommitResult(raw: unknown): CommitResult {
         journalEdited: optNum(result.journalEdited, "commit result journalEdited") ?? 0,
         arrival: decodeArrival(result.arrival, "commit result arrival"),
         corrected: decodeCorrected(result.corrected, "commit result corrected"),
+        arrivalFailed: optStr(result.arrivalFailed, "commit result arrivalFailed"),
     });
 }
 
@@ -5783,6 +5789,7 @@ function decodeTally(raw: unknown, context: string): ArrivalTally {
         inFile: num(tally.inFile, `${context} inFile`),
         inBooks: num(tally.inBooks, `${context} inBooks`),
         joined: num(tally.joined, `${context} joined`),
+        matched: optNum(tally.matched as number | undefined, `${context} matched`) ?? 0,
         skipped: num(tally.skipped, `${context} skipped`),
         missing: num(tally.missing, `${context} missing`),
     });
@@ -5918,6 +5925,7 @@ export function decodeQbCommitResult(raw: unknown): QbCommitResult {
         journalEdited: optNum(result.journalEdited, "qb commit result journalEdited") ?? 0,
         filled: decodeBookFill(result.filled, "qb commit result filled"),
         same: optNum(result.same, "qb commit result same") ?? 0,
+        leftOut: decodeSimilar(result.leftOut, "qb commit result leftOut"),
     });
 }
 

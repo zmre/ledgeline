@@ -69,7 +69,7 @@
         <p class="mt-2 text-muted"><span class="loading loading-xs loading-spinner"></span> Reading them</p>
     {:else}
         <ul class="mt-2 max-h-96 divide-y divide-base-content/10 overflow-auto" data-testid={`fill-${side}`}>
-            {#each listing.accounts ?? [] as account (account.account)}
+            {#each side === "added" ? (listing.accounts ?? []) : [] as account (account.account)}
                 <li class="flex flex-wrap gap-x-4 py-1.5" data-testid="fill-account">
                     <span class="min-w-0 grow basis-56 [overflow-wrap:anywhere]">{account.account}</span>
                     <ul class="min-w-0 grow-[2] basis-72">
