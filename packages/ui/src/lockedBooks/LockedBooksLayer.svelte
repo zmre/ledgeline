@@ -35,6 +35,11 @@
             bindings: [{keys: LOCK_KEYS, label: "Lock the books", group: "Global", always: true, enabled: () => store.canLock, run: () => void store.lock()}],
         });
     $effect(() => listenForMenuLock(() => void store.lock()));
+    // Before the store first asks, below.
+    $effect(() => {
+        const now = apart;
+        untrack(() => store.setApart(now));
+    });
     $effect(() => {
         if (!store.reachable) return;
         return untrack(() => store.start());

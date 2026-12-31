@@ -11,7 +11,7 @@
 mod new_books;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use ledgeline_core::dirscan::list_books_files;
@@ -453,6 +453,8 @@ struct Inner {
     work: Mutex<()>,
     /// Never held while a program runs or books open.
     state: Mutex<State>,
+    /// What is held for new books: see [`PlaceForNew`].
+    for_new: Mutex<Vec<Weak<OpenBooks>>>,
     listener: Mutex<Option<Listener>>,
     /// See [`ProtectedBooks::on_leaving`].
     let_go: Mutex<Vec<Hook>>,
@@ -503,6 +505,7 @@ impl ProtectedBooks {
                 store,
                 work: Mutex::default(),
                 state: Mutex::default(),
+                for_new: Mutex::default(),
                 listener: Mutex::default(),
                 let_go: Mutex::default(),
                 forget: Mutex::default(),
@@ -744,8 +747,7 @@ impl ProtectedBooks {
             Some(Question::Password { file, .. } | Question::InUse { file }) => file.clone(),
             _ => return false,
         };
-        let locked = self.inner.locked.as_ref();
-        locked.is_some_and(|locked| locked.is_unlocked(&asked))
+        self.has_somebody_else(&asked)
     }
 
     /// If the folder of the open books is gone, ask for them again. The app

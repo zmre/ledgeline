@@ -57,6 +57,8 @@ export class LockedBooks {
     readonly #options: LockedBooksOptions;
     #timer: ReturnType<typeof setTimeout> | undefined;
     #running = false;
+    /** See {@link setApart}. */
+    #apart = false;
     /** Counts the requests that change something: an older status is out of date. */
     #turn = 0;
     /** Kept only until the file is here, then used once. */
@@ -77,6 +79,17 @@ export class LockedBooks {
         if (onUnlockPage) return true;
         const status = this.status;
         return status !== null && status.state !== "none" && status.state !== "open" && !status.canGoBack;
+    }
+
+    /**
+     * The page that is up has nothing to do with the books, so nothing opens
+     * them by itself: that would take the page away, with what is typed in it.
+     * Afterwards it does.
+     */
+    setApart(apart: boolean): void {
+        const isOver = this.#apart && !apart;
+        this.#apart = apart;
+        if (isOver && this.status !== null && this.status.state !== "none") void this.refresh();
     }
 
     #api(): LockedBooksApi | null {
@@ -123,6 +136,7 @@ export class LockedBooks {
             if (this.status === null && turn === this.#turn) this.status = NO_LOCKED_BOOKS;
             console.warn("locked books:", error);
         }
+        if (this.#apart) return this.#lookAgain();
         if (this.waiting && this.status?.downloading !== true && turn === this.#turn) {
             const password = this.#password;
             this.#stopWaiting();

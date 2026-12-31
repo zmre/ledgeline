@@ -6,8 +6,8 @@
 
 use super::{
     Arc, OpenBooks, Outcome, Password, Path, PathBuf, ProtectedBooks, Question, StateName, Status,
-    UnlockError, canonical, cloud, fetch, folder_of, in_full, is_protected_file, lock, name_of,
-    not_enough_room,
+    UnlockError, Weak, canonical, cloud, fetch, folder_of, in_full, is_protected_file, lock,
+    name_of, not_enough_room,
 };
 
 /// A place for new books in a protected file, which stays unlocked while this is
@@ -103,9 +103,12 @@ impl ProtectedBooks {
         let chosen = canonical(chosen);
         if !is_protected_file(&chosen) {
             let held = self.hold(&chosen).map_err(NoPlace::Refused)?;
-            return Ok(held.map(|held| PlaceForNew {
-                books: held.books,
-                folder: chosen,
+            return Ok(held.map(|held| {
+                self.note_for_new(&held.books);
+                PlaceForNew {
+                    books: held.books,
+                    folder: chosen,
+                }
             }));
         }
         self.unlock_as_a_place(&chosen, None)
@@ -149,12 +152,28 @@ impl ProtectedBooks {
     #[must_use]
     pub fn status_for_new(&self, asked: &StillLocked) -> Status {
         let status = asked.question.status(Status::default());
-        let locked = self.inner.locked.as_ref();
         Status {
             open_elsewhere: matches!(status.state, StateName::Locked | StateName::InUse)
-                && locked.is_some_and(|locked| locked.is_unlocked(&asked.file)),
+                && self.has_somebody_else(&asked.file),
             ..status
         }
+    }
+
+    /// Whether somebody else has `file` open. A place for new books in it is ours.
+    pub(super) fn has_somebody_else(&self, file: &Path) -> bool {
+        let ours: Vec<_> = lock(&self.inner.for_new)
+            .iter()
+            .filter_map(Weak::upgrade)
+            .collect();
+        let locked = self.inner.locked.as_ref();
+        locked.is_some_and(|locked| locked.is_open_elsewhere(file, &ours))
+    }
+
+    /// Know `books` as held for new ones, for as long as they are.
+    fn note_for_new(&self, books: &Arc<OpenBooks>) {
+        let mut held = lock(&self.inner.for_new);
+        held.retain(|books| books.strong_count() > 0);
+        held.push(Arc::downgrade(books));
     }
 
     fn unlock_as_a_place(
@@ -181,6 +200,7 @@ impl ProtectedBooks {
                 .map(Arc::new)
                 .map_err(|error| (outcome_of(&error), error))?,
         };
+        self.note_for_new(&books);
         match books.folders().first().cloned() {
             Some(folder) => Ok(PlaceForNew { books, folder }),
             None => Err((

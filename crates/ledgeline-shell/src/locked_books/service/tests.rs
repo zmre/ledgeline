@@ -490,6 +490,39 @@ fn the_page_hears_that_the_file_was_unlocked_elsewhere() {
     assert!(!app.status().open_elsewhere);
 }
 
+/// New books are to go in the very file the page asks about. That isn't somebody
+/// else who has it open, not even while it is about to be locked again.
+#[test]
+fn a_file_unlocked_for_new_books_still_asks_for_its_password() {
+    let app = App::new();
+    let file = app.our_books();
+    assert_eq!(app.ask(&file), Ok(Page::Unlock));
+    let Err(NoPlace::StillLocked(asked)) = app.protected.place_for_new(&file) else {
+        panic!("it is locked");
+    };
+    let password = Password::new(PASSWORD.into());
+    let place = app
+        .protected
+        .unlock_for_new(&asked, Some(&password))
+        .expect("unlocked");
+    assert!(!app.status().open_elsewhere, "only for the new books");
+
+    let dirs = AppDirs::under(app.world.root().join("another app"));
+    let other = app.world.protected("Ledgeline Reporter", &dirs);
+    let theirs = other.place_for_new(&file).expect("joined");
+    assert!(app.status().open_elsewhere, "another app has it too");
+    drop(theirs);
+    assert!(!app.status().open_elsewhere);
+
+    drop(place);
+    assert!(app.volumes().join("Books").exists(), "not locked yet");
+    assert!(!app.status().open_elsewhere, "it is about to be");
+    app.world.lock_what_nobody_uses();
+    assert!(!app.volumes().join("Books").exists());
+    app.world.open_elsewhere(&file);
+    assert!(app.status().open_elsewhere, "now it is somebody else");
+}
+
 /// A sync tool is copying it, say.
 #[test]
 fn a_file_another_program_is_using_can_be_tried_again() {

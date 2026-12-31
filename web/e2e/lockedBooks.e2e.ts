@@ -135,6 +135,37 @@ test("a file another program is using says so, and keeps the password for anothe
 
 const QIF = "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD3/21/2026\nT-9.80\nPCorner Bakery\nLFood\n^\n";
 
+test("a new ledger goes into the file of the books that are locked, and stays on its page", async ({page}, {retry}) => {
+    await lockBooks(page);
+    world.pick();
+    await page.goto("/new");
+    await page.getByTestId("new-ledger-path-import").click();
+    await page.getByTestId("new-ledger-next").click();
+    await page.getByTestId("new-ledger-source").selectOption("banktivity");
+    await page.getByTestId("new-ledger-source-file").setInputFiles({name: "home.qif", mimeType: "application/qif", buffer: Buffer.from(QIF)});
+    await page.getByTestId("new-ledger-next").click();
+    await page.getByTestId("new-ledger-next").click();
+    await page.getByTestId("new-ledger-pick-folder").click();
+    await unlock(page);
+    const inside = page.getByTestId("new-ledger-inside");
+    await inside.fill(`Next ${retry}`);
+
+    // Back from another program: the page asks again whether the books are locked.
+    for (let looks = 0; looks < 2; looks += 1) {
+        const looked = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/locked-books");
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await looked;
+    }
+    await page.waitForTimeout(500);
+    await expect(inside).toHaveValue(`Next ${retry}`);
+    await expect(page).toHaveURL(/\/new$/);
+
+    await page.getByTestId("new-ledger-create").click();
+    await expect(page).toHaveURL(/\/imports/);
+    await expect(page.getByText("home.qif").first()).toBeVisible();
+    await expect(page.getByTestId("lock-books")).toBeVisible();
+});
+
 // Last: these books stay open in place of the others.
 test("a new ledger goes into a locked file, with an import under way", async ({page}, {retry}) => {
     const name = `New Books ${retry}`;

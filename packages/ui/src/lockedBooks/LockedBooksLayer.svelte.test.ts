@@ -17,9 +17,9 @@ function mount(fake: FakeUnlocker, props: {onUnlockPage?: boolean; apart?: boole
     const refresh = vi.fn<() => void>();
     const store = new LockedBooks({base: () => "", home: "/", unlockPage: "/unlock", refresh, api: () => fake, load, pollMs: 10});
     window.history.replaceState(null, "", props.onUnlockPage === true ? "/unlock" : "/");
-    render(LockedBooksLayer, {props: {store, onUnlockPage: false, ...props}});
+    const layer = render(LockedBooksLayer, {props: {store, onUnlockPage: false, ...props}});
     render(LockButton, {props: {store}});
-    return {store, load, refresh};
+    return {store, load, refresh, layer};
 }
 
 const password = () => screen.findByTestId<HTMLInputElement>("unlock-password");
@@ -236,6 +236,35 @@ describe("COMPONENT an open protected file", () => {
         const {store} = mount(fake, {apart: true});
         await waitFor(() => expect(store.status).not.toBeNull());
         expect(screen.queryByTestId("unlock-page")).toBeNull();
+    });
+
+    it("unlocks nothing by itself while such a page is up, only after it", async () => {
+        const fake = new FakeUnlocker({openElsewhere: true});
+        const {store, load, layer} = mount(fake, {apart: true});
+        await waitFor(() => expect(store.status).not.toBeNull());
+        window.dispatchEvent(new Event("focus"));
+        await waitFor(() => expect(fake.asked.length).toBeGreaterThan(1));
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(fake.asked).not.toContain("unlock");
+        expect(load).not.toHaveBeenCalled();
+        await layer.rerender({apart: false});
+        await waitFor(() => expect(load).toHaveBeenCalledWith("/"));
+    });
+
+    it("keeps a password for a file that is downloading until such a page is left", async () => {
+        const fake = new FakeUnlocker({downloading: true});
+        const {store, load, layer} = mount(fake);
+        await type(PASSWORD);
+        await waitFor(() => expect(store.waiting).toBe(true));
+        await layer.rerender({apart: true});
+        fake.now({downloading: false});
+        const before = fake.asked.length;
+        await waitFor(() => expect(fake.asked.length).toBeGreaterThan(before + 2));
+        expect(fake.passwords).toEqual([PASSWORD]);
+        expect(load).not.toHaveBeenCalled();
+        await layer.rerender({apart: false});
+        await waitFor(() => expect(load).toHaveBeenCalledWith("/"));
+        expect(fake.passwords).toEqual([PASSWORD, PASSWORD]);
     });
 
     it("locks from the padlock and the menu, and loads the unlock page", async () => {

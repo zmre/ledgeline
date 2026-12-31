@@ -42,9 +42,13 @@ export class MadeUpWorld {
     /** Another file, new and empty, which the app's folder picker answers with next. */
     pickNew(name: string): void {
         mkdirSync(join(this.root, ".locked", name, name), {recursive: true});
-        const file = resolve(this.root, `${name}.dmg`);
-        writeFileSync(file, `password = ${PASSWORD}\n`);
-        writeFileSync(join(this.root, "picks"), file);
+        writeFileSync(join(this.root, `${name}.dmg`), `password = ${PASSWORD}\n`);
+        this.pick(name);
+    }
+
+    /** The app's folder picker answers with this file next: the books' own, unless told. */
+    pick(name = NAME): void {
+        writeFileSync(join(this.root, "picks"), resolve(this.root, `${name}.dmg`));
     }
 
     /** The folder the file called `name` is unlocked as. */

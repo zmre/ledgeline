@@ -119,6 +119,34 @@ impl LockedBooks {
         })
     }
 
+    /// Whether somebody else has `file` unlocked: another of our apps, or anybody
+    /// with Finder. `ours` is what this app holds itself. A file we unlocked and
+    /// nobody uses any more is about to be locked, so that isn't it either.
+    pub(super) fn is_open_elsewhere(&self, file: &Path, ours: &[Arc<OpenBooks>]) -> bool {
+        // Nobody waits at the gate for a file that is locked.
+        if !self.is_unlocked(file) {
+            return false;
+        }
+        let file = canonical(file);
+        let folder = self.state.join(folder_name(&file));
+        let Ok(_gate) = Gate::enter(&folder) else {
+            return false;
+        };
+        let unlocked = self.unlocker.unlocked().unwrap_or_default();
+        let Some(books) = unlocked
+            .iter()
+            .find(|books| is_file(books, &file) && !books.folders.is_empty())
+        else {
+            return false;
+        };
+        let ours: Vec<&Path> = ours
+            .iter()
+            .map(|books| books.lease.path.as_path())
+            .collect();
+        !live_leases(&folder, &ours).is_empty()
+            || !Marker::read(&folder).is_some_and(|marker| marker.covers(books))
+    }
+
     /// The protected file `path` is in, if it is in one that is unlocked now.
     /// Any open may be handed such a path, by Finder or another of our apps;
     /// [`open`](Self::open) with the answer and no password then counts this app
@@ -369,7 +397,7 @@ impl OpenBooks {
         let folder = self.lease.folder();
         Gate::enter(folder).map_or_else(
             |_| Vec::new(),
-            |_gate| live_leases(folder, Some(&self.lease.path)),
+            |_gate| live_leases(folder, &[&self.lease.path]),
         )
     }
 
@@ -382,7 +410,7 @@ impl OpenBooks {
     pub fn lock(&self) -> Result<(), LockError> {
         let folder = self.lease.folder();
         let _gate = Gate::enter(folder).map_err(|error| LockError::Failed(error.to_string()))?;
-        let others = live_leases(folder, Some(&self.lease.path));
+        let others = live_leases(folder, &[&self.lease.path]);
         if !others.is_empty() {
             return Err(LockError::Busy(
                 others
@@ -454,7 +482,7 @@ pub(super) fn lock_if_last(folder: &Path, unlocker: &dyn Unlocker, last_try: boo
     let Ok(_gate) = Gate::enter(folder) else {
         return Leaving::NotYet;
     };
-    if !live_leases(folder, None).is_empty() {
+    if !live_leases(folder, &[]).is_empty() {
         return Leaving::InUse;
     }
     let Some(marker) = Marker::read(folder) else {
@@ -648,7 +676,7 @@ impl Drop for Lease {
 
 /// The names of the apps with a live lease in `folder`, but for `except`. The
 /// leases of apps that are gone are removed.
-fn live_leases(folder: &Path, except: Option<&Path>) -> Vec<String> {
+fn live_leases(folder: &Path, except: &[&Path]) -> Vec<String> {
     std::fs::read_dir(folder)
         .into_iter()
         .flatten()
@@ -657,7 +685,7 @@ fn live_leases(folder: &Path, except: Option<&Path>) -> Vec<String> {
         .filter(|path| {
             path.extension()
                 .is_some_and(|found| found == LEASE_EXTENSION)
-                && Some(path.as_path()) != except
+                && !except.contains(&path.as_path())
         })
         .filter_map(|path| {
             match File::open(&path).map(|lease| lease.try_lock()) {
@@ -747,9 +775,9 @@ mod tests {
         let lease = Lease::take(dir.path(), "Ledgeline Reporter").expect("taken");
         std::fs::set_permissions(&lease.path, std::fs::Permissions::from_mode(0o0))
             .expect("nobody may read it");
-        assert_eq!(live_leases(dir.path(), None), ["Ledgeline Reporter"]);
-        assert!(live_leases(dir.path(), Some(&lease.path)).is_empty());
+        assert_eq!(live_leases(dir.path(), &[]), ["Ledgeline Reporter"]);
+        assert!(live_leases(dir.path(), &[&lease.path]).is_empty());
         drop(lease);
-        assert!(live_leases(dir.path(), None).is_empty());
+        assert!(live_leases(dir.path(), &[]).is_empty());
     }
 }

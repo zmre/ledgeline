@@ -351,6 +351,27 @@ async fn choosing_another_place_locks_the_first() {
     assert!(app.is_locked());
 }
 
+/// The books the unlock page waits for are in the very file: nothing opens them,
+/// and the choice stays good.
+#[tokio::test]
+async fn the_file_of_the_books_that_are_locked_can_be_chosen() {
+    let app = App::new();
+    let folder = app.unlocked("").await;
+    let (status, _) = app.create(&folder, json!({ "inside": "One" })).await;
+    assert_eq!(status, StatusCode::OK);
+    let locked = app.post("/api/locked-books/lock", json!({})).await;
+    assert_eq!(locked["result"], "ok", "{locked}");
+
+    app.choose(&app.world.root().join("My Books.dmg")).await;
+    let folder = app.unlock(PASSWORD).await["folder"].clone();
+    let (_, page) = app.send("GET", "/api/locked-books", None).await;
+    assert_eq!(page["state"], "locked", "{page}");
+    assert_ne!(page["openElsewhere"], true, "{page}");
+    let (status, made) = app.create(&folder, json!({ "inside": "Two" })).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert_eq!(app.state_name().await, "open");
+}
+
 /// Somebody unlocked it in Finder: it isn't ours to lock, and asks for nothing.
 #[tokio::test]
 async fn a_file_that_is_open_already_asks_for_nothing_and_stays_open() {
