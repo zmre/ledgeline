@@ -564,6 +564,7 @@ fn shown_in_dollars_each_charge_is_valued_on_its_date() {
     let journal = two_currency_journal();
     let converted = detect_subscriptions_converted(
         &journal,
+        &journal.transactions,
         &converted_prices(&journal),
         &in_dollars(),
         &SubscriptionOpts {
@@ -605,6 +606,7 @@ fn a_charge_with_no_price_stays_and_is_named() {
     let journal = parse_journal(&text, "chf.journal").expect("journal parses");
     let converted = detect_subscriptions_converted(
         &journal,
+        &journal.transactions,
         &converted_prices(&journal),
         &in_dollars(),
         &SubscriptionOpts {
@@ -634,6 +636,7 @@ fn a_filter_keeps_only_its_commodities() {
     let journal = two_currency_journal();
     let converted = detect_subscriptions_converted(
         &journal,
+        &journal.transactions,
         &converted_prices(&journal),
         &Conversion {
             filter: CommodityFilter::Only(std::collections::BTreeSet::from([Commodity(

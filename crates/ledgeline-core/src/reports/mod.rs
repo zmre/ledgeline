@@ -139,7 +139,7 @@ pub use saas::{
     BillingCustomers, Bridge, BridgeCustomers, COVERAGE_MIN_DEFAULT, CUSTOMER_ID_TAG, CUSTOMER_TAG,
     CustomerMove, CustomerRow, CustomerShare, HiddenReason, RunwayBasis, SaasAvailability,
     SaasMonth, SaasOpts, SaasPeriodMetrics, SaasReport, SegmentBreakdown, SegmentRow,
-    TOP_N_DEFAULT, UNASSIGNED, saas_metrics,
+    TOP_N_DEFAULT, UNASSIGNED, saas_metrics, saas_metrics_of,
 };
 pub use statement_shape::StatementShape;
 pub use subscriptions::{

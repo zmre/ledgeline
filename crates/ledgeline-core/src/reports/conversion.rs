@@ -546,6 +546,13 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// Another for the same conversion and prices, with nothing noted yet: what
+    /// it reads isn't this one's to report.
+    #[must_use]
+    pub(crate) fn afresh(&self) -> Self {
+        Self::new(self.conversion, self.prices)
+    }
+
     /// The conversion being applied.
     #[must_use]
     pub fn conversion(&self) -> &'a Conversion {

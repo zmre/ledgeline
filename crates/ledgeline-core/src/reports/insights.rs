@@ -59,6 +59,7 @@ use crate::holdings::engine::{
 };
 use crate::holdings::{Holding, HoldingsReport, HoldingsScope, PriceSource, ScopeMode};
 use crate::model::{Commodity, Journal, Posting, Transaction};
+use crate::scope::{Entries, Entry};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -326,6 +327,9 @@ pub struct InsightsReport {
     /// True when the portfolio holds anything at the end of either half — the
     /// SPA hides Investment Performance (Box 5) when it is false.
     pub has_holdings: bool,
+    /// A filter left the holdings boxes out, of books that hold something at
+    /// the span's end.
+    pub holdings_left_out: bool,
     /// The commodities besides [`InsightsReport::base`] that a single figure or
     /// a list leaves out (cost of living, the change lists, top transactions
     /// and payees), sorted — less the ones [`ReportMeta::unpriced`] already
@@ -450,7 +454,7 @@ struct Drawn<'c> {
     left_out: BTreeSet<Commodity>,
 }
 
-impl Drawn<'_> {
+impl<'c> Drawn<'c> {
     /// `ma`'s drawn-commodity part (zero when absent), naming the rest.
     fn part(&mut self, ma: &MixedAmount) -> Dec {
         for (commodity, quantity) in ma.iter() {
@@ -462,6 +466,16 @@ impl Drawn<'_> {
             }
         }
         ma.get(&self.commodity).unwrap_or_else(Dec::zero)
+    }
+
+    /// A second reading of the same kind, for deciding what a whole transaction
+    /// is: what it names isn't on the report.
+    fn aside(&self) -> Self {
+        Self {
+            converter: self.converter.afresh(),
+            commodity: self.commodity.clone(),
+            left_out: BTreeSet::new(),
+        }
     }
 
     /// `posting`'s kept amounts valued at `date` as the conversion says, in the
@@ -1001,27 +1015,29 @@ pub(crate) fn is_bookkeeping_only(txn: &Transaction, types: &AccountTypes) -> bo
 ///
 /// Revenue DEBITS in a transaction that credits deferred revenue are moves to
 /// deferred and are left out, so a combined recognise-and-move entry scores
-/// only what it recognises. Payments, transfers and pure deferral moves touch
+/// only what it recognises, whether or not a filter shows the deferred leg.
+/// Payments, transfers and pure deferral moves touch
 /// no revenue or expense and score zero. A paycheck scores its gross revenue
 /// (the credit side), not revenue plus withholding.
 ///
 /// # Errors
 /// Returns [`ReportError`] on decimal overflow.
 fn pnl_impact(
-    txn: &Transaction,
+    entry: &Entry<'_>,
     from: &str,
     to: &str,
     types: &AccountTypes,
     kpi: &dyn Fn(&str) -> Option<KpiRole>,
     drawn: &mut Drawn,
 ) -> Result<Dec, ReportError> {
+    let txn = entry.txn;
     let deferred_credit = txn.postings.iter().any(|posting| {
         kpi(&posting.account.0) == Some(KpiRole::DeferredRevenue)
             && posting.amounts.iter().any(|a| a.quantity < Dec::zero())
     });
     let mut debits = Dec::zero();
     let mut credits = Dec::zero();
-    for posting in &txn.postings {
+    for posting in entry.postings() {
         let account = posting.account.0.as_str();
         let date = effective_date(txn, posting);
         if date < from || date > to {
@@ -1061,7 +1077,7 @@ fn pnl_impact(
 /// entries — rather than one line each. Display grouping only: no total
 /// anywhere else in the report reads this list.
 fn top_transactions(
-    txns: &[Transaction],
+    entries: Entries<'_>,
     from: &str,
     to: &str,
     types: &AccountTypes,
@@ -1071,14 +1087,16 @@ fn top_transactions(
     let mut scored: Vec<TopTxn> = Vec::new();
     // Month → (total, entries, the latest entry's (date, index)).
     let mut months: BTreeMap<&str, (Dec, usize, (&str, u32))> = BTreeMap::new();
-    for txn in txns {
+    for entry in entries {
+        // What kind of entry it is, the whole of it says.
+        let txn = entry.txn;
         if is_bookkeeping_only(txn, types) {
             continue;
         }
         if is_closing_entry(txn, types) {
             continue;
         }
-        let amount = pnl_impact(txn, from, to, types, kpi, drawn)?;
+        let amount = pnl_impact(&entry, from, to, types, kpi, drawn)?;
         if amount.is_zero() {
             continue;
         }
@@ -1233,10 +1251,14 @@ fn is_income(
 ///
 /// Ranked by current spending (exact `Dec`, descending), then payee, and only
 /// payees with positive current spending are listed.
-fn top_payees(
-    txns: &[Transaction],
+///
+/// Under a filter the matching postings are summed, and whether a transaction
+/// is a purchase is read off the whole of it, through `aside`.
+fn top_payees<'c>(
+    entries: Entries<'_>,
     opts: &PayeeOpts,
-    drawn: &mut Drawn,
+    drawn: &mut Drawn<'c>,
+    mut aside: Option<Drawn<'c>>,
 ) -> Result<Vec<PayeeRow>, ReportError> {
     let PayeeOpts {
         period,
@@ -1260,14 +1282,14 @@ fn top_payees(
     };
 
     let mut spend: BTreeMap<String, PayeeSpend> = BTreeMap::new();
-    for txn in txns {
+    for entry in entries {
+        let txn = entry.txn;
         let payee = super::subscriptions::payee_of(&txn.description);
         if payee.is_empty() {
             continue;
         }
-        let mut postings = txn
-            .postings
-            .iter()
+        let mut postings = entry
+            .postings()
             .filter(|posting| counted(&posting.account.0))
             .filter_map(|posting| {
                 let date = effective_date(txn, posting);
@@ -1279,25 +1301,25 @@ fn top_payees(
                 .postings
                 .iter()
                 .any(|posting| is_cash_or_card(&posting.account.0, types))
-            || is_income(txn, types, drawn)?
+            || is_income(txn, types, aside.as_mut().unwrap_or(&mut *drawn))?
         {
             continue;
         }
-        let entry = spend.entry(payee_key(payee)).or_default();
+        let row = spend.entry(payee_key(payee)).or_default();
         let mut in_current = false;
         for (posting, date, half) in postings {
             let value = drawn.posting(posting, date)?;
             let slot = match half {
-                Half::Previous => &mut entry.previous,
+                Half::Previous => &mut row.previous,
                 Half::Current => {
                     in_current = true;
-                    &mut entry.current
+                    &mut row.current
                 }
             };
             *slot = Some(slot.unwrap_or_else(Dec::zero).add(value)?);
         }
         if in_current {
-            *entry.spellings.entry(payee_spelling(payee)).or_default() += 1;
+            *row.spellings.entry(payee_spelling(payee)).or_default() += 1;
         }
     }
 
@@ -1362,7 +1384,8 @@ pub fn split_period(start: &str, end: &str) -> Result<InsightsPeriod, ReportErro
 /// unreachable for realistic journals, but never unwrapped).
 pub fn insights(journal: &Journal, opts: &InsightsOpts) -> Result<InsightsReport, ReportError> {
     let prices = ReportPrices::of(journal)?;
-    Ok(insights_converted(journal, &prices, &Conversion::default(), opts)?.report)
+    let whole = &journal.transactions;
+    Ok(insights_converted(journal, whole, &prices, &Conversion::default(), opts)?.report)
 }
 
 /// Per-account totals swept once for the whole dashboard.
@@ -1445,16 +1468,16 @@ fn count_shown_in(figure: &MixedAmount, counts: &mut BTreeMap<Commodity, usize>)
 /// [`Sweep`], counted into `tally`. One pass feeds every box but the holdings
 /// ones, which replay the journal themselves.
 fn sweep(
-    txns: &[Transaction],
+    entries: Entries<'_>,
     period: &InsightsPeriod,
     converter: &mut Converter,
     tally: &mut CommodityTally,
 ) -> Result<Sweep, ReportError> {
     let conversion = converter.conversion();
     let mut swept = Sweep::default();
-    for txn in txns {
-        for posting in &txn.postings {
-            let date = effective_date(txn, posting);
+    for entry in entries {
+        for posting in entry.postings() {
+            let date = effective_date(entry.txn, posting);
             if date > period.end.as_str() {
                 continue;
             }
@@ -1510,17 +1533,25 @@ fn sweep(
 /// out (see the module doc). The holdings boxes keep only the commodities the
 /// filter keeps and are valued in the drawn commodity.
 ///
+/// `entries` is what is counted: every transaction, or a
+/// [`Scope`](crate::scope::Scope) of them. A filter leaves the holdings boxes
+/// out ([`InsightsReport::has_holdings`] is false), since a position isn't made
+/// of the postings it picks. The drawn commodity is the one most of what it
+/// picks is in.
+///
 /// # Errors
 /// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
 /// the dashboard converts into at either period end; [`ReportError`] on
 /// decimal overflow or bad bucket math.
-pub fn insights_converted(
-    journal: &Journal,
+pub fn insights_converted<'t>(
+    journal: &'t Journal,
+    entries: impl Into<Entries<'t>>,
     prices: &ReportPrices,
     conversion: &Conversion,
     opts: &InsightsOpts,
 ) -> Result<Converted<InsightsReport>, ReportError> {
     let txns = &journal.transactions;
+    let entries = entries.into();
     let (start, end) = (opts.start, opts.end);
     let period = split_period(start, end)?;
     let mid = period.mid.clone();
@@ -1551,7 +1582,7 @@ pub fn insights_converted(
     // One sweep for every box but the holdings ones, through the conversion.
     let mut converter = Converter::new(conversion, prices);
     let mut tally = CommodityTally::default();
-    let swept = sweep(txns, &period, &mut converter, &mut tally)?;
+    let swept = sweep(entries, &period, &mut converter, &mut tally)?;
     let dates = [mid.as_str(), end];
     admit(&tally, conversion, prices, &dates)?;
     let commodities = tally.commodities(prices, &dates)?;
@@ -1626,10 +1657,24 @@ pub fn insights_converted(
     // One sole-symbol scan, capped at the latest date any holdings box asks
     // about, serves both windows and the movers probe.
     let holdings_facts = SoleFacts::new(&holdings_inputs, &whole_portfolio(end, &base), end);
-    let (previous_window, current_window) =
-        window_holdings(&holdings_inputs, &holdings_facts, &base, [start, &mid, end])?;
-    let previous_held = kept_holdings(&previous_window, &conversion.filter);
-    let current_held = kept_holdings(&current_window, &conversion.filter);
+    // Not under a filter, which picks postings and not positions.
+    let windows = if entries.is_filtered() {
+        None
+    } else {
+        Some(window_holdings(
+            &holdings_inputs,
+            &holdings_facts,
+            &base,
+            [start, &mid, end],
+        )?)
+    };
+    let (previous_held, current_held) = match &windows {
+        Some((previous, current)) => (
+            kept_holdings(previous, &conversion.filter),
+            kept_holdings(current, &conversion.filter),
+        ),
+        None => (Vec::new(), Vec::new()),
+    };
     // A position the drawn commodity cannot value is in no gain: name it.
     for holding in &current_held {
         if holding.market_value.is_none() {
@@ -1664,31 +1709,41 @@ pub fn insights_converted(
     )?;
 
     // Box 8 — biggest stock movers over the current period.
-    let movers_list = movers(
-        journal,
-        &holdings_inputs,
-        &holdings_facts,
-        &current_held,
-        &base,
-        &mid,
-    )?;
+    let movers_list = if entries.is_filtered() {
+        Vec::new()
+    } else {
+        movers(
+            journal,
+            &holdings_inputs,
+            &holdings_facts,
+            &current_held,
+            &base,
+            &mid,
+        )?
+    };
 
     // Box 10 — largest transactions in the current period.
     let kpi_declared = declared_kpi_roles(&journal.accounts);
     let kpi = kpi_resolver(&kpi_declared, &types);
-    let top_txns = top_transactions(txns, &curr_start, end, &types, &kpi, &mut drawn)?;
+    let top_txns = top_transactions(entries, &curr_start, end, &types, &kpi, &mut drawn)?;
 
     // Box 11 — the payees that took the most spending in the current period.
+    let aside = entries.is_filtered().then(|| drawn.aside());
     let top_payees = top_payees(
-        txns,
+        entries,
         &PayeeOpts {
             period: &period,
             cost_exclude: opts.cost_exclude,
             types: &types,
         },
         &mut drawn,
+        aside,
     )?;
 
+    let holdings_left_out = entries.is_filtered()
+        && !portfolio_at(&holdings_inputs, &holdings_facts, &base, end)?
+            .holdings
+            .is_empty();
     let has_holdings = !current_held.is_empty() || !previous_held.is_empty();
     let meta = drawn.converter.meta().merged(worth_now.meta());
     let not_shown = drawn
@@ -1714,6 +1769,7 @@ pub fn insights_converted(
             top_txns,
             top_payees,
             has_holdings,
+            holdings_left_out,
             not_shown,
             meta,
         },
@@ -2930,6 +2986,7 @@ P 2025-08-01 EUR $1.10
             ReportPrices::new(&journal.transactions, &journal.prices, &[]).expect("prices");
         insights_converted(
             &journal,
+            &journal.transactions,
             &prices,
             conversion,
             &InsightsOpts {
