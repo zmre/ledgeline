@@ -6,7 +6,7 @@
     // like, are ticked to begin with.
     import {untrack} from "svelte";
     import {settings} from "#lib/stores/settings.svelte.js";
-    import {alikeWords, isTransfer, partOffer, sameOffer, transferOffer} from "../bookSame";
+    import {alikeWords, answerWords, isTransfer, partOffer, sameOffer, transferOffer} from "../bookSame";
     import {qbJournalStore} from "../qbJournalStore.svelte";
     import SamePair from "./SamePair.svelte";
 
@@ -59,6 +59,9 @@
                             <SamePair {entry} muted={!qbJournalStore.isAddedAnyway(entry)} />
                             <span class="text-xs text-muted">
                                 {alikeWords(entry.same)}, in {entry.account}{reviewed ? ". You changed it in the review, so it is added." : ""}
+                            </span>
+                            <span class="text-xs [overflow-wrap:anywhere] text-muted" data-testid="same-answer">
+                                {answerWords(entry, qbJournalStore.isAddedAnyway(entry))}
                             </span>
                         </span>
                     </label>

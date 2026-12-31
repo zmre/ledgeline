@@ -1643,6 +1643,20 @@ pub fn is_transfer_id(id: &str, date: &str, account: &str, other: &str, amount: 
     is_id_of(id, &transfer_key(date, account, other, amount))
 }
 
+/// The ids that the equal transfers of one day have, in the order a file has them:
+/// `amount` in `account`, to or from `other`. Without a `/` in either name.
+pub fn transfer_ids(
+    date: &str,
+    account: &str,
+    other: &str,
+    amount: Dec,
+) -> impl Iterator<Item = String> + use<> {
+    let is_plain = !account.contains('/') && !other.contains('/');
+    let hash = fnv1a(FNV_START, &transfer_key(date, account, other, amount));
+    let ids = (0..ALIKE).map(move |occurrence| id_after(hash, occurrence));
+    ids.filter(move |_| is_plain)
+}
+
 /// Whether `id` proves that its entry is a record of `date` in `register`, the
 /// file's name for an account, with `payee`. `amount` is that of its first line.
 #[must_use]

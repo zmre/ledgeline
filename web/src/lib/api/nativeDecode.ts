@@ -5352,6 +5352,7 @@ function decodeSimilar(raw: unknown, context: string): readonly SimilarEntry[] {
                 same: frozen(qbArray(entry.same, `${at} same`).map((part, n) => decodeEnum(ALIKE, part as string, `${at} same[${n}]`))),
                 replaces: entry.replaces === true,
                 leftOut: entry.leftOut === true,
+                ifSame: optStr(entry.ifSame, `${at} ifSame`) ?? "",
             });
         })
     );

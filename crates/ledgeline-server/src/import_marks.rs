@@ -28,7 +28,8 @@ use crate::Snapshot;
 use crate::edit_api::{ImportWrite, Replacement};
 use crate::error::AppError;
 use crate::import_details;
-use crate::import_transfers::{Join, Side, Typed, as_typed};
+use crate::import_transfers::{Join, Side};
+use crate::import_typed::{Typed, as_typed};
 use crate::qb_journal_api::{Classified, UpdateScope, replaced_lines, replacement_for};
 use crate::redact::Redactor;
 
@@ -524,11 +525,14 @@ pub(crate) fn plan(
     let mut replacements: Vec<(Replacement, Cow<'_, Classified>)> = Vec::new();
     let mut held: Vec<(usize, &Classified)> = Vec::new();
     let mut removed: Vec<usize> = Vec::new();
+    let mut named: Vec<(Tindex, &str)> = Vec::new();
     for row in rows {
         if let Some(same) = &row.same {
             let position = same.position_in(journal)?;
             let typed = &journal.transactions[position];
-            match as_typed(row, typed).ok_or_else(|| cannot_be(row, typed))? {
+            let elsewhere = same.fit.elsewhere.iter();
+            named.extend(elsewhere.filter_map(|there| Some((there.index, there.id.as_deref()?))));
+            match as_typed(row, typed, &same.fit).ok_or_else(crate::import_similar::changed)? {
                 Typed::Named => held.push((position, row)),
                 Typed::Written(row) => {
                     let (replacement, others) = joined(journal, &row)?;
@@ -562,7 +566,7 @@ pub(crate) fn plan(
         }
         let replacement = scope
             .writes(row)
-            .then(|| replacement_for(index, &row.id, &row.transaction))
+            .then(|| replacement_for(index, row))
             .flatten();
         if let Some(replacement) = replacement {
             replacements.push((replacement, Cow::Borrowed(row)));
@@ -606,6 +610,9 @@ pub(crate) fn plan(
             return Err(crate::import_similar::changed());
         }
         add_id(tags.entry(entry.index.0).or_default(), &row.id);
+    }
+    for (index, id) in named {
+        add_id(tags.entry(index.0).or_default(), id);
     }
     let closed = if replacements.is_empty() {
         Checkpoints::default()
@@ -870,20 +877,6 @@ fn other_side_changed(row: &Classified) -> AppError {
          the file again.",
         readable_date(&row.transaction.date),
         row.transaction.description
-    ))
-}
-
-/// `400`: `row` moves money that `typed`, an entry somebody typed, has no line for,
-/// and nothing says where it is in that.
-fn cannot_be(row: &Classified, typed: &Transaction) -> AppError {
-    let (new, held) = (&row.transaction, typed);
-    AppError::BadRequest(format!(
-        "{} {} has transfers that the entry you have from {} {} doesn't have. Put a line for \
-         each of them in yours and import the file again, or say that the two aren't the same.",
-        readable_date(&new.date),
-        new.description,
-        readable_date(&held.date),
-        held.description
     ))
 }
 

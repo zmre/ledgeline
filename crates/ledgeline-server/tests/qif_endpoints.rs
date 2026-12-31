@@ -9,6 +9,8 @@ mod common;
 
 #[path = "qif_endpoints/pieces.rs"]
 mod pieces;
+#[path = "qif_endpoints/typed.rs"]
+mod typed;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -2940,12 +2942,10 @@ async fn a_typed_paycheck_is_listed_when_its_transfer_is_there_already() {
         "2026-01-05 Acme Payroll  ; January\n    {CHECKING}  $900.00  ; by post\n    \
          {SAVINGS}  $100.00\n    income:wages  ; new rate\n\n"
     );
-    let elsewhere = whole.replace(SAVINGS, "expenses:misc");
     for (typed, is_first, both) in [
         (&net, true, "100"),
         (&net, false, "100"),
         (&whole, false, "200"),
-        (&elsewhere, false, "100"),
     ] {
         // What is typed after a statement is on it.
         let mark = if typed == &whole { "" } else { "X" };

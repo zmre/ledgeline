@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {alikeWords, joinedResult, partOffer, sameOffer, sameResult, transferOffer} from "./bookSame";
+import {alikeWords, answerWords, joinedResult, partOffer, sameOffer, sameResult, transferOffer} from "./bookSame";
 
 describe("UNIT bookSame", () => {
     it("says what happens to one, and to several", () => {
@@ -15,6 +15,13 @@ describe("UNIT bookSame", () => {
         expect(alikeWords(["amount"])).toBe("Same amount");
         expect(alikeWords(["payee", "date", "amount"])).toBe("Same payee, date and amount");
         expect(alikeWords(["transfer"])).toBe("Perhaps the two sides of one transfer");
+    });
+
+    it("says what each answer does to the user's own entry", () => {
+        const ifSame = "Yours gets a line, assets:savings $100.00.";
+        expect(answerWords({ifSame}, false)).toBe(ifSame);
+        expect(answerWords({ifSame}, true)).toBe(`Ticked, it is added and yours stays as it is. Cleared: ${ifSame}`);
+        expect(answerWords({ifSame: ""}, true)).toBe("");
     });
 
     it("says nothing after an import that left none out", () => {

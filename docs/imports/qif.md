@@ -303,7 +303,7 @@ The second time there is nothing left to fill in. It works for every whole-book 
 
 If you typed some entries by hand, or downloaded them from the bank, before you import the file, they have no id in common with it. The page lists the new entries that look like one of those under **Probably the same**, with yours beside each. Two look the same when they move the same amount in the same account, on the same day, or for the same payee up to five days apart, because a bank dates a check when it is paid. Each entry of yours stands for one of the file's at most.
 
-Those in the list aren't added. Yours stay as they are and get the file's id, so the next import knows them. Tick any that is a different transaction to add it. An entry you change in the [review](#where-everything-goes) is always added. **Import** waits until you have the whole list in front of you.
+Those in the list aren't added. Yours stay as they are and get the file's id, so the next import knows them. An `id:` that the bank gave one stays too. Tick any that is a different transaction to add it. An entry you change in the [review](#where-everything-goes) is always added. **Import** waits until you have the whole list in front of you.
 
 Leaving out a transaction you really made is worse than having one twice, so everything else is added:
 
@@ -312,12 +312,13 @@ Leaving out a transaction you really made is worse than having one twice, so eve
 - Entries that look like ones in a file Ledgeline doesn't change, such as one outside your books' folder. It couldn't give yours an id.
 - Entries that look like ones dated before or after everything in the file.
 
-Two kinds are the other way round. They are ticked at first and are added, so something may be there twice. If the two are one, clear the tick. They become one entry, with what both of them say.
+Some are the other way round. They are ticked at first and are added, so something may be there twice. If the two are one, clear the tick. Under each is what that does to your entry. Ledgeline never changes an entry of yours, except to give it the file's id, unless you clear a tick.
 
 - A new entry that may be the other side of a transfer you have, when the file doesn't show that it is. See [Transfers written twice](#transfers-written-twice).
 - A new entry that does more than the one you typed: you typed $100 to savings, and the file has the whole paycheck that $100 is a part of.
+- A new entry that moves money in an account of yours, when neither your entry nor another one of yours has that. You typed a paycheck of $900 without its $100 for savings, and savings has no deposit of $100 within five days either. When there is one, all the money is there, so the new entry is left out and the deposit gets an id as well.
 
-A paycheck you typed without its line for savings gets that line when you say it is the same. Your line for the rest, the only other one there is, has so much less. When Ledgeline can't tell which of your lines that is, the new entry is ticked.
+A paycheck you typed without its line for savings gets that line when you clear the tick. Your line for the rest, the only other one there is, has so much less. No line of yours is taken out, and none for another account of yours is changed. When Ledgeline can't tell which line the money is in, clearing the tick only gives your entry the file's id, and it says what isn't written and why.
 
 It won't join two when that would lose something. If you have given a line a date of its own, a balance check or another amount, **Import** tells you which entry it is and writes nothing. Tick that one, and take one of the two out afterwards. The same goes for two new entries that you say are one line of yours.
 

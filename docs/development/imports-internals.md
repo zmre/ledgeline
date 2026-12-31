@@ -1175,7 +1175,8 @@ Filling in also marks lines reconciled that an ordinary import leaves alone. `pl
             "existing": {"index": 1, "date": "2026-02-07", "description": "Corner Market", "amount": "$-42.10"},
             "same": ["date", "amount"],
             "replaces": false,
-            "leftOut": true
+            "leftOut": true,
+            "ifSame": "Nothing is added, and yours gets the file's id."
         }
     ]
 }
@@ -1185,7 +1186,9 @@ A commit leaves out only what it names: `"same": [{"id": "qif-2f03a57c7b60d46d",
 
 `import/lookalikes.rs` finds the pairs: the amount and the account have to be equal, and each entry is in one pair at most, the most alike first. `import_similar.rs` says which of the journal's entries it may look at. One with an id that the same source could have made (`ImportSource::can_have_made`) is never one of them, nor is one that can't be edited. An entry somebody typed that was matched to one line of it is looked at again for its other lines.
 
-A new entry is first compared by its line for the account whose register it is in. That is `leftOut`: the screen leaves it out unless it is ticked. Entries with a line for another register are then compared by any line. Those do more than what they look like, so they are listed and added. A new entry is compared even when it is a split that joins a transfer. Said to be the same, what was typed stays, and gets the id and the transfer of the split (`import_transfers::as_typed`).
+A new entry is first compared by its line for the account whose register it is in. The screen leaves it out unless it is ticked (`leftOut`), if the journal has all that it moves between the person's accounts and the person's entry would get nothing but an id. Entries with a line for another register are then compared by any line. Those do more than what they look like, so they are listed and added. A new entry is compared even when it is a split that joins a transfer.
+
+`import_typed.rs` says what becomes of the person's entry (`Fit`), and `ifSame` says that in words. Each line of the new one for an account of the person's is looked for in their entry, then in their other entries from up to five days away (`import_transfers::Known::there`). A deposit that has it gets the id of the transfer. A line that is nowhere is written to their entry only when the person says that the two are the same, and only when that has one line left that is for none of their accounts: that line gets so much less. No line is ever taken out, and every `id:` the entry had stays (`import_typed::as_typed`). An entry that lacks a transfer which the journal has by itself can't be updated from the file (`Classified::is_apart`).
 
 A pair with `"same": ["transfer"]` is one that `import_transfers` made. Those are never `leftOut`. `replaces` says that the new entry is a split that takes the place of the journal's, so it is still one more entry imported. One new split can be in several of these pairs. A pair that can't be joined without losing something is a `400`: its entry has no id to itself, its lines aren't the transfer any more, or one has a date or a balance assertion. So is one line of the journal named for two new entries.
 

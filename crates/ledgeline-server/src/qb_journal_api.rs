@@ -1512,6 +1512,9 @@ pub(crate) struct Classified {
     pub(crate) maybe: Vec<Maybe>,
     /// What it is of, when it has a line for another account with a register.
     pub(crate) around: Option<Around>,
+    /// The journal has a transfer in it as another entry, and its own has no line
+    /// for that.
+    pub(crate) is_apart: bool,
 }
 
 impl Classified {
@@ -1590,6 +1593,7 @@ fn build_and_classify(
                 part_of: None,
                 maybe: Vec::new(),
                 around: None,
+                is_apart: false,
                 flags: reconciled
                     .into_iter()
                     .map(|flag| parsed.source.marks_reconciled().then_some(flag))
@@ -1690,7 +1694,7 @@ fn wire_id_matches(
                     description: held
                         .map(|txn| reported(redactor, &txn.description))
                         .unwrap_or_default(),
-                    updatable: replacement_for(index, &row.id, &row.transaction).is_some(),
+                    updatable: replacement_for(index, row).is_some(),
                     diffs: diffs
                         .iter()
                         .map(|diff| WireQbFieldDiff {
@@ -2520,9 +2524,12 @@ fn commit_scoped(
 /// taken from the export.
 pub(crate) fn replacement_for(
     index: &reimport::IdIndex<'_>,
-    id: &str,
-    incoming: &Transaction,
+    row: &Classified,
 ) -> Option<edit_api::Replacement> {
+    let (id, incoming) = (row.id.as_str(), &row.transaction);
+    if row.is_apart {
+        return None;
+    }
     let (existing, 1) = index.get(id)? else {
         return None;
     };
@@ -2711,7 +2718,7 @@ pub(crate) fn classify_report(
     let updatable = built
         .iter()
         .filter(|row| matches!(row.classification, RowClassification::Conflicting { .. }))
-        .filter(|row| replacement_for(&index, &row.id, &row.transaction).is_some())
+        .filter(|row| replacement_for(&index, row).is_some())
         .count();
     let conflicts = built
         .into_iter()

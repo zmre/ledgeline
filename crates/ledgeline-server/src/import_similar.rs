@@ -34,7 +34,8 @@ use serde::{Deserialize, Serialize};
 use crate::Snapshot;
 use crate::error::AppError;
 use crate::import_marks::editable_from;
-use crate::import_transfers::{self, Join, Known, Line, Maybe, as_typed};
+use crate::import_transfers::{self, Join, Known, Line, Maybe};
+use crate::import_typed::{Books, Fit};
 use crate::qb_journal_api::{Classified, reported};
 use crate::redact::Redactor;
 
@@ -50,12 +51,15 @@ pub(crate) struct Similar {
     maybe: Option<Maybe>,
     /// The two are of one account's register, as far as anyone can tell.
     is_own: bool,
+    /// What becomes of the journal's, if they are the same.
+    fit: Fit,
 }
 
 impl Similar {
-    /// Whether the new entry is left out unless the person says otherwise.
+    /// Whether the new entry is left out unless the person says otherwise. Nothing
+    /// that a person wrote is changed by that, but for the id it gets.
     pub(crate) fn is_left_out(&self) -> bool {
-        self.is_own
+        self.is_own && self.fit.is_only_an_id()
     }
 }
 
@@ -68,6 +72,8 @@ pub(crate) struct SameAs {
     known_by: Option<(String, String)>,
     /// The line that is alike.
     line: Line,
+    /// What becomes of it.
+    pub(crate) fit: Fit,
 }
 
 impl SameAs {
@@ -80,6 +86,7 @@ impl SameAs {
             .filter(|&at| {
                 let entry = &journal.transactions[at];
                 self.line.place_in(entry).is_some()
+                    && self.fit.is_still_so(journal)
                     && self.known_by.as_ref().is_none_or(|(date, description)| {
                         *date == entry.date && *description == entry.description
                     })
@@ -114,14 +121,18 @@ pub(crate) fn find(
             same: vec![Same::Transfer],
             maybe: Some(maybe.clone()),
             is_own: false,
+            fit: Fit::default(),
         })
     });
+    let journal = &snapshot.raw;
     let own = find_alike(snapshot, source, built, known, Of::Register, &[]);
     let others = find_alike(snapshot, source, built, known, Of::Any, &own);
     // One can look the same in two ways. What it is as a whole says more.
     let is_new = |pair: &Similar| {
         let mut own = own.iter();
-        !own.any(|own| (own.row, own.position) == (pair.row, pair.position))
+        // Nor is one that has a line of it by itself.
+        let has = |own: &Similar| own.fit.has_elsewhere(&journal.transactions[pair.position]);
+        !own.any(|own| own.row == pair.row && (own.position == pair.position || has(own)))
     };
     let transfers: Vec<Similar> = transfers.filter(is_new).collect();
     let is_new = |pair: &Similar| {
@@ -211,25 +222,36 @@ fn find_alike(
         .collect();
     let held_entries: Vec<&Transaction> = held_entries.iter().map(AsRef::as_ref).collect();
     let classes = snapshot.classes();
-    lookalikes::find(&new_entries, &held_entries, &|account| {
+    let pairs = lookalikes::find(&new_entries, &held_entries, &|account| {
         classes.is_type(account, AccountType::Asset)
             || classes.is_type(account, AccountType::Liability)
-    })
-    .into_iter()
-    .map(|pair| {
-        let (row, position) = (new[pair.new], held[pair.held]);
-        // By default nothing is left out that can't be in the entry that is there.
-        let can_be = || as_typed(&built[row], &journal.transactions[position]).is_some();
-        Similar {
-            row,
-            position,
-            legs: pair.legs,
-            same: pair.same,
-            maybe: None,
-            is_own: of == Of::Register && can_be(),
-        }
-    })
-    .collect()
+    });
+    let books = Books {
+        journal,
+        known,
+        classes: &classes,
+    };
+    // An entry is one of the file's, with all its lines.
+    let paired = pairs.iter().map(|pair| held[pair.held]);
+    let paired = paired.chain(found.iter().map(|pair| pair.position));
+    let lines =
+        |at: usize| (0..journal.transactions[at].postings.len()).map(move |line| (at, line));
+    let mut taken: HashSet<(usize, usize)> = paired.flat_map(lines).collect();
+    pairs
+        .into_iter()
+        .map(|pair| {
+            let (row, position) = (new[pair.new], held[pair.held]);
+            Similar {
+                row,
+                position,
+                legs: pair.legs,
+                same: pair.same,
+                maybe: None,
+                is_own: of == Of::Register,
+                fit: books.fit((row, &built[row]), position, &mut taken),
+            }
+        })
+        .collect()
 }
 
 /// Take each of `found` that is left out as the same: what an import does unless
@@ -241,6 +263,7 @@ pub(crate) fn mark_all(journal: &Journal, built: &mut [Classified], found: &[Sim
             index: entry.index,
             known_by: Some((entry.date.clone(), entry.description.clone())),
             line: Line::of(entry, pair.legs.1),
+            fit: pair.fit.clone(),
         });
     }
 }
@@ -299,6 +322,7 @@ pub(crate) fn mark(
             index: entry.index,
             known_by: (!is_changed).then(|| (entry.date.clone(), entry.description.clone())),
             line: Line::of(entry, pair.legs.1),
+            fit: pair.fit.clone(),
         });
         left_out.push(pair);
     }
@@ -343,6 +367,8 @@ pub(crate) struct WireSimilar {
     replaces: bool,
     /// The new entry is left out unless the person says that it isn't the same.
     left_out: bool,
+    /// What saying that they are the same does.
+    if_same: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -367,6 +393,12 @@ pub(crate) fn wire(
         let amounts: Vec<String> = amounts.map(ledgeline_core::edit::render_amount).collect();
         amounts.join(", ")
     };
+    let if_same = match &pair.maybe {
+        Some(maybe) if maybe.replaces() => {
+            "The file's takes the place of yours, and keeps what yours says.".to_string()
+        }
+        _ => pair.fit.describe(row, held, journal),
+    };
     WireSimilar {
         id: reported(redactor, &row.id),
         date: entry.date.clone(),
@@ -382,5 +414,6 @@ pub(crate) fn wire(
         same: pair.same.clone(),
         replaces: pair.maybe.as_ref().is_some_and(Maybe::replaces),
         left_out: pair.is_left_out(),
+        if_same: redactor.apply(&if_same),
     }
 }

@@ -27,8 +27,8 @@ export function transferOffer(count: number): string {
 /** What it means that some of them do more than the entry they look like. */
 export function partOffer(count: number): string {
     return count === 1
-        ? "One new entry has a line like one of yours. It is added, because it does more than yours does. If they are the same transaction, clear its tick, and the two become one entry."
-        : `${counted(count, "new entry", "new entries")} have a line like one of yours. They are added, because they do more than yours do. Clear the tick of any that is the same transaction, and the two become one entry.`;
+        ? "One new entry has a line like one of yours. It is added, because it does more than yours does. If they are the same transaction, clear its tick. What that does to yours is said below it."
+        : `${counted(count, "new entry", "new entries")} have a line like one of yours. They are added, because they do more than yours do. Clear the tick of any that is the same transaction. What that does to yours is said below each.`;
 }
 
 const ALIKE: Readonly<Record<Exclude<SimilarEntry["same"][number], "transfer">, string>> = Object.freeze({
@@ -42,6 +42,12 @@ export function alikeWords(same: SimilarEntry["same"]): string {
     if (isTransfer({same})) return "Perhaps the two sides of one transfer";
     const parts = same.filter((part) => part !== "transfer").map((part) => ALIKE[part]);
     return `Same ${parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`}`;
+}
+
+/** What becomes of the user's entry, under a pair: `added` when the new one is ticked. */
+export function answerWords({ifSame}: Pick<SimilarEntry, "ifSame">, added: boolean): string {
+    if (ifSame === "") return "";
+    return added ? `Ticked, it is added and yours stays as it is. Cleared: ${ifSame}` : ifSame;
 }
 
 /** After the import. */
