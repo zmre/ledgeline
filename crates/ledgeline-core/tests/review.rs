@@ -850,6 +850,19 @@ fn tag_uses_count_header_tags_and_rank_their_values() {
     assert!(tags[1].values.is_empty(), "an empty value is not offered");
 }
 
+/// What closes a statement is written by the program, not something to offer.
+#[test]
+fn a_statement_balances_own_tags_are_not_offered() {
+    let journal = inline(
+        "2026-01-01 A  ; trip:paris\n    assets:bank  $1\n    equity\n\n\
+         2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, statement:1.00, only-tagged:, from-import:\n    \
+         assets:bank  $0 = $1\n",
+    );
+    let tags = ledgeline_core::review::tag_uses(&journal);
+    let names: Vec<&str> = tags.iter().map(|tag| tag.name.as_str()).collect();
+    assert_eq!(names, ["trip"]);
+}
+
 // ---------------------------------------------------------------------------
 // similarity_key: Unicode NFKC
 // ---------------------------------------------------------------------------
