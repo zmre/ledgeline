@@ -801,6 +801,8 @@ export interface QbJournalCommitBody {
     journalEdits?: WireBatchEdit[];
     /** Add what the entries held already are missing of the file, in the same write. Omitted means off. */
     fillDetails?: boolean;
+    /** Don't add the entries that are probably the same as ones held already: how many were listed, and the ids to add after all. Omitted adds every one. */
+    same?: {count: number; except: string[]};
 }
 
 /** What the export's names are. A `kind` alone settles nothing but what is suggested, so only a preview takes one. */
@@ -2786,6 +2788,11 @@ export class LedgelineApi {
     /** What the entries imported before are missing of a staged export (decode with `decodeFoundPage`). */
     qbJournalDetails(stageId: string, body: QbDetailsBody): Promise<unknown> {
         return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/details`, 200, body);
+    }
+
+    /** The new entries of a staged export that look like ones held already (decode with `decodeSimilarPage`). */
+    qbJournalSimilar(stageId: string, body: Omit<QbDetailsBody, "kept">): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/similar`, 200, body);
     }
 
     /**

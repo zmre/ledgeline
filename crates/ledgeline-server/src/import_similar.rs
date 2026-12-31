@@ -6,7 +6,7 @@
 //! instead, as bank sync does for a duplicate, so the next import knows it and
 //! can fill in what it is missing.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use ledgeline_core::import::lookalikes::{self, Same};
 use ledgeline_core::model::{Journal, Transaction};
@@ -78,7 +78,8 @@ pub(crate) struct WireSame {
 
 impl WireSame {
     /// Mark each of `built` that is the same as an entry of the journal, and say
-    /// how many are.
+    /// how many are. One that was `edited` in the review is wanted, so it is
+    /// added.
     ///
     /// # Errors
     /// `409` when the list isn't the one that was shown.
@@ -87,10 +88,10 @@ impl WireSame {
         journal: &Journal,
         classes: &Classes,
         built: &mut [Classified],
+        edited: &HashSet<&str>,
     ) -> Result<usize, AppError> {
         let found = find(journal, classes, built);
-        let listed = |id: &String| found.iter().any(|pair| built[pair.row].id == *id);
-        if found.len() != self.count || !self.except.iter().all(listed) {
+        if found.len() != self.count {
             return Err(AppError::Conflict(
                 "The journal has changed since the entries that are probably the same were \
                  listed, so nothing was written. Look at the list again."
@@ -100,7 +101,7 @@ impl WireSame {
         let mut same = 0;
         for pair in found {
             let row = &mut built[pair.row];
-            if !self.except.contains(&row.id) {
+            if !self.except.contains(&row.id) && !edited.contains(row.id.as_str()) {
                 row.same = Some(journal.transactions[pair.position].index);
                 same += 1;
             }

@@ -353,12 +353,12 @@ export function bookSummary(transactions: number, sources: readonly BookSource[]
 }
 
 /** How many of a file's transactions the journal has from an earlier import, and what is left for this one. Null for a first import. */
-export function heldAlready(idMatches: QbIdMatches | null): string | null {
+export function heldAlready(idMatches: QbIdMatches | null, same = 0): string | null {
     if (idMatches === null) return null;
     const held = idMatches.unchanged + idMatches.conflictingTotal;
     if (held === 0) return null;
     if (idMatches.new === 0) return "Every one that can be read is in your journal already, so there is nothing new to import.";
-    return `${groupDigits(String(held))} ${held === 1 ? "is" : "are"} in your journal already, so ${counted(idMatches.new, "new one")} would be added.`;
+    return `${groupDigits(String(held))} ${held === 1 ? "is" : "are"} in your journal already, so ${counted(idMatches.new - same, "new one")} would be added.`;
 }
 
 /** Beside Import: what is still open, and what pressing it does about that. */

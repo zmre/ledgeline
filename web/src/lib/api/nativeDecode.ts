@@ -121,6 +121,7 @@ import type {
     OrderingReport,
     Prefs,
     ProposedTxn,
+    SimilarPage,
     Arrival,
     ArrivalPart,
     ArrivalTally,
@@ -1678,6 +1679,8 @@ interface RawQbPreview {
     arrival?: unknown;
     // Absent from an engine that predates filling in missing details.
     fill?: unknown;
+    // Null while a name has no account.
+    similar?: number | null;
 }
 
 interface RawQbFileOrdering {
@@ -1709,6 +1712,8 @@ interface RawQbCommitResult {
     overrides?: number;
     journalEdited?: number;
     filled?: unknown;
+    // Absent from an engine that doesn't look for entries held already.
+    same?: number;
 }
 
 interface RawPrefs {
@@ -5323,6 +5328,35 @@ export function decodeFoundPage(raw: unknown): FoundPage {
     });
 }
 
+const ALIKE = ["payee", "date", "amount"] as const;
+
+/** `POST …/similar` → one page of the new entries that look like ones held already. */
+export function decodeSimilarPage(raw: unknown): SimilarPage {
+    const page = qbObject(raw, "similar");
+    return Object.freeze({
+        total: num(page.total, "similar total"),
+        entries: frozen(
+            qbArray(page.entries, "similar entries").map((item, i) => {
+                const at = `similar entries[${i}]`;
+                const entry = qbObject(item, at);
+                const existing = qbObject(entry.existing, `${at} existing`);
+                const side = (from: typeof entry, context: string) => ({
+                    date: str(from.date, `${context} date`),
+                    description: optStr(from.description, `${context} description`) ?? "",
+                    amount: str(from.amount, `${context} amount`),
+                });
+                return Object.freeze({
+                    id: str(entry.id, `${at} id`),
+                    ...side(entry, at),
+                    account: str(entry.account, `${at} account`),
+                    existing: Object.freeze({index: num(existing.index, `${at} existing index`), ...side(existing, `${at} existing`)}),
+                    same: frozen(qbArray(entry.same, `${at} same`).map((part, n) => decodeEnum(ALIKE, part as string, `${at} same[${n}]`))),
+                });
+            })
+        ),
+    });
+}
+
 function decodeBalanceCheck(raw: RawBalanceCheck | null | undefined, context: string): BalanceCheck | null {
     if (raw === undefined || raw === null) return null;
     return Object.freeze({
@@ -5803,6 +5837,7 @@ export function decodeQbPreview(raw: unknown): QbPreview {
         sources: frozen(qbArray(preview.sources, "qb preview sources").map((item, i) => decodeBookSource(item, `qb preview sources[${i}]`))),
         arrival: decodeArrival(preview.arrival, "qb preview arrival"),
         fill: decodeBookFill(preview.fill, "qb preview fill"),
+        similar: optNum(preview.similar, "qb preview similar") ?? 0,
     });
 }
 
@@ -5854,6 +5889,7 @@ export function decodeQbCommitResult(raw: unknown): QbCommitResult {
         overrides: optNum(result.overrides, "qb commit result overrides") ?? 0,
         journalEdited: optNum(result.journalEdited, "qb commit result journalEdited") ?? 0,
         filled: decodeBookFill(result.filled, "qb commit result filled"),
+        same: optNum(result.same, "qb commit result same") ?? 0,
     });
 }
 

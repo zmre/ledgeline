@@ -10,6 +10,7 @@
     import {balanceWords, counted, reconciledResult} from "../bookMapping";
     import {filledWords, leftWords} from "../bookFill";
     import {problemsAsText} from "../bookProblems";
+    import {sameResult} from "../bookSame";
     import type {QbCommitResult} from "../importTypes";
     import {filesNeedingSort, qbIdMatchesSummary, qbReorderOffer} from "../qbJournalModel";
     import {qbJournalStore} from "../qbJournalStore.svelte";
@@ -86,6 +87,7 @@
             {#each result.filled === null ? [] : leftWords(result.filled) as words (words)}<p class="text-muted">{words}</p>{/each}
         </div>
     {/if}
+    {#if sameResult(result.same) !== null}<p class="text-sm" data-testid="qb-same">{sameResult(result.same)}</p>{/if}
     {#if result.arrival !== null}
         <ArrivalCount arrival={result.arrival} saved />
     {:else if result.arrivalFailed !== null}

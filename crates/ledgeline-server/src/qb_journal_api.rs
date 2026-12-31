@@ -2192,6 +2192,12 @@ fn commit_scoped(
         &redactor,
     );
     let problems = WireProblems::of(parsed, ids, &redactor);
+    let edited: HashSet<&str> = review.overrides.iter().map(|o| o.id.as_str()).collect();
+    // The list was of the entries as the file has them.
+    let same = match review.same {
+        Some(same) => same.mark(&snapshot.raw, &snapshot.classes(), &mut built, &edited)?,
+        None => 0,
+    };
     apply_overrides(
         &snapshot.raw,
         &mut built,
@@ -2199,10 +2205,6 @@ fn commit_scoped(
         scope,
         parsed.source,
     )?;
-    let same = match review.same {
-        Some(same) => same.mark(&snapshot.raw, &snapshot.classes(), &mut built)?,
-        None => 0,
-    };
     let marks = marks.as_ref();
     let nothing_to_write = {
         let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
@@ -2238,7 +2240,6 @@ fn commit_scoped(
             marks: WireMarks::default(),
         })
     };
-    let edited: HashSet<&str> = review.overrides.iter().map(|o| o.id.as_str()).collect();
     // What the import comes to, read from the journal as it is afterwards.
     let outcome = |written: &HashSet<&str>| {
         let snapshot = state.snapshot();

@@ -93,6 +93,7 @@ export function bookPreview(stageId: string, over: Record<string, unknown> = {})
         sources: [],
         arrival: null,
         fill: null,
+        similar: 0,
         ...over,
     };
 }
@@ -111,6 +112,7 @@ export function bookCommit(over: Record<string, unknown> = {}): Record<string, u
         arrivalFailed: null,
         balances: [],
         filled: null,
+        same: 0,
         ...over,
     };
 }

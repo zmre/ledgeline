@@ -1857,6 +1857,33 @@ async fn entries_typed_before_the_export_are_listed_and_get_its_ids() {
 }
 
 #[tokio::test]
+async fn an_entry_that_looks_the_same_and_was_reviewed_is_added() {
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{TYPED}"));
+    let text = registers(&[(
+        "Checking",
+        &record("2/7'25", "-42.10", "", "MARKET 0042", "Food"),
+    )]);
+    let stage_id = stage_text(&tree, &text).await;
+    let uri = format!("/api/import/qb-journal/{stage_id}/entries");
+    let (_, page) = with_json(&tree, "POST", &uri, json!({"show": "all"})).await;
+    let entry = &page["entries"][0];
+    let payee = json!([{"op": "setDescription", "description": "Corner Market, again"}]);
+    let request = json!({
+        "stageId": stage_id,
+        "same": {"count": 1},
+        "overrides": [{
+            "id": entry["id"],
+            "fingerprint": entry["fingerprint"],
+            "ops": payee,
+        }],
+    });
+    let (status, result) = with_json(&tree, "POST", "/api/import/qb-journal/commit", request).await;
+    assert_eq!(status, StatusCode::OK, "{result} {page}");
+    assert_eq!([&result["imported"], &result["same"]], [1, 0], "{result}");
+    assert!(tree.journal_text().contains("Corner Market, again"));
+}
+
+#[tokio::test]
 async fn entries_that_look_the_same_are_added_unless_it_is_said_that_they_are() {
     let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{TYPED}"));
     let text = registers(&[(

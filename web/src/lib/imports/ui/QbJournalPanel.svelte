@@ -45,6 +45,7 @@
     import BookResult from "./BookResult.svelte";
     import BookSample from "./BookSample.svelte";
     import FillDetails from "./FillDetails.svelte";
+    import SameEntries from "./SameEntries.svelte";
     import RereadButton from "./RereadButton.svelte";
     import ConflictList from "./ConflictList.svelte";
     import QbAccountListInput from "./QbAccountListInput.svelte";
@@ -209,7 +210,8 @@
                 {@const notice = dateFormatNotice(preview.dateFormat)}
                 {@const problems = qbJournalStore.problems.filter((row) => row.state === "open").length + qbJournalStore.unlistedProblems}
                 {@const guesses = preview.keep === null ? null : guessedNote(guessedAccounts(preview.keep.accounts, qbJournalStore.typePicks).length)}
-                {@const button = importLabel(preview.idMatches?.new ?? preview.transactionCount, qbJournalStore.filling)}
+                {@const adding = (preview.idMatches?.new ?? preview.transactionCount) - qbJournalStore.sameCount}
+                {@const button = importLabel(adding, qbJournalStore.filling)}
                 {@const blocked = preview.keep === null ? qbJournalStore.missing.length > 0 : !canCommitQbJournal(preview)}
                 <div class="@container flex flex-col gap-4" data-testid="qb-journal-panel">
                     <section class="flex flex-col gap-3 rounded-box border border-base-content/10 p-3" aria-label={title}>
@@ -218,7 +220,7 @@
                                 <h2 class="text-base font-semibold tracking-tight [overflow-wrap:anywhere]">{filename ?? title}</h2>
                                 <p class="text-sm" data-testid="qb-summary">
                                     {bookSummary(preview.transactionCount, preview.sources)}
-                                    {heldAlready(preview.idMatches)}
+                                    {heldAlready(preview.idMatches, qbJournalStore.sameCount)}
                                 </p>
                                 <p class="text-xs text-muted" data-testid="qb-export-help">
                                     {#if format === QB_JOURNAL_FORMAT}
@@ -258,6 +260,7 @@
                             onList={(kept) => settings.serverUrl !== null && void qbJournalStore.loadFound(settings.serverUrl, kept)}
                         />
                     {/key}
+                    {#if preview.similar > 0}<SameEntries count={preview.similar} disabled={qbJournalStore.committing} />{/if}
                     {#each qbJournalStore.marks.reconciledNotes as note (note)}<p class="text-sm" data-testid="qb-reconciled-note">{note}</p>{/each}
 
                     {#if preview.keep !== null && (keepHasWork(preview.keep) || preview.keep.sanitized.length > 0)}
@@ -347,7 +350,7 @@
                                 {#if qbJournalStore.committing && button === "Fill in"}
                                     Filling in what was missing, then checking that everything arrived.
                                 {:else if qbJournalStore.committing}
-                                    Writing {counted(preview.idMatches?.new ?? preview.transactionCount, "transaction")}, then checking that everything arrived.
+                                    Writing {counted(adding, "transaction")}, then checking that everything arrived.
                                 {:else if blocked && preview.keep !== null}
                                     {commitBlockedHint(preview.mode)}
                                 {:else if guesses !== null}

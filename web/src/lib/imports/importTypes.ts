@@ -487,6 +487,26 @@ export interface FoundPage {
     readonly accounts: readonly FoundAccount[];
 }
 
+/** A new entry of a file, and the entry of the journal that it looks like. */
+export interface SimilarEntry {
+    readonly id: string;
+    readonly date: string;
+    readonly description: string;
+    readonly amount: string;
+    /** The account both move. */
+    readonly account: string;
+    readonly existing: {readonly index: number; readonly date: string; readonly description: string; readonly amount: string};
+    /** What the two have in common. */
+    readonly same: readonly ("payee" | "date" | "amount")[];
+}
+
+/** `POST /api/import/qb-journal/{stageId}/similar`: one page of them. */
+export interface SimilarPage {
+    /** How many there are on every page together. */
+    readonly total: number;
+    readonly entries: readonly SimilarEntry[];
+}
+
 /** What filling in missing details changes, or changed, in the entries and accounts a journal has. */
 export interface BookFill extends FillCounts {
     /** Accounts that get a note or a tax tag. */
@@ -867,6 +887,8 @@ export interface QbPreview {
     readonly arrival: Arrival | null;
     /** What the entries imported before are missing of this file. Null while a name has no account. */
     readonly fill: BookFill | null;
+    /** How many of the new entries look like ones the journal has from somewhere else. */
+    readonly similar: number;
 }
 
 /** What a name in a whole-book export is, as the engine tells them apart. */
@@ -1071,4 +1093,6 @@ export interface QbCommitResult {
     readonly journalEdited: number;
     /** What was filled in, or null when that wasn't asked for. */
     readonly filled: BookFill | null;
+    /** How many new entries weren't added, because the journal had them from somewhere else. */
+    readonly same: number;
 }
