@@ -480,6 +480,15 @@ fn folded_rows_are_written_under_the_chart_and_drawn_from_there() {
 }
 
 #[test]
+fn a_registers_largest_transactions_are_drawn_beside_its_rows() {
+    let book = export(&block("reg expenses cur:\\$\n\nTop\n  count=2"));
+    assert_eq!(book.day("T", "A2"), "2026-10-02", "the register itself");
+    let drawn = &book.series(0)[0];
+    assert_eq!(texts(&drawn.categories), ["Oct 9 @SUM(A1)", "Oct 2 =1+1"]);
+    assert_eq!(drawn.values, [900.0, 120.5]);
+}
+
+#[test]
 fn ranked_bars_run_right_from_their_names_with_the_largest_on_top() {
     let book = export(&block("bal expenses cur:\\$\n\nTop"));
     let chart = book.charts()[0];
