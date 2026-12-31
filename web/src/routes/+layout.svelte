@@ -173,11 +173,11 @@
         const path = page.url.pathname;
         const all = [
             {id: "journal", href: resolve("/"), label: "Journal", active: path === "/"},
+            {id: "reports", href: reportFilter.linkTo(resolve("reports")), label: "Reports", active: path.startsWith("/reports")},
             {id: "holdings", href: reportFilter.linkTo(resolve("holdings")), label: "Holdings", active: path.startsWith("/holdings")},
+            {id: "imports", href: resolve("imports"), label: "Imports", active: path.startsWith("/imports")},
             {id: "budget", href: reportFilter.linkTo(resolve("budget")), label: "Budget", active: path.startsWith("/budget")},
             {id: "projections", href: resolve("projections"), label: "Projections", active: path.startsWith("/projections")},
-            {id: "reports", href: reportFilter.linkTo(resolve("reports")), label: "Reports", active: path.startsWith("/reports")},
-            {id: "imports", href: resolve("imports"), label: "Imports", active: path.startsWith("/imports")},
             // Invoice matching: only when the ledger has accrual accounts.
             {id: "invoices", href: resolve("settlements"), label: "Invoices", active: path.startsWith("/settlements")},
         ] as const;
