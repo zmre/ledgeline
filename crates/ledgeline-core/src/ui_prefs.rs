@@ -66,7 +66,8 @@
 //! (home-manager, stow) deliver it as one. It is never WRITTEN through one:
 //! home-manager links into the read-only Nix store, and replacing the link
 //! would quietly take the file out of the manager's hands. A save meant for a
-//! symlinked global file — or for a host with no config directory — is kept
+//! symlinked global file — or for a host with no config directory, or a disk
+//! that won't take the write — is kept
 //! in memory for the life of the process, over the global file, and reported
 //! as an [`Issue`].
 //!
@@ -132,6 +133,8 @@ const GLOBAL_HEADER: &str = concat!(
 const KEPT_SYMLINK: &str = "is a symbolic link, so it is managed outside Ledgeline; view settings you change are kept until Ledgeline quits";
 const KEPT_NO_CONFIG_DIR: &str =
     "has no config folder to live in; view settings you change are kept until Ledgeline quits";
+const KEPT_UNWRITABLE: &str =
+    "can't be written; view settings you change are kept until Ledgeline quits";
 
 /// The table in [`LEDGER_FILE`] the UI keys live under, leaving the rest of
 /// the file for later per-ledger settings.
@@ -707,6 +710,10 @@ fn dedupe_favourites(favourites: Vec<Favourite>) -> Vec<Favourite> {
 pub struct CommodityView {
     /// The commodity amounts are converted to; none shows them as recorded.
     pub show_in: Option<String>,
+    /// As recorded because the user said so. Without it, a view with no
+    /// `show_in` and nothing else set is one nobody chose for, which some
+    /// views open in the books' main money. Never set beside a `show_in`.
+    pub as_recorded: bool,
     /// Value amounts at their cost before any conversion.
     pub at_cost: bool,
     /// The commodities included.
@@ -741,7 +748,8 @@ impl CommodityFilter {
 const MAX_VIEW_COMMODITIES: usize = 64;
 
 /// What a malformed [`CommodityView`] is told.
-const BAD_COMMODITY_VIEW: &str = "must be a table of showIn, atCost and only or except";
+const BAD_COMMODITY_VIEW: &str =
+    "must be a table of showIn (or asRecorded), atCost and only or except";
 
 /// A commodity name as a [`CommodityView`] keeps it: as written (`""` is the
 /// bare-number commodity), short, with no control characters.
@@ -762,9 +770,11 @@ fn check_show_in(name: &str) -> Result<Option<String>, &'static str> {
     check_commodity(name).map(Some)
 }
 
-/// The view from its parts: `only` when it names something, else `except`.
+/// The view from its parts: `only` when it names something, else `except`,
+/// and a `show_in` over `as_recorded`.
 fn commodity_view(
     show_in: Option<String>,
+    as_recorded: bool,
     at_cost: bool,
     only: Vec<String>,
     except: Vec<String>,
@@ -775,6 +785,7 @@ fn commodity_view(
         CommodityFilter::Only(only)
     };
     CommodityView {
+        as_recorded: as_recorded && show_in.is_none(),
         show_in,
         at_cost,
         include,
@@ -791,10 +802,11 @@ fn commodity_view_toml(
         None => None,
         Some(value) => check_show_in(value.as_str().ok_or(BAD_COMMODITY_VIEW)?)?,
     };
-    let at_cost = match table.get("atCost") {
-        None => false,
-        Some(value) => value.as_bool().ok_or(BAD_COMMODITY_VIEW)?,
+    let flag = |key: &str| match table.get(key) {
+        None => Ok(false),
+        Some(value) => value.as_bool().ok_or(BAD_COMMODITY_VIEW),
     };
+    let (at_cost, as_recorded) = (flag("atCost")?, flag("asRecorded")?);
     let mut note = None;
     let mut list = |key: &str| -> Result<Vec<String>, &'static str> {
         let Some(value) = table.get(key) else {
@@ -818,25 +830,32 @@ fn commodity_view_toml(
         note = Some("has both only and except; only is used");
     }
     Ok((
-        PrefValue::CommodityView(commodity_view(show_in, at_cost, only, except)),
+        PrefValue::CommodityView(commodity_view(show_in, as_recorded, at_cost, only, except)),
         note,
     ))
 }
 
 /// A [`CommodityView`] from a patch: `{"showIn": …, "atCost": …, "only": […]}`
-/// or the same with `except`, nothing else. `showIn` may be `null`; `only`
-/// must name something.
+/// or the same with `except`, nothing else. `showIn` may be `null`, and then
+/// `asRecorded` may be `true`; `only` must name something.
 fn commodity_view_json(value: &Json) -> Result<CommodityView, &'static str> {
     let object = value.as_object().ok_or(BAD_COMMODITY_VIEW)?;
-    if object
-        .keys()
-        .any(|k| !matches!(k.as_str(), "showIn" | "atCost" | "only" | "except"))
-    {
+    if object.keys().any(|k| {
+        !matches!(
+            k.as_str(),
+            "showIn" | "asRecorded" | "atCost" | "only" | "except"
+        )
+    }) {
         return Err(BAD_COMMODITY_VIEW);
     }
     let show_in = match object.get("showIn") {
         None | Some(Json::Null) => None,
         Some(Json::String(name)) => check_show_in(name)?,
+        Some(_) => return Err(BAD_COMMODITY_VIEW),
+    };
+    let as_recorded = match object.get("asRecorded") {
+        None => false,
+        Some(Json::Bool(said)) if show_in.is_none() || !said => *said,
         Some(_) => return Err(BAD_COMMODITY_VIEW),
     };
     let at_cost = object
@@ -874,6 +893,7 @@ fn commodity_view_json(value: &Json) -> Result<CommodityView, &'static str> {
     };
     Ok(CommodityView {
         show_in,
+        as_recorded,
         at_cost,
         include,
     })
@@ -887,6 +907,9 @@ impl CommodityView {
             "showIn".to_string(),
             self.show_in.clone().map_or(Json::Null, Json::String),
         );
+        if self.as_recorded {
+            object.insert("asRecorded".to_string(), Json::Bool(true));
+        }
         object.insert("atCost".to_string(), Json::Bool(self.at_cost));
         object.insert(key.to_string(), Json::from(names.to_vec()));
         Json::Object(object)
@@ -897,6 +920,9 @@ impl CommodityView {
         let mut table = InlineTable::new();
         if let Some(show_in) = &self.show_in {
             table.insert("showIn", show_in.as_str().into());
+        }
+        if self.as_recorded {
+            table.insert("asRecorded", true.into());
         }
         table.insert("atCost", self.at_cost.into());
         table.insert(
@@ -1889,12 +1915,13 @@ fn patch_global(
 
 /// Write `patch` into [`GLOBAL_FILE`], creating it (and the config directory)
 /// if need be. A symlinked file is left alone ([`GlobalSave::Kept`]); see the
-/// module docs.
+/// module docs. So is one the disk won't take (a read-only folder, a full
+/// disk): losing the change as well would help nobody.
 ///
 /// # Errors
 /// [`UiPrefsError::Conflict`] when the file exists but cannot be safely
 /// rewritten (too large, not TOML, not a regular file, a group that is not a
-/// table); [`UiPrefsError::Internal`] when the write itself fails.
+/// table).
 fn write_global(
     schema: &Schema,
     path: Option<&Path>,
@@ -1922,17 +1949,16 @@ fn write_global(
                 match crate::pinned::replace(path, document.to_string().as_bytes(), &pin) {
                     Ok(_) => Ok(Attempt::Done(GlobalSave::Written)),
                     Err(crate::pinned::WriteError::Changed) => Ok(Attempt::Retry),
-                    Err(crate::pinned::WriteError::Io(error)) => {
-                        Err(write_failed(GLOBAL_FILE, error.kind()))
+                    Err(crate::pinned::WriteError::Io(_)) => {
+                        Ok(Attempt::Done(GlobalSave::Kept(KEPT_UNWRITABLE)))
                     }
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let mut document = DocumentMut::new();
                 patch_global(schema, &mut document, ledger, patch)?;
-                if let Some(dir) = path.parent() {
-                    std::fs::create_dir_all(dir)
-                        .map_err(|error| write_failed(GLOBAL_FILE, error.kind()))?;
+                if let Some(Err(_)) = path.parent().map(std::fs::create_dir_all) {
+                    return Ok(Attempt::Done(GlobalSave::Kept(KEPT_UNWRITABLE)));
                 }
                 // The header is prepended as text: `toml_edit` keeps a
                 // comment-only document's comment as trailing decor.
@@ -1943,7 +1969,7 @@ fn write_global(
                     Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                         Ok(Attempt::Retry)
                     }
-                    Err(error) => Err(write_failed(GLOBAL_FILE, error.kind())),
+                    Err(_) => Ok(Attempt::Done(GlobalSave::Kept(KEPT_UNWRITABLE))),
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => {
@@ -1957,7 +1983,7 @@ fn write_global(
                     Err(refuse("is not a regular file"))
                 }
             }
-            Err(error) => Err(write_failed(GLOBAL_FILE, error.kind())),
+            Err(_) => Ok(Attempt::Done(GlobalSave::Kept(KEPT_UNWRITABLE))),
         }
     })
 }
@@ -2394,8 +2420,8 @@ pub fn current(ctx: &Context<'_>) -> WireUiPrefs {
 ///
 /// # Errors
 /// [`UiPrefsError::Conflict`] when a file that should take the save cannot be
-/// safely rewritten; [`UiPrefsError::Internal`] when the write itself fails.
-/// The ledger file is written first, so a failure at the global file can leave
+/// safely rewritten; [`UiPrefsError::Internal`] when writing the ledger's file
+/// fails. The ledger file is written first, so a failure at the global file can leave
 /// the ledger's share saved.
 pub fn apply(ctx: &Context<'_>, patch: &Patch) -> Result<WireUiPrefs, UiPrefsError> {
     let session = ctx.session;
@@ -3611,6 +3637,7 @@ unknownKey = { deep = [1, 2] }
             rupees,
             PrefValue::CommodityView(CommodityView {
                 show_in: Some("₹".to_string()),
+                as_recorded: false,
                 at_cost: true,
                 include: CommodityFilter::Except(vec!["POINTS".to_string(), "TOK".to_string()]),
             }),
@@ -3649,6 +3676,7 @@ unknownKey = { deep = [1, 2] }
             in_bare_numbers,
             PrefValue::CommodityView(CommodityView {
                 show_in: Some(String::new()),
+                as_recorded: false,
                 at_cost: false,
                 include: CommodityFilter::Only(vec![String::new()]),
             })
@@ -3681,6 +3709,8 @@ unknownKey = { deep = [1, 2] }
             json!({"atCost": false, "except": ["x".repeat(65)]}),
             json!({"atCost": false, "except": too_many}),
             json!({"atCost": false, "except": [], "colour": "red"}),
+            json!({"showIn": "$", "asRecorded": true, "atCost": false, "except": []}),
+            json!({"asRecorded": 1, "atCost": false, "except": []}),
         ] {
             assert!(kind.check_json(&bad).is_err(), "{bad}");
         }
@@ -3711,6 +3741,7 @@ unknownKey = { deep = [1, 2] }
             both,
             PrefValue::CommodityView(CommodityView {
                 show_in: Some("$".to_string()),
+                as_recorded: false,
                 at_cost: false,
                 include: CommodityFilter::Only(vec!["AAPL".to_string()]),
             })
@@ -3724,6 +3755,37 @@ unknownKey = { deep = [1, 2] }
         for unusable in ["wrong", "scalar", "table"] {
             assert!(read(unusable).is_err(), "{unusable}");
         }
+    }
+
+    #[test]
+    fn as_recorded_is_told_from_nothing_chosen() {
+        let kind = Kind::CommodityView;
+        let chosen = kind
+            .check_json(&json!({"showIn": null, "asRecorded": true, "atCost": false, "except": []}))
+            .expect("a view");
+        assert_ne!(chosen, kind.default_value());
+        assert_eq!(
+            chosen.to_toml().to_string(),
+            "{ asRecorded = true, atCost = false, except = [] }"
+        );
+        assert_eq!(
+            kind.check_toml(&Item::Value(chosen.to_toml())),
+            Ok((chosen.clone(), None))
+        );
+        assert_eq!(kind.check_json(&chosen.to_json()), Ok(chosen));
+
+        // What every view's choice was saved as, before one could say so.
+        let document = parse(concat!(
+            "before = { atCost = false, except = [] }\n",
+            "both = { showIn = \"$\", asRecorded = true, atCost = false, except = [] }\n",
+        ));
+        let read = |key: &str| kind.check_toml(document.get(key).expect(key));
+        assert_eq!(read("before"), Ok((kind.default_value(), None)));
+        assert_eq!(
+            read("both").expect("lenient").0.to_json(),
+            json!({"showIn": "$", "atCost": false, "except": []}),
+            "a commodity to show it in is the plainer wish"
+        );
     }
 
     #[test]
@@ -3747,6 +3809,7 @@ unknownKey = { deep = [1, 2] }
             a.values.get("reportCommodities.bs"),
             Some(&PrefValue::CommodityView(CommodityView {
                 show_in: Some("₹".to_string()),
+                as_recorded: false,
                 at_cost: true,
                 include: CommodityFilter::Except(vec!["POINTS".to_string()]),
             }))
