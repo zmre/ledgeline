@@ -47,7 +47,11 @@ pub trait BooksHost: Send + Sync {
 
     /// Let go of the open books, and stop what is running on them. The app is
     /// then as it is with none.
-    fn close_books(&self);
+    ///
+    /// # Errors
+    /// Something that must not be cut short is still being saved. Nothing has
+    /// changed then.
+    fn close_books(&self) -> Result<(), String>;
 
     /// Whether there are books to go back to.
     fn has_books(&self) -> bool;
@@ -277,7 +281,11 @@ struct State {
     question: Option<Question>,
 }
 
-type Listener = Box<dyn Fn(BooksEvent) + Send>;
+struct Listener {
+    hear: Box<dyn Fn(BooksEvent) + Send>,
+    /// Whether it does anything about [`BooksEvent::OpenOther`].
+    can_open_other: bool,
+}
 
 struct Inner {
     /// `None` where only ordinary books can be opened.
@@ -336,16 +344,34 @@ impl ProtectedBooks {
         }
     }
 
-    /// The desktop window hears of changes through `listener`, which must not
-    /// wait for anything.
-    pub fn listen(&self, listener: impl Fn(BooksEvent) + Send + 'static) {
-        *lock(&self.inner.listener) = Some(Box::new(listener));
+    /// The desktop window hears of changes through `hear`, which must not wait
+    /// for anything.
+    pub fn listen(&self, hear: impl Fn(BooksEvent) + Send + 'static) {
+        self.set_listener(hear, true);
+    }
+
+    /// [`Self::listen`] for a server without a window.
+    pub fn listen_headless(&self, hear: impl Fn(BooksEvent) + Send + 'static) {
+        self.set_listener(hear, false);
+    }
+
+    fn set_listener(&self, hear: impl Fn(BooksEvent) + Send + 'static, can_open_other: bool) {
+        *lock(&self.inner.listener) = Some(Listener {
+            hear: Box::new(hear),
+            can_open_other,
+        });
     }
 
     fn tell(&self, event: BooksEvent) {
         if let Some(listener) = lock(&self.inner.listener).as_ref() {
-            listener(event);
+            (listener.hear)(event);
         }
+    }
+
+    fn can_open_other(&self) -> bool {
+        lock(&self.inner.listener)
+            .as_ref()
+            .is_some_and(|listener| listener.can_open_other)
     }
 
     /// Lock, on a thread of its own, books an earlier run of an app left
@@ -390,8 +416,10 @@ impl ProtectedBooks {
     }
 
     pub(super) fn show_other(&self) -> bool {
-        let can = lock(&self.inner.listener).is_some();
-        self.tell(BooksEvent::OpenOther);
+        let can = self.can_open_other();
+        if can {
+            self.tell(BooksEvent::OpenOther);
+        }
         can
     }
 
@@ -431,7 +459,7 @@ impl ProtectedBooks {
         let can_go_back = host.has_books();
         let state = lock(&self.inner.state);
         let base = Status {
-            can_open_other: lock(&self.inner.listener).is_some(),
+            can_open_other: self.can_open_other(),
             ..Status::default()
         };
         let Some(question) = &state.question else {
@@ -524,8 +552,25 @@ impl ProtectedBooks {
         }
     }
 
+    /// Start with `launch`, on the thread the app starts on. An app opens an
+    /// ordinary journal itself, before this.
+    ///
+    /// # Errors
+    /// See [`Self::ask_for`].
+    pub fn begin(&self, host: &dyn BooksHost, launch: &Launch) -> Result<Page, String> {
+        match launch {
+            Launch::Nothing => Ok(Page::Books),
+            Launch::Journal(journal) => self.open_journal(journal, |_| Ok(Page::Books)),
+            Launch::Protected(file) => self.ask_for(host, file),
+            Launch::Away(path) => {
+                self.ask_for_away(path.clone());
+                Ok(Page::Unlock)
+            }
+        }
+    }
+
     /// Ask about the last books, whose drive isn't there.
-    pub fn ask_for_away(&self, path: PathBuf) {
+    fn ask_for_away(&self, path: PathBuf) {
         lock(&self.inner.state).question = Some(Question::Away { path });
     }
 
@@ -853,7 +898,9 @@ impl ProtectedBooks {
                     .collect(),
             };
         }
-        host.close_books();
+        if let Err(message) = host.close_books() {
+            return Outcome::Failed { message };
+        }
         self.tell(BooksEvent::Closed);
         match lock_patiently(&open.books) {
             Ok(()) => {

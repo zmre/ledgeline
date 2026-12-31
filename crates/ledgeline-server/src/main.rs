@@ -24,9 +24,7 @@
 #[cfg(feature = "gui")]
 mod gui;
 
-#[cfg(feature = "watcher")]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 #[cfg(feature = "watcher")]
 use std::sync::{Arc, Mutex, PoisonError, Weak, mpsc};
@@ -35,9 +33,10 @@ use std::time::Duration;
 
 use clap::Parser;
 use ledgeline::{
-    AppDirs, AppState, ProcessToken, SecurityError, TOKEN_ENV, router_with_security,
+    APP, AppDirs, AppState, ProcessToken, SecurityError, TOKEN_ENV, router_with_security,
     token_from_env_or_random,
 };
+use ledgeline_shell::locked_books::{BooksEvent, Launch, ProtectedBooks};
 use ledgeline_shell::security::SecurityPlan;
 #[cfg(feature = "watcher")]
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
@@ -142,6 +141,8 @@ pub(crate) enum AppError {
         path: String,
         source: ledgeline_core::EditError,
     },
+    #[error("building an empty journal: {0}")]
+    EmptyJournal(ledgeline_core::ParseError),
     #[error("building the async runtime: {0}")]
     Runtime(std::io::Error),
     #[error("binding {addr}: {source}")]
@@ -529,24 +530,37 @@ fn plural(count: usize) -> &'static str {
     if count == 1 { "" } else { "s" }
 }
 
-/// Resolve the journal path: positional arg → `$LEDGELINE_FIXTURE` → the
-/// most-recently-opened journal that still exists. So `ledgeline` with no args
-/// re-opens the last journal you used.
+/// What to open: positional arg → `$LEDGELINE_FIXTURE` → the most recently
+/// opened books that still exist. So `ledgeline` with no args re-opens the last
+/// journal you used, or asks for the password of the protected file it is in.
 ///
-/// `None` is a first run. What happens then is the caller's
+/// [`Launch::Nothing`] is a first run. What happens then is the caller's
 /// call: the desktop app opens the New ledger wizard, while `--server` falls
-/// back to [`DEFAULT_FIXTURE`] ([`server_journal`]) — a headless server has
-/// no one to ask, and `just dev` and the test harnesses rely on it.
-pub(crate) fn resolve_journal(cli: &Cli, app_dirs: &AppDirs) -> Option<PathBuf> {
-    cli.journal
+/// back to [`DEFAULT_FIXTURE`] — a headless server has no one to ask, and
+/// `just dev` and the test harnesses rely on it.
+pub(crate) fn resolve_launch(cli: &Cli, app_dirs: &AppDirs) -> Launch {
+    let asked = cli
+        .journal
         .clone()
-        .or_else(|| std::env::var("LEDGELINE_FIXTURE").ok().map(PathBuf::from))
-        .or_else(|| ledgeline::recents::most_recent(app_dirs))
+        .or_else(|| std::env::var("LEDGELINE_FIXTURE").ok().map(PathBuf::from));
+    Launch::new(asked, app_dirs)
 }
 
-/// The journal headless mode serves: [`resolve_journal`], else the dev fixture.
-fn server_journal(cli: &Cli, app_dirs: &AppDirs) -> PathBuf {
-    resolve_journal(cli, app_dirs).unwrap_or_else(|| PathBuf::from(DEFAULT_FIXTURE))
+/// The state while no books are open: an empty journal with no file behind it,
+/// so nothing can be edited until a ledger is created, opened or unlocked.
+pub(crate) fn no_journal_state() -> Result<AppState, AppError> {
+    let empty = ledgeline_core::parse_journal("", "").map_err(AppError::EmptyJournal)?;
+    Ok(AppState::from_journal(&empty))
+}
+
+/// Books in protected files, unless anybody but this computer can reach the
+/// server: they could then open them too.
+pub(crate) fn protected_books(plan: &SecurityPlan, app_dirs: &AppDirs) -> ProtectedBooks {
+    if plan.is_loopback() {
+        ProtectedBooks::for_app(&APP, app_dirs)
+    } else {
+        ProtectedBooks::unavailable()
+    }
 }
 
 /// SEC-9: mint this process's access token and decide the bind posture.
@@ -899,20 +913,31 @@ fn run_server_blocking(cli: &Cli, app_dirs: AppDirs) -> Result<(), AppError> {
     // Decide the security posture BEFORE touching the journal, so a refused
     // non-loopback bind (SEC-9) fails fast and never opens the file.
     let (process_token, security_plan) = plan_security(cli)?;
-    let journal_path = server_journal(cli, &app_dirs);
+    let launch = match resolve_launch(cli, &app_dirs) {
+        Launch::Nothing => Launch::Journal(PathBuf::from(DEFAULT_FIXTURE)),
+        launch => launch,
+    };
+    let protected = protected_books(&security_plan, &app_dirs);
     // Bind an editor to the file so the write endpoints (`POST`/`DELETE
     // /api/transactions`) are live. Canonicalize first so the editor's save target
     // and recorded source name match the watcher's canonical path and the
     // historical snapshot source name.
-    let editor_path = journal_path
-        .canonicalize()
-        .unwrap_or_else(|_| journal_path.clone());
-    let state = AppState::from_journal_path(&editor_path)
-        .map_err(|source| AppError::OpenEditor {
-            path: journal_path.display().to_string(),
-            source,
-        })?
-        .with_app_dirs(app_dirs);
+    let state = match &launch {
+        Launch::Journal(journal_path) => {
+            let editor_path = journal_path
+                .canonicalize()
+                .unwrap_or_else(|_| journal_path.clone());
+            AppState::from_journal_path(&editor_path).map_err(|source| AppError::OpenEditor {
+                path: journal_path.display().to_string(),
+                source,
+            })?
+        }
+        // The unlock page opens them.
+        _ => no_journal_state()?,
+    };
+    let state = state
+        .with_app_dirs(app_dirs)
+        .with_protected_books(protected);
     // The e2e and live-contract harnesses run this over committed fixtures:
     // a UI save must not land in `fixtures/`, and each browser context must
     // start from its own clean view state, so they leave it to the browser.
@@ -932,8 +957,6 @@ fn run_server_blocking(cli: &Cli, app_dirs: AppDirs) -> Result<(), AppError> {
         .with_update_checker(ledgeline::UpdateChecker::for_this_install(env!(
             "CARGO_PKG_VERSION"
         )));
-    // Remember this journal as the most-recently-opened (canonical path).
-    ledgeline::recents::record(state.app_dirs(), &editor_path);
     let host = cli.host.clone();
     let port = cli.port.unwrap_or(DEFAULT_SERVER_PORT);
 
@@ -951,10 +974,11 @@ fn run_server_blocking(cli: &Cli, app_dirs: AppDirs) -> Result<(), AppError> {
                 source,
             })?;
         let bound = listener.local_addr().map(|a| a.port()).unwrap_or(port);
-        println!(
-            "ledgeline listening on http://{host}:{bound}/ (journal: {})",
-            journal_path.display()
-        );
+        let what = match &launch {
+            Launch::Journal(path) | Launch::Protected(path) | Launch::Away(path) => path.display(),
+            Launch::Nothing => Path::new("none").display(),
+        };
+        println!("ledgeline listening on http://{host}:{bound}/ (journal: {what})");
         // Headless mode exists to be driven by something else — a browser, the
         // e2e harness, a script — so the token has to be discoverable. It is
         // NOT in the served page (any local process could read it there), so a
@@ -993,16 +1017,11 @@ fn run_server_blocking(cli: &Cli, app_dirs: AppDirs) -> Result<(), AppError> {
         // Unavailable for the browser-prefs harnesses.
         tokio::spawn(ledgeline::run_update_check(state.clone()));
 
-        // Live-reload watcher; held for the serve duration (dropping it stops
-        // watching). A watcher failure only disables live reload.
-        #[cfg(feature = "watcher")]
-        let _watcher = match spawn_watcher(&journal_path, state.clone()) {
-            Ok(watcher) => Some(watcher),
-            Err(error) => {
-                eprintln!("ledgeline: live-reload disabled: {error}");
-                None
-            }
-        };
+        // Off the async workers: it may wait for a tool.
+        let starting = state.clone();
+        tokio::task::spawn_blocking(move || begin_headless(&starting, &launch))
+            .await
+            .unwrap_or_else(|error| eprintln!("ledgeline: the books were not opened: {error}"));
 
         let served = axum::serve(listener, router_with_security(state.clone(), security))
             .with_graceful_shutdown(shutdown_signal())
@@ -1011,6 +1030,54 @@ fn run_server_blocking(cli: &Cli, app_dirs: AppDirs) -> Result<(), AppError> {
         state.close_staging();
         served.map_err(AppError::Serve)
     })
+}
+
+/// Follow the books [`run_server_blocking`]'s server has open: watch them for
+/// changes and remember them as the last ones, now and after each unlock.
+fn begin_headless(state: &AppState, launch: &Launch) {
+    // Held by the listener, so for as long as the server runs.
+    #[cfg(feature = "watcher")]
+    let watcher = Mutex::new(None);
+    let following = state.clone();
+    let follow = move |event: BooksEvent| match event {
+        BooksEvent::Opened(main) => {
+            let recent = following.protected_books().recent(&main);
+            ledgeline::recents::record(following.app_dirs(), recent);
+            #[cfg(feature = "watcher")]
+            {
+                // A watcher failure only disables live reload.
+                *watcher.lock().unwrap_or_else(PoisonError::into_inner) =
+                    spawn_watcher(&main, following.clone())
+                        .inspect_err(|error| {
+                            eprintln!("ledgeline: live-reload disabled: {error}");
+                        })
+                        .ok();
+            }
+        }
+        BooksEvent::Closed => {
+            #[cfg(feature = "watcher")]
+            watcher
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+        }
+        BooksEvent::Changed | BooksEvent::OpenOther => {}
+    };
+    let protected = state.protected_books();
+    if let Launch::Journal(journal) = launch {
+        // Open already.
+        let _ = protected.begin(state, launch);
+        follow(BooksEvent::Opened(
+            journal.canonicalize().unwrap_or_else(|_| journal.clone()),
+        ));
+        protected.listen_headless(follow);
+    } else {
+        protected.listen_headless(follow);
+        if let Err(message) = protected.begin(state, launch) {
+            eprintln!("ledgeline: {message}");
+        }
+    }
+    protected.lock_abandoned();
 }
 
 /// Resolve when the process receives Ctrl-C or (on Unix) SIGTERM, so

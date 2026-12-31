@@ -433,7 +433,10 @@ fn open_sample(state: &AppState) -> Result<WireCreated, AppError> {
 /// host is never told about a journal that failed to open.
 fn open(state: &AppState, desktop: &Desktop, main: &Path) -> Result<(), AppError> {
     let main = main.canonicalize().unwrap_or_else(|_| main.to_path_buf());
-    state.rebind_editor(&main).map_err(|error| {
+    let opened = state
+        .protected_books()
+        .open_journal(&main, |main| state.rebind_editor(main));
+    opened.map_err(|error| {
         // The parse error names the file by its full path; say what happened
         // without it.
         eprintln!("ledgeline: could not open {}: {error}", main.display());

@@ -147,6 +147,13 @@ impl AiSession {
         &self.factory
     }
 
+    /// End every conversation and forget what was read for them: the books
+    /// they were about were closed.
+    pub fn close_all(&self) {
+        self.sessions.clear();
+        self.reports.clear();
+    }
+
     pub(crate) fn sessions(&self) -> &session::Sessions {
         &self.sessions
     }

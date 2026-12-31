@@ -3,7 +3,7 @@
 //! view cache, the staging area, the editor and its publish, `ui_prefs`), so
 //! an import run anywhere behaves as the import screen does.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ledgeline_core::convert::{ConvertError, SourceFormat, Tabular};
 use ledgeline_core::hledger::Hledger;
@@ -69,6 +69,12 @@ impl ImportHost for AppState {
 
     fn reopen_editor(&self) -> Option<Result<(), EditError>> {
         AppState::reopen_editor(self)
+    }
+
+    fn check_room(&self, bytes: u64, rewriting: &Path) -> Result<(), ImportError> {
+        self.protected_books()
+            .check_room(bytes, rewriting)
+            .map_err(ImportError::BadRequest)
     }
 
     fn spreadsheets(&self) -> Option<&dyn SpreadsheetReader> {

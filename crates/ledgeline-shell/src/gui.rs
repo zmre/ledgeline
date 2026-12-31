@@ -61,15 +61,21 @@ use tao::{
 use url::Url;
 use wry::{NewWindowResponse, PageLoadEvent, WebViewBuilder};
 
+use crate::recents::Recent;
 use crate::security::in_spa;
 use crate::{AppDirs, AppIdentity, recents};
 
 pub mod companion;
 #[cfg(target_os = "macos")]
 pub mod file_assoc;
+mod protected;
 mod quit;
 #[cfg(any(target_os = "windows", test))]
 mod win32;
+
+pub use protected::{
+    LOCK_BOOKS_SCRIPT, PROTECTED_FILE_ENDINGS, UNLOCK_PATH, open_protected, show_protected_error,
+};
 
 /// A window, menu or webview that could not be built. The message is the
 /// whole story ("creating webview: …"), for the app to show or log.
@@ -180,6 +186,9 @@ pub enum Shortcut {
     /// View → Zoom In / Zoom Out / Actual Size. The SPA owns the scale (its
     /// steps, and saving it as a preference), so these only tell it which way.
     Zoom(Zoom),
+    /// File → Lock Books, for books in a file with a password. Only macOS has
+    /// the item; the variant is everywhere so an app's `match` is one.
+    LockBooks,
     /// Linux only — see `quit` in [`AppMenu::build`] for why this is not
     /// `PredefinedMenuItem::quit`.
     ///
@@ -405,6 +414,9 @@ pub struct AppMenu {
     pub open: MenuItem,
     /// File → "Open Recent"; see [`RecentMenu`].
     pub recent: Submenu,
+    /// File → Lock Books: disabled until [`AppMenu::set_can_lock`], and in the
+    /// menu on macOS only.
+    lock: MenuItem,
     pub reload: MenuItem,
     pub back: MenuItem,
     pub forward: MenuItem,
@@ -452,9 +464,16 @@ impl AppMenu {
             Some(Shortcut::Zoom(Zoom::Out))
         } else if id == self.actual_size.id() {
             Some(Shortcut::Zoom(Zoom::Reset))
+        } else if id == self.lock.id() {
+            Some(Shortcut::LockBooks)
         } else {
             None
         }
+    }
+
+    /// Whether there are books to lock.
+    pub fn set_can_lock(&self, can: bool) {
+        self.lock.set_enabled(can);
     }
 
     /// The page a Help item opens, when `id` is one.
@@ -528,6 +547,23 @@ fn build_menu(app: &AppIdentity, spec: &MenuSpec<'_>) -> AppMenu {
             file_menu.insert(*item, after_recent + offset),
         );
     }
+    // Control-Command-L, as the page's own padlock says: Command-L alone is a
+    // key the pages use.
+    let lock = MenuItem::with_id(
+        "lock-books",
+        "&Lock Books",
+        false,
+        Some(Accelerator::new(
+            Modifiers::CONTROL | Modifiers::META,
+            Code::KeyL,
+        )),
+    );
+    #[cfg(target_os = "macos")]
+    log_menu(
+        app,
+        "file menu lock",
+        file_menu.insert(&lock, after_recent + spec.after_recent.len()),
+    );
     // muda implements only Separator/Copy/Cut/Paste/SelectAll/About on GTK —
     // `close_window` and `quit` are BOTH documented "Linux: Unsupported" and
     // are silently inert there. Shipping them on Linux put two dead entries in
@@ -683,6 +719,7 @@ fn build_menu(app: &AppIdentity, spec: &MenuSpec<'_>) -> AppMenu {
         new,
         open,
         recent,
+        lock,
         reload,
         back,
         forward,
@@ -719,16 +756,17 @@ impl RecentMenu {
     }
 
     /// Repopulate the submenu from the recents store, excluding the
-    /// currently-open document (`current`), and refresh the id→path map used to
+    /// currently-open document (`current`: for books in a protected file, that
+    /// file), and refresh the id→path map used to
     /// dispatch a click. Called at startup and after every successful open so
     /// the list always reflects the latest history.
     pub fn rebuild(&self, app: &AppIdentity, dirs: &AppDirs, current: Option<&Path>) {
         // Clear existing entries (remove index 0 until the submenu is empty) first.
         while self.submenu.remove_at(0).is_some() {}
 
-        let recents: Vec<PathBuf> = recents::list(dirs)
+        let recents: Vec<Recent> = recents::entries(dirs)
             .into_iter()
-            .filter(|path| Some(path.as_path()) != current)
+            .filter(|recent| Some(recent.path()) != current)
             .take(self.limit)
             .collect();
 
@@ -745,14 +783,16 @@ impl RecentMenu {
         }
 
         let mut new_map = Vec::with_capacity(recents.len());
-        for (index, path) in recents.iter().enumerate() {
-            let item = MenuItem::with_id(
-                format!("recent-{index}"),
-                recents::display_label(path),
-                true,
-                None,
-            );
-            new_map.push((item.id().clone(), path.clone()));
+        for (index, recent) in recents.iter().enumerate() {
+            let path = recent.path();
+            let label = match recent {
+                Recent::Journal(_) => recents::display_label(path),
+                Recent::Protected(_) => {
+                    format!("{} (protected)", recents::display_label(path))
+                }
+            };
+            let item = MenuItem::with_id(format!("recent-{index}"), label, true, None);
+            new_map.push((item.id().clone(), path.to_path_buf()));
             log_menu(app, "open-recent submenu", self.submenu.append(&item));
         }
         *self.map.borrow_mut() = new_map;

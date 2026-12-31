@@ -38,8 +38,9 @@ use crate::security::no_store_json;
 const LONGEST_BODY: usize = 16 * 1024;
 /// The longest error that is looked into for a full disk.
 const LONGEST_ERROR: usize = 64 * 1024;
-/// How the system's words for a full disk end: `ENOSPC`, on macOS and Linux.
-const DISK_FULL: &str = "(os error 28)";
+/// How a full disk is told: the end of the system's own words (`ENOSPC`, on
+/// macOS and Linux), and Rust's for the kind of error.
+const DISK_FULL: [&str; 2] = ["(os error 28)", "no storage space"];
 /// What a save says then.
 const FULL: &str = "There's no room left in this protected file, so nothing was saved. Your \
                     change is still here.";
@@ -199,7 +200,7 @@ pub async fn explain_full(
 /// `error` with [`FULL`] for its message, if the disk is full: the whole text,
 /// or a JSON body's `error`.
 fn say_it_is_full(error: &str) -> Option<String> {
-    if !error.contains(DISK_FULL) {
+    if !DISK_FULL.iter().any(|words| error.contains(words)) {
         return None;
     }
     let json = serde_json::from_str(error)
@@ -223,8 +224,9 @@ mod tests {
         let system = std::io::Error::from_raw_os_error(28);
         if cfg!(unix) {
             assert_eq!(system.kind(), std::io::ErrorKind::StorageFull);
-            assert!(system.to_string().ends_with(DISK_FULL), "{system}");
+            assert!(system.to_string().ends_with(DISK_FULL[0]), "{system}");
         }
+        assert_eq!(std::io::ErrorKind::StorageFull.to_string(), DISK_FULL[1]);
         assert_eq!(
             say_it_is_full("saving main.journal: No space left on device (os error 28)"),
             Some(FULL.to_string())

@@ -830,18 +830,27 @@ impl StageArea {
             .map(|(_, stage, _)| Arc::clone(stage))
     }
 
+    /// Remove every stage, and the session root with them: the books they were
+    /// for were closed. The next upload makes a new one.
+    pub fn clear(&self) {
+        let mut area = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        area.stages.clear();
+        if let Some(root) = area.root.take() {
+            root.remove();
+        }
+    }
+
     /// Remove the whole session root, and with it every stage. Nothing can be
     /// staged afterwards. For the end of the process; see the module docs.
     ///
     /// Best-effort: a failure here is not something a shutting-down process can
     /// act on, and the next start's [`sweep_abandoned`] tries again.
     pub fn close(&self) {
-        let mut area = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        area.closed = true;
-        area.stages.clear();
-        if let Some(root) = area.root.take() {
-            root.remove();
-        }
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .closed = true;
+        self.clear();
     }
 }
 

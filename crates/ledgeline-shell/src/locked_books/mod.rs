@@ -34,6 +34,8 @@ mod session;
 mod space;
 #[cfg(test)]
 mod testdata;
+#[cfg(any(test, feature = "test-fakes"))]
+pub mod testing;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -275,7 +277,7 @@ pub fn system_unlocker() -> Option<Arc<dyn Unlocker>> {
 }
 
 /// The endings of files that can hold protected books.
-const PROTECTED_EXTENSIONS: [&str; 4] = ["dmg", "sparseimage", "sparsebundle", "asif"];
+pub const PROTECTED_EXTENSIONS: [&str; 4] = ["dmg", "sparseimage", "sparsebundle", "asif"];
 /// The one that is a folder to everything but Finder.
 const BUNDLE_EXTENSION: &str = "sparsebundle";
 

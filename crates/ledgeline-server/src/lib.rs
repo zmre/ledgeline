@@ -83,6 +83,7 @@ mod problems_api;
 mod profiles_api;
 mod projection_cache;
 mod projections_api;
+mod protected_books;
 mod qb_accounts_api;
 mod qb_journal_api;
 mod reload_problem;
@@ -113,12 +114,14 @@ use axum::{
     body::{Body, Bytes},
     extract::State,
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
+    middleware,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use ledgeline_core::vault::{Vault, VaultPath};
 use ledgeline_core::{EditError, Journal, JournalEditor, wire};
 use ledgeline_shell::AppIdentity;
+use ledgeline_shell::locked_books::{self, ProtectedBooks};
 pub use ledgeline_shell::update_check::{self, UpdateChecker};
 use rust_embed::RustEmbed;
 use serde::Serialize;
@@ -632,6 +635,9 @@ pub struct AppState {
     /// checks unless the desktop boot or `--server` installed a real one
     /// ([`AppState::with_update_checker`]); see [`update_api`].
     update: Arc<UpdateChecker>,
+    /// Books in a file with a password ([`protected_books`]). Only ordinary
+    /// ones can be opened until [`AppState::with_protected_books`].
+    protected: ProtectedBooks,
 }
 
 /// The real Yahoo feeds, over ONE `reqwest::Client` ([`yahoo::http_client`])
@@ -707,6 +713,7 @@ impl AppState {
             #[cfg(feature = "ai")]
             ai: Arc::default(),
             update: Arc::new(UpdateChecker::unavailable(env!("CARGO_PKG_VERSION"))),
+            protected: ProtectedBooks::unavailable(),
         }
     }
 
@@ -773,6 +780,7 @@ impl AppState {
             #[cfg(feature = "ai")]
             ai: Arc::default(),
             update: Arc::new(UpdateChecker::unavailable(env!("CARGO_PKG_VERSION"))),
+            protected: ProtectedBooks::unavailable(),
         }
     }
 
@@ -2257,7 +2265,13 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route(
             "/api/client-log",
             ledgeline_shell::client_log::route::<AppState>(),
-        );
+        )
+        // The unlock page's, the same in every app.
+        .merge(locked_books::routes::<AppState>())
+        .layer(middleware::from_fn_with_state(
+            state.protected.clone(),
+            locked_books::explain_full,
+        ));
 
     // Token-gate exactly the routes registered above, and put CORS for the
     // allowlisted origins over them — both `route_layer`s, so they skip the

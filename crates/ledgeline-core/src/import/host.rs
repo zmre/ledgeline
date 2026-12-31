@@ -11,7 +11,7 @@
 //! thousands of lines are compiled once rather than once per host.
 
 use std::ops::DerefMut;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::convert::{ConvertError, SourceFormat, Tabular};
@@ -131,6 +131,16 @@ pub trait ImportHost: Send + Sync {
     /// Re-read the books from disk after files changed under the editor (an
     /// import's append); `None` when no editor is bound.
     fn reopen_editor(&self) -> Option<Result<(), EditError>>;
+
+    /// Whether `bytes` more fit beside the journal at `rewriting`, which is
+    /// written anew. Asked before a commit writes anything. The default is for
+    /// a host that has nothing to add to what the disk itself says.
+    ///
+    /// # Errors
+    /// They don't; the sentence says so.
+    fn check_room(&self, _bytes: u64, _rewriting: &Path) -> Result<(), ImportError> {
+        Ok(())
+    }
 
     /// The host's spreadsheet reader, for `.xlsx`/`.xls`/`.ods` statements
     /// (and QuickBooks workbook exports). `None` (the default) means this

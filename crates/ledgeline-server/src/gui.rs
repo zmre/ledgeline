@@ -37,6 +37,7 @@ use ledgeline::{
 use ledgeline_shell::gui::{
     self as shell, AppMenu, HelpLink, MenuSpec, RecentMenu, Shortcut, appearance_init_script, perf,
 };
+use ledgeline_shell::locked_books::{BooksEvent, Launch, Page, is_protected_file};
 use muda::{
     IsMenuItem, MenuEvent, MenuItem,
     accelerator::{Accelerator, Code},
@@ -113,6 +114,12 @@ enum UserEvent {
     // File → New: the server has already bound its editor to this journal
     // (File → New, or the sample); the shell only has to catch up.
     JournalAdopted(PathBuf),
+    /// Books in a protected file were opened or locked, by the unlock page
+    /// or a menu.
+    Books(BooksEvent),
+    /// A protected file somebody picked: which page to show for it, or why it
+    /// couldn't be opened.
+    ProtectedAsked(PathBuf, Result<Page, String>),
 }
 
 /// The shell's side of File → New ([`DesktopHost`]): the folder picker, and
@@ -171,7 +178,17 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
     // With no journal named and none recent — a first run —
     // the window opens on the New ledger wizard over an empty, read-only
     // state rather than on a sample journal.
-    let journal_path = crate::resolve_journal(cli, &app_dirs);
+    let launch = crate::resolve_launch(cli, &app_dirs);
+    let journal_path = match &launch {
+        Launch::Journal(path) => Some(path.clone()),
+        // The unlock page opens the others.
+        _ => None,
+    };
+    let protected = crate::protected_books(&security_plan, &app_dirs);
+    let books_proxy = event_loop.create_proxy();
+    protected.listen(move |event| {
+        let _ = books_proxy.send_event(UserEvent::Books(event));
+    });
     // Bind an editor to the file so the GUI's edit endpoints are live (this is
     // the primary mode). Canonicalize first — like `run_server_blocking` — so
     // the editor's save target and source name match the watcher's canonical
@@ -196,25 +213,36 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
         .as_ref()
         .and_then(|opened| opened.as_ref().err().cloned());
     let (state, editor_path) = match opened.and_then(Result::ok) {
-        Some((state, editor_path)) => {
-            let state = state.with_app_dirs(app_dirs);
-            // Remember this journal as the most-recently-opened (canonical path).
-            recents::record(state.app_dirs(), &editor_path);
-            (state, Some(editor_path))
-        }
+        Some((state, editor_path)) => (state, Some(editor_path)),
         // No journal, or one that would not open: the window still comes up,
         // on the wizard over an empty state, with File → Open and Open Recent
         // live (a journal that failed stays in Open Recent, to retry once it
         // is fixed).
-        None => (no_journal_state()?.with_app_dirs(app_dirs), None),
+        None => (crate::no_journal_state()?, None),
     };
     let state = state
+        .with_app_dirs(app_dirs)
+        .with_protected_books(protected.clone())
         .with_desktop(host)
         .with_feed_fake_from_env()
         .with_ai_fake_from_env()
         .with_update_checker(ledgeline::UpdateChecker::for_this_install(env!(
             "CARGO_PKG_VERSION"
         )));
+    let (page, protected_error) = match (&launch, &startup_error) {
+        // The journal that failed.
+        (Launch::Journal(_), Some(_)) => (Page::Books, None),
+        _ => match protected.begin(&state, &launch) {
+            Ok(page) => (page, None),
+            Err(message) => (Page::Books, Some(message)),
+        },
+    };
+    let startup_error = startup_error.or(protected_error);
+    if let Some(editor_path) = &editor_path {
+        // Remember this journal as the most-recently-opened (canonical path).
+        recents::record(state.app_dirs(), protected.recent(editor_path));
+    }
+    protected.lock_abandoned();
     perf::stamp("journal_loaded");
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -261,14 +289,16 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
             crate::spawn_watcher(path, state.clone()).ok()
         }
         None => {
-            eprintln!("ledgeline: no journal yet; opening the New ledger wizard at {url}");
+            eprintln!("ledgeline: serving at {url}, with no journal open yet");
             None
         }
     };
     // A first run starts on the wizard's page.
-    let start = match editor_path {
-        Some(_) => url.clone(),
-        None => wizard_url(&url),
+    let start = match page {
+        Page::Unlock => unlock_url(&url),
+        // A protected file without a password is open by now too.
+        Page::Books if state.location().is_some() => url.clone(),
+        Page::Books => wizard_url(&url),
     };
 
     run_event_loop(
@@ -287,18 +317,14 @@ pub(crate) fn run(cli: &Cli, app_dirs: ledgeline::AppDirs) -> Result<(), AppErro
     // event loop runs.
 }
 
-/// The state a first run serves while the wizard is up: an empty journal with
-/// no file behind it, so nothing can be edited until a ledger is created or
-/// opened.
-fn no_journal_state() -> Result<AppState, AppError> {
-    let empty = ledgeline_core::parse_journal("", "")
-        .map_err(|error| AppError::Gui(format!("building an empty journal: {error}")))?;
-    Ok(AppState::from_journal(&empty))
-}
-
 /// The New ledger wizard's page under the app's base url.
 fn wizard_url(base: &str) -> String {
     format!("{base}new")
+}
+
+/// The page that asks for the password of a protected file.
+fn unlock_url(base: &str) -> String {
+    format!("{base}{}", shell::UNLOCK_PATH)
 }
 
 /// Everything the event loop owns after startup.
@@ -364,13 +390,19 @@ fn open_if_external(state: &AppState, candidate: &str) -> bool {
         .is_some()
 }
 
+/// The endings File → Open lets through, beside those of protected files.
+const JOURNAL_ENDINGS: [&str; 4] = ["journal", "hledger", "ledger", "j"];
+
 /// Show the rfd file picker on a background thread (it blocks) and forward the
 /// choice back into the event loop.
 fn spawn_file_picker(proxy: EventLoopProxy<UserEvent>) {
     std::thread::spawn(move || {
         if let Some(path) = rfd::FileDialog::new()
             .set_title("Open journal")
-            .add_filter("hledger journal", &["journal", "hledger", "ledger", "j"])
+            .add_filter(
+                "hledger journal",
+                &[&JOURNAL_ENDINGS[..], shell::PROTECTED_FILE_ENDINGS].concat(),
+            )
             .add_filter("All files", &["*"])
             .pick_file()
         {
@@ -601,7 +633,10 @@ fn run_event_loop(
     let mut startup_error = ctx.startup_error;
     {
         let current_ref = current.borrow();
-        recent.rebuild(&APP, state.app_dirs(), Some(current_ref.as_path()));
+        let protected = state.protected_books();
+        let remembered = protected.recent(current_ref.as_path());
+        recent.rebuild(&APP, state.app_dirs(), Some(&remembered));
+        menu.set_can_lock(protected.can_lock());
     }
 
     event_loop.run(move |event, _target, control_flow| {
@@ -617,15 +652,21 @@ fn run_event_loop(
         // (the wizard) runs it on its own: the server has already rebound
         // the editor, and the SPA navigates itself, so there is no page reload.
         let adopt = |editor_path: &Path| {
+            let protected = state.protected_books();
+            let remembered = protected.recent(editor_path);
             watcher.replace(crate::spawn_watcher(editor_path, state.clone()).ok());
-            recents::record(state.app_dirs(), editor_path);
+            recents::record(state.app_dirs(), &remembered);
             current.replace(editor_path.to_path_buf());
-            recent.rebuild(&APP, state.app_dirs(), Some(editor_path));
+            recent.rebuild(&APP, state.app_dirs(), Some(&remembered));
+            menu.set_can_lock(protected.can_lock());
             eprintln!("ledgeline: opened {}", editor_path.display());
         };
         let open_journal = |raw: &Path| {
             let editor_path = raw.canonicalize().unwrap_or_else(|_| raw.to_path_buf());
-            match state.rebind_editor(&editor_path) {
+            let opened = state
+                .protected_books()
+                .open_journal(&editor_path, |path| state.rebind_editor(path));
+            match opened {
                 Ok(()) => {
                     adopt(&editor_path);
                     let _ = webview.load_url(&url);
@@ -638,6 +679,19 @@ fn run_event_loop(
                     eprintln!("ledgeline: could not open {}: {error}", raw.display());
                     show_open_error(raw, &error);
                 }
+            }
+        };
+
+        // What anything the user picked goes through: a file with a password
+        // is opened on a thread, which answers with `ProtectedAsked`.
+        let open_picked = |raw: &Path| {
+            if is_protected_file(raw) {
+                let proxy = picker_proxy.clone();
+                shell::open_protected(&APP, state.clone(), raw.to_path_buf(), move |file, page| {
+                    let _ = proxy.send_event(UserEvent::ProtectedAsked(file, page));
+                });
+            } else {
+                open_journal(raw);
             }
         };
 
@@ -664,6 +718,9 @@ fn run_event_loop(
                 }
                 Shortcut::Zoom(zoom) => {
                     let _ = webview.evaluate_script(shell::zoom_script(zoom));
+                }
+                Shortcut::LockBooks => {
+                    let _ = webview.evaluate_script(shell::LOCK_BOOKS_SCRIPT);
                 }
                 #[cfg(target_os = "linux")]
                 Shortcut::Quit => return true,
@@ -707,13 +764,36 @@ fn run_event_loop(
                 } else if let Some(path) = recent.picked(&menu_event.id) {
                     // An Open Recent item; `picked` has released the map's
                     // borrow, so opening (which rebuilds the submenu) is safe.
-                    open_journal(&path);
+                    open_picked(&path);
                 }
                 // PredefinedMenuItem events (quit, copy, …) are handled natively.
             }
             Event::UserEvent(UserEvent::JournalPicked(path)) => {
-                open_journal(&path);
+                open_picked(&path);
             }
+            Event::UserEvent(UserEvent::ProtectedAsked(file, page)) => match page {
+                Ok(Page::Books) => {
+                    let _ = webview.load_url(&url);
+                }
+                Ok(Page::Unlock) => {
+                    let _ = webview.load_url(&unlock_url(&url));
+                }
+                Err(message) => shell::show_protected_error(&APP, &file, &message),
+            },
+            // The page that asked goes where it belongs by itself.
+            Event::UserEvent(UserEvent::Books(event)) => match event {
+                BooksEvent::Opened(main) => adopt(&main),
+                BooksEvent::Closed => {
+                    watcher.replace(None);
+                    current.replace(PathBuf::new());
+                    recent.rebuild(&APP, state.app_dirs(), None);
+                    menu.set_can_lock(false);
+                }
+                BooksEvent::Changed => {
+                    menu.set_can_lock(state.protected_books().can_lock());
+                }
+                BooksEvent::OpenOther => spawn_file_picker(picker_proxy.clone()),
+            },
             Event::UserEvent(UserEvent::JournalAdopted(path)) => {
                 adopt(&path);
             }
@@ -770,7 +850,7 @@ fn run_event_loop(
                             path.display()
                         );
                     } else {
-                        open_journal(&path);
+                        open_picked(&path);
                     }
                 }
             }

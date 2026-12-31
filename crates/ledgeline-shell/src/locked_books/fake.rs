@@ -21,7 +21,7 @@ use super::{
 };
 
 /// The variable that names the world.
-const FAKE_ENV: &str = "LEDGELINE_LOCKED_BOOKS_FAKE";
+pub(super) const FAKE_ENV: &str = "LEDGELINE_LOCKED_BOOKS_FAKE";
 
 /// What a made-up protected file says about itself.
 #[derive(Debug, Default)]

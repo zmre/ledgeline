@@ -485,7 +485,6 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
-    #[cfg(feature = "gui")]
     /// Only the last books, and only when their whole drive is gone.
     #[cfg(not(windows))]
     #[test]
@@ -511,6 +510,7 @@ mod tests {
         assert_eq!(away(&dirs), None);
     }
 
+    #[cfg(feature = "gui")]
     #[test]
     fn labels_collapse_the_home_directory() {
         let home = Path::new("/Users/me");
