@@ -370,6 +370,33 @@ fn a_card_s_balance_is_said_as_the_statement_prints_it() {
     );
 }
 
+/// A purchase on a card is negative in the books and positive on its statement.
+#[test]
+fn a_card_s_entries_are_said_as_the_statement_prints_them() {
+    let text = "\
+2026-03-04 Bistro
+    liabilities:visa  $-54.12
+    expenses:food
+
+2026-03-09 Ferry
+    liabilities:visa  $-18.00
+    expenses:travel
+
+";
+    let case = Case::of(text, "liabilities:visa", "2026-03-31");
+    let ideas = case.all_but("-72.12", &["Ferry"]);
+    assert_eq!(
+        ideas[0].message,
+        "Is “Ferry” on March 9, for $18.00, on your statement? With it ticked, everything \
+         matches."
+    );
+    let ideas = case.all_but("-80.12", &[]);
+    assert_eq!(
+        ideas.last().expect("a guess").message,
+        "Nothing in your books fits. It may be an entry you haven't recorded, for $8.00."
+    );
+}
+
 #[test]
 fn a_statement_that_ends_on_another_day() {
     let case = Case::march(&books());

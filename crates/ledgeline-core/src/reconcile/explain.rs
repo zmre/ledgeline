@@ -228,7 +228,7 @@ impl Search<'_> {
     fn run(&mut self) -> Result<(), crate::DecError> {
         self.start()?;
         let known = self.ideas.len();
-        self.one_entry();
+        self.one_entry()?;
         self.wrong_sign()?;
         self.wrong_digits()?;
         self.wrong_account()?;
@@ -241,7 +241,7 @@ impl Search<'_> {
         }
         self.the_statement()?;
         if self.ideas.is_empty() {
-            self.missing();
+            self.missing()?;
         }
         Ok(())
     }
@@ -261,13 +261,10 @@ impl Search<'_> {
         named(self.entry(row), &row.date)
     }
 
-    fn show(&self, quantity: Dec) -> String {
-        self.money.show(quantity)
-    }
-
-    /// `quantity` as the statement prints it.
+    /// `quantity` as the statement prints it: on a card, what is owed is
+    /// positive.
     fn printed(&self, quantity: Dec) -> Result<String, crate::DecError> {
-        Ok(self.show(if self.session.owed {
+        Ok(self.money.show(if self.session.owed {
             Dec::zero().sub(quantity)?
         } else {
             quantity
@@ -298,7 +295,7 @@ impl Search<'_> {
         if moved.is_zero() {
             return Ok(());
         }
-        let size = self.show(size(moved)?);
+        let size = self.money.show(size(moved)?);
         let whole = if moved == self.opposite {
             " That is exactly what you're off by."
         } else {
@@ -318,7 +315,7 @@ impl Search<'_> {
     }
 
     /// One entry is the difference: not ticked, ticked, or dated just after.
-    fn one_entry(&mut self) {
+    fn one_entry(&mut self) -> Result<(), crate::DecError> {
         let fits = |rows: &[&Row], quantity: Dec| -> Vec<Row> {
             rows.iter()
                 .filter(|row| row.quantity == quantity)
@@ -341,7 +338,7 @@ impl Search<'_> {
                 )
             },
             Fix::Tick,
-        ) {
+        )? {
             self.guess(Kind::Unticked, message, places(&off), fix);
         }
 
@@ -382,7 +379,7 @@ impl Search<'_> {
                 )
             },
             Fix::Untick,
-        ) {
+        )? {
             self.guess(Kind::Ticked, message, places(&on), fix);
         }
 
@@ -398,11 +395,12 @@ impl Search<'_> {
                 "{}, for {}, is dated after your statement. If it's on it, change its date to {} \
                  or earlier.",
                 self.named(row),
-                self.show(row.quantity),
+                self.printed(row.quantity)?,
                 words::day(&self.session.date)
             );
             self.guess(Kind::DatedAfter, message, places(&after), Fix::Show);
         }
+        Ok(())
     }
 
     /// How to say it of `rows`, all of the same amount. Which of several it is
@@ -413,14 +411,16 @@ impl Search<'_> {
         one: impl FnOnce(String, String) -> String,
         many: impl FnOnce(usize, String) -> String,
         fix: impl FnOnce(Vec<String>) -> Fix,
-    ) -> Option<(String, Fix)> {
-        let first = rows.first()?;
-        let amount = self.show(first.quantity);
-        Some(if rows.len() == 1 {
+    ) -> Result<Option<(String, Fix)>, crate::DecError> {
+        let Some(first) = rows.first() else {
+            return Ok(None);
+        };
+        let amount = self.printed(first.quantity)?;
+        Ok(Some(if rows.len() == 1 {
             (one(self.named(first), amount), fix(vec![first.id.clone()]))
         } else {
             (many(rows.len(), amount), Fix::Show)
-        })
+        }))
     }
 
     /// Another entry of the account that `row` looks like a copy of. Of a
@@ -488,8 +488,8 @@ impl Search<'_> {
                 "{} is {} in your books. If your statement has it as {}, it was entered the \
                  wrong way round.",
                 self.named(row),
-                self.show(row.quantity),
-                self.show(Dec::zero().sub(row.quantity)?)
+                self.printed(row.quantity)?,
+                self.printed(Dec::zero().sub(row.quantity)?)?
             );
             self.guess(Kind::WrongSign, message, vec![row.position], Fix::Show);
         }
@@ -521,8 +521,8 @@ impl Search<'_> {
                 let message = format!(
                     "{} is {} in your books. If your statement says {}, {how}.",
                     self.named(row),
-                    self.show(row.quantity),
-                    self.show(should_be),
+                    self.printed(row.quantity)?,
+                    self.printed(should_be)?,
                 );
                 self.guess(kind, message, vec![row.position], Fix::Show);
             }
@@ -574,7 +574,7 @@ impl Search<'_> {
             let message = format!(
                 "{}, for {}, is in {}. Should it be in {}?",
                 named(&self.journal.transactions[position], &date),
-                self.show(self.difference),
+                self.printed(self.difference)?,
                 account,
                 words::name(&session.account)
             );
@@ -620,7 +620,7 @@ impl Search<'_> {
                 let names = list(&sum.iter().map(|row| self.named(row)).collect::<Vec<_>>());
                 let ids = sum.iter().map(|row| row.id.clone()).collect();
                 let positions = sum.iter().map(|row| row.position).collect();
-                let amount = self.show(target);
+                let amount = self.printed(target)?;
                 let (message, fix) = if ticking {
                     (
                         format!(
@@ -752,10 +752,10 @@ impl Search<'_> {
         Ok(())
     }
 
-    fn missing(&mut self) {
+    fn missing(&mut self) -> Result<(), crate::DecError> {
         let message = format!(
             "Nothing in your books fits. It may be an entry you haven't recorded, for {}.",
-            self.show(self.difference)
+            self.printed(self.difference)?
         );
         self.guess(
             Kind::Missing,
@@ -763,6 +763,7 @@ impl Search<'_> {
             Vec::new(),
             Fix::Add(self.difference),
         );
+        Ok(())
     }
 }
 
