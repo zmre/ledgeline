@@ -193,11 +193,14 @@ A new transaction opens with the description focused, so you can start typing at
 
 | Keys         | Action                            |
 | ------------ | --------------------------------- |
-| <kbd>/</kbd> | Focus the journal search box      |
-| <kbd>a</kbd> | Open the journal's account picker |
+| <kbd>/</kbd> | Focus the search box: the journal's, or the [filter](../reports/filtering.md) on Reports, Holdings and Budget |
+| <kbd>\</kbd> | Clear the filter. In the journal, remove the filter a report brought with it. |
+| <kbd>a</kbd> | Open the account picker, in the journal and on Holdings |
 | <kbd>b</kbd> | Pin the one filtered account's running balance, or unpin it |
 
-<kbd>b</kbd> works when exactly one account is in the filter, or when a [running balance](running-balances.md) is already showing. On an automatic running balance (the chip says "(auto)"), <kbd>b</kbd> turns the automatic setting off. On the Holdings page, which has no search box, <kbd>/</kbd> opens the account picker instead.
+<kbd>b</kbd> works when exactly one account is in the filter, or when a [running balance](running-balances.md) is already showing. On an automatic running balance (the chip says "(auto)"), <kbd>b</kbd> turns the automatic setting off.
+
+In the search box, <kbd>↓</kbd> and <kbd>↑</kbd> choose a [suggestion](filtering.md#suggestions), <kbd>Enter</kbd> or <kbd>Tab</kbd> takes it, <kbd>?</kbd> in the empty box shows examples, and <kbd>Esc</kbd> leaves the box and keeps what you typed.
 
 ## Holdings
 

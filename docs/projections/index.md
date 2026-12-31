@@ -24,6 +24,9 @@ can be edited in your own editor, diffed, committed, and read by `hledger`
 itself. Editing a what-if scenario never changes your main journal or your
 budget.
 
+A [filter](../reports/filtering.md) you left on in Reports doesn't apply here: a
+projection is made from all your books. A line at the top says so while one is on.
+
 ![The Projections tab seeded from the journal: the scenario picker, the controls bar, the six reading tabs and the runway sentence and chart, with the scenario list starting below them](images/seeded.png)
 
 This section has five pages:

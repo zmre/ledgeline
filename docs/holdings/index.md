@@ -184,7 +184,12 @@ so the gain tile shows no split either.
 ## Scope, dates and the account chooser
 
 Both tabs share one scope bar: the account filter, the as-of date, and the
-period all apply to whichever tab is open.
+period all apply to whichever tab is open. <kbd>a</kbd> opens the account filter.
+
+The field above them is the [filter](../reports/filtering.md) Holdings shares with
+Reports and Budget. It narrows holdings to the accounts it picks. A filter on
+payees or transaction tags picks single transactions, and a holding needs all of
+them, so the page then shows no figures and says why.
 
 ### The period
 

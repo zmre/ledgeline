@@ -24,6 +24,10 @@ Insights is the tab that opens first. The digit shortcuts work only while the Re
 
 ![The Reports tab strip on the P&L tab, with the controls bar below it and the Export .xlsx button circled on the right](images/tabs.png)
 
+## The filter
+
+The field above the tabs narrows every report to the accounts, payees or tags you type, and stays on as you move between tabs, Holdings and Budget. <kbd>/</kbd> goes to it and <kbd>\</kbd> clears it. See [Filtering reports](filtering.md).
+
 ## The controls bar
 
 The grey bar under the tabs shows only the controls the current tab uses. Settings carry over when you switch tabs, so a setting you change on one tab is still there when you come back. The one exception is the end date, which every tab shares (see [One end date across tabs](#one-end-date-across-tabs)).
@@ -93,7 +97,7 @@ A conversion that had no market price and used a purchase price instead is liste
 
 ## Sharing a report
 
-The URL records the tab and every control the tab uses, including a Commodities choice. Copy the address and anyone with the same journal sees the same report, even after the defaults based on today's date have changed.
+The URL records the tab and every control the tab uses, including a Commodities choice and the [filter](filtering.md) (`q`). Copy the address and anyone with the same journal sees the same report, even after the defaults based on today's date have changed.
 
 Links saved before Cash Flow switched to From and To, and before the P&L had an Interval, still work. A P&L link with no `interval` opens at Total. A Cash Flow link with `end` and `count` but no `from` opens on the same columns it used to show, and the address bar switches to the From/To form. See [Cash flow](cash-flow.md).
 
@@ -113,7 +117,7 @@ On those five tabs, the workbook holds the report you are looking at, with a tit
 | Net Worth | the period span and depth | `net-worth-<end>.xlsx` |
 | Accounts | `2026-01-01 to 2026-06-30, monthly, depth 3` | `accounts-2026-01-01-to-2026-06-30-monthly.xlsx` |
 
-A Commodities choice other than as recorded is added to the parameters line, such as `as of 2026-07-08, in $` or `2026-01-01 to 2026-12-31, total, in ₹, without POINTS`.
+A Commodities choice other than as recorded is added to the parameters line, such as `as of 2026-07-08, in $` or `2026-01-01 to 2026-12-31, total, in ₹, without POINTS`. With a [filter](filtering.md#exports) on, the title, that line and the file name all say so.
 
 The button appears only once the report on screen matches the current controls. This stops a file named for one report from holding another report's figures while a refetch is still running.
 
