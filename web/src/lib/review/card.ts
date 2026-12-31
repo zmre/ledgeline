@@ -435,6 +435,21 @@ export function blankReviewForm(today: ISODate, defaultCommodity: string): Revie
     };
 }
 
+/** The add card's form with what `seed` knows: its day, and the account and amount on the second row. */
+export function seededReviewForm(blank: ReviewForm, seed: {date: ISODate; account: string; commodity: string; amount: string} | null): ReviewForm {
+    if (seed === null) return blank;
+    const [category, other] = blank.postings;
+    const {account, commodity, amount} = seed;
+    return {
+        ...blank,
+        date: seed.date,
+        postings: [
+            {...category, commodity},
+            {...other, account, commodity, amount},
+        ],
+    };
+}
+
 /** Whether an add card has anything typed in it (it is dirty against the form it opened with). */
 export function addDirty(blank: ReviewForm, form: ReviewForm): boolean {
     return JSON.stringify(blank) !== JSON.stringify(form);
