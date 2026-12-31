@@ -486,6 +486,15 @@ fn lines_added_to_a_period_an_import_closed_are_counted_in_it() {
     assert_checks_pass(books.journal());
 }
 
+/// A line that moves nothing can still be marked, or not.
+#[test]
+fn a_line_of_zero_added_to_a_closed_period_is_not_on_its_statement() {
+    let mut books = editor("");
+    import(&mut books, &entry("2026-02-28", "pay", "* ", "1000.00"));
+    import(&mut books, &entry("2026-01-24", "nothing", "", "0.00"));
+    assert_eq!(reconciled(books.journal(), CHECKING), ["pay"]);
+}
+
 #[test]
 fn a_corrected_balance_keeps_the_line_endings_of_its_file() {
     let mut first = editor("");

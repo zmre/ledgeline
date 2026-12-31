@@ -387,7 +387,9 @@ impl<'a> Group<'a> {
         let claimed = || self.lines.iter().filter(|line| line.flag == Some(true));
         let pending: Vec<&Line<'_>> = claimed().filter(|line| !recorded(line)).collect();
         let last = claimed().map(|line| line.date).max();
-        let late = |line: &Line<'_>| line.is_new() && !since(line) && !line.quantity.is_zero();
+        let late = |line: &Line<'_>| {
+            line.is_new() && !since(line) && (line.flag.is_some() || !line.quantity.is_zero())
+        };
         // What a person reconciled is the statement's own figure: no line added
         // since was on it, whatever the source says.
         let last_theirs = |date: &str| {
