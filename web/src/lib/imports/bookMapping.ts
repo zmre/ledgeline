@@ -8,7 +8,7 @@
 
 import type {QbMapping} from "#lib/api/native.js";
 import {validateName} from "#ui/accounts/model.js";
-import type {BookSource, QbKeepPlan, QbReconciled, SourceKind} from "./importTypes";
+import type {BookSource, QbIdMatches, QbKeepPlan, QbReconciled, SourceKind} from "./importTypes";
 
 /** What the user said a name is. A kind alone asks for another suggestion. */
 export interface Answer {
@@ -278,7 +278,17 @@ export function reconciledWords({message, sources}: Pick<QbReconciled, "message"
     const name = `${sources.join(" and ")}: `;
     const said = message.startsWith(name) ? message.slice(name.length) : message;
     const left = answered ? said.replace(STATEMENT_QUESTION, "") : said;
-    return left.charAt(0).toUpperCase() + left.slice(1);
+    return withDigitsGrouped(left.charAt(0).toUpperCase() + left.slice(1));
+}
+
+/** The same on the result page, where the question has been asked already: with the account's name, as nothing else there says it. */
+export function reconciledResult(message: string): string {
+    return withDigitsGrouped(message.replace(STATEMENT_QUESTION, ""));
+}
+
+/** The figures in a sentence of the engine's as the rows write them: `balance 128,909.25`. */
+export function withDigitsGrouped(text: string): string {
+    return text.replace(/\d{4,}\.\d+/g, groupDigits);
 }
 
 /** What is wrong with a typed account name, or null. The engine has the last word when the import is made. */
@@ -311,6 +321,15 @@ export function bookSummary(transactions: number, sources: readonly BookSource[]
     const holds = [accounts > 0 ? counted(accounts, "account") : null, categories > 0 ? counted(categories, "category", "categories") : null];
     const said = holds.filter((part) => part !== null).join(" and ");
     return `${entries} ${when}${said === "" ? "" : `, in ${said}`}.`;
+}
+
+/** How many of a file's transactions the journal has from an earlier import, and what is left for this one. Null for a first import. */
+export function heldAlready(idMatches: QbIdMatches | null): string | null {
+    if (idMatches === null) return null;
+    const held = idMatches.unchanged + idMatches.conflictingTotal;
+    if (held === 0) return null;
+    if (idMatches.new === 0) return "Every one that can be read is in your journal already, so there is nothing new to import.";
+    return `${groupDigits(String(held))} ${held === 1 ? "is" : "are"} in your journal already, so ${counted(idMatches.new, "new one")} would be added.`;
 }
 
 /** Beside Import: what is still open, and what pressing it does about that. */

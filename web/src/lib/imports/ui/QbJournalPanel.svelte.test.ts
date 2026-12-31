@@ -371,7 +371,9 @@ describe("COMPONENT QbJournalPanel — reconciled entries", () => {
         const button = screen.getByTestId<HTMLButtonElement>("qb-commit");
         expect(button.disabled).toBe(false);
         await fireEvent.click(button);
-        await vi.waitFor(() => expect(within(screen.getByTestId("qb-result")).getByTestId("qb-reconciled").textContent).toBe(message));
+        // The question was asked before the import. The result keeps only the fact.
+        const kept = message.replace(" Does that match your last statement?", "");
+        await vi.waitFor(() => expect(within(screen.getByTestId("qb-result")).getByTestId("qb-reconciled").textContent).toBe(kept));
     });
 });
 

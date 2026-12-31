@@ -49,7 +49,7 @@
     import QbAccountListInput from "./QbAccountListInput.svelte";
     import QbKeepAccounts from "./QbKeepAccounts.svelte";
     import QbNameModeSwitch from "./QbNameModeSwitch.svelte";
-    import {appWords, bookSummary, compareWords, counted, importNote} from "../bookMapping";
+    import {appWords, bookSummary, compareWords, counted, heldAlready, importNote} from "../bookMapping";
     import type {QbCommitResult, QbNameMode} from "../importTypes";
     import StagedEditsNote from "./StagedEditsNote.svelte";
     import StagedReviewButtons from "./StagedReviewButtons.svelte";
@@ -213,7 +213,10 @@
                         <div class="flex flex-wrap items-start justify-between gap-3">
                             <div class="flex min-w-0 grow basis-80 flex-col gap-1">
                                 <h2 class="text-base font-semibold tracking-tight [overflow-wrap:anywhere]">{filename ?? title}</h2>
-                                <p class="text-sm" data-testid="qb-summary">{bookSummary(preview.transactionCount, preview.sources)}</p>
+                                <p class="text-sm" data-testid="qb-summary">
+                                    {bookSummary(preview.transactionCount, preview.sources)}
+                                    {heldAlready(preview.idMatches)}
+                                </p>
                                 <p class="text-xs text-muted" data-testid="qb-export-help">
                                     {#if format === QB_JOURNAL_FORMAT}
                                         From QuickBooks Online: <strong>Reports → Journal</strong>, choose a time frame, optionally <strong>Customize</strong>

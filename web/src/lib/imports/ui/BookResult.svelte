@@ -7,7 +7,7 @@
     import {reveal, revealArm} from "#ui/ui/reveal.js";
     import ImportMatches from "#lib/matching/ui/ImportMatches.svelte";
     import {settings} from "#lib/stores/settings.svelte.js";
-    import {counted, groupDigits} from "../bookMapping";
+    import {counted, groupDigits, reconciledResult} from "../bookMapping";
     import {problemsAsText} from "../bookProblems";
     import type {QbCommitResult} from "../importTypes";
     import {filesNeedingSort, qbIdMatchesSummary, qbReorderOffer} from "../qbJournalModel";
@@ -143,7 +143,7 @@
     {#if result.reconciled.length > 0}
         <section class="flex flex-col gap-1 rounded-box border border-base-content/10 p-3 text-sm" aria-label="Reconciled entries">
             <h3 class="font-semibold tracking-tight">Reconciled entries keep their mark</h3>
-            {#each result.reconciled as entry (entry.account)}<p data-testid="qb-reconciled">{entry.message}</p>{/each}
+            {#each result.reconciled as entry (entry.account)}<p data-testid="qb-reconciled">{reconciledResult(entry.message)}</p>{/each}
         </section>
     {/if}
     {#each result.reconciledNotes as note (note)}<p class="text-sm" data-testid="qb-reconciled-note">{note}</p>{/each}

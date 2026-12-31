@@ -3,6 +3,7 @@ import {
     accountProblem,
     findRows,
     groupDigits,
+    heldAlready,
     kindChoices,
     KIND_WORDS,
     keptMapping,
@@ -11,10 +12,12 @@ import {
     newAccounts,
     openChecks,
     previewMapping,
+    reconciledResult,
     reconciledWords,
     sameAmount,
     sharedNote,
     totalWords,
+    withDigitsGrouped,
     withoutAccount,
     writtenMapping,
     yearsWords,
@@ -145,6 +148,21 @@ describe("UNIT bookMapping — words", () => {
         const said = {sources: ["Checking"], message: "Checking: reconciled through 2025-05-31. Does that match your last statement?"};
         expect(reconciledWords(said, false)).toBe("Reconciled through 2025-05-31. Does that match your last statement?");
         expect(reconciledWords(said, true)).toBe("Reconciled through 2025-05-31.");
+        expect(reconciledResult(said.message)).toBe("Checking: reconciled through 2025-05-31.");
+    });
+
+    it("groups the figures in a sentence, and leaves its years", () => {
+        expect(withDigitsGrouped("Reconciled through Dec 26, 2025, balance -128909.25. In 2025. Then")).toBe(
+            "Reconciled through Dec 26, 2025, balance -128,909.25. In 2025. Then"
+        );
+    });
+
+    it("says what an earlier import brought in already", () => {
+        const matches = (fresh: number, unchanged: number, conflictingTotal = 0) => ({new: fresh, unchanged, conflicting: [], conflictingTotal});
+        expect(heldAlready(null)).toBeNull();
+        expect(heldAlready(matches(9, 0))).toBeNull();
+        expect(heldAlready(matches(1, 1508, 2))).toBe("1,510 are in your journal already, so 1 new one would be added.");
+        expect(heldAlready(matches(0, 1509))).toContain("nothing new to import");
     });
 
     it("refuses an empty account name", () => {

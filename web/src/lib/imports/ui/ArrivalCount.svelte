@@ -5,7 +5,7 @@
     //
     // The same card before the import, about what would be written, and after
     // it, about the journal as saved.
-    import {arrivalHeadline, arrivalRows, earlierNote, leftOutWords, missingWords, newlyMissing} from "../bookArrival";
+    import {arrivalHeadline, arrivalRows, earlierNote, leftOutWords, missingWords, newlyMissing, type ArrivalRow} from "../bookArrival";
     import {groupDigits} from "../bookMapping";
     import type {Arrival, ArrivalMissing} from "../importTypes";
 
@@ -24,6 +24,12 @@
     const rows = $derived(arrivalRows(arrival));
     const count = (value: number): string => groupDigits(String(value));
 </script>
+
+{#snippet rest(row: ArrivalRow)}
+    {row.rest.join(", ")}{#if row.missing > 0}{row.rest.length > 0 ? ", " : ""}<span class="font-semibold text-base-content">
+            {count(row.missing)} missing
+        </span>{/if}
+{/snippet}
 
 {#snippet lines(items: readonly ArrivalMissing[])}
     <ul class="max-h-80 divide-y divide-base-content/10 overflow-auto text-sm">
@@ -71,20 +77,20 @@
                         <th></th>
                         <th class="text-right">In the file</th>
                         <th class="text-right">{saved ? "In your journal" : "Will be in your journal"}</th>
-                        <th>The rest</th>
+                        <th class="hidden @2xl:table-cell">The rest</th>
                     </tr>
                 </thead>
                 <tbody>
                     {#each rows as row (row.part)}
                         <tr data-testid="arrival-row" data-part={row.part}>
-                            <th class="font-medium" scope="row">{row.label}</th>
+                            <th class="font-medium" scope="row">
+                                {row.label}
+                                <!-- Too narrow for a column of its own. -->
+                                <span class="block text-xs font-normal text-muted @2xl:hidden">{@render rest(row)}</span>
+                            </th>
                             <td class="text-right tabular-nums">{count(row.inFile)}</td>
                             <td class="text-right tabular-nums">{count(row.inBooks)}</td>
-                            <td class="text-muted">
-                                {row.rest.join(", ")}{#if row.missing > 0}{row.rest.length > 0 ? ", " : ""}<span class="font-semibold text-base-content">
-                                        {count(row.missing)} missing
-                                    </span>{/if}
-                            </td>
+                            <td class="hidden text-muted @2xl:table-cell">{@render rest(row)}</td>
                         </tr>
                     {/each}
                 </tbody>

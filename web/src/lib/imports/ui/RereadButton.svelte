@@ -46,7 +46,7 @@
     });
 </script>
 
-<div class="flex flex-col items-start gap-1">
+<div class="flex max-w-prose flex-col items-start gap-1 @3xl:max-w-64 @3xl:items-end @3xl:text-right">
     <button
         type="button"
         class="btn btn-sm"

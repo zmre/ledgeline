@@ -24,6 +24,7 @@
         newAccounts,
         openChecks,
         sharedNote,
+        withDigitsGrouped,
         type MapRow,
         type MapSection,
         type NameInTree,
@@ -581,7 +582,7 @@
 
 <div class="@container flex flex-col gap-5" data-testid="book-map">
     <!-- An account the names don't show: QuickBooks' own names are kept, or the engine names one by its account. -->
-    {#each unplaced as entry (entry.account)}<p class="text-sm" data-testid="qb-reconciled">{entry.message}</p>{/each}
+    {#each unplaced as entry (entry.account)}<p class="text-sm" data-testid="qb-reconciled">{withDigitsGrouped(entry.message)}</p>{/each}
     <p class="sr-only" role="status" aria-live="polite">{said}</p>
 
     {#if problemItems.length > 0}
