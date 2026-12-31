@@ -33,6 +33,7 @@
     // is held. The choice is remembered per ledger, like the reports'.
     import {onMount, untrack} from "svelte";
     import {choiceOffer, followRemembered, type CommodityChoice} from "#lib/components/commodityChoice.js";
+    import ChoiceNotKept from "#lib/components/ChoiceNotKept.svelte";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import ErrorToast from "#ui/components/ErrorToast.svelte";
     import {formatAmount, toNumber, type Dec} from "#lib/domain/money.js";
@@ -386,6 +387,7 @@
         onCommodities={chooseCommodities}
         onIntradayToggle={intradayToggled}
     />
+    <ChoiceNotKept />
     <div class="flex flex-wrap items-center justify-between gap-2">
         <HoldingsTabs bind:tab={holdingsTab.value} />
         {#if holdingsTab.value === "stocks"}

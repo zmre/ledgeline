@@ -4,7 +4,7 @@
      bound to the shared ReportParams (insStart/insEnd) so it round-trips in the
      URL like the other tabs.
 
-     As recorded by default. The Commodities control (`c`, offered once the
+     In the books' main money by default. The Commodities control (`c`, offered once the
      books hold two commodities) filters and converts as on the statements; the
      page holds the choice (params.commodities.insights), so it lives in the URL
      and is remembered per ledger. Single figures and lists are drawn in the
@@ -111,7 +111,7 @@
         {#if showsChoice(offer, choice)}
             <div class="flex min-w-0 flex-col rounded-box bg-base-200 px-3 py-2" data-testid="insights-commodities">
                 <span class="label-text mb-1 block text-xs text-muted" aria-hidden="true">Commodities</span>
-                <CommoditiesControl {offer} {choice} onChoose={onCommodities} openKey="c" refusal={commodities.refusal} />
+                <CommoditiesControl {offer} {choice} mainMoney={insights.value?.mainMoney} onChoose={onCommodities} openKey="c" refusal={commodities.refusal} />
             </div>
         {/if}
         {#if insights.refreshing}

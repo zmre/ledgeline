@@ -47,7 +47,7 @@ Unbalanced virtual postings (`(account)` in parentheses) are left out for the sa
 
 ## Commodities
 
-Cash Flow opens as recorded, each figure in the commodity it moved in. When the statement holds two or more commodities, the controls bar has a **Commodities** button (<kbd>c</kbd>), as on the Balance Sheet and P&L (see [Commodities and valuation](index.md#commodities-and-valuation)):
+Cash Flow opens in your books' [main currency](index.md#commodities-and-valuation). **As recorded** shows each figure in the commodity it moved in. When the statement holds two or more commodities, the controls bar has a **Commodities** button (<kbd>c</kbd>), as on the Balance Sheet and P&L (see [Commodities and valuation](index.md#commodities-and-valuation)):
 
 - **Show in** shows the whole statement in one commodity, and it still reconciles. Net income and every line are money that moved, so each posting is valued at its own date, as `hledger is --value=then,₹ --infer-market-prices` does. Beginning and Ending cash are balances, so each is valued on its own date: the day before the column starts and the column's last day. **Effect of exchange rates on cash** is then what makes the two agree: the exchange difference written into costs, plus the gain or loss on cash held in another currency while its rate moved, as on a GAAP statement.
 - **At cost** takes cash that has an `@` or `@@` cost at that cost too, as `-B` does. Changing $571 into 500 EUR then reads as $571 on both sides, with nothing left for the exchange line. Every other line is at cost already, so At cost is offered only when some cash has a cost.
@@ -65,7 +65,7 @@ A commodity Show in can't convert keeps its own figures, and the banner above th
 | **To** | Last day of the report, inclusive | Today |
 | **Interval** | **Total**, **Monthly**, **Quarterly** or **Yearly** | Monthly |
 | **Account depth** | How deep an untagged account's line rolls up | 3 |
-| **Commodities** | Show in one commodity, at cost, or only some commodities (see [Commodities](#commodities)) | As recorded |
+| **Commodities** | Show in one commodity, at cost, or only some commodities (see [Commodities](#commodities)) | Your books' main currency |
 
 The **Account depth** slider stops at the deepest account the statement
 lists, so every setting changes something. An `[cashflow] --depth`

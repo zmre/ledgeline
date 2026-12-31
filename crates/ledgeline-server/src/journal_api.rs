@@ -34,6 +34,7 @@ use ledgeline_core::journal_meta;
 use ledgeline_core::model::{AmountStyle, Commodity};
 use ledgeline_core::reports::{
     Conversion, Interval, Money, ReportCommodities, ReportError, ReportMeta, ReportPrices, ShowIn,
+    main_money,
 };
 use ledgeline_core::review::ReviewIndex;
 use ledgeline_core::scope::{Filter, Scope};
@@ -116,6 +117,9 @@ pub(crate) struct ViewCache {
     /// ([`reports_api::report_prices`]): a pass over every transaction's
     /// costs, so built once per snapshot, on the first request that asks.
     report_prices: OnceLock<Result<Arc<ReportPrices>, ReportError>>,
+    /// The money a report opens in when nobody has chosen ([`main_money`]):
+    /// a pass over every posting, built on the first request that asks.
+    main_money: OnceLock<Result<Option<Commodity>, ReportError>>,
     /// Every transaction's posting lines and `compact` flag, by position —
     /// built when a layout is first asked for.
     shapes: OnceLock<Arc<Vec<Shape>>>,
@@ -516,6 +520,13 @@ impl ViewCache {
     ) -> Result<Arc<ReportPrices>, ReportError> {
         self.report_prices
             .get_or_init(|| reports_api::report_prices(journal).map(Arc::new))
+            .clone()
+    }
+
+    /// The money `journal` is mostly kept in, worked out on first use.
+    pub(crate) fn main_money(&self, journal: &Journal) -> Result<Option<Commodity>, ReportError> {
+        self.main_money
+            .get_or_init(|| Ok(main_money(journal, &*self.report_prices(journal)?)?))
             .clone()
     }
 

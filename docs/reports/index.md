@@ -62,9 +62,11 @@ A link that names the tab's end date opens on that date, and that date becomes t
 
 ## Commodities and valuation
 
-Every report can be shown in one currency, or narrowed to some of the commodities it holds. The Balance Sheet, P&L, Accounts and Cash Flow open **as recorded**: every amount stays in the commodity it was written in, one line per commodity, as `hledger bs` and `hledger is` print it without `-V`. A journal in one currency shows one figure per line, as before.
+Every report can be shown in one currency, or narrowed to some of the commodities it holds. The Balance Sheet, P&L, Cash Flow, Accounts and Insights open in your books' **main currency**, so a portfolio of sixty stocks is one figure in dollars and not a list of sixty share counts. The main currency is the one most of your income and expense accounts hold, or, in books that earn and spend no money, the one most of the other accounts hold, else the one your holdings are priced in. A stock or a unit you count is never it. A journal in one currency shows one figure per line. Books with no currency at all, such as a log of miles, show every amount as recorded.
 
-When the report holds two or more commodities, the controls bar has a **Commodities** button. Its label is the current choice, such as "As recorded", "In ₹", "In $ · 2 hidden" or "AAPL only", and it opens a panel with three parts:
+**As recorded** is one pick away: every amount stays in the commodity it was written in, one line per commodity, as `hledger bs` and `hledger is` print it without `-V`.
+
+When the report holds two or more commodities, the controls bar has a **Commodities** button. Its label is what the report is shown in, such as "In $", "As recorded", "In ₹ · 2 hidden" or "AAPL only", and it opens a panel with three parts:
 
 - **Show in** converts every amount into one commodity, using the journal's `P` directives and the prices implied by `@` and `@@` costs, as hledger's `-X ₹ --infer-market-prices` does. Balances are converted at the report date, or at each column's end. Money that moved (the P&L, its Money in and Money out diagrams, and the Accounts change columns) is converted at each transaction's date, so a past month's figures don't change when rates do. **As recorded** turns conversion off. It lists the currencies your books use and the ones your prices are written in. When there are currencies to offer, it never offers a share or a fund, even when a cost written in shares (a share swap, say) makes one reachable.
 - **At cost** shows amounts at what they cost, as hledger's `-B` does, before any conversion, so At cost with Show in ₹ reads "what it cost me, in ₹". It's offered only when the report has costs.
@@ -80,15 +82,15 @@ Amounts written as bare numbers, such as `2,500.00`, are one commodity, listed a
 
 Press <kbd>c</kbd> to open the panel. <kbd>↓</kbd> and <kbd>↑</kbd> move through its choices and <kbd>Space</kbd> picks one. On an Include box, <kbd>o</kbd> keeps that commodity only. <kbd>Esc</kbd> closes the panel. In a narrow window, <kbd>c</kbd> unfolds the controls bar first.
 
-Each tab remembers its choice for each ledger, in `ui-prefs.toml` (see [Settings files](../settings/settings-files.md#the-keys)), so picking ₹ once keeps that ledger's Balance Sheet in ₹. A link wins over the remembered choice. It carries the choice as `in`, `cost=1`, `only` or `except`, such as `?tab=bs&asof=2026-07-08&in=%24`, and as recorded adds nothing. Bare numbers are written as nothing after the `=`: `in=` shows the report in bare numbers, and `only=` keeps them alone. An Accounts link saved with the older `commodity` and `as` still opens on the same figures.
+Each tab remembers its choice for each ledger, in `ui-prefs.toml` (see [Settings files](../settings/settings-files.md#the-keys)), so picking ₹ once keeps that ledger's Balance Sheet in ₹, and picking As recorded once keeps it as recorded. It is saved as you pick it. If the file can't be written, the choice lasts until Ledgeline closes and a line above the report says so. A link wins over the remembered choice. It carries the choice as `in`, `cost=1`, `only` or `except`, such as `?tab=bs&asof=2026-07-08&in=%24`, and As recorded as `show=recorded`. A link that says nothing about commodities opens on the remembered choice, or on the main currency when there is none. Bare numbers are written as nothing after the `=`: `in=` shows the report in bare numbers, and `only=` keeps them alone. An Accounts link saved with the older `commodity` and `as` still opens on the same figures.
 
-If the remembered choice, or a link's, can't be shown (a Show in that nothing on the report converts into, such as € on a P&L whose € prices start later), the report doesn't load, but the Commodities button stays, in yellow. Its panel says why and keeps As recorded and the choice's own names, so you can pick another. The remembered choice stays until you pick another.
+If the remembered choice, or a link's, can't be shown (a Show in that nothing on the report converts into, such as € on a P&L whose € prices start later), the report doesn't load, but the Commodities button stays, in yellow. Its panel says why and keeps As recorded and the choice's own names, so you can pick another. The remembered choice stays until you pick another. The main currency never stops a report: where nothing converts into it, the report opens as recorded.
 
 Net Worth always values, because a total of a house, a mortgage and a share count only means something in money. Its button reads **Market value** where the others read As recorded. A holding with no market price is valued at what it cost, and anything with neither a price nor a cost is left out of its figures and named. See [Valuation](net-worth.md#valuation). On Cash Flow, Show in values the flows at their dates and the cash balances at theirs, and the statement still reconciles. See [Commodities](cash-flow.md#commodities).
 
 The journal's insights panel has a Commodities button of its own. See [The insights panel](../journal/index.md#the-insights-panel).
 
-Insights and Subscriptions have the button too, and so do the Budget and Projections pages. See [Insights](insights.md#commodities), [Subscriptions](subscriptions.md#commodities), [the Budget](../budget.md#spending-in-another-currency) and [Projections](../projections/index.md#commodities) for what it does there. [Holdings](../holdings/index.md#holdings-in-more-than-one-currency) has it in its scope bar.
+Subscriptions has the button too, and so do the Budget and Projections pages, which open on their own rules rather than in the main currency. See [Subscriptions](subscriptions.md#commodities), [the Budget](../budget.md#spending-in-another-currency) and [Projections](../projections/index.md#commodities) for what it does there, and [Insights](insights.md#commodities) for how the dashboard reads. [Holdings](../holdings/index.md#holdings-in-more-than-one-currency) has it in its scope bar.
 
 ### Missing prices
 
@@ -118,7 +120,7 @@ On the first five of those, the workbook holds the report you are looking at, wi
 | Net Worth | the period span and depth | `net-worth-<end>.xlsx` |
 | Accounts | `2026-01-01 to 2026-06-30, monthly, depth 3` | `accounts-2026-01-01-to-2026-06-30-monthly.xlsx` |
 
-A Commodities choice other than as recorded is added to the parameters line, such as `as of 2026-07-08, in $` or `2026-01-01 to 2026-12-31, total, in ₹, without POINTS`. With a [filter](filtering.md#exports) on, the title, that line and the file name all say so.
+When the report holds two or more commodities, what it is shown in is added to the parameters line, unless that is as recorded, such as `as of 2026-07-08, in $` or `2026-01-01 to 2026-12-31, total, in ₹, without POINTS`. With a [filter](filtering.md#exports) on, the title, that line and the file name all say so.
 
 The button appears only once the report on screen matches the current controls. This stops a file named for one report from holding another report's figures while a refetch is still running.
 

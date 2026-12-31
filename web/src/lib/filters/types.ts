@@ -29,8 +29,13 @@ export interface FilterOutcome {
     readonly notes: readonly FilterNote[];
 }
 
-/** An answer to a filtered request: what it always was, and what the filter did. Absent without a filter. */
-export type Filtered<T> = T & {readonly filter?: FilterOutcome};
+/**
+ * An answer to a report request: what it always was, and what the engine did
+ * with what the request left to it. `filter` is absent without a filter;
+ * `mainMoney` is there only when the report was asked for in the books' main
+ * money, and is null when that left it as recorded.
+ */
+export type Filtered<T> = T & {readonly filter?: FilterOutcome; readonly mainMoney?: string | null};
 
 /** What a filter's bare words found by stock, on Holdings. */
 export interface FoundByStock {

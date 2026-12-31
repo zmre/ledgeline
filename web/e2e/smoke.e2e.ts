@@ -17,8 +17,8 @@
 //     (the slider is on cf/nw and on the Budget tab; BOTH statements dropped it
 //     and ask the engine for an unclamped report)
 //   - `hledger is -V -b 2026-01-01 -e 2027-01-01 --depth 2`: the P&L tab is
-//     GROUPED and, like the Balance Sheet, AS RECORDED by default: the
-//     Commodities control converts it. Its default range is the calendar year.
+//     GROUPED and, like the Balance Sheet, opens in $, the books' main money:
+//     the Commodities control changes it. Its default range is the calendar year.
 //     In $ (`hledger is --value=then,$ --infer-market-prices`, each posting
 //     valued on its own date): Revenue $34,010.00, Expenses $28,822.50, Net
 //     $5,187.50. As recorded, Expenses are $28,559.44 and 228,75 EUR.
@@ -36,10 +36,9 @@
 //     costs imply, which `-V` alone leaves unpriced), Liabilities
 //     $337,546.92, net worth $210,311.70 — the home ($468,000.00), car
 //     ($20,500.00 net of accumulated depreciation) and $336,000.00 mortgage
-//     all included. As recorded (`hledger bs`, the tab's default) the dollar
+//     all included. As recorded (`hledger bs`, `show=recorded`) the dollar
 //     column alone reads $68,278.56, with the stocks, EUR and HOME left as raw
-//     commodity balances, so the balance-sheet tests ask for In $ first
-//     (`in=%24`, or the Commodities control).
+//     commodity balances.
 //   - 6 deliberate problem records: pending txn, expenses:unknown, empty description,
 //     GLD missing basis, GLD unpriced, TSLA negative shares
 //
@@ -115,13 +114,20 @@ test("reports: balance sheet shows known fixture numbers", async ({page}) => {
     await page.getByRole("tab", {name: "Balance Sheet"}).click();
 
     // Default balance-sheet params with the pinned clock: asOf 2026-07-08, no
-    // depth clamp, as recorded. The Commodities control says so, and `c` opens
-    // it from the keyboard: Space on In $ converts everything it can to
-    // dollars, and Escape closes it.
+    // depth clamp, in the books' main money. The Commodities control says so,
+    // and `c` opens it from the keyboard: Space on As recorded lists the stocks
+    // and the house as they are, Space on In $ converts them again, and Escape
+    // closes it. The URL tells the three apart.
     const commodities = page.getByTestId("commodities-label");
-    await expect(commodities).toHaveText("As recorded");
+    await expect(commodities).toHaveText("In $");
+    await expect(page).toHaveURL(/tab=bs&asof=2026-07-08$/);
     await page.keyboard.press("c");
-    await expect(page.getByTestId("commodities-show-in-recorded")).toBeFocused();
+    await expect(page.getByTestId("commodities-show-in-$")).toBeFocused();
+    await page.getByTestId("commodities-show-in-recorded").focus();
+    await page.keyboard.press("Space");
+    await expect(commodities).toHaveText("As recorded");
+    await expect(page).toHaveURL(/tab=bs&asof=2026-07-08&show=recorded$/);
+    await expect(page.getByTestId("bs-section-assets").locator("tfoot")).toContainText("HOME");
     await page.getByTestId("commodities-show-in-$").focus();
     await page.keyboard.press("Space");
     await expect(commodities).toHaveText("In $");
@@ -182,14 +188,11 @@ test("reports: P&L shows grouped boxes with known fixture numbers", async ({page
     await page.getByRole("link", {name: "Reports"}).click();
     await page.getByRole("tab", {name: "P&L"}).click();
 
-    // Default P&L params with the pinned clock: the calendar year 2026, as
-    // recorded. In $ through the Commodities panel, each posting valued on its
-    // own date. Verified against hledger 2.0.99,
+    // Default P&L params with the pinned clock: the calendar year 2026, in $,
+    // the books' main money, each posting valued on its own date. Verified
+    // against hledger 2.0.99,
     // `is --value=then,$ --infer-market-prices -b 2026-01-01 -e 2027-01-01 --depth 2`.
-    await page.getByTestId("commodities").locator("summary").click();
-    await page.getByTestId("commodities-show-in-$").check();
     await expect(page.getByTestId("commodities-label")).toHaveText("In $");
-    await expect(page).toHaveURL(/tab=is&.*&in=%24/);
     const revenue = page.getByTestId("is-section-revenue");
     const expenses = page.getByTestId("is-section-opex");
     await expect(revenue.locator("tfoot")).toContainText("$34,010.00");
@@ -455,9 +458,9 @@ test("reports: the net worth tooltip names the segment under the pointer, else t
 test("reports: P&L groups start collapsed and open to their accounts", async ({page}) => {
     // The range the ground-truth table pins, rather than the default
     // calendar year, so the figures below are the ones hledger printed for it.
-    // No `depth`: absent is the P&L's unlimited default. As recorded, the
-    // default: restaurants hold dollars and 18,75 EUR, side by side.
-    await page.goto("/reports?tab=is&from=2026-01-01&to=2026-07-08");
+    // No `depth`: absent is the P&L's unlimited default. As recorded, from the
+    // link: restaurants hold dollars and 18,75 EUR, side by side.
+    await page.goto("/reports?tab=is&from=2026-01-01&to=2026-07-08&show=recorded");
 
     const expenses = page.getByTestId("is-section-opex");
     const food = expenses.getByRole("button", {name: "Food"});
@@ -502,7 +505,7 @@ test("reports: P&L depth folds a group's accounts into their ancestor row", asyn
     // `depth=2` is `hledger is --depth 2`: Food's two accounts fold into one
     // `expenses:food` row carrying the whole subtree, and the totals stay put.
     // As recorded: the dollar parts, beside 18,75 and 228,75 EUR.
-    await page.goto("/reports?tab=is&from=2026-01-01&to=2026-07-08&depth=2");
+    await page.goto("/reports?tab=is&from=2026-01-01&to=2026-07-08&depth=2&show=recorded");
 
     const expenses = page.getByTestId("is-section-opex");
     await expenses.getByRole("button", {name: "Food"}).click();

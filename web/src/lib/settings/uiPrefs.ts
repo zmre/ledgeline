@@ -13,9 +13,9 @@
 // Plain TypeScript (no runes), so nativeDecode.ts can name these types and
 // node-only tests can exercise every helper.
 
-import {cleanCommodityChoice} from "#lib/components/commodityChoice.js";
+import {chosenIn, cleanCommodityChoice, storedChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
 import {LOOKUP_PREFS, PIE_DIMENSIONS, type LookupPref, type PieDimension} from "#lib/holdings/profileTypes.js";
-import {asRecordedChoices, COMMODITY_VIEWS, type CommodityChoices} from "#lib/reports/ui/params.js";
+import {COMMODITY_VIEWS, opensInMainMoney, unchosenChoices, type CommodityChoices, type CommodityView} from "#lib/reports/ui/params.js";
 import {CHECK_PREF_DEFAULT, isCheckPref, type CheckPref} from "#ui/update/update.js";
 
 /** Journal table column toggles (defaults: Date, Status, Description, Accounts, Amount). */
@@ -346,8 +346,9 @@ export interface UiPrefs {
      */
     dismissedSuggestions: string[];
     /**
-     * Each Reports tab's Commodities choice (balance sheet, P&L, Accounts):
-     * what it shows its amounts in and which commodities it keeps. Per
+     * Each view's Commodities choice (balance sheet, P&L, Accounts, …): what
+     * it shows its amounts in and which commodities it keeps. Null on a view
+     * that opens in the main money is nothing chosen. Per
      * ledger: a commodity means nothing beside another journal. A link's own
      * choice wins over this one.
      */
@@ -411,7 +412,19 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
 ];
 
 /** A partial update, as `PATCH /api/ui-prefs` takes it: `columns` may name only some members. */
-export type UiPrefsPatch = Partial<Omit<UiPrefs, "columns">> & {columns?: Partial<ColumnConfig>};
+export type UiPrefsPatch = Partial<Omit<UiPrefs, "columns" | "reportCommodities">> & {
+    columns?: Partial<ColumnConfig>;
+    reportCommodities?: Partial<CommodityChoices>;
+};
+
+/** `prefs` as the engine and localStorage hold them: a Commodities choice says when it is As recorded, and one nobody made isn't there. */
+export function storedPrefs(prefs: UiPrefsPatch): Record<string, unknown> {
+    if (prefs.reportCommodities === undefined) return {...prefs};
+    const chosen = Object.entries(prefs.reportCommodities as Record<CommodityView, CommodityChoice | null>)
+        .filter((entry): entry is [CommodityView, CommodityChoice] => entry[1] !== null)
+        .map(([view, choice]) => [view, opensInMainMoney(view) ? storedChoice(choice) : choice]);
+    return {...prefs, reportCommodities: Object.fromEntries(chosen)};
+}
 
 /**
  * Where the engine keeps this session's UI preferences.
@@ -549,13 +562,20 @@ export const defaultUiPrefs = (): UiPrefs => ({
     journalAutoRunning: false,
     lotsNoticeSeen: false,
     dismissedSuggestions: [],
-    reportCommodities: asRecordedChoices(),
+    reportCommodities: unchosenChoices(),
 });
 
-/** Every tab's choice from whatever `raw` holds; a tab missing or unusable reads as recorded. */
+const members = (raw: unknown): Record<string, unknown> =>
+    typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+
+/** Every view's choice from whatever `raw` holds; a view missing or unusable reads as nothing chosen, or as recorded where that is the default. */
 export function cleanReportCommodities(raw: unknown): CommodityChoices {
-    const record = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-    return Object.fromEntries(COMMODITY_VIEWS.map((view) => [view, cleanCommodityChoice(record[view])])) as unknown as CommodityChoices;
+    const record = members(raw);
+    const read = (view: CommodityView) => {
+        const choice = cleanCommodityChoice(record[view]);
+        return opensInMainMoney(view) ? chosenIn(choice, members(record[view]).asRecorded) : choice;
+    };
+    return Object.fromEntries(COMMODITY_VIEWS.map((view) => [view, read(view)])) as unknown as CommodityChoices;
 }
 
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === "boolean" ? value : fallback);
@@ -681,14 +701,21 @@ export function withoutLocalKeys(patch: UiPrefsPatch, localKeys: readonly string
     return kept as UiPrefsPatch;
 }
 
-/** `prefs` with `patch` applied, `columns` member by member. */
+/** `prefs` with `patch` applied, `columns` and `reportCommodities` member by member. */
 export function applyPatch(prefs: UiPrefs, patch: UiPrefsPatch): UiPrefs {
-    return {...prefs, ...patch, columns: {...prefs.columns, ...patch.columns}} as UiPrefs;
+    return {
+        ...prefs,
+        ...patch,
+        columns: {...prefs.columns, ...patch.columns},
+        reportCommodities: {...prefs.reportCommodities, ...patch.reportCommodities},
+    } as UiPrefs;
 }
 
-/** Merge `patch` into `into` (a pending save), `columns` member by member. */
+/** Merge `patch` into `into` (a pending save), `columns` and `reportCommodities` member by member. */
 export function mergePatch(into: UiPrefsPatch, patch: UiPrefsPatch): UiPrefsPatch {
     const merged: UiPrefsPatch = {...into, ...patch};
     if (into.columns !== undefined || patch.columns !== undefined) merged.columns = {...into.columns, ...patch.columns};
+    if (into.reportCommodities !== undefined || patch.reportCommodities !== undefined)
+        merged.reportCommodities = {...into.reportCommodities, ...patch.reportCommodities};
     return merged;
 }

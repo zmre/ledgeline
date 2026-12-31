@@ -202,6 +202,17 @@
         if (serverUrl === null) return;
         void settings.loadUiPrefs(serverUrl);
     });
+    // …and again when other books open under the page (the New-ledger wizard
+    // hands over without a reload): the per-ledger half is theirs.
+    let prefsFor: string | null = null;
+    $effect(() => {
+        const file = journal.file;
+        if (file === null) return;
+        const before = prefsFor;
+        prefsFor = file;
+        const serverUrl = untrack(() => settings.serverUrl);
+        if (before !== null && before !== file && serverUrl !== null) void settings.loadUiPrefs(serverUrl);
+    });
     let lastVerified = settings.serverNonce;
     // Every SUCCESSFUL verification refetches — keyed on settings.serverNonce,
     // not on the URL. Reconnecting to the same address (the overwhelmingly

@@ -26,4 +26,10 @@ describe("live updates", () => {
             expect(source(page), page).toMatch(/changes: journal\.changes/);
         }
     });
+
+    it("read the new books' own choices when other books open under the page", () => {
+        expect(source("./+layout.svelte")).toMatch(
+            /const file = journal\.file;[\s\S]*before !== file && serverUrl !== null\) void settings\.loadUiPrefs\(serverUrl\)/
+        );
+    });
 });

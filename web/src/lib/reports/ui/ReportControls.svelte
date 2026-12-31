@@ -35,6 +35,7 @@
         maxDepth,
         commodities = null,
         commoditiesRefusal = null,
+        mainMoney = null,
         onCommodities,
         onDepth,
     }: {
@@ -44,6 +45,8 @@
         commodities?: ReportCommodities | null;
         /** Why the engine refused the tab's Commodities choice, while it does. */
         commoditiesRefusal?: string | null;
+        /** What the shown report is in, when the tab's choice was left to the engine (`mainMoney`). */
+        mainMoney?: string | null;
         /** Hears each Commodities choice, after `params` holds it. */
         onCommodities?: (tab: CommodityTab, choice: CommodityChoice) => void;
         /** Hears the user move the depth slider, and nothing else that changes the depth. */
@@ -161,6 +164,7 @@
             <CommoditiesControl
                 offer={commodities}
                 choice={params.commodities[tab]}
+                {mainMoney}
                 onChoose={(choice) => chooseCommodities(tab, choice)}
                 openKey="c"
                 onReveal={() => (unfolded = true)}

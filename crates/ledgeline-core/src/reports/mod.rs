@@ -103,7 +103,7 @@ pub use cash_flow_statement::{
 };
 pub use conversion::{
     CommodityFilter, CommodityTally, Conversion, Converted, Converter, Money, NetWorthFigure,
-    ReportCommodities, ReportPrices, ShowIn,
+    ReportCommodities, ReportPrices, ShowIn, main_money,
 };
 pub use flows::{
     FlowGraph, FlowLink, FlowNode, FlowOpts, FlowReport, FlowSide, income_statement_flows,

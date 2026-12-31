@@ -27,6 +27,7 @@
      in one commodity never sees the control. -->
 <script lang="ts">
     import {untrack} from "svelte";
+    import ChoiceNotKept from "#lib/components/ChoiceNotKept.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
     import {choiceOffer, commodityQuery, isAsRecorded, type CommodityChoice, type CommodityQuery} from "#lib/components/commodityChoice.js";
     import {formatAmount} from "#lib/domain/money.js";
@@ -286,6 +287,7 @@
             {#if !wide}
                 <div class="flex flex-wrap items-center gap-2">{@render views()}</div>
             {/if}
+            <ChoiceNotKept />
             {#if meta !== undefined && meta.unpriced.length > 0}
                 <p class="text-xs text-muted" data-testid="insights-unpriced">
                     No price reaches {meta.unpriced.map(commodityName).join(", ")}, so {meta.unpriced.length === 1 ? "it stays" : "they stay"} as recorded.

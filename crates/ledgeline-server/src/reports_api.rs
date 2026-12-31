@@ -73,7 +73,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::error::AppError;
-use crate::filter_api::{Answer, FilterNote, FilterQuery, Reading, WholeOnly, filtered};
+use crate::filter_api::{Answer, Asked, FilterNote, FilterQuery, Reading, WholeOnly, filtered};
 
 /// What Holdings says of a filter it can't follow, or can only in part.
 const HOLDINGS_WHOLE: WholeOnly = WholeOnly {
@@ -3286,6 +3286,23 @@ pub(crate) fn parse_conversion(
     Ok((conversion, label))
 }
 
+/// [`parse_conversion`] for a report that also takes `value=main`: the money
+/// the books mostly use ([`Asked::MainMoney`]), worked out from the journal
+/// where the report is. What the app asks for when the user has chosen
+/// nothing. A `valueIn` beside it wins, as over every `value`.
+pub(crate) fn parse_asked(query: ConversionQuery<'_>) -> Result<Asked, AppError> {
+    let main = query.value == Some("main");
+    let (conversion, _) = parse_conversion(ConversionQuery {
+        value: query.value.filter(|_| !main),
+        ..query
+    })?;
+    Ok(if main && query.value_in.is_none() {
+        Asked::MainMoney(conversion)
+    } else {
+        Asked::Exactly(conversion)
+    })
+}
+
 /// The `value` a response says its figures are on: `market`, `cost` or `none`.
 fn value_label(conversion: &Conversion) -> &'static str {
     match (&conversion.show_in, conversion.at_cost) {
@@ -3756,7 +3773,7 @@ pub(crate) struct BalanceSheetQuery {
 pub(crate) struct BalanceSheetGroupedQuery {
     as_of: Option<String>,
     depth: Option<usize>,
-    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    /// `none` (default) | `market` | `main` | `cost`. See [`parse_asked`].
     value: Option<String>,
     /// Show every figure in this commodity (hledger's `-X`), implying
     /// `market`. A commodity nothing on the report converts into is a `400`.
@@ -3780,7 +3797,7 @@ pub(crate) struct BalanceSheetColumnsQuery {
     /// `total` | `monthly` (default) | `quarterly` | `yearly` (also daily/weekly).
     interval: Option<String>,
     depth: Option<usize>,
-    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    /// `none` (default) | `market` | `main` | `cost`. See [`parse_asked`].
     value: Option<String>,
     /// Show every figure in this commodity (hledger's `-X`), implying
     /// `market`. A commodity nothing on the report converts into is a `400`.
@@ -3814,7 +3831,7 @@ pub(crate) struct IncomeStatementQuery {
 pub(crate) struct IncomeStatementGroupedQuery {
     from: Option<String>,
     to: Option<String>,
-    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    /// `none` (default) | `market` | `main` | `cost`. See [`parse_asked`].
     value: Option<String>,
     /// Show every figure in this commodity (hledger's `-X`), implying
     /// `market`. A commodity nothing on the report converts into is a `400`.
@@ -3851,7 +3868,7 @@ pub(crate) struct IncomeStatementGroupedQuery {
 pub(crate) struct IncomeStatementFlowsQuery {
     from: Option<String>,
     to: Option<String>,
-    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    /// `none` (default) | `market` | `main` | `cost`. See [`parse_asked`].
     value: Option<String>,
     /// Show every figure in this commodity (hledger's `-X`), implying
     /// `market`. A commodity nothing on the report converts into is a `400`.
@@ -3903,7 +3920,7 @@ pub(crate) struct CashFlowQuery {
     interval: Option<String>,
     count: Option<usize>,
     depth: Option<usize>,
-    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    /// `none` (default) | `market` | `main` | `cost`. See [`parse_asked`].
     value: Option<String>,
     /// Show everything in this commodity (hledger's `-X`).
     value_in: Option<String>,
@@ -4002,7 +4019,7 @@ pub(crate) struct InsightsQuery {
     exclude: Option<String>,
     /// Minimum base-commodity magnitude for a "biggest change" row (e.g. `10`).
     change_min: Option<String>,
-    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    /// `none` (default) | `market` | `main` | `cost`. See [`parse_asked`].
     value: Option<String>,
     /// Show the dashboard in this commodity: flows at their dates, balances at
     /// each period's end. A commodity nothing converts into is a `400`.
@@ -4263,14 +4280,14 @@ pub(crate) async fn balancesheet_grouped(
     Query(query): Query<BalanceSheetGroupedQuery>,
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireBalanceSheetReport>>, AppError> {
-    let (conversion, _) = parse_conversion(query.conversion())?;
+    let asked = parse_asked(query.conversion())?;
     let as_of = parse_date("asOf", query.as_of, today_utc)?;
     let depth = parse_depth(query.depth)?;
 
     filtered(
         state.snapshot(),
         filter.parse()?,
-        conversion,
+        asked,
         move |reading, conversion| {
             let journal = reading.journal();
             let shape = StatementShape::of(journal);
@@ -4324,7 +4341,7 @@ pub(crate) async fn balancesheet_columns(
     Query(query): Query<BalanceSheetColumnsQuery>,
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireBalanceSheetColumns>>, AppError> {
-    let (conversion, _) = parse_conversion(query.conversion())?;
+    let asked = parse_asked(query.conversion())?;
     let to = parse_date("to", query.to, today_utc)?;
     let from = match query.from {
         Some(raw) => checked_date("from", &raw)?,
@@ -4337,7 +4354,7 @@ pub(crate) async fn balancesheet_columns(
     filtered(
         state.snapshot(),
         filter.parse()?,
-        conversion,
+        asked,
         move |reading, conversion| {
             let journal = reading.journal();
             let shape = StatementShape::of(journal);
@@ -4451,7 +4468,7 @@ pub(crate) async fn incomestatement_grouped(
     Query(query): Query<IncomeStatementGroupedQuery>,
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireIncomeStatementReport>>, AppError> {
-    let (conversion, _) = parse_conversion(query.conversion())?;
+    let asked = parse_asked(query.conversion())?;
     let today = today_utc();
     let from = parse_date("from", query.from, || {
         format!("{}-01-01", periods::bucket_key(&today, Interval::Yearly))
@@ -4488,7 +4505,7 @@ pub(crate) async fn incomestatement_grouped(
     filtered(
         state.snapshot(),
         filter,
-        conversion,
+        asked,
         move |reading, conversion| {
             if without_goals {
                 reading.note(FilterNote::no_goals());
@@ -4582,7 +4599,7 @@ pub(crate) async fn incomestatement_flows(
     Query(query): Query<IncomeStatementFlowsQuery>,
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireFlowReport>>, AppError> {
-    let (conversion, _) = parse_conversion(query.conversion())?;
+    let asked = parse_asked(query.conversion())?;
     let today = today_utc();
     let from = parse_date("from", query.from, || {
         format!("{}-01-01", periods::bucket_key(&today, Interval::Yearly))
@@ -4593,7 +4610,7 @@ pub(crate) async fn incomestatement_flows(
     filtered(
         state.snapshot(),
         filter.parse()?,
-        conversion,
+        asked,
         move |reading, conversion| {
             let journal = reading.journal();
             let converted = income_statement_flows_converted(
@@ -4708,7 +4725,7 @@ pub(crate) struct AccountsQuery {
     /// The older spelling of `only` with one commodity, still read for one
     /// release. Combined with `only` or `except` it is a `400`.
     commodity: Option<String>,
-    /// `none` (default) | `market` | `cost`. See [`parse_conversion`].
+    /// `none` (default) | `market` | `main` | `cost`. See [`parse_asked`].
     value: Option<String>,
     /// Show every figure in this commodity (hledger's `-X`), implying
     /// `market`. A commodity nothing on the report converts into is a `400`.
@@ -4751,7 +4768,7 @@ pub(crate) async fn accounts(
             "commodity is the older spelling of only: send only or except, not both".to_string(),
         ));
     }
-    let (conversion, _) = parse_conversion(ConversionQuery {
+    let asked = parse_asked(ConversionQuery {
         only: legacy_only.or(query.only.as_deref()),
         ..query.conversion()
     })?;
@@ -4768,7 +4785,7 @@ pub(crate) async fn accounts(
     filtered(
         state.snapshot(),
         filter.parse()?,
-        conversion,
+        asked,
         move |reading, conversion| {
             let journal = reading.journal();
             let types = ledgeline_core::reports::AccountTypes::from_declared(declared_types(
@@ -4841,14 +4858,14 @@ pub(crate) async fn cashflow(
     Query(query): Query<CashFlowQuery>,
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireCashFlow>>, AppError> {
-    let (conversion, _) = parse_conversion(query.conversion())?;
+    let asked = parse_asked(query.conversion())?;
     let window = CashFlowWindow::resolve(query)?;
 
     let (from, to, interval, depth) = window.columns()?;
     filtered(
         state.snapshot(),
         filter.parse()?,
-        conversion,
+        asked,
         move |reading, conversion| {
             let journal = reading.journal();
             let prices = reading.snapshot().view.report_prices(journal)?;
@@ -5310,7 +5327,7 @@ pub(crate) async fn insights_report(
 ) -> Result<Json<Answer<WireInsightsReport>>, AppError> {
     let filter = filter.parse()?;
     let snapshot = state.snapshot();
-    let (conversion, _) = parse_conversion(query.conversion())?;
+    let asked = parse_asked(query.conversion())?;
     let end = parse_date("end", query.end, today_utc)?;
     let start = parse_date("start", query.start, || default_insights_start(&end))?;
     // Both are normalised `YYYY-MM-DD`, so text order is date order.
@@ -5321,7 +5338,7 @@ pub(crate) async fn insights_report(
     }
     let cost_exclude = parse_csv(query.exclude.as_deref(), DEFAULT_COST_EXCLUDE);
     let change_min = parse_change_min(query.change_min.as_deref())?;
-    filtered(snapshot, filter, conversion, move |reading, conversion| {
+    filtered(snapshot, filter, asked, move |reading, conversion| {
         let journal = reading.journal();
         let opts = InsightsOpts {
             start: &start,
