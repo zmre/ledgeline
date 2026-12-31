@@ -1423,3 +1423,67 @@ async fn linking_with_share_moves_the_categories_and_includes_them_from_both() {
         "imports/wells-ofx.categories.rules"
     );
 }
+
+/// A sync runs with nobody to ask, so an entry it adds to a reconciled month is
+/// written, and the problem list says which statement it broke, by how much and
+/// which entry did it.
+#[tokio::test]
+async fn a_late_row_in_a_reconciled_month_is_a_problem_that_names_it() {
+    require_hledger!();
+    let tree = Tree::new();
+    let id = tree.connect().await;
+    tree.first_sync_at_now(&id).await;
+    let mut journal = tree.read("sample.journal");
+    journal.push_str(
+        "\n2026-07-15 * Statement balance  ; assert:, reconciled:2026-07-15, statement:31668.23\n    \
+         assets:bank:checking  $0.00  = $31,668.23\n",
+    );
+    std::fs::write(tree.path("sample.journal"), journal).expect("reconcile July 15");
+    let run = tree.state.run_sync_now(NOW + DAY).await;
+    assert_eq!(run["ok"], true, "{run}");
+    let changed = |body: &Value| -> Vec<Value> {
+        body["diagnostics"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no diagnostics: {body}"))
+            .iter()
+            .filter(|finding| finding["rule"] == "reconciled-changed")
+            .cloned()
+            .collect()
+    };
+    let (_, before) = tree.call("GET", "/api/diagnostics", None).await;
+    assert!(changed(&before).is_empty(), "{before}");
+
+    tree.feed.edit(|batch| {
+        let checking = batch
+            .accounts
+            .iter_mut()
+            .find(|a| a.id == "ACT-lakeside-checking")
+            .expect("checking");
+        let mut late = checking.transactions[1].clone();
+        late.id = "LCU-7006".into();
+        late.amount = "-7.25".into();
+        late.description = "CORNER BAKERY".into();
+        late.payee = Some("Corner Bakery".into());
+        late.posted = 1_783_900_800; // 2026-07-13
+        checking.transactions.push(late);
+    });
+    let run = tree.state.run_sync_now(NOW + 2 * DAY).await;
+    assert!(
+        tree.read("sample.journal").contains("Corner Bakery"),
+        "{run}"
+    );
+
+    let (status, after) = tree.call("GET", "/api/diagnostics", None).await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    let [finding] = &changed(&after)[..] else {
+        panic!("one problem: {after}")
+    };
+    assert_eq!(
+        finding["message"],
+        "July 15 no longer matches your checking statement. It's off by $7.25 since you reconciled \
+         it. “Corner Bakery” on July 13 isn't cleared, so it may be new."
+    );
+    // Later syncs still work on the books it left.
+    let run = tree.state.run_sync_now(NOW + 3 * DAY).await;
+    assert_eq!(run["ok"], true, "{run}");
+}
