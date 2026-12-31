@@ -421,6 +421,28 @@ fn an_entry_from_an_earlier_import_is_said_to_be_one() {
     );
 }
 
+/// The user corrected it since. The file still says what it said, and every
+/// import of it would report that.
+#[test]
+fn a_date_or_an_amount_corrected_since_an_earlier_import_is_not_missing() {
+    let parsed = parse_and_import("x.qif", EVERYTHING.as_bytes()).expect("imports");
+    let id = parsed.transactions[0].id.clone();
+    let mut corrected = written(&parsed);
+    corrected[0].date = "2026-01-07".to_string();
+    for posting in &mut corrected[0].postings {
+        posting.amounts[0].quantity = Dec::new(4321, 2);
+    }
+    let entries = Entries::new(&corrected);
+    let just_added = check(&parsed, &entries, &Known::default()).expect("counted");
+    assert!(just_added.missing.iter().any(|lost| lost.text == "D1/5/26"));
+    let known = Known {
+        earlier: HashSet::from([id.as_str()]),
+        ..Known::default()
+    };
+    let found = check(&parsed, &entries, &known).expect("counted");
+    assert_eq!(missing(&found), []);
+}
+
 #[test]
 fn a_record_left_out_for_an_entry_of_the_books_own_is_counted_as_that() {
     let parsed = parse_and_import("x.qif", EVERYTHING.as_bytes()).expect("imports");
