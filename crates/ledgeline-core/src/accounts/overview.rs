@@ -14,13 +14,13 @@ use crate::holdings::Currencies;
 use crate::journal_meta::report_styles;
 use crate::model::{AmountStyle, Journal, Posting, PostingType, Transaction};
 use crate::projections::is_generated;
-use crate::reconcile;
 use crate::reports::account_types::{infer_account_type, listed_account_type};
 use crate::reports::aggregate::slot_mut;
 use crate::reports::periods::add_months;
 use crate::reports::{
     AccountType, AccountTypes, NameHint, account_decls, declared_types, name_hint,
 };
+use crate::suggest::is_app_tag;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -405,7 +405,7 @@ fn record<'j>(entry: &mut Usage<'j>, txn: &'j Transaction, posting: &'j Posting,
         .chain(txn.tags.iter())
         .map(|(name, _)| name.as_str())
         .filter(|name| !name.starts_with('_'))
-        .filter(|name| !HIDDEN_TAGS.contains(name) && !reconcile::TAGS.contains(name))
+        .filter(|name| !HIDDEN_TAGS.contains(name) && !is_app_tag(name))
         .collect();
     entry.tags.push((date, names));
 }

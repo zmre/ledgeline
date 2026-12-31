@@ -65,6 +65,48 @@ fn the_tags_to_group_spending_by_are_a_persons() {
     assert!(tags_to_group_by(&journal, |_| false).is_empty());
 }
 
+#[test]
+fn a_statement_s_record_is_no_payee_and_its_tags_are_no_one_s() {
+    let statement = |day: &str| {
+        format!(
+            "{day} * Statement balance  ; assert:, reconciled:{day}, statement:20.00, \
+             from-import:, only-tagged:\n    assets:bank  $0.00 = $-20.00\n\n"
+        )
+    };
+    let journal = parse_journal(
+        &format!(
+            "2026-01-01 State Parks  ; trip: coast\n    expenses:fun  $20.00\n    \
+             assets:bank  ; outstanding:2026-01-31\n\n{}{}{}",
+            statement("2026-01-31"),
+            statement("2026-02-28"),
+            statement("2026-03-31"),
+        ),
+        "books.journal",
+    )
+    .expect("parses");
+    let vocabulary = Vocabulary::of(&journal);
+    for place in [Place::Reports, Place::Journal] {
+        let offered = chosen(&vocabulary, "state", "", place);
+        // `payee:state` would pick the statements too.
+        assert_eq!(offered[0], "State Parks (1) -> payee:'state parks' |");
+        assert!(!offered.concat().contains("Statement"), "{offered:?}");
+    }
+    let examples = vocabulary.examples();
+    assert!(
+        examples.iter().all(|one| !one.text.contains("statement")),
+        "{examples:?}"
+    );
+    assert!(
+        examples.iter().any(|one| one.text == "payee:'state parks'"),
+        "{examples:?}"
+    );
+    for name in ["assert", "from-import", "Reconciled", "original"] {
+        assert!(is_app_tag(name), "{name}");
+    }
+    let tags = tags_to_group_by(&journal, |_| true);
+    assert_eq!(tags, [("trip".to_string(), 2)]);
+}
+
 /// The whole field once each suggestion is chosen, with what it says of itself.
 fn chosen(vocabulary: &Vocabulary, before: &str, after: &str, place: Place) -> Vec<String> {
     vocabulary

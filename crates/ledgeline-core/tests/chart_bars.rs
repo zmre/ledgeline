@@ -236,6 +236,40 @@ fn a_refund_takes_from_its_payee() {
     assert_eq!(value_of(bars, "Skylark Air"), -51_240);
 }
 
+/// The entry that closes a statement moves no money, so it is in no bar of a
+/// chart of every account, by payee or by tag, and its tags aren't offered.
+#[test]
+fn a_statement_s_record_is_in_no_bar() {
+    let journal = written(
+        "account assets  ; type:C\n\n\
+         2026-01-01 Shop  ; trip:coast\n    expenses:food  $5.00\n    assets:bank\n\n\
+         2026-01-05 Inn  ; trip:hills\n    expenses:stay  $9.00\n    assets:bank\n\n\
+         2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, statement:-14.00\n    \
+             assets:bank  $0.00 = $-14.00\n\n\
+         2026-02-28 * Statement balance  ; assert:, reconciled:2026-02-28, statement:-14.00\n    \
+             assets:bank  $0.00 = $-14.00\n",
+    );
+    let asked = || Asked {
+        category: Some(RootCategory::Asset),
+        ..Asked::default()
+    };
+    let names = |by| {
+        let (chart, _) = drawn(&journal, Some(by), &asked());
+        let mut names: Vec<_> = all_bars(&chart["bars"])
+            .into_iter()
+            .map(|(name, _)| name.expect("a name"))
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names("payee"), ["Inn", "Shop"]);
+    assert_eq!(names("tag:trip"), ["coast", "hills"]);
+    assert_eq!(
+        offered(&drawn(&journal, Some("auto"), &asked()).0),
+        ["trip"]
+    );
+}
+
 /// Letter case and spaces never tell two payees apart. Numbers do, until
 /// similar names are combined.
 #[test]

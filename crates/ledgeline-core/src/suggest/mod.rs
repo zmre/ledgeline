@@ -31,6 +31,7 @@ use crate::holdings::held_securities;
 use crate::lots::config::AcctType;
 use crate::model::Journal;
 use crate::query::{pattern, words};
+use crate::reconcile::{self, checkpoint::is_checkpoint};
 use crate::reports::RootCategory;
 use crate::reports::insights::payee_key;
 use crate::review::similarity_key;
@@ -51,22 +52,14 @@ const SHORTEST: usize = 3;
 /// The most values of a tag a page is told of.
 const TAG_VALUES: usize = 200;
 
-/// Tags the app writes for itself, about imports and statements: a person's in
-/// no books, whatever they keep in them.
-const APP_TAGS: &[&str] = &[
-    "original",
-    "outstanding",
-    "reconciled",
-    "statement",
-    "only-tagged",
-];
+/// What an import tags an entry with to keep the category it had.
+const ORIGINAL: &str = "original";
 
 /// More tags the app and hledger keep their own notes in. Filtering by one answers
 /// no question about money. `tax` and `tax-line` are a person's.
 const BOOKKEEPING_TAGS: &[&str] = &[
     "reviewed",
     "problems",
-    "assert",
     "match",
     "nomatch",
     "kpi",
@@ -95,10 +88,12 @@ const BOOKKEEPING_TAGS: &[&str] = &[
     "note",
 ];
 
-/// Whether `name` is one of the tags the app writes for itself.
+/// Whether `name` is one of the tags the app writes for itself, about imports
+/// and statements: a person's in no books, whatever they keep in them.
 #[must_use]
 pub fn is_app_tag(name: &str) -> bool {
-    APP_TAGS.contains(&name.to_lowercase().as_str())
+    let name = name.to_lowercase();
+    name == ORIGINAL || reconcile::TAGS.contains(&name.as_str())
 }
 
 /// Whether `name` is a tag the app or hledger keeps notes in, not a person's.
@@ -305,6 +300,9 @@ impl Commodity {
 pub struct Vocabulary {
     accounts: Vec<Account>,
     payees: Vec<Payee>,
+    /// What the entries that close a statement are called, never suggested:
+    /// they are no one's, and move no money.
+    statements: Vec<(String, usize)>,
     tags: Vec<Tag>,
     /// Every tag's name, the ones never suggested included.
     tag_names: BTreeSet<String>,
@@ -335,10 +333,13 @@ impl Vocabulary {
         let mut accounts: BTreeMap<&str, (usize, bool)> = BTreeMap::new();
         let mut commodities: HashMap<&str, usize> = HashMap::new();
         let mut spellings: HashMap<&str, usize> = HashMap::new();
+        let mut statements: BTreeMap<&str, usize> = BTreeMap::new();
         let mut tags: HashMap<String, (usize, HashMap<String, usize>)> = HashMap::new();
         for txn in &journal.transactions {
             let payee = payee_of(&txn.description);
-            if !payee.is_empty() {
+            if is_checkpoint(txn) {
+                *statements.entry(payee).or_default() += 1;
+            } else if !payee.is_empty() {
                 *spellings.entry(payee).or_default() += 1;
             }
             // Each counts once in a transaction, however many postings have it.
@@ -416,6 +417,10 @@ impl Vocabulary {
                 })
                 .collect(),
             payees: payees(spellings),
+            statements: statements
+                .into_iter()
+                .map(|(name, uses)| (name.to_string(), uses))
+                .collect(),
             tag_names: tags.keys().cloned().collect(),
             tags: suggestable(tags),
             commodities,
@@ -589,7 +594,10 @@ impl Vocabulary {
     /// theirs, or where no text is theirs alone, more.
     fn payee_pattern(&self, key: Option<&str>, spellings: &[&str]) -> (String, usize) {
         let named: BTreeSet<&str> = spellings.iter().copied().collect();
-        let everyone = || self.payees.iter().flat_map(|payee| &payee.spellings);
+        let everyone = || {
+            let payees = self.payees.iter().flat_map(|payee| &payee.spellings);
+            payees.chain(&self.statements)
+        };
         let exact = |pattern: &Regex| {
             everyone().all(|(payee, _)| named.contains(payee.as_str()) == pattern.is_match(payee))
         };
