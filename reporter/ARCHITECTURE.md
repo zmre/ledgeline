@@ -520,7 +520,7 @@ MBR page (gate: cookie) ─ StripVault (snapshots out, view in)              │
 - **Routes** (`app/api.rs`): see the module table. The gate and page CSP are
   in `app/mbr.rs`; rendering in `app/blocks.rs` (at most four blocks
   run at once, `side_by_side`; `generation` hashes what a block shows;
-  `grid` is `DataTable::to_grid_json` for Excel).
+  `grid` is `DataTable::to_grid_json`, the expanded view's sheet).
 - **Watcher** (`app/watch.rs`): the folder (hidden folders but `.mbr/`
   skipped) and the folders of outside journals. A burst drops the
   pre-flight cache (unless only reports' text or snapshot images changed, and
@@ -653,7 +653,8 @@ every write ── OpenFolder::apply_changes (MBR refresh + SSE changed), not th
   `BlockResult.needs`. `OpenFolder::{apply_changes, wrote, export_dir,
   exported_to}`; the watcher's burst is `collect_burst` (quiet 250 ms, at
   most 1 s) and it skips `target/`, `node_modules/`, `build/`, `dist/`,
-  `result/`. `/api/export/xlsx?name=` takes the workbook's bytes.
+  `result/`. `POST /api/export/xlsx` `{path}` writes the workbook
+  (`reporter_core::workbook`) through the save dialog, or answers with it.
 - **SPA.** `lib/editor/authoring.ts` (file names, checklist logic, folders,
   tracker filter), `lib/editor/reportProblems.ts` (feeds
   `problems.set("reports", …)` from `EditorOverlays`), `lib/editor/builder.ts`

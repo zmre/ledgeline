@@ -120,9 +120,13 @@ Later versions may add keys, so ignore the ones you don't know.
 
 ```sh
 ledgeline-reporter export FILE.md --pdf OUT.pdf [--root DIR]
+ledgeline-reporter export FILE.md --xlsx OUT.xlsx [--block ID] [--today DATE] [--root DIR]
 ```
 
-Prints the report to PDF in the document view, as the app does. It needs the desktop build. See [Export](export.md).
+- `--pdf` prints the report in the document view, as the app does. It needs the desktop build.
+- `--xlsx` writes the workbook the app exports: a sheet per block, with its table and its chart. It works in every build. `--block` exports one block, and `--today` sets the day the report counts from.
+
+A block that fails is named on stderr and on the workbook's cover, and the exit code is 1. See [Export](export.md).
 
 ## log
 

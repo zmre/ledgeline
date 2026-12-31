@@ -18,6 +18,7 @@ use tower::ServiceExt as _;
 
 use super::folder::Target;
 use super::mbr::MbrGate;
+use super::native::{Capabilities, Native, NativeRequest};
 use super::{AppState, router_with_gate};
 
 const TOKEN: &str = "reporter-router-test-token";
@@ -650,6 +651,97 @@ async fn exports_need_a_desktop() {
     .await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{error}");
     assert_eq!(error["code"], "unavailable");
+}
+
+/// A window whose save dialog answers `save`.
+struct Window {
+    save: Option<PathBuf>,
+}
+
+impl Native for Window {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            dialogs: true,
+            ..Capabilities::default()
+        }
+    }
+
+    fn submit(&self, _: NativeRequest) {
+        panic!("a workbook is neither printed nor shared here");
+    }
+
+    fn pick_folder(&self) -> Result<Option<PathBuf>, String> {
+        Ok(None)
+    }
+
+    fn save_as(
+        &self,
+        _: &Path,
+        name: &str,
+        filter: (&str, &str),
+    ) -> Result<Option<PathBuf>, String> {
+        assert_eq!((name, filter), ("money.xlsx", ("Excel workbook", "xlsx")));
+        Ok(self.save.clone())
+    }
+
+    fn open_in_ledgeline(&self, _: &Path) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn export_money() -> Request<Body> {
+    let body = json!({"path": "reports/money.md"});
+    request("POST", "/api/export/xlsx", Some(body), true)
+}
+
+/// Where the desktop can't save it, the workbook is the answer. It has a
+/// cover whatever its blocks did, so this runs without hledger.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workbook_is_downloaded_where_there_is_no_window() {
+    let h = harness("books");
+    let (status, headers, bytes) = send(&h.router, export_money()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], reporter_core::workbook::MIME);
+    assert_eq!(
+        headers[header::CONTENT_DISPOSITION],
+        "attachment; filename*=UTF-8''money.xlsx"
+    );
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert!(bytes.starts_with(b"PK"), "a zip");
+
+    let missing = json!({"path": "reports/gone.md"});
+    let (status, _) = json_of(
+        &h.router,
+        request("POST", "/api/export/xlsx", Some(missing), true),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = send(
+        &h.router,
+        request("POST", "/api/export/xlsx", Some(json!({})), false),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workbook_is_saved_where_the_dialog_says() {
+    let out = tempfile::tempdir().expect("tempdir");
+    let file = out.path().join("mine.xlsx");
+    let window = |save: Option<PathBuf>| {
+        harness_of("books", |dirs| {
+            AppState::new(dirs, Some(Arc::new(Window { save })), false)
+        })
+    };
+    let h = window(Some(file.clone()));
+    let (status, answer) = json_of(&h.router, export_money()).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer, json!({"saved": file.display().to_string()}));
+    assert!(std::fs::read(&file).expect("written").starts_with(b"PK"));
+
+    let h = window(None);
+    let (_, answer) = json_of(&h.router, export_money()).await;
+    assert_eq!(answer, json!({"cancelled": true}));
 }
 
 #[tokio::test(flavor = "multi_thread")]

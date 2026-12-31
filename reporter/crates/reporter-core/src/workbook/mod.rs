@@ -35,7 +35,10 @@ use thiserror::Error;
 use crate::DataTable;
 use crate::render::SheetChart;
 use cells::Pen;
-pub use names::{file_name, slug};
+pub use names::{attachment, file_name, slug};
+
+/// The media type of an `.xlsx` file.
+pub const MIME: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 /// Why there is no workbook. Nothing in a report should cause one: it is the
 /// writer refusing something this module let through.

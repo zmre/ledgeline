@@ -221,8 +221,12 @@ pub struct BlockResult {
     pub alt: String,
     /// The table (exact amounts and styles).
     pub table: Option<Value>,
-    /// The table as a spreadsheet grid (Excel export).
+    /// The table as a spreadsheet grid (the expanded view's sheet).
     pub grid: Option<Value>,
+    /// Whether a workbook can have its chart ([`Export::charts`]). Ledgeline
+    /// asks; Reporter's pages don't.
+    #[serde(skip)]
+    pub in_excel: bool,
     pub warnings: Vec<String>,
     /// What the block's charts leave out with nothing to fix (amounts a
     /// report at cost couldn't convert): the expanded view and the editor
@@ -307,9 +311,7 @@ impl Show<'_> {
     /// `selector`'s blocks as an Excel workbook ([`crate::workbook`]): the
     /// same blocks, engine and journals as [`Show::draw`].
     ///
-    /// `file` is what the user knows the report's file by and `exported` the
-    /// time on their clock (`YYYY-MM-DD HH:MM`); both go on the cover. A
-    /// block that fails has no sheet, and the cover says why.
+    /// A block that fails has no sheet, and the cover says why.
     ///
     /// # Errors
     /// [`ExportError`].
@@ -317,9 +319,9 @@ impl Show<'_> {
         self,
         selector: &Selector,
         inputs: impl FnOnce() -> Result<Arc<Inputs>, InputsError>,
-        file: &str,
-        exported: &str,
+        export: Export<'_>,
     ) -> Result<Exported, ExportError> {
+        let Export { file, now, charts } = export;
         let blocks = self.chosen(selector)?;
         let titles = block_titles(self.report);
         let title = |block: &Block| titles.get(block.ordinal).cloned().unwrap_or_default();
@@ -336,7 +338,7 @@ impl Show<'_> {
             },
             title: one.unwrap_or(name),
             journals: Vec::new(),
-            exported: exported.to_string(),
+            exported: now.to_string(),
             notes: Vec::new(),
         };
         type Outcome = Result<(DataTable, Vec<SheetChart>), String>;
@@ -369,7 +371,11 @@ impl Show<'_> {
                 };
                 side_by_side(&blocks, render_threads(), |block| {
                     let (_, table) = job.table(block).map_err(|failure| failure.error)?;
-                    let charts = sheet_charts(&block.body, &table, &base);
+                    let charts = if charts {
+                        sheet_charts(&block.body, &table, &base)
+                    } else {
+                        Vec::new()
+                    };
                     Ok((table, charts))
                 })
                 .into_iter()
@@ -487,6 +493,18 @@ impl Show<'_> {
             problems: hint_warnings.iter().map(ToString::to_string).collect(),
         })
     }
+}
+
+/// How to write a workbook ([`Show::workbook`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Export<'a> {
+    /// What the user knows the report's file by, for the cover.
+    pub file: &'a str,
+    /// The time on their clock (`YYYY-MM-DD HH:MM`), for the cover.
+    pub now: &'a str,
+    /// Draw the charts Excel can beside their tables; without them the sheets
+    /// hold the tables alone.
+    pub charts: bool,
 }
 
 /// A workbook of a report ([`Show::workbook`]).
@@ -695,6 +713,7 @@ impl Job<'_> {
             alt: render.alt_text,
             table: Some(table.to_json()),
             grid: Some(table.to_grid_json()),
+            in_excel: render.parts.iter().any(|part| part.in_excel),
             warnings,
             notes,
             command,
@@ -719,6 +738,7 @@ fn failed(block: &Block, command: Option<String>, native: bool, error: String) -
         alt: String::new(),
         table: None,
         grid: None,
+        in_excel: false,
         warnings: block
             .body
             .warnings

@@ -14,7 +14,7 @@ use crate::engine::Engine;
 use crate::native::NativeEngine;
 use crate::render::tests::{budget_of, cell, money, row};
 use crate::root::ReportRoot;
-use crate::show::{ExportError, Exported, Selector, Show, Sizes};
+use crate::show::{Export, ExportError, Exported, Selector, Show, Sizes};
 use crate::{DataSpec, DataTable, Inputs, Report};
 
 const TODAY: &str = "2026-12-07";
@@ -58,8 +58,12 @@ fn inputs() -> Arc<Inputs> {
     )
 }
 
-/// A report of `body`, exported.
+/// A report of `body`, exported with its charts.
 fn try_export(body: &str, selector: &Selector) -> Result<Exported, ExportError> {
+    export_with(body, selector, true)
+}
+
+fn export_with(body: &str, selector: &Selector, charts: bool) -> Result<Exported, ExportError> {
     let text = format!("---\ntype: report\ntitle: Test\njournal: a.journal\n---\n\n{body}\n");
     let root = ReportRoot::new(Box::new(MemVault::new().with_file("a.journal", BOOKS)));
     let path = VaultPath::new("r.md").expect("path");
@@ -79,8 +83,11 @@ fn try_export(body: &str, selector: &Selector) -> Result<Exported, ExportError> 
     .workbook(
         selector,
         || Ok(inputs()),
-        "reports/r.md",
-        "2026-12-07 09:30",
+        Export {
+            file: "reports/r.md",
+            now: "2026-12-07 09:30",
+            charts,
+        },
     )
 }
 
@@ -555,6 +562,26 @@ fn displays_excel_has_no_chart_for_stay_as_tables() {
     let book = export(&block("reg health:steps -D\n\nCalendar"));
     assert_eq!(book.charts().len(), 0);
     assert_eq!(book.number("T", "D2"), 8000.0);
+}
+
+#[test]
+fn without_charts_the_sheets_hold_the_tables_alone() {
+    // Folded rows, and a commodity the chart would leave out.
+    let body = block("bal expenses --pivot payee\n\nTop\n  count=2\n  others=yes");
+    let with = export(&body);
+    let without = export_with(&body, &Selector::All, false).expect("a workbook");
+    let without = Book::open(&without.bytes);
+    assert_eq!(with.charts().len(), 1);
+    assert_eq!(without.charts().len(), 0);
+    assert!(!without.parts.keys().any(|name| name.contains("drawing")));
+    // The same table, and nothing about a chart anywhere.
+    assert!(without.cells["T"].len() < with.cells["T"].len());
+    for (at, data) in &without.cells["T"] {
+        assert_eq!(with.cells["T"].get(at), Some(data), "{at:?}");
+    }
+    assert!(without.cells["T"].keys().all(|(_, col)| *col < 2));
+    assert_eq!(without.at("Cover", "A6"), Data::Empty);
+    assert_ne!(with.at("Cover", "A6"), Data::Empty);
 }
 
 // --- which blocks ----------------------------------------------------------

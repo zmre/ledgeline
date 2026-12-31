@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use reporter_core::show::{Selector, Show, Sizes};
+use reporter_core::show::{Export, Selector, Show, Sizes};
 
 use crate::render::is_iso_date;
 use crate::session::{Session, find_root, local_now, local_today};
@@ -58,8 +58,11 @@ pub fn run(args: &ExportArgs, output: &Path) -> ExitCode {
                 .resolve_journals(&path, &report.frontmatter)?;
             session.root().preflight(&journals.paths).map(Arc::new)
         },
-        path.as_str(),
-        &local_now(),
+        Export {
+            file: path.as_str(),
+            now: &local_now(),
+            charts: true,
+        },
     );
     let exported = match exported {
         Ok(exported) => exported,

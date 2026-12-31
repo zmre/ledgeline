@@ -122,6 +122,19 @@ pub fn slug(title: &str) -> String {
     }
 }
 
+/// The `Content-Disposition` of a download saved as `name`.
+#[must_use]
+pub fn attachment(name: &str) -> String {
+    let encoded: String = name
+        .bytes()
+        .map(|b| match b {
+            b if b.is_ascii_alphanumeric() || b"-._".contains(&b) => char::from(b).to_string(),
+            b => format!("%{b:02X}"),
+        })
+        .collect();
+    format!("attachment; filename*=UTF-8''{encoded}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,5 +199,9 @@ mod tests {
         assert_eq!(slug("Top payees"), "top-payees.xlsx");
         assert_eq!(slug("Été 2026"), "été-2026.xlsx");
         assert_eq!(slug("—"), "report.xlsx");
+        assert_eq!(
+            attachment("été \"1\".xlsx"),
+            "attachment; filename*=UTF-8''%C3%A9t%C3%A9%20%221%22.xlsx"
+        );
     }
 }

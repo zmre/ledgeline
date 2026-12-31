@@ -205,6 +205,8 @@ pub struct Rendered {
     pub width: u32,
     /// The SVG's height in px (0 without one).
     pub height: u32,
+    /// Whether Excel can draw it too ([`sheet_charts`]).
+    pub in_excel: bool,
 }
 
 /// A block's displays rendered, and their charts stacked into one SVG (a
@@ -374,6 +376,7 @@ fn render_part(
         (c.width.round() as u32, c.height.round() as u32)
     });
     let rendered = Rendered {
+        in_excel: drawn.chart.is_some(),
         kind: kind.id,
         svg,
         html: drawn.html,

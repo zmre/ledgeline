@@ -31,8 +31,8 @@ export default defineConfig({
             version: {pollInterval: 0},
         }),
     ],
-    // exceljs (Excel export) is one lazy chunk of ~930 kB, fetched only when a
-    // workbook is exported; the limit sits just above it.
+    // exceljs (the assistant's results as Excel) is one lazy chunk of ~930 kB,
+    // fetched only when one is exported; the limit sits just above it.
     build: {chunkSizeWarningLimit: 950},
     server: {port: 4373, strictPort: true, proxy},
     preview: {port: 4373, strictPort: true, proxy},

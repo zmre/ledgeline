@@ -19,7 +19,9 @@ use ledgeline_core::vault::VaultPath;
 use reporter_core::engine::{Engine, EngineError};
 #[cfg(feature = "hledger")]
 use reporter_core::engine::{HledgerEngine, run_found};
-use reporter_core::show::{self, BlockInfo, Show, block_infos, title_of};
+use reporter_core::show::{
+    self, BlockInfo, Export, ExportError, Exported, Show, block_infos, title_of,
+};
 pub(crate) use reporter_core::show::{
     Missing, NEEDS_JOURNAL, ReportRender, Selector, Sizes, WIDTH_RANGE, command_line, report_path,
 };
@@ -30,6 +32,7 @@ use super::folder::OpenFolder;
 use super::vault::View;
 #[cfg(any(feature = "hledger", feature = "ai"))]
 pub(crate) use crate::session::candidates;
+use crate::session::local_now;
 pub(crate) use crate::session::local_today;
 
 /// Why a report the native engine refuses has no table, where hledger can't
@@ -327,6 +330,33 @@ pub(crate) fn render_report(
         sizes,
     }
     .draw(selector, || report_inputs(folder, path, report))
+}
+
+/// The report at `path` as an Excel workbook ([`Show::workbook`]).
+pub(crate) fn workbook(
+    folder: &OpenFolder,
+    engines: &Engines,
+    path: &VaultPath,
+) -> Result<Exported, ExportError> {
+    let report = load(folder, path)?;
+    Show {
+        root: folder.report_root(),
+        path,
+        report: &report,
+        run: &|spec, inputs| engines.run(spec, inputs),
+        today: &local_today(),
+        width: None,
+        sizes: &Sizes::default(),
+    }
+    .workbook(
+        &Selector::All,
+        || report_inputs(folder, path, &report),
+        Export {
+            file: path.as_str(),
+            now: &local_now(),
+            charts: true,
+        },
+    )
 }
 
 /// The journals `report` (at `path`) reads, pre-flighted: from the folder's

@@ -18,7 +18,8 @@ The design documents are in the repository:
 reporter/
   crates/
     reporter-core/        lib (ledgeline-reporter-core): reports, blocks, the allowlist, engines,
-                          the renderer, snapshots, templates, Track, the editor's writers, layouts
+                          the renderer, snapshots, Excel workbooks, templates, Track, the editor's
+                          writers, layouts
     ledgeline-reporter/   bin: the CLI, the app (server, mbr embedding, watcher, window, PDF), the assistant host
   web/                    the SvelteKit SPA, served under /app
     widget/               the script injected into report pages
