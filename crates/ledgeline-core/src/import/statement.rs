@@ -12,15 +12,19 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
+use crate::assert_rules::today_utc;
 use crate::decimal::Dec;
 use crate::edit::{JournalEditor, dominant_line_terminator, with_line_terminator};
 use crate::holdings::commodities::CurrencyCodes;
 use crate::holdings::shown::same_currency;
-use crate::model::{Commodity, Journal};
+use crate::model::{Commodity, Journal, Transaction};
 use crate::reconcile::explain::{Kind, TIME_LIMIT};
 use crate::reconcile::finish::locks;
+use crate::reconcile::session::has_come;
 use crate::reconcile::words::{self, Money};
-use crate::reconcile::{self, Ask, Checkpoints, Finish, Group, ReconcileError, Row, Session};
+use crate::reconcile::{
+    self, Ask, Checkpoints, Finish, Group, Locked, ReconcileError, Row, Session,
+};
 
 use super::ImportError;
 use super::handles::quoted;
@@ -105,6 +109,7 @@ pub fn asked(
             })?,
         },
     };
+    has_come(&date, &today_utc()).map_err(|error| refused(&error))?;
     Ok(Some(Asked {
         balance,
         account,
@@ -296,7 +301,13 @@ fn settle(
         };
         let mut session = match Session::of(journal, &ask, &locks(editor)) {
             Ok(session) => session,
-            Err(error) => return by_the_rule(journal, &ask, statement, &error).map(|w| (w, false)),
+            // Nothing is in the account itself, so what it holds is what its
+            // subaccounts do, and that has been tried.
+            Err(_) if off.is_some() => break,
+            Err(error) => {
+                let checked = by_the_rule(journal, &ask, statement, &error, &locks(editor));
+                return checked.map(|wire| (wire, false));
+            }
         };
         for row in &mut session.rows {
             row.from_bank |= imported.has(journal, row.position);
@@ -368,19 +379,34 @@ impl Tried {
             });
         }
         // No `today`, so every day has its year, as in the other notes here.
-        let found = reconcile::explain(journal, session, statement, &on, "", TIME_LIMIT)?;
+        // The amounts are the books' own, like the figures beside them: what is
+        // owed is negative.
+        let in_the_books = Session {
+            owed: false,
+            ..session.clone()
+        };
+        let found = reconcile::explain(journal, &in_the_books, statement, &on, "", TIME_LIMIT)?;
         // One of the two it was entered as is not on its way to the bank.
         let twice = found.ideas.iter().any(|idea| idea.kind == Kind::Duplicate);
         Ok(match found.exact {
             Some((_, ids)) if !twice => {
                 let ticked: HashSet<String> = ids.into_iter().collect();
-                let left: Vec<&Row> = session
-                    .rows
-                    .iter()
-                    .filter(|row| on.contains(&row.id) && !ticked.contains(&row.id))
-                    .collect();
+                let only_in = |these: &HashSet<String>, those: &HashSet<String>| -> Vec<&Row> {
+                    session
+                        .rows
+                        .iter()
+                        .filter(|row| these.contains(&row.id) && !those.contains(&row.id))
+                        .collect()
+                };
+                let notes: Vec<String> = [
+                    not_seen(journal, &only_in(&on, &ticked)),
+                    seen_after_all(journal, &only_in(&ticked, &on)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
                 Self {
-                    note: Some(not_seen(journal, &left)),
+                    note: (!notes.is_empty()).then(|| notes.join(" ")),
                     ticked,
                     difference: Dec::zero(),
                 }
@@ -394,9 +420,10 @@ impl Tried {
     }
 }
 
-/// “City Water” on Jan 10, 2026 hasn't reached the bank yet.
-fn not_seen(journal: &Journal, rows: &[&Row]) -> String {
-    let who = if rows.len() > NAMED {
+/// `“City Water” on Jan 10, 2026 and “Rent” on Jan 12, 2026`, or how many there
+/// are.
+fn who(journal: &Journal, rows: &[&Row]) -> String {
+    if rows.len() > NAMED {
         format!("{} entries", rows.len())
     } else {
         let mut named: Vec<String> = rows
@@ -410,13 +437,34 @@ fn not_seen(journal: &Journal, rows: &[&Row]) -> String {
             Some(last) if !named.is_empty() => format!("{} and {last}", named.join(", ")),
             only => only.unwrap_or_default(),
         }
+    }
+}
+
+/// “City Water” on Jan 10, 2026 hasn't reached the bank yet.
+fn not_seen(journal: &Journal, rows: &[&Row]) -> Option<String> {
+    let (have, them) = match rows.len() {
+        0 => return None,
+        1 => ("hasn't", "it"),
+        _ => ("haven't", "them"),
     };
-    let (have, them) = if rows.len() == 1 {
-        ("hasn't", "it")
-    } else {
-        ("haven't", "them")
+    Some(format!(
+        "{} {have} reached the bank yet. Recording the balance marks {them} outstanding.",
+        who(journal, rows)
+    ))
+}
+
+/// “City Water” on Jan 10, 2026 is marked outstanding, and the statement has it.
+fn seen_after_all(journal: &Journal, rows: &[&Row]) -> Option<String> {
+    let (are, them) = match rows.len() {
+        0 => return None,
+        1 => ("is", "it"),
+        _ => ("are", "them"),
     };
-    format!("{who} {have} reached the bank yet. Recording the balance marks {them} outstanding.")
+    Some(format!(
+        "{} {are} marked outstanding, but your statement only adds up with {them}. Recording the \
+         balance marks {them} as on this statement.",
+        who(journal, rows)
+    ))
 }
 
 fn cannot_record(error: &ReconcileError) -> String {
@@ -433,11 +481,33 @@ fn by_the_rule(
     ask: &Ask,
     statement: Dec,
     error: &ReconcileError,
+    locked: &dyn Fn(&Transaction) -> Option<Locked>,
 ) -> Result<WireBalance, ImportError> {
     let checkpoints = Checkpoints::find(journal);
     let newest = checkpoints.latest(&ask.account, &ask.commodity);
     let own = newest.filter(|newest| newest.account.0 == ask.account);
-    let inclusive = own.is_some_and(|newest| newest.inclusive);
+    // An account with nothing of its own holds what its subaccounts do. When
+    // they have statements, that is why it can't have one.
+    let mut why = cannot_record(error);
+    let has_money = || {
+        let mut postings = journal.transactions.iter().flat_map(|txn| &txn.postings);
+        postings.any(|posting| posting.account.0 == ask.account)
+    };
+    let inclusive = own.map_or_else(|| !has_money(), |newest| newest.inclusive);
+    if own.is_none() && inclusive {
+        let whole = Ask {
+            inclusive: Some(true),
+            ..ask.clone()
+        };
+        if let Err(ReconcileError::SubaccountReconciled(below, _)) =
+            Session::of(journal, &whole, locked)
+        {
+            why = format!(
+                "The balance can't be recorded: {} has statements of its own.",
+                words::name(&below)
+            );
+        }
+    }
     let total = checkpoints
         .total_on(journal, &ask.account, inclusive, &ask.commodity, &ask.date)
         .and_then(|total| statement.sub(total))
@@ -453,7 +523,7 @@ fn by_the_rule(
     shown.wire(Some(if recorded {
         "This statement is already recorded.".to_string()
     } else {
-        cannot_record(error)
+        why
     }))
 }
 
