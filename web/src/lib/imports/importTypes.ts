@@ -581,6 +581,17 @@ export interface DryRunOk {
     readonly skippedByRules: number | null;
     /** Which of the file's own check numbers and memos the rules file uses, or null when it has none, or no lines to count. */
     readonly arrival: Arrival | null;
+    /** The reconciled periods new rows come before, whose balance checks a write corrects: the first of each account. */
+    readonly corrected: readonly CorrectedPeriod[];
+}
+
+/** A reconciled period whose balance check an import corrects. */
+export interface CorrectedPeriod {
+    readonly account: string;
+    /** The statement's date. */
+    readonly date: string;
+    /** All of it in words, account and date too. */
+    readonly message: string;
 }
 
 /** One account rewrite an alias performed on this import. */
@@ -713,6 +724,8 @@ export interface CommitResult {
     readonly journalEdited: number;
     /** As {@link DryRunOk.arrival}, looked for in the journal as saved. */
     readonly arrival: Arrival | null;
+    /** As {@link DryRunOk.corrected}, of those that were. */
+    readonly corrected: readonly CorrectedPeriod[];
 }
 
 /** `POST /api/import/sort` — how many transactions the confirmed re-sort moved. */

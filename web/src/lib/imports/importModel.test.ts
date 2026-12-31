@@ -369,6 +369,16 @@ describe("UNIT import wire decoders", () => {
         expect(run.balance).toEqual({statement: "$2945.05", computed: "$2945.05", matches: true, difference: "$0.00", date: null, note: null});
     });
 
+    it("decodes the reconciled periods an import corrects, and none from an engine that doesn't say", () => {
+        const corrected = [{account: "assets:checking", date: "2026-01-17", message: "assets:checking: this adds entries."}];
+        const run = decodeDryRun({...DRY_RUN_JSON, corrected});
+        if (!run.ok) throw new Error("unreachable");
+        expect(run.corrected).toEqual(corrected);
+        expect(decodeCommitResult({...COMMIT_JSON, corrected}).corrected).toEqual(corrected);
+        expect(decodeCommitResult(COMMIT_JSON).corrected).toEqual([]);
+        expect(() => decodeDryRun({...DRY_RUN_JSON, corrected: [{account: "assets:checking", date: "2026-01-17"}]})).toThrow(ApiShapeError);
+    });
+
     it("decodes a failed dry run as a VALUE carrying stderr verbatim", () => {
         const stderr = 'hledger: Error: could not parse date "13/40/2026"\n  record: 13/40/2026,-12.34,GROCERY\n';
         const run = decodeDryRun({ok: false, stderr});

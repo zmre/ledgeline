@@ -247,3 +247,12 @@ describe("COMPONENT DryRunPanel — what the rules file leaves out", () => {
         expect(screen.queryByTestId("imports-unused")).toBeNull();
     });
 });
+
+describe("COMPONENT DryRunPanel — a reconciled period", () => {
+    it("says what the import does to it before anything is written", () => {
+        const message = "assets:checking: this adds entries from before Jan 17, 2026, when you last reconciled this account.";
+        mount({...dryRun(null), corrected: [{account: "assets:checking", date: "2026-01-17", message}]} as DryRunResult);
+        expect(screen.getByTestId("imports-corrected").textContent).toBe(message);
+        expect((screen.getByTestId("imports-write-changes") as HTMLButtonElement).disabled).toBe(false);
+    });
+});

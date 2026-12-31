@@ -150,6 +150,10 @@
 
                 <UnusedByRules arrival={run.arrival} saved={false} />
 
+                {#each run.corrected as period (period.account)}
+                    <p class="text-sm" data-testid="imports-corrected">{period.message}</p>
+                {/each}
+
                 {#each unavailableNotes(run) as note (note)}
                     <div class="alert items-start rounded-box py-2 text-sm alert-warning" role="alert" data-testid="imports-unavailable">
                         <span class="break-words">{note}</span>

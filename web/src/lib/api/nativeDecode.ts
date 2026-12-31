@@ -101,6 +101,7 @@ import type {
     CandidatesRefresh,
     CliParity,
     CommitResult,
+    CorrectedPeriod,
     ConfRefusalReason,
     ConfWritten,
     Conflict,
@@ -1578,6 +1579,7 @@ interface RawDryRun {
     rulesRevision?: string | null;
     // The file's own check numbers and memos, against what the rules made.
     arrival?: unknown;
+    corrected?: unknown;
     // Additive and nullable: why id matching / the review queue is off for a
     // proposal the engine could not read back. See WireProposal.
     idMatchingUnavailable?: string | null;
@@ -1611,6 +1613,7 @@ interface RawCommitResult {
     overrides?: number;
     journalEdited?: number;
     arrival?: unknown;
+    corrected?: unknown;
 }
 
 interface RawSortResult {
@@ -5452,7 +5455,23 @@ export function decodeDryRun(raw: unknown): DryRunResult {
         reviewUnavailable: optStr(run.reviewUnavailable, "dry run reviewUnavailable"),
         skippedByRules: skippedByRules(run.records),
         arrival: decodeArrival(run.arrival, "dry run arrival"),
+        corrected: decodeCorrected(run.corrected, "dry run corrected"),
     });
+}
+
+/** The reconciled periods an import corrects. Absent from an engine that doesn't say. */
+function decodeCorrected(raw: unknown, context: string): readonly CorrectedPeriod[] {
+    return frozen(
+        qbArray(raw, context).map((item, i) => {
+            const at = `${context}[${i}]`;
+            const period = qbObject(item, at);
+            return Object.freeze({
+                account: str(period.account, `${at} account`),
+                date: str(period.date, `${at} date`),
+                message: str(period.message, `${at} message`),
+            });
+        })
+    );
 }
 
 function decodeSortMove(raw: RawSortMove | undefined, context: string): SortMove {
@@ -5491,6 +5510,7 @@ export function decodeCommitResult(raw: unknown): CommitResult {
         overrides: optNum(result.overrides, "commit result overrides") ?? 0,
         journalEdited: optNum(result.journalEdited, "commit result journalEdited") ?? 0,
         arrival: decodeArrival(result.arrival, "commit result arrival"),
+        corrected: decodeCorrected(result.corrected, "commit result corrected"),
     });
 }
 
