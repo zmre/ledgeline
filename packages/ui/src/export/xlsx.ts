@@ -1,8 +1,8 @@
 // xlsx export, the half every SPA shares (it was Ledgeline's
 // `web/src/lib/export/xlsx.ts`, which keeps its report-specific builders and
 // re-exports these): number formats, exact amounts, title and header rows,
-// sheet names, the assistant's dataset workbook, Reporter's tables workbook,
-// and the download.
+// sheet names, the assistant's dataset workbook, and the download. A report
+// made in Reporter is exported by the server (reporter-core's `workbook`).
 //
 // exceljs is loaded via `await import("exceljs")` ONLY: it must never reach an
 // app's initial bundle (vite splits it into a lazy chunk), and the import of
@@ -251,112 +251,4 @@ export interface DatasetForExport {
  */
 export async function downloadWorkbook(workbook: Workbook, filename: string): Promise<void> {
     downloadBlob(filename, XLSX_MIME, (await workbook.xlsx.writeBuffer()) as ArrayBuffer);
-}
-
-// --- Report tables (Ledgeline Reporter) ------------------------
-
-/**
- * One cell of a table sheet: text, a plain number, a number with its Excel
- * format (`numberFormat`, so a journal's commodity never reaches the format
- * unchecked), or empty.
- */
-export type XlsxCell = string | number | null | {value: number; format: string};
-
-/** One table as a sheet: its header row and its rows (`strong`: a total, bold; `depth`: column A's indent). */
-export interface TableSheet {
-    name: string;
-    header: string[];
-    rows: {cells: XlsxCell[]; strong?: boolean; depth?: number | null}[];
-}
-
-/** The workbook's first sheet: a title and label/value lines (period, journal, when). */
-export interface CoverSheet {
-    title: string;
-    rows: [label: string, value: string][];
-}
-
-/** The longest sheet name Excel takes. */
-const MAX_SHEET_NAME = 31;
-
-/** `title` as a sheet name not yet in `taken` (compared case-insensitively, as Excel does): " (2)", " (3)"… until it is free. */
-export function uniqueSheetName(title: string, taken: Set<string>, fallback = "Table"): string {
-    const base = sheetName(title, fallback);
-    let name = base;
-    for (let n = 2; taken.has(name.toLowerCase()); n += 1) {
-        const suffix = ` (${n})`;
-        name = base.slice(0, MAX_SHEET_NAME - suffix.length).trimEnd() + suffix;
-    }
-    taken.add(name.toLowerCase());
-    return name;
-}
-
-/** A number format a caller handed in, kept only when it is one `numberFormat` could have made. */
-function safeFormat(format: string): string | null {
-    return /^(?:"[A-Za-z0-9$€£¥.]+")?#,##0(?:\.0+)?(?: "[A-Za-z0-9$€£¥.]+")?$/u.test(format) ? format : null;
-}
-
-function writeTableCell(cell: Cell, value: XlsxCell): void {
-    if (value === null) return;
-    if (typeof value === "string") {
-        cell.value = value;
-    } else if (typeof value === "number") {
-        cell.value = value;
-        cell.alignment = {horizontal: "right"};
-    } else {
-        cell.value = value.value;
-        const format = safeFormat(value.format);
-        if (format !== null) cell.numFmt = format;
-        cell.alignment = {horizontal: "right"};
-    }
-}
-
-/**
- * Report tables as a workbook (Reporter's Excel export): a "Cover" sheet with
- * the title and the label/value lines, then one sheet per table, named after
- * it (deduplicated), each with the header row styled as Ledgeline's reports
- * are, total rows bold and nested rows indented.
- */
-export async function buildTablesWorkbook(cover: CoverSheet, sheets: TableSheet[]): Promise<Workbook> {
-    const {Workbook: ExcelWorkbook} = await import("exceljs");
-    const workbook = new ExcelWorkbook();
-    const taken = new Set<string>(["cover"]);
-    const front = workbook.addWorksheet("Cover");
-    front.getColumn(1).width = 18;
-    front.getColumn(2).width = 80;
-    front.getCell(1, 1).value = cover.title;
-    front.getCell(1, 1).font = {bold: true, size: 14};
-    cover.rows.forEach(([label, value], i) => {
-        const labelCellRef = front.getCell(3 + i, 1);
-        labelCellRef.value = label;
-        labelCellRef.font = {bold: true};
-        front.getCell(3 + i, 2).value = value;
-    });
-    for (const sheet of sheets) {
-        const ws = workbook.addWorksheet(uniqueSheetName(sheet.name, taken));
-        sheet.header.forEach((header, i) => {
-            const cell = ws.getCell(1, i + 1);
-            cell.value = header;
-            cell.font = {bold: true, color: {argb: "FFFFFFFF"}};
-            cell.fill = {type: "pattern", pattern: "solid", fgColor: {argb: HEADER_ARGB}};
-            if (i > 0) cell.alignment = {horizontal: "right"};
-        });
-        ws.views = [{state: "frozen", ySplit: 1}];
-        ws.getColumn(1).width = 40;
-        for (let i = 2; i <= Math.max(sheet.header.length, 1); i += 1) ws.getColumn(i).width = 16;
-        sheet.rows.forEach((row, r) => {
-            row.cells.forEach((value, c) => {
-                const cell = ws.getCell(2 + r, c + 1);
-                writeTableCell(cell, value);
-                if (row.strong === true) cell.font = {bold: true};
-                const depth = row.depth ?? 0;
-                if (c === 0 && depth > 0) cell.alignment = {...cell.alignment, indent: Math.min(depth, 15)};
-            });
-        });
-    }
-    return workbook;
-}
-
-/** Build the tables workbook and download it (the share sheet on iOS). */
-export async function exportTablesXlsx(cover: CoverSheet, sheets: TableSheet[], filename: string): Promise<void> {
-    await downloadWorkbook(await buildTablesWorkbook(cover, sheets), filename);
 }
