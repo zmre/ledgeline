@@ -6,7 +6,7 @@ import {cleanup, fireEvent, render, screen, waitFor} from "@testing-library/svel
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {keymap} from "#ui/keys/keymap.svelte.js";
 import {FakeUnlocker, PASSWORD} from "./fakeUnlocker.js";
-import {LOCK_EVENT} from "./keys.js";
+import {LOCK_EVENT, LOCK_KEYS} from "./keys.js";
 import LockButton from "./LockButton.svelte";
 import LockedBooksLayer from "./LockedBooksLayer.svelte";
 import {LockedBooks} from "./store.svelte.js";
@@ -181,6 +181,20 @@ describe("COMPONENT an open protected file", () => {
         window.dispatchEvent(new CustomEvent(LOCK_EVENT));
         await waitFor(() => expect(load).toHaveBeenCalledWith("/unlock"));
         expect(LOCK_EVENT).toBe("ledgeline:lock-books");
+    });
+
+    it("locks by its keys, over an open dialog too", async () => {
+        const press = (): void =>
+            keymap.handle(new KeyboardEvent("keydown", {key: "l", ctrlKey: true, metaKey: LOCK_KEYS.includes("meta"), altKey: LOCK_KEYS.includes("alt")}));
+        const {load} = mount(new FakeUnlocker(open));
+        await screen.findByTestId("lock-books");
+        let dirty = true;
+        release.push(holdUnsaved({what: "the invoice", dirty: () => dirty}));
+        press();
+        await screen.findByTestId("lock-question");
+        dirty = false;
+        press();
+        await waitFor(() => expect(load).toHaveBeenCalledWith("/unlock"));
     });
 
     it("has nothing to lock without a password, or in ordinary books", async () => {

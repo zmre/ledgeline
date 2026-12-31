@@ -23,7 +23,8 @@
     }
 </script>
 
-<div class="modal-open modal" role="presentation">
+<!-- Over whatever is open: the question may be about it. -->
+<div class="modal-open modal z-[1900]" role="presentation">
     <div
         class="modal-box flex max-w-md flex-col gap-3"
         role="alertdialog"

@@ -27,11 +27,12 @@
         ownKey?: boolean;
     } = $props();
 
+    // `always`: from inside a field and over an open dialog, as the menu item works.
     if (!untrack(() => ownKey))
         registerKeys({
             id: "lock-books",
             priority: PRIORITY.app,
-            bindings: [{keys: LOCK_KEYS, label: "Lock the books", group: "Global", fields: true, enabled: () => store.canLock, run: () => void store.lock()}],
+            bindings: [{keys: LOCK_KEYS, label: "Lock the books", group: "Global", always: true, enabled: () => store.canLock, run: () => void store.lock()}],
         });
     $effect(() => listenForMenuLock(() => void store.lock()));
     $effect(() => {
