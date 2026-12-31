@@ -2472,7 +2472,7 @@ async fn an_unmarked_entry_is_asked_about_and_not_left_out() {
     assert_eq!(balance["difference"], json!("$50.00"), "{balance}");
     let note = as_text(&balance["note"]);
     assert!(
-        note.contains("Is “City Water” on January 10, for $-50.00, really on your statement?"),
+        note.contains("Is “City Water” on January 10, 2026, for $-50.00, really on your statement?"),
         "{note}"
     );
 

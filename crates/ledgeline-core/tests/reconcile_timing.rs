@@ -154,7 +154,15 @@ fn a_long_statement_opens_explains_and_finishes() {
         ("explaining, one too many", off(2_519), &ticked),
     ] {
         let explained = timed(what, slack, || {
-            explain(editor.journal(), &session, statement, ticked, TIME_LIMIT).expect("adds up")
+            explain(
+                editor.journal(),
+                &session,
+                statement,
+                ticked,
+                "2026-12-31",
+                TIME_LIMIT,
+            )
+            .expect("adds up")
         });
         println!(
             "  {:?}, partial: {}",

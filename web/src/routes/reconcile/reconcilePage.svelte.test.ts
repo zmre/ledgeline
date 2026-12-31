@@ -10,6 +10,7 @@ import {txnModal} from "#lib/journal/edit/modalState.svelte.js";
 import {accounts} from "#lib/reconcile/accounts.svelte.js";
 import {SAVE_AFTER_MS, sheet} from "#lib/reconcile/sheet.svelte.js";
 import {editing} from "#lib/stores/editing.svelte.js";
+import {localToday} from "#lib/stores/filters.svelte.js";
 import {journal} from "#lib/stores/journal.svelte.js";
 import {lastChange} from "#lib/stores/lastChange.svelte.js";
 import {fakeGoto, fakePage} from "#lib/testing/fakeRoute.svelte.js";
@@ -269,6 +270,8 @@ describe("COMPONENT what the statement says", () => {
         expect(document.querySelector("[data-row=refund]")?.textContent).toMatch(/-10\.00/);
         expect(text("reconcile-standing")).toContain("Everything matches");
         expect(engine.to("/api/reconcile/explain").at(-1)?.body.statement).toEqual({mantissa: "130", places: 0});
+        // So that a day of another year is said with its year.
+        expect(engine.to("/api/reconcile/explain").at(-1)?.body.today).toBe(localToday());
     });
 
     it("picks up a statement half done on another day", async () => {

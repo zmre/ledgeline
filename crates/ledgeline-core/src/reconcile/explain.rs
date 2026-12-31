@@ -115,7 +115,8 @@ pub struct Explained {
     pub exact: Option<(Which, Vec<String>)>,
 }
 
-/// Ideas for why `session` is off, with `statement` in the journal's sign.
+/// Ideas for why `session` is off, with `statement` in the journal's sign. They
+/// name the year of a day that isn't in `today`'s.
 ///
 /// # Errors
 /// [`crate::DecError`] when a sum overflows.
@@ -124,6 +125,7 @@ pub fn explain(
     session: &Session,
     statement: Dec,
     ticked: &HashSet<String>,
+    today: &str,
     limit: Duration,
 ) -> Result<Explained, crate::DecError> {
     let difference = session.difference(statement, ticked)?;
@@ -143,6 +145,7 @@ pub fn explain(
     let mut search = Search {
         journal,
         session,
+        today,
         statement,
         difference,
         opposite: Dec::zero().sub(difference)?,
@@ -212,6 +215,7 @@ fn exact(
 struct Search<'a> {
     journal: &'a Journal,
     session: &'a Session,
+    today: &'a str,
     statement: Dec,
     difference: Dec,
     opposite: Dec,
@@ -261,15 +265,9 @@ impl Search<'_> {
         self.said(self.entry(row), &row.date)
     }
 
-    /// `“Rent” on March 3`, with the year when it isn't the statement's: an
-    /// account's first statement reaches back over many.
+    /// `“Rent” on March 3`
     fn said(&self, txn: &Transaction, date: &str) -> String {
-        let day = if date.get(..4) == self.session.date.get(..4) {
-            words::day(date)
-        } else {
-            words::date(date)
-        };
-        format!("“{}” on {day}", txn.description)
+        format!("“{}” on {}", txn.description, words::day(date, self.today))
     }
 
     /// `quantity` as the statement prints it: on a card, what is owed is
@@ -317,7 +315,7 @@ impl Search<'_> {
             fact: true,
             message: format!(
                 "What you had reconciled through {} has changed by {size} since.{whole}",
-                words::day(&date)
+                words::day(&date, self.today)
             ),
             positions: Vec::new(),
             fix: Fix::Changed,
@@ -407,7 +405,7 @@ impl Search<'_> {
                  or earlier.",
                 self.named(row),
                 self.printed(row.quantity)?,
-                words::day(&self.session.date)
+                words::day(&self.session.date, self.today)
             );
             self.guess(Kind::DatedAfter, message, places(&after), Fix::Show);
         }
@@ -756,7 +754,7 @@ impl Search<'_> {
             let message = format!(
                 "Everything through {} comes to exactly your statement's balance. Is that its \
                  last day?",
-                words::day(&day)
+                words::day(&day, self.today)
             );
             self.guess(Kind::StatementDate, message, Vec::new(), Fix::Date(day));
         }

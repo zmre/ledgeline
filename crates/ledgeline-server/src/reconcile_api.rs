@@ -158,7 +158,8 @@
 //!
 //! # `POST /api/reconcile/explain`
 //!
-//! The same body as a draft, with a `statement`.
+//! The same body as a draft, with a `statement`, and optionally `today`: a day
+//! in another year is said with its year. It defaults to the server's date.
 //!
 //! ```json
 //! {
@@ -485,6 +486,9 @@ pub(crate) struct StatementIn {
     #[serde(default)]
     statement: Option<WireDecIn>,
     ticked: Vec<String>,
+    /// For [`explain`]: the reader's date, whose year needn't be said.
+    #[serde(default)]
+    today: Option<String>,
 }
 
 impl StatementIn {
@@ -1064,7 +1068,9 @@ fn explained(state: &AppState, request: &StatementIn) -> Result<ExplainBody, App
     let session = read.session(&request.ask(), request.reopen.as_deref())?;
     let journal = read.journal();
     let statement = request.typed(session.owed)?;
-    let explained = reconcile::explain(journal, &session, statement, &request.ticked(), TIME_LIMIT)
+    let today = parse_date("today", request.today.clone(), today_utc)?;
+    let ticked = request.ticked();
+    let explained = reconcile::explain(journal, &session, statement, &ticked, &today, TIME_LIMIT)
         .map_err(overflow)?;
     let named = explained.ideas.iter().flat_map(|idea| {
         let deleted = match idea.fix {

@@ -593,9 +593,20 @@ async fn a_draft_can_be_thrown_away_and_a_damaged_file_is_no_draft() {
 #[tokio::test]
 async fn a_difference_is_explained_with_what_to_press() {
     let books = Books::open();
-    let request = books
+    let mut request = books
         .ticking(CHECKING, "2026-03-31", MARCH_CENTS, &["Pay", "Corner Shop"])
         .await;
+    for (today, day) in [
+        ("2027-01-02", "“Bookshop” on March 20, 2026"),
+        ("2026-04-03", "“Bookshop” on March 20,"),
+    ] {
+        request["today"] = json!(today);
+        let explained = books
+            .ok("POST", "/api/reconcile/explain", Some(request.clone()))
+            .await;
+        let message = explained["explanations"][0]["message"].as_str();
+        assert!(message.is_some_and(|m| m.contains(day)), "{explained}");
+    }
     let explained = books
         .ok("POST", "/api/reconcile/explain", Some(request.clone()))
         .await;

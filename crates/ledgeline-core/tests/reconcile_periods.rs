@@ -32,8 +32,12 @@ fn states(text: &str) -> Vec<PeriodState> {
 
 /// What the problem list says: the entry it is on, and the message.
 fn said(text: &str) -> Vec<(String, String)> {
+    said_on("2026-12-31", text)
+}
+
+fn said_on(today: &str, text: &str) -> Vec<(String, String)> {
     let journal = parse(text);
-    local_findings(&journal, &Classes::of(&journal), "2026-12-31")
+    local_findings(&journal, &Classes::of(&journal), today)
         .into_iter()
         .filter(|finding| finding.rule == "reconciled-changed")
         .map(|finding| {
@@ -98,6 +102,19 @@ fn an_entry_added_to_the_period_is_named_as_the_likely_cause() {
              reconciled it. “Bookshop” on March 20 isn't cleared, so it may be new."
                 .into()
         )]
+    );
+}
+
+#[test]
+fn days_of_another_year_are_said_with_it() {
+    let text = format!("{MARCH}{}", entry("2026-03-20", "Bookshop", "-7.50"));
+    let [(_, message)] = &said_on("2027-01-02", &text)[..] else {
+        panic!("one problem")
+    };
+    assert_eq!(
+        message,
+        "March 31, 2026 no longer matches your checking statement. It's off by $7.50 since you \
+         reconciled it. “Bookshop” on March 20, 2026 isn't cleared, so it may be new."
     );
 }
 

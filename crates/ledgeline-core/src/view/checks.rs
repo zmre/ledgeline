@@ -457,7 +457,7 @@ fn posted_after_closed<'a>(
 /// A reconciled period whose entries no longer add up to its statement
 /// ([`crate::reconcile::periods`]), on the entry that closed it. A change
 /// carries into every later statement; only the first is named.
-fn reconciled_changed(journal: &Journal) -> Vec<Finding> {
+fn reconciled_changed(journal: &Journal, today: &str) -> Vec<Finding> {
     let checkpoints = Checkpoints::find(journal);
     periods::check_periods(journal, &checkpoints)
         .iter()
@@ -467,7 +467,7 @@ fn reconciled_changed(journal: &Journal) -> Vec<Finding> {
                 period.checkpoint.position,
                 "reconciled-changed",
                 Severity::Warning,
-                periods::describe(journal, &checkpoints, at, period)?,
+                periods::describe(journal, &checkpoints, at, period, today)?,
             ))
         })
         .collect()
@@ -510,7 +510,7 @@ pub fn local_findings(journal: &Journal, classes: &Classes, today: &str) -> Vec<
             journal,
             &crate::accounts::closed::declared_closed(&journal.accounts),
         ))
-        .chain(reconciled_changed(journal))
+        .chain(reconciled_changed(journal, today))
         .collect()
 }
 

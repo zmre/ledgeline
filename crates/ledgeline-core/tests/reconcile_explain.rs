@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 const CHECKING: &str = "assets:bank:checking";
 /// Long enough that a busy machine finds everything.
+/// A day of the year the books here are of.
+const TODAY: &str = "2026-12-31";
 const PATIENT: Duration = Duration::from_secs(20);
 
 fn dec(text: &str) -> Dec {
@@ -63,6 +65,7 @@ impl Case {
             &self.session,
             dec(statement),
             ticked,
+            TODAY,
             PATIENT,
         )
         .expect("adds up")
@@ -128,7 +131,8 @@ fn an_entry_of_another_year_is_named_with_its_year() {
     let fits = &ideas[0];
     assert_eq!(fits.kind, Kind::Unticked);
     assert!(
-        fits.message.starts_with("Is “Transit” on Aug 7, 2024, for"),
+        fits.message
+            .starts_with("Is “Transit” on August 7, 2024, for"),
         "{}",
         fits.message
     );
@@ -508,6 +512,7 @@ fn out_of_time_it_says_so_and_offers_only_what_it_checked() {
         &case.session,
         dec("12345.67"),
         &HashSet::new(),
+        TODAY,
         Duration::ZERO,
     )
     .expect("adds up");
@@ -542,7 +547,7 @@ proptest! {
         let zero = Dec::zero();
         let books = zero.sub(case.session.difference(zero, &ticked).expect("adds")).expect("adds");
         let statement = books.add(Dec::new(i128::from(off), 0)).expect("adds");
-        let explained = explain(&case.journal, &case.session, statement, &ticked, PATIENT).expect("adds up");
+        let explained = explain(&case.journal, &case.session, statement, &ticked, TODAY, PATIENT).expect("adds up");
         prop_assert_eq!(explained.ideas.is_empty(), off == 0);
         prop_assert!(explained.ideas.len() <= MAX_IDEAS);
         let left = |statement: Dec, ticked: &HashSet<String>| {

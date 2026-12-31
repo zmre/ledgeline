@@ -8,6 +8,7 @@ import type {AddTransactionBody, LedgelineApi, ReplaceTransactionBody, WireBatch
 import {decodeDec} from "#lib/api/nativeDecode.js";
 import type {Dec} from "#lib/domain/money.js";
 import type {TxnStatus} from "#lib/domain/types.js";
+import {localToday} from "#lib/stores/filters.svelte.js";
 import type {
     AccountKind,
     Affected,
@@ -233,7 +234,7 @@ export function decodeExplained(raw: unknown): Explained {
 }
 
 export async function explain(api: LedgelineApi, from: Ticking): Promise<Explained> {
-    return decodeExplained(await api.reconcileWrite("POST", "explain", ticking(from)));
+    return decodeExplained(await api.reconcileWrite("POST", "explain", {...ticking(from), today: localToday()}));
 }
 
 export function decodeFinished(raw: unknown): Finished {

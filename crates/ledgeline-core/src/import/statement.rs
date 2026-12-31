@@ -367,7 +367,8 @@ impl Tried {
                 note: None,
             });
         }
-        let found = reconcile::explain(journal, session, statement, &on, TIME_LIMIT)?;
+        // No `today`, so every day has its year, as in the other notes here.
+        let found = reconcile::explain(journal, session, statement, &on, "", TIME_LIMIT)?;
         // One of the two it was entered as is not on its way to the bank.
         let twice = found.ideas.iter().any(|idea| idea.kind == Kind::Duplicate);
         Ok(match found.exact {

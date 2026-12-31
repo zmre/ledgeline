@@ -8,7 +8,7 @@
     import {tick, untrack} from "svelte";
     import {decToInput, encodeDec, markFor, parseAmountInput} from "#lib/api/editMapping.js";
     import {dec, isZero, neg, type Dec} from "#lib/domain/money.js";
-    import {dayMonth, shortDay} from "#lib/format/dates.js";
+    import {shortDay} from "#lib/format/dates.js";
     import {txnModal} from "#lib/journal/edit/modalState.svelte.js";
     import {editing} from "#lib/stores/editing.svelte.js";
     import {localToday} from "#lib/stores/filters.svelte.js";
@@ -676,7 +676,7 @@
                         others={short(row)}
                         cursor={position === at}
                         canEdit={canEdit(row)}
-                        redateTo={row.group === "after" && canEdit(row) ? dayMonth(session.date) : null}
+                        redateTo={row.group === "after" && canEdit(row) ? shortDay(session.date, today) : null}
                         onToggle={() => toggleAt(position)}
                         onOpen={() => (cursor.to(position), openRow(row))}
                         onRedate={() => void redate(row)}

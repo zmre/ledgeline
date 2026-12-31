@@ -242,19 +242,20 @@ pub(crate) fn looks_alike(a: &Line<'_>, b: &Line<'_>) -> bool {
         && !tokens(payee_of(&a.txn.description)).is_disjoint(&tokens(payee_of(&b.txn.description)))
 }
 
-/// What the problem list says of `period`, or `None` when it matches or only
+/// What the problem list says of `period`, as of `today`, or `None` when it matches or only
 /// carries an earlier period's change.
 pub(crate) fn describe(
     journal: &Journal,
     checkpoints: &Checkpoints,
     at: usize,
     period: &Period<'_>,
+    today: &str,
 ) -> Option<String> {
     if !period.changed_here {
         return None;
     }
     let checkpoint = period.checkpoint;
-    let day = words::day(&checkpoint.date);
+    let day = words::day(&checkpoint.date, today);
     let account = words::name(&checkpoint.account.0);
     let off = match period.state {
         PeriodState::Matches => return None,
@@ -281,7 +282,7 @@ pub(crate) fn describe(
     {
         let named = |position: usize| {
             let txn = &journal.transactions[position];
-            format!("“{}” on {}", txn.description, words::day(&txn.date))
+            format!("“{}” on {}", txn.description, words::day(&txn.date, today))
         };
         let why = match cause.like {
             Some(like) => format!("looks like a copy of {}", named(like)),

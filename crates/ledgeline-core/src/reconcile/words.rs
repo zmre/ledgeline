@@ -20,12 +20,19 @@ const MONTHS: [&str; 12] = [
     "December",
 ];
 
-/// `2026-03-31` as `March 31`; anything else as it is.
+/// `2026-03-31` as `March 31` in the year of `today`, and as `March 31, 2026`
+/// in any other; anything else as it is.
 #[must_use]
-pub fn day(iso: &str) -> String {
+pub fn day(iso: &str, today: &str) -> String {
     parts(iso).map_or_else(
         || iso.to_string(),
-        |(_, month, day)| format!("{month} {day}"),
+        |(year, month, day)| {
+            if today.split('-').next() == Some(year) {
+                format!("{month} {day}")
+            } else {
+                format!("{month} {day}, {year}")
+            }
+        },
     )
 }
 
@@ -84,9 +91,11 @@ mod tests {
 
     #[test]
     fn days_and_amounts_read_as_people_write_them() {
-        assert_eq!(day("2026-03-31"), "March 31");
+        assert_eq!(day("2026-03-31", "2026-12-30"), "March 31");
+        assert_eq!(day("2026-03-31", "2027-01-02"), "March 31, 2026");
+        assert_eq!(day("2001-03-31", "2026-12-30"), "March 31, 2001");
         assert_eq!(date("2026-03-01"), "Mar 1, 2026");
-        assert_eq!(day("soon"), "soon");
+        assert_eq!(day("soon", "2026-12-30"), "soon");
         assert_eq!(date("2026-13-01"), "2026-13-01");
         let journal = crate::parse_journal("commodity $1,000.00\n", "t.journal").expect("parses");
         let money = Money::of(&journal, &Commodity("$".into()));
