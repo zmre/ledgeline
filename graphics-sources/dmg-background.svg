@@ -11,9 +11,8 @@
 
   An icon is 96 points, so it covers centre ± 48, and its name sits just under it.
 
-  The pills behind the names are there because Finder picks black or white for
-  the names and we don't get a say. Each pill's colour has a contrast of about
-  4.6:1 against both, in the hue of its app's icon. Keep that if you change one.
+  Finder writes the names in black over a picture, in dark mode too, so whatever is
+  behind them has to stay light.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="500" viewBox="0 0 720 500" font-family="Inter" text-anchor="middle">
   <defs>
@@ -38,20 +37,16 @@
   <text x="360" y="42" font-size="22" font-weight="700" fill="#26235F">Drag Ledgeline to Applications</text>
   <path d="M262 117h150v-19l44 28-44 28v-19H262z" fill="#524ED2" stroke="#524ED2" stroke-width="4" stroke-linejoin="round"/>
 
-  <rect x="105" y="176" width="150" height="24" rx="12" fill="#706DB9"/>
-  <rect x="465" y="176" width="150" height="24" rx="12" fill="#75757E"/>
   <g font-size="13" font-weight="500" fill="#34326B">
-    <text x="180" y="221">Your books: accounts, reports,</text>
-    <text x="180" y="239">budget and investments</text>
+    <text x="180" y="214">Your books: accounts, reports,</text>
+    <text x="180" y="232">budget and investments</text>
   </g>
 
   <!-- The other two: optional. -->
   <text x="360" y="287" font-size="15" fill="#3A3A44"><tspan font-weight="700">Optional extras.</tspan> Drag these to Applications too if you want them.</text>
 
-  <rect x="98" y="402" width="164" height="24" rx="12" fill="#468161"/>
-  <rect x="458" y="402" width="164" height="24" rx="12" fill="#AC5F66"/>
   <g font-size="13" font-weight="500" fill="#3A3A44">
-    <text x="180" y="447">Send invoices and track time</text>
-    <text x="540" y="447">Build reports and dashboards</text>
+    <text x="180" y="440">Send invoices and track time</text>
+    <text x="540" y="440">Build reports and dashboards</text>
   </g>
 </svg>

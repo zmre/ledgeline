@@ -10,8 +10,7 @@
 #   Usage: scripts/gen-dmg-art.sh [preview.png]
 #
 # With a file name, also write a mock-up of the window: the picture with the
-# icons and their names drawn on top, names black in the left half and white in
-# the right half, since Finder may use either.
+# icons and their names drawn on top. The names are black, as Finder writes them.
 #
 # Needs `resvg`, `magick` and $DMG_FONTS (Inter), all from `nix develop .#dmg`.
 set -euo pipefail
@@ -48,9 +47,7 @@ icon() { # <x> <y> <name> <picture or ''>
         magick "$tmp/preview.png" -fill '#6FB7E9' -draw "roundrectangle \
             $(($1 * 2 - 84)),$(($2 * 2 - 66)) $(($1 * 2 + 84)),$(($2 * 2 + 70)) 14,14" "$tmp/preview.png"
     fi
-    local ink=black
-    [ "$1" -lt 360 ] || ink=white
-    magick "$tmp/preview.png" -font "$DMG_FONTS/Inter.ttc" -pointsize 24 -fill "$ink" \
+    magick "$tmp/preview.png" -font "$DMG_FONTS/Inter.ttc" -pointsize 24 -fill black \
         -gravity north -annotate "+$(($1 * 2 - 720))+$(($2 * 2 + 110))" "$3" "$tmp/preview.png"
 }
 cp "$tmp/background@2x.png" "$tmp/preview.png"

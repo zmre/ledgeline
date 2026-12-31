@@ -100,7 +100,7 @@ to drag to Applications, what each app is for, and that two of them are optional
 After any change to it, open the window and look. Nothing automatic can tell
 whether Finder draws it properly. Check that:
 
-1. The picture shows and is sharp, and the names sit on their coloured pills, in
+1. The picture shows and is sharp, and the names under the icons are easy to read, in
    light and in dark mode.
 2. There are no scroll bars, and nothing is cut off at the bottom.
 3. Dragging each app to Applications works, and it opens from there. (An unsigned
