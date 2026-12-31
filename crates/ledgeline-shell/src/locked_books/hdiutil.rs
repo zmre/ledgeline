@@ -41,8 +41,8 @@ use std::time::{Duration, Instant};
 use super::diskutil::{Diskutil, ENCRYPTED, is_encrypted, is_plain_asif};
 use super::plist::Value;
 use super::tool::{
-    LONGEST_PASSWORD, attached_disks, command, device, is_in_use, last_message, not_started,
-    property_list, refused, repeats, run_with_password,
+    LONGEST_PASSWORD, attached_disks, command, device, is_in_use, last_message, property_list,
+    refused, repeats, run, run_with_password,
 };
 use super::{
     Holder, Identity, LockError, Password, Process, ToolError, UnlockError, Unlocked, Unlocker,
@@ -57,6 +57,26 @@ const BUSY: i32 = 16;
 /// How long an eject somebody else began may take to finish.
 const LEAVING: Duration = Duration::from_secs(3);
 const BETWEEN_LOOKS: Duration = Duration::from_millis(50);
+/// How long the programs may take. One that is stuck would keep all three apps
+/// waiting: whoever runs it has the file's gate.
+#[derive(Debug, Clone, Copy)]
+struct Limits {
+    /// To answer a question. They take a tenth of a second, more on a drive that
+    /// has to wake up.
+    answer: Duration,
+    /// To attach an image: macOS first checks what is inside. Nobody is typing a
+    /// password meanwhile, as that is asked for before.
+    attach: Duration,
+    /// To eject one, as for `diskutil`.
+    detach: Duration,
+}
+
+const LIMITS: Limits = Limits {
+    answer: Duration::from_secs(10),
+    attach: Duration::from_secs(300),
+    detach: Duration::from_secs(60),
+};
+
 /// What separates the parts of an [`Unlocked::instance`]: the device, the process
 /// serving it, and [`NEWER`] for some.
 const INSTANCE_SEPARATOR: char = '#';
@@ -74,6 +94,9 @@ pub struct Hdiutil {
     diskutil: Option<Diskutil>,
     /// Whether a `/dev/disk8` exists.
     is_there: fn(&str) -> bool,
+    /// Whether a path is on the Mac's own disk, and so in no image.
+    is_built_in: fn(&Path) -> bool,
+    limits: Limits,
 }
 
 impl Hdiutil {
@@ -102,15 +125,18 @@ impl Hdiutil {
             hdiutil: PathBuf::from("/usr/bin/hdiutil"),
             lsof: PathBuf::from("/usr/sbin/lsof"),
             is_there: |device| Path::new(device).exists(),
+            is_built_in: is_on_the_macs_own_disk,
+            limits: LIMITS,
         }
     }
 
-    fn run(&self, args: &[&str], file: Option<&Path>) -> Result<Output, ToolError> {
-        command(&self.hdiutil)
-            .args(args)
-            .args(file)
-            .output()
-            .map_err(|error| not_started(&self.hdiutil.to_string_lossy(), &error))
+    fn run(
+        &self,
+        args: &[&str],
+        file: Option<&Path>,
+        limit: Duration,
+    ) -> Result<Output, ToolError> {
+        run(command(&self.hdiutil).args(args).args(file), limit)
     }
 
     /// `hdiutil attach`, answering with the disks it made.
@@ -120,7 +146,7 @@ impl Hdiutil {
                 .args(["attach", "-plist", "-verbose", "-noautoopen", "-stdinpass"])
                 .arg(file),
             password,
-            None,
+            self.limits.attach,
         )?;
         if !output.status.success() {
             return Err(attach_error(&output, password));
@@ -181,10 +207,11 @@ impl Hdiutil {
     /// attached: the process serving it still has it open.
     fn moved_to(&self, image: &Unlocked) -> Option<PathBuf> {
         let served_by = served_by(image)?;
-        let output = command(&self.lsof)
-            .args(["-p", served_by, "-w", "-F0n"])
-            .output()
-            .ok()?;
+        let output = run(
+            command(&self.lsof).args(["-p", served_by, "-w", "-F0n"]),
+            self.limits.answer,
+        )
+        .ok()?;
         open_files(&String::from_utf8_lossy(&output.stdout))
             .iter()
             .flat_map(|process| &process.paths)
@@ -196,7 +223,7 @@ impl Hdiutil {
 
     /// `hdiutil detach`.
     fn detach(&self, disk: &str) -> Result<(), LockError> {
-        let output = self.run(&["detach", disk], None)?;
+        let output = self.run(&["detach", disk], None, self.limits.detach)?;
         if output.status.success() {
             return Ok(());
         }
@@ -213,7 +240,11 @@ impl Unlocker for Hdiutil {
         if !file.exists() {
             return Err(UnlockError::Missing);
         }
-        let output = self.run(&["isencrypted", "-plist", "-verbose"], Some(file))?;
+        let output = self.run(
+            &["isencrypted", "-plist", "-verbose"],
+            Some(file),
+            self.limits.answer,
+        )?;
         if is_in_use(&output) {
             return Err(UnlockError::InUse);
         }
@@ -235,7 +266,7 @@ impl Unlocker for Hdiutil {
     }
 
     fn unlocked(&self) -> Result<Vec<Unlocked>, ToolError> {
-        let output = self.run(&["info", "-plist"], None)?;
+        let output = self.run(&["info", "-plist"], None, self.limits.answer)?;
         let mut images = attached_images(&property_list(NAME, &output)?, self.is_there);
         for image in images.iter_mut().filter(|image| !image.file.exists()) {
             if let Some(now) = self.moved_to(image) {
@@ -293,21 +324,44 @@ impl Unlocker for Hdiutil {
         }
         // Given the folder a disk is at, it lists everything open on the disk.
         // The exit code only says whether it could look at every process.
-        command(&self.lsof)
-            .args(["-w", "+c", "0", "-F0pRcn", "--"])
-            .args(&books.folders)
-            .output()
+        let mut lsof = command(&self.lsof);
+        lsof.args(["-w", "+c", "0", "-F0pRcn", "--"])
+            .args(&books.folders);
+        run(&mut lsof, self.limits.answer)
             .map(|output| open_files(&String::from_utf8_lossy(&output.stdout)))
             .unwrap_or_default()
     }
 
     fn holding(&self, path: &Path) -> Result<Option<Unlocked>, ToolError> {
         let path = canonical(path);
-        // Every open asks this, and most books are nowhere near.
-        if !path.starts_with(VOLUMES) {
+        // Every open asks this, and most books are nowhere near. An image is
+        // usually in the folder for disks, but can be anywhere.
+        if !path.starts_with(VOLUMES) && (self.is_built_in)(&path) {
             return Ok(None);
         }
         Ok(containing(self.unlocked()?, &path))
+    }
+}
+
+/// Whether `path` is on the disk macOS and the home folders are on. Those are two
+/// volumes, and an image is never part of either. A path that isn't there is where
+/// the folder above it is.
+fn is_on_the_macs_own_disk(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let volume = |path: &Path| std::fs::metadata(path).map(|meta| meta.dev()).ok();
+        let Some(this) = path.ancestors().find_map(volume) else {
+            return false;
+        };
+        ["/", "/System/Volumes/Data"]
+            .iter()
+            .any(|own| volume(Path::new(own)) == Some(this))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        true
     }
 }
 
@@ -490,7 +544,9 @@ fn open_files(listing: &str) -> Vec<Holder> {
 #[cfg(test)]
 mod tests {
     use super::super::plist;
-    use super::super::testdata::{ASIF_INFO, INFO};
+    #[cfg(unix)]
+    use super::super::testdata::ASIF_INFO;
+    use super::super::testdata::INFO;
     use super::*;
 
     fn info() -> Vec<Unlocked> {
@@ -599,6 +655,8 @@ mod tests {
                 lsof: program,
                 diskutil: None,
                 is_there: |_| true,
+                is_built_in: |_| true,
+                limits: LIMITS,
             };
             (dir, tool)
         }
@@ -1086,6 +1144,63 @@ mod tests {
             let inside = Path::new("/Volumes/Our Books/Books/main.journal");
             let found = tool.holding(inside).expect("asked").expect("found");
             assert_eq!(found.file, Path::new("/Users/ann/Documents/Tom & Ann.dmg"));
+        }
+
+        /// `hdiutil attach -mountpoint` puts it in any folder.
+        #[test]
+        fn books_in_an_image_elsewhere_are_known_too() {
+            let (dir, tool) = stand_in("exit 1");
+            let at = canonical(dir.path()).join("vault");
+            let info = INFO.replace("/Volumes/Our Books<", &format!("{}<", at.display()));
+            std::fs::write(dir.path().join("info.plist"), info).expect("written");
+            let journal = at.join("Books/main.journal");
+            let on_its_own_disk = Hdiutil {
+                is_built_in: |_| false,
+                ..tool
+            };
+            let found = on_its_own_disk.holding(&journal).expect("asked");
+            let file = found.map(|books| books.file);
+            assert_eq!(file, Some("/Users/ann/Documents/Tom & Ann.dmg".into()));
+        }
+
+        #[test]
+        fn the_macs_own_disk_is_told_from_others() {
+            assert!(is_on_the_macs_own_disk(Path::new("/")));
+            assert!(is_on_the_macs_own_disk(Path::new("/no-such-folder/a/b")));
+            // Always a file system of its own.
+            assert!(!is_on_the_macs_own_disk(Path::new("/dev/null")));
+        }
+
+        /// The programs never answer, and what they started goes on.
+        #[test]
+        fn a_program_that_is_stuck_is_given_up_on() {
+            let (dir, mut tool) = stand_in("");
+            let path = std::env::var("PATH").unwrap_or_default();
+            let stuck = format!("#!/bin/sh\nPATH='{path}'\nsleep 60\n");
+            std::fs::write(&tool.hdiutil, stuck).expect("written");
+            let soon = Duration::from_millis(200);
+            tool.limits = Limits {
+                answer: soon,
+                attach: soon,
+                detach: soon,
+            };
+            let books = info().remove(0);
+            let took_too_long = "macOS took too long to answer".to_string();
+            let file = dir.path().join("b.dmg");
+            std::fs::write(&file, "encrcdsa").expect("written");
+
+            let began = Instant::now();
+            assert_eq!(tool.unlocked(), Err(ToolError(took_too_long.clone())));
+            let failed = Err(UnlockError::Failed(took_too_long.clone()));
+            assert_eq!(tool.identify(&file), failed);
+            assert_eq!(
+                tool.unlock(&file, Some(&password())).map(|_| ()),
+                Err(UnlockError::Failed(took_too_long.clone()))
+            );
+            assert_eq!(tool.lock(&books), Err(LockError::Failed(took_too_long)));
+            assert_eq!(tool.holders(&books), Vec::new());
+            assert_eq!(tool.moved_to(&books), None);
+            assert!(began.elapsed() < Duration::from_secs(20));
         }
     }
 }

@@ -72,7 +72,7 @@ impl Diskutil {
                 .args(["image", "--stdinpassphrase", "--plist", "attach"])
                 .arg(file),
             password,
-            Some(self.limit),
+            self.limit,
         )?;
         if output.status.success() {
             return Ok(attached_disks(&property_list(NAME, &output)?));
@@ -128,7 +128,7 @@ impl Diskutil {
         let output = run_with_password(
             command(&self.program).arg("eject").arg(what),
             None,
-            Some(self.limit),
+            self.limit,
         )?;
         if output.status.success() {
             return Ok(());

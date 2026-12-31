@@ -163,6 +163,7 @@ pub(super) const INFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 "#;
 
 /// `diskutil image --stdinpassphrase --plist attach` on an encrypted ASIF image.
+#[cfg(unix)]
 pub(super) const ASIF_ATTACHED: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -215,6 +216,7 @@ pub(super) const ASIF_ATTACHED: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 "#;
 
 /// `hdiutil info -plist` while that image is attached.
+#[cfg(unix)]
 pub(super) const ASIF_INFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">

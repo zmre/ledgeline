@@ -42,7 +42,7 @@ pub(super) fn command(program: &Path) -> Command {
 pub(super) fn run_with_password(
     command: &mut Command,
     password: Option<&Password>,
-    limit: Option<Duration>,
+    limit: Duration,
 ) -> Result<Output, ToolError> {
     let not_kept =
         |error: std::io::Error| ToolError(format!("there is nowhere to keep its answer: {error}"));
@@ -67,9 +67,11 @@ pub(super) fn run_with_password(
         // then is the answer.
         let _ = stdin.write_all(&line);
     }
-    let status = wait(&mut child, limit)
-        .map_err(|error| not_started(&program, &error))?
-        .ok_or_else(|| ToolError("macOS took too long to answer".into()))?;
+    let Some(status) = wait(&mut child, limit).map_err(|error| not_started(&program, &error))?
+    else {
+        stop(child);
+        return Err(ToolError("macOS took too long to answer".into()));
+    };
     let all_of = |file: &mut File| -> std::io::Result<Vec<u8>> {
         let mut said = Vec::new();
         file.seek(SeekFrom::Start(0))?;
@@ -83,19 +85,30 @@ pub(super) fn run_with_password(
     })
 }
 
-/// How `child` ended. `None`: it had to be stopped.
-fn wait(child: &mut Child, limit: Option<Duration>) -> std::io::Result<Option<ExitStatus>> {
-    let Some(limit) = limit else {
-        return child.wait().map(Some);
-    };
+/// [`run_with_password`] for a program that has nothing to read.
+pub(super) fn run(command: &mut Command, limit: Duration) -> Result<Output, ToolError> {
+    run_with_password(command, None, limit)
+}
+
+/// End `child` without waiting for that: one that is stuck in the system, on a
+/// drive that doesn't answer say, only ends when that does.
+fn stop(mut child: Child) {
+    let _ = child.kill();
+    let _ = std::thread::Builder::new()
+        .name("reap-stuck-tool".to_string())
+        .spawn(move || {
+            let _ = child.wait();
+        });
+}
+
+/// How `child` ended. `None`: it is still running after `limit`.
+fn wait(child: &mut Child, limit: Duration) -> std::io::Result<Option<ExitStatus>> {
     let give_up = Instant::now() + limit;
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));
         }
         if Instant::now() >= give_up {
-            child.kill()?;
-            child.wait()?;
             return Ok(None);
         }
         std::thread::sleep(BETWEEN_LOOKS);
