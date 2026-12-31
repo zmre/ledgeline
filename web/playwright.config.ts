@@ -177,6 +177,16 @@ export default defineConfig({
             url: "http://127.0.0.1:5088/",
             reuseExistingServer: false,
         },
+        {
+            // The reconcile engine (e2e/reconcile.e2e.ts): fixtures/reconcile/
+            // in a SCRATCH COPY (target/e2e-reconcile/, gitignored) staged fresh
+            // on every run, because the spec finishes a statement, which writes
+            // the journal, and keeps a draft beside it.
+            command: `rm -rf ../target/e2e-reconcile && mkdir -p ../target && cp -R ../fixtures/reconcile ../target/e2e-reconcile && exec ${process.env.LEDGELINE_BIN ?? "../target/debug/ledgeline"} --server ../target/e2e-reconcile/books.journal --port 5087 --allow-origin http://localhost:4173`,
+            env: ENGINE_ENV,
+            url: "http://127.0.0.1:5087/",
+            reuseExistingServer: false,
+        },
         {command: "bun run build && bun run preview", port: 4173},
     ],
     // With multiple webServers playwright does not infer baseURL from `port`.
