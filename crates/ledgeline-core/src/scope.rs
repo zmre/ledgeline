@@ -29,10 +29,16 @@
 //! and a balance sheet of matching postings alone doesn't tie without it, so
 //! the statements add it as a line of their own.
 //!
-//! A year-end closing entry is the exception ([`Crossing::Closing`]). It moves
-//! a year's profit into equity, and a filter often matches its income side
-//! only. Its leftover is profit already earned, not money from elsewhere, so
-//! it belongs to retained earnings.
+//! Two kinds of entry are told apart from that, by their shape and never by an
+//! account's name:
+//!
+//! - A year-end closing entry ([`Crossing::Closing`]) moves a year's profit
+//!   into equity, and a filter often matches its income side only. Its
+//!   leftover is profit already earned, not money from elsewhere, so it
+//!   belongs to retained earnings.
+//! - An entry that opens accounts ([`Crossing::Opening`]) gives them what they
+//!   already held when the books began. That came from no other account, so it
+//!   has a line of its own too.
 //!
 //! # What it doesn't hold
 //!
@@ -40,6 +46,7 @@
 //! the few postings `cur:` or `amt:` cut down. It borrows nothing, so it can be
 //! kept beside the journal and used until the journal changes.
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -48,11 +55,12 @@ use thiserror::Error;
 use crate::commands::load::LazyTypes;
 use crate::decimal::DecError;
 use crate::lots::config::canonical_styles;
-use crate::model::{Journal, Posting, PostingType, Transaction};
+use crate::model::{AccountName, Journal, Posting, PostingType, Transaction};
 use crate::query::{Query, ReportTerm, Sight};
+use crate::reports::aggregate::effective_date;
 use crate::reports::cash_flow_statement::is_closing_entry;
 use crate::reports::mixed_amount::MixedAmount;
-use crate::reports::{AccountTypes, account_decls};
+use crate::reports::{AccountType, AccountTypes, account_decls};
 
 /// Why the text of a filter can't be used, in words for the person typing it.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -155,6 +163,28 @@ impl Filter {
         &self.text
     }
 
+    /// Whether this picks whole accounts: it has only account, `type:` and
+    /// `tag:` terms. A `tag:` also matches entries that carry it themselves.
+    #[must_use]
+    pub fn accounts_only(&self) -> bool {
+        self.query.only_accounts()
+    }
+
+    /// Whether the account names this accepts, by its account, `type:` and
+    /// `tag:` terms: which of `journal`'s declared accounts, or its goals',
+    /// belong in a report of what it picks.
+    pub fn accounts<'a>(&'a self, journal: &'a Journal) -> impl Fn(&str) -> bool + 'a {
+        let types = LazyTypes::of(journal);
+        let tags = crate::wire::account_tag_map(&journal.accounts);
+        move |account| {
+            self.query.matches_account(
+                account,
+                &crate::wire::inherited_account_tags(&AccountName(account.to_string()), &tags),
+                types.account_type(account),
+            )
+        }
+    }
+
     /// The postings of `journal` this picks out.
     #[must_use]
     pub fn apply(&self, journal: &Journal) -> Scope {
@@ -183,6 +213,12 @@ pub enum Crossing {
     Rest,
     /// The same, in a year-end closing entry: the leftover is profit.
     Closing,
+    /// The same, in an entry that opens accounts: the leftover is what they
+    /// held to begin with. Such an entry is between equity and assets or
+    /// liabilities only, and is on the first day anything was posted to each
+    /// of those. Money an owner puts in when an account is new looks the same
+    /// and counts here; later, it is [`Self::Rest`].
+    Opening,
 }
 
 /// A transaction a report reads, with the postings it counts.
@@ -457,6 +493,8 @@ struct Builder<'a> {
     journal: &'a Journal,
     query: &'a Query,
     types: AccountTypes,
+    /// The first day anything was posted to each account, once asked for.
+    first_days: Option<HashMap<&'a str, &'a str>>,
     scope: Scope,
 }
 
@@ -466,6 +504,7 @@ impl<'a> Builder<'a> {
             journal,
             query,
             types: AccountTypes::new(&account_decls(journal)),
+            first_days: None,
             scope: Scope::default(),
         }
     }
@@ -549,7 +588,7 @@ impl<'a> Builder<'a> {
 
     /// Note what was picked of `txn`, the journal's `at`th: the picks since
     /// `start` and the cut-down copies since `copies`.
-    fn finish(&mut self, at: usize, txn: &Transaction, start: usize, copies: usize) {
+    fn finish(&mut self, at: usize, txn: &'a Transaction, start: usize, copies: usize) {
         let scope = &mut self.scope;
         let picked = scope.picks.len() - start;
         if picked == 0 {
@@ -563,18 +602,77 @@ impl<'a> Builder<'a> {
         } else {
             Some(position(start)..position(scope.picks.len()))
         };
-        let crossing = match &picks {
-            None => Crossing::None,
-            Some(_) if uncut && balances(txn, &scope.picks[start..]) => Crossing::None,
-            Some(_) if is_closing_entry(txn, &self.types) => Crossing::Closing,
-            Some(_) => Crossing::Rest,
+        let whole = picks.is_none() || (uncut && balances(txn, &scope.picks[start..]));
+        let crossing = if whole {
+            Crossing::None
+        } else if is_closing_entry(txn, &self.types) {
+            Crossing::Closing
+        } else if self.opens_accounts(txn) {
+            Crossing::Opening
+        } else {
+            Crossing::Rest
         };
-        scope.parts.push(Part {
+        self.scope.parts.push(Part {
             at: position(at),
             crossing,
             picks,
         });
     }
+
+    /// Whether `txn` gives accounts what they held when the books began
+    /// ([`Crossing::Opening`]).
+    fn opens_accounts(&mut self, txn: &'a Transaction) -> bool {
+        let types = &self.types;
+        let mut equity = false;
+        let mut opened: Vec<&Posting> = Vec::new();
+        for posting in txn.postings.iter().filter(|posting| moves(posting)) {
+            let account = posting.account.0.as_str();
+            if types.is_type(account, AccountType::Equity) {
+                equity = true;
+            } else if types.is_type(account, AccountType::Asset)
+                || types.is_type(account, AccountType::Liability)
+            {
+                opened.push(posting);
+            } else {
+                return false;
+            }
+        }
+        if !equity || opened.is_empty() {
+            return false;
+        }
+        let journal = self.journal;
+        let first_days = self.first_days.get_or_insert_with(|| {
+            let mut first: HashMap<&str, &str> = HashMap::new();
+            for (txn, posting) in journal
+                .transactions
+                .iter()
+                .flat_map(|txn| txn.postings.iter().map(move |posting| (txn, posting)))
+                .filter(|(_, posting)| moves(posting))
+            {
+                let day = effective_date(txn, posting);
+                first
+                    .entry(posting.account.0.as_str())
+                    .and_modify(|first| *first = (*first).min(day))
+                    .or_insert(day);
+            }
+            first
+        });
+        opened.iter().all(|posting| {
+            first_days
+                .get(posting.account.0.as_str())
+                .is_some_and(|first| *first == effective_date(txn, posting))
+        })
+    }
+}
+
+/// Whether `posting` moves anything that balances its entry. One that only
+/// asserts a balance doesn't.
+fn moves(posting: &Posting) -> bool {
+    posting.ptype != PostingType::Virtual
+        && posting
+            .amounts
+            .iter()
+            .any(|amount| !amount.quantity.is_zero())
 }
 
 /// Whether `picks` hold every posting that takes part in balancing `txn`: all

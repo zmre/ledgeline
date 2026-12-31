@@ -4,7 +4,7 @@
 use super::ReportError;
 use super::account_groups::{
     AccountGroups, BsTerm, GroupSource, REST_OF_BOOKS_GROUP, RETAINED_EARNINGS_GROUP,
-    VALUATION_ADJUSTMENT_GROUP, group_rank, resolve_bs_term,
+    STARTING_BALANCES_GROUP, VALUATION_ADJUSTMENT_GROUP, group_rank, resolve_bs_term,
 };
 use super::account_types::{AccountType, AccountTypes};
 use super::aggregate::{PostingFilter, account_totals, add_posting, at_depth, roll_up, slot_mut};
@@ -602,7 +602,8 @@ pub fn balance_sheet_converted<'t>(
 /// is the cash flow statement's
 /// [`from_rest`](super::cash_flow_statement::CashFlowStatement::from_rest). A
 /// closing entry's leftover goes to retained earnings instead, so a year that
-/// was closed still shows the profit it earned. `A = L + E` then holds as it
+/// was closed still shows the profit it earned, and an entry that opens
+/// accounts leaves its on the line [`STARTING_BALANCES_GROUP`]. `A = L + E` then holds as it
 /// does without a filter, and the `check` is what the entries counted whole
 /// leave: the journal's own residual, never the filter's.
 ///
@@ -667,6 +668,7 @@ pub fn balance_sheet_columns_converted<'t>(
     };
     let mut moved_converter = Converter::new(&moved_conversion, prices);
     let mut from_rest = MixedAmount::new();
+    let mut opened = MixedAmount::new();
     let mut moved_cost = MixedAmount::new();
     let mut running = RunningTotals::default();
     let mut shown: BTreeMap<String, MixedAmount> = BTreeMap::new();
@@ -692,6 +694,7 @@ pub fn balance_sheet_columns_converted<'t>(
                         converter.flow(posting, date, &mut moved)?;
                         earnings.ma_add_assign(&moved.ma_neg()?)?;
                     }
+                    Crossing::Opening => moved_converter.flow(posting, date, &mut opened)?,
                     Crossing::Rest | Crossing::None => {
                         moved_converter.flow(posting, date, &mut from_rest)?;
                     }
@@ -716,12 +719,16 @@ pub fn balance_sheet_columns_converted<'t>(
             .iter()
             .filter(|(account, _)| classified(account))
             .try_fold(MixedAmount::new(), |acc, (_, ma)| acc.ma_add(ma))?;
-        let mut rest = from_rest.clone();
-        rest.drop_zeros();
-        // Less what crossing entries leave, which the two lines above hold.
+        let [starting, rest] = [&opened, &from_rest].map(|line| {
+            let mut line = line.clone();
+            line.drop_zeros();
+            line
+        });
+        // Less what crossing entries leave, which the lines above hold.
         let residual = classified_cost.ma_add(&moved_cost.ma_neg()?)?;
         let valuation_adjustment = sum_all(&display)?
             .ma_add(&retained.ma_neg()?)?
+            .ma_add(&starting.ma_neg()?)?
             .ma_add(&rest.ma_neg()?)?
             .ma_add(&residual.ma_neg()?)?;
         if let Some((totals, arrivals)) = &mut books {
@@ -736,6 +743,7 @@ pub fn balance_sheet_columns_converted<'t>(
             SheetFigures {
                 display,
                 retained,
+                starting,
                 from_rest: rest,
                 valuation_adjustment,
             },
@@ -748,7 +756,11 @@ pub fn balance_sheet_columns_converted<'t>(
     let meta = converter.meta().merged(moved_converter.meta());
     // As recorded, one commodity is named only when it is all there is.
     let base = converter.shown_in().filter(|base| {
-        conversion.show_in != ShowIn::AsRecorded || from_rest.iter().all(|(other, _)| other == base)
+        conversion.show_in != ShowIn::AsRecorded
+            || opened
+                .iter()
+                .chain(from_rest.iter())
+                .all(|(other, _)| other == base)
     });
     let report = ends
         .iter()
@@ -966,6 +978,7 @@ impl<'a> SheetBuilder<'a> {
             SheetFigures {
                 display,
                 retained,
+                starting: MixedAmount::new(),
                 from_rest: MixedAmount::new(),
                 valuation_adjustment,
             },
@@ -997,6 +1010,7 @@ impl<'a> SheetBuilder<'a> {
         let SheetFigures {
             display,
             retained,
+            starting,
             from_rest,
             valuation_adjustment,
         } = figures;
@@ -1039,6 +1053,7 @@ impl<'a> SheetBuilder<'a> {
                 // adjustment only when the display basis moved off cost.
                 for (name, amount) in [
                     (RETAINED_EARNINGS_GROUP, &retained),
+                    (STARTING_BALANCES_GROUP, &starting),
                     (REST_OF_BOOKS_GROUP, &from_rest),
                     (VALUATION_ADJUSTMENT_GROUP, &valuation_adjustment),
                 ] {
@@ -1093,6 +1108,7 @@ impl<'a> SheetBuilder<'a> {
 struct SheetFigures {
     display: BTreeMap<String, MixedAmount>,
     retained: MixedAmount,
+    starting: MixedAmount,
     from_rest: MixedAmount,
     valuation_adjustment: MixedAmount,
 }

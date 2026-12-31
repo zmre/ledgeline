@@ -247,6 +247,22 @@ impl Query {
         self.compiled.as_ref().is_ok_and(go)
     }
 
+    /// Whether every term of this query is an account, `type:` or `tag:` term.
+    #[must_use]
+    pub(crate) fn only_accounts(&self) -> bool {
+        fn go(node: &Node) -> bool {
+            match node {
+                Node::Any
+                | Node::None
+                | Node::Term(Term::Acct(_) | Term::Type(_) | Term::Tag(..)) => true,
+                Node::Not(q) => go(q),
+                Node::And(qs) | Node::Or(qs) => qs.iter().all(go),
+                Node::Term(_) | Node::AnyPosting(_) | Node::AllPostings(_) => false,
+            }
+        }
+        self.compiled.as_ref().is_ok_and(go)
+    }
+
     /// Whether this query has a `find:` term, which reads amounts as
     /// hledger shows them (so in the commodities' styles).
     #[must_use]

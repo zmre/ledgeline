@@ -52,6 +52,10 @@ pub const CASH_GROUP: &str = "Cash and cash equivalents";
 pub const INVESTMENTS_GROUP: &str = "Investments";
 /// Synthetic equity line: revenues − expenses through the as-of date.
 pub const RETAINED_EARNINGS_GROUP: &str = "Retained earnings";
+/// Synthetic equity line, only under a filter: what the accounts shown held when
+/// the books began, at cost, where their opening entry's equity side isn't
+/// shown (or the other way round, negative). See [`crate::scope::Crossing::Opening`].
+pub const STARTING_BALANCES_GROUP: &str = "Starting balances";
 /// Synthetic equity line, only under a filter: what moved between the accounts
 /// shown and the rest of the books, at cost, positive for money that came in
 /// ([`crate::scope`]).
@@ -92,13 +96,14 @@ const BUILT_IN_ORDER: [&str; 5] = [
 #[must_use]
 pub fn group_rank(name: &str, source: GroupSource) -> usize {
     if source == GroupSource::Computed {
-        // Retained earnings, the rest of the books, then the valuation
-        // adjustment — all after every bucket of real accounts.
+        // Retained earnings, starting balances, the rest of the books, then
+        // the valuation adjustment — all after every bucket of real accounts.
         return BUILT_IN_ORDER.len()
             + match name {
                 RETAINED_EARNINGS_GROUP => 1,
-                REST_OF_BOOKS_GROUP => 2,
-                _ => 3,
+                STARTING_BALANCES_GROUP => 2,
+                REST_OF_BOOKS_GROUP => 3,
+                _ => 4,
             };
     }
     BUILT_IN_ORDER

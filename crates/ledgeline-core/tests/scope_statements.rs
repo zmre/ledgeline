@@ -21,8 +21,9 @@ use ledgeline_core::reports::outline::OutlineKind;
 use ledgeline_core::reports::{
     BalanceSheetReport, BsSectionKind, CashFlowStatement, CfOpts, CfTags, Conversion,
     IncomeStatementReport, Interval, IsOpts, MixedAmount, REST_OF_BOOKS_GROUP,
-    RETAINED_EARNINGS_GROUP, ReportPrices, ShowIn, StatementShape, VALUATION_ADJUSTMENT_GROUP,
-    Valuation, balance_sheet_converted, cash_flow_statement_converted, income_statement_converted,
+    RETAINED_EARNINGS_GROUP, ReportPrices, STARTING_BALANCES_GROUP, ShowIn, StatementShape,
+    VALUATION_ADJUSTMENT_GROUP, Valuation, balance_sheet_converted, cash_flow_statement_converted,
+    income_statement_converted,
 };
 use ledgeline_core::scope::{Entries, Filter, Scope};
 use ledgeline_core::{Dec, Journal, commands, parse_journal};
@@ -506,8 +507,9 @@ fn the_business_sheet_ties_with_the_line_for_the_rest_of_the_books() {
     let business = scope(&journal, ":biz");
     let as_recorded = Conversion::default();
     // Before the close: $2,205.00 and EUR 30.00 of sales, less $67.90 of
-    // hosting. From the rest: $1,000.00 to open, $300.00 in, $450.00 out, the
-    // $60.00 card paid, $7.90 on the household card, and $500.00 moved in.
+    // hosting. It opened with $1,000.00. From the rest: $300.00 in, $450.00
+    // out, the $60.00 card paid, $7.90 on the household card, and $500.00 moved
+    // in.
     for (as_of, profit) in [
         ("2024-12-30", [("$", 213_710), ("EUR", 3_000)]),
         // Closing the year must not take the profit away.
@@ -525,8 +527,13 @@ fn the_business_sheet_ties_with_the_line_for_the_rest_of_the_books() {
             })
         };
         assert_eq!(
+            equity(&sheet, STARTING_BALANCES_GROUP),
+            expected(&[("$", 100_000)]),
+            "{as_of}"
+        );
+        assert_eq!(
             equity(&sheet, REST_OF_BOOKS_GROUP),
-            expected(&[("$", 141_790)]),
+            expected(&[("$", 41_790)]),
             "{as_of}"
         );
         assert_eq!(
@@ -657,10 +664,12 @@ fn sheet_lines(
     let computed = [
         RETAINED_EARNINGS_GROUP,
         VALUATION_ADJUSTMENT_GROUP,
+        STARTING_BALANCES_GROUP,
         REST_OF_BOOKS_GROUP,
     ];
     for name in computed {
-        let earnings = name != REST_OF_BOOKS_GROUP && basis != Basis::Cost;
+        let crossing = [STARTING_BALANCES_GROUP, REST_OF_BOOKS_GROUP].contains(&name);
+        let earnings = !crossing && basis != Basis::Cost;
         let shown = match name {
             _ if untidy => "computed",
             _ if earnings => "earnings and adjustment",
@@ -715,6 +724,7 @@ fn flow_lines(report: &CashFlowStatement) -> BTreeMap<String, MixedAmount> {
         .chain([
             ("net income".to_string(), report.net_income.total.clone()),
             ("exchange".to_string(), report.exchange.total.clone()),
+            ("starting".to_string(), report.from_starting.total.clone()),
             (
                 "rest".to_string(),
                 report.from_rest.total.ma_add(&gap).expect("adds"),
@@ -793,14 +803,15 @@ fn check_books(
             return Err(format!("{}: doesn't reconcile", at("cash flow", to)));
         }
         for (statement, entries) in statements.iter().zip([shown, rest, whole]) {
-            let line = |end: &str| {
-                equity(
-                    &sheet(journal, entries, end, &conversion),
-                    REST_OF_BOOKS_GROUP,
-                )
-            };
-            if !less(&less(&line(to), &line(before)), &statement.from_rest.total).is_zero() {
-                return Err(format!("{}: the statements disagree", at("rest", to)));
+            let [then, now] = [before, to].map(|end| sheet(journal, entries, end, &conversion));
+            for (name, moved) in [
+                (REST_OF_BOOKS_GROUP, &statement.from_rest),
+                (STARTING_BALANCES_GROUP, &statement.from_starting),
+            ] {
+                let change = less(&equity(&now, name), &equity(&then, name));
+                if !less(&change, &moved.total).is_zero() {
+                    return Err(format!("{}: the statements disagree", at(name, to)));
+                }
             }
         }
     }

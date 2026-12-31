@@ -169,6 +169,102 @@ fn an_unbalanced_virtual_posting_leaves_nothing_over() {
     );
 }
 
+/// Two years of books, a life in each year's file.
+const OPENED: &str = "\
+account assets:bank    ; type: C
+account assets:biz     ; type: C
+account assets:wallet  ; type: C
+account liabilities:card  ; type: L
+account net worth      ; type: E
+account income:biz     ; type: R
+
+2025-01-01 Where things stood
+    assets:bank            $900.00
+    assets:biz             $500.00
+    liabilities:card      $-100.00
+    net worth
+
+2025-01-01 Sale
+    assets:biz              $50.00
+    income:biz
+
+2025-02-01 Owner puts more in
+    assets:biz              $70.00
+    net worth
+
+2025-03-01 A wallet nobody had written down
+    assets:wallet:biz       $20.00
+    net worth
+
+2025-12-31 Close the books
+    assets:bank           $-900.00
+    assets:biz            $-620.00
+    net worth
+
+2026-01-01 Open them again
+    assets:bank            $900.00
+    assets:biz             $620.00
+    net worth
+";
+
+#[test]
+fn what_accounts_first_held_is_told_from_money_moved_since() {
+    let books = journal(OPENED);
+    assert_eq!(
+        leftovers(&books, "biz"),
+        [
+            // Equity by its declared type, whatever it's called.
+            (Crossing::Opening, money(&[("$", 50_000)])),
+            // An owner's money in an account already in use.
+            (Crossing::Rest, money(&[("$", 7_000)])),
+            (Crossing::Opening, money(&[("$", 2_000)])),
+            // A yearly close and reopening give and take the same.
+            (Crossing::Rest, money(&[("$", -62_000)])),
+            (Crossing::Rest, money(&[("$", 62_000)])),
+        ]
+    );
+}
+
+#[test]
+fn a_filter_s_opposite_leaves_the_other_half_of_a_starting_balance() {
+    let books = journal(OPENED);
+    let opening = |text| {
+        leftovers(&books, text)
+            .into_iter()
+            .filter(|(crossing, _)| *crossing == Crossing::Opening)
+            .map(|(_, amount)| amount)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        opening("not:biz"),
+        [money(&[("$", -50_000)]), money(&[("$", -2_000)])]
+    );
+}
+
+#[test]
+fn an_entry_with_income_in_it_opens_nothing() {
+    let books = journal(
+        "\
+2025-01-01 A start with a sale in it
+    assets:biz              $70.00
+    income:biz             $-20.00
+    equity:opening
+
+2025-01-02 First transfer
+    assets:other            $30.00
+    assets:third
+",
+    );
+    assert_eq!(
+        leftovers(&books, "assets:biz"),
+        [(Crossing::Rest, money(&[("$", 7_000)]))]
+    );
+    assert_eq!(
+        leftovers(&books, "assets:other"),
+        [(Crossing::Rest, money(&[("$", 3_000)]))]
+    );
+}
+
 #[test]
 fn a_commodity_term_cuts_a_posting_down_to_it() {
     let books = journal(BOOKS);
