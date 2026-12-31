@@ -206,6 +206,18 @@ Ledgeline checks each value the way it checks `[ui]`. It ignores a date that isn
 
 Settings → Books shows the closed-through date, **Close books through…** and **Reopen…**, and the recognition and invoice matching preferences listed under [The keys](#the-keys).
 
+#### Leftover copies
+
+While books in a protected file are open, Ledgeline keeps what it writes about them inside that file. If you used the same books before you protected them, copies of parts of them may still be in Ledgeline's own folders on your Mac. **Erase leftover copies…** in Settings → Books removes them. The button is there while protected books are open.
+
+Ledgeline can't tell which books a copy came from, so it erases them for all your unprotected books:
+
+- the assistant's [undo history](../assistant/proposals.md#undo), so you can't undo older assistant changes;
+- bank sync's list of recent results, and its [copies of downloaded files](../imports/bank-sync.md#where-the-downloaded-files-go);
+- temporary files left by a crash, and invoice PDFs left by the `ledgeline-invoicer` command.
+
+Your journals, settings and [saved reports](#saved-assistant-reports) stay, and so does everything inside a protected file. Copies in backups, such as Time Machine's, aren't touched.
+
 ### `[health]`
 
 Ledgeline Reporter on iPhone and iPad writes this part when you set up [Apple Health](../reporter/apple-health.md), and removes it when you remove Health from the books. Change it in the app rather than by hand.

@@ -234,7 +234,7 @@ impl AppState {
             .ok();
         let last_reports = last_report::LastReports::new(&app_dirs, prefs.is_browser());
         #[cfg(feature = "sync")]
-        let sync = sync::SyncState::new(app_dirs.temp_dir.clone(), prefs.is_browser());
+        let sync = sync::SyncState::new(&app_dirs, prefs.is_browser());
         let state = Self {
             inner: Arc::new(Shared {
                 folder: ArcSwapOption::empty(),
@@ -540,7 +540,10 @@ pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<Mb
     let api = api.merge(crate::ai::routes());
     // `/api/sync/*`, behind the same token.
     #[cfg(feature = "sync")]
-    let api = api.merge(sync::routes());
+    let api = api.merge(sync::routes().route_layer(middleware::from_fn_with_state(
+        state.protected().clone(),
+        locked_books::unless_left,
+    )));
     // The SPA's uncaught errors onto stderr (`ledgeline_shell::client_log`).
     let api = api.route(
         "/api/client-log",
@@ -551,7 +554,7 @@ pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<Mb
         .merge(locked_books::routes::<AppState>())
         .layer(middleware::from_fn_with_state(
             state.protected().clone(),
-            locked_books::explain_full,
+            locked_books::while_protected,
         ));
     let api = security::protect(api, &security, &[]);
     let router = Router::new()

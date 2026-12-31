@@ -41,6 +41,8 @@ use crate::tera_scan;
 use ledgeline_core::session_dir;
 use ledgeline_core::session_dir::SessionDir;
 use ledgeline_core::vault::{Vault, VaultPath};
+#[cfg(feature = "server")]
+use ledgeline_shell::{AppDirs, locked_books::ProtectedBooks};
 use serde::{Deserialize, Serialize};
 
 /// The folder under the system's temporary folder that the CLI's draft PDFs
@@ -303,6 +305,16 @@ impl TempPdfs {
         }
     }
 
+    /// Remove an app's own folder. The next PDF makes another.
+    #[cfg(feature = "server")]
+    fn forget(&mut self) {
+        if let Self::Session(dir) = self
+            && let Some(dir) = dir.take()
+        {
+            dir.remove();
+        }
+    }
+
     /// Remove an app's own folder, for good. The CLI's PDFs stay.
     #[cfg_attr(not(feature = "server"), allow(dead_code))]
     fn close(&mut self) {
@@ -316,6 +328,22 @@ impl TempPdfs {
 
 static TEMP_PDFS: Mutex<TempPdfs> = Mutex::new(TempPdfs::LeftForTheUser);
 
+/// Where the app's own folder is made: the temporary folder unless
+/// [`own_temp_pdfs`] was told about books that have their own.
+#[cfg(feature = "server")]
+static PARENT: Mutex<Option<TempParent>> = Mutex::new(None);
+#[cfg(feature = "server")]
+type TempParent = Box<dyn Fn() -> PathBuf + Send>;
+
+/// See [`PARENT`].
+fn temp_parent() -> PathBuf {
+    #[cfg(feature = "server")]
+    if let Some(parent) = &*PARENT.lock().unwrap_or_else(PoisonError::into_inner) {
+        return parent();
+    }
+    std::env::temp_dir()
+}
+
 fn temp_pdfs() -> std::sync::MutexGuard<'static, TempPdfs> {
     TEMP_PDFS.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -325,15 +353,20 @@ fn temp_pdfs() -> std::sync::MutexGuard<'static, TempPdfs> {
 /// # Errors
 /// When it can't be made.
 pub(crate) fn temp_dir() -> Result<PathBuf, PdfError> {
-    temp_pdfs().dir(&std::env::temp_dir())
+    temp_pdfs().dir(&temp_parent())
 }
 
 /// Keep this process's temporary PDFs in a folder of its own, for
 /// [`remove_temp_pdfs`] to remove: the window and `--server` call it as they
-/// start. `sweep` also removes, in the background, the folders of runs that
-/// crashed or were killed.
+/// start. A PDF of an invoice in `protected` books stays in them, and goes when
+/// they are left. `sweep` also removes, in the background, the folders of runs
+/// that crashed or were killed.
 #[cfg(feature = "server")]
-pub(crate) fn own_temp_pdfs(sweep: bool) {
+pub(crate) fn own_temp_pdfs(protected: &ProtectedBooks, app_dirs: &AppDirs, sweep: bool) {
+    let (books, dirs) = (protected.clone(), app_dirs.clone());
+    *PARENT.lock().unwrap_or_else(PoisonError::into_inner) =
+        Some(Box::new(move || books.book_dirs(&dirs).temp_dir));
+    protected.on_leaving(|| temp_pdfs().forget());
     *temp_pdfs() = TempPdfs::Session(None);
     if sweep {
         session_dir::sweep_in_background(&std::env::temp_dir(), SESSION_PREFIX);

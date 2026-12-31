@@ -43,7 +43,7 @@ use ledgeline_core::model::Journal;
 use ledgeline_core::ui_prefs::{self as prefs, LedgerSlot, UiPrefsError};
 use ledgeline_core::vault::{Vault, VaultPath};
 use ledgeline_core::{EditError, JournalEditor};
-use ledgeline_shell::AppDirs;
+use ledgeline_shell::locked_books::BookDirs;
 use reporter_core::redact::Redactor;
 use reporter_core::report::Frontmatter;
 
@@ -281,8 +281,8 @@ impl AssistantHost for ReporterHost {
         &self.assistant().session
     }
 
-    fn app_dirs(&self) -> &AppDirs {
-        self.0.app_dirs()
+    fn book_dirs(&self) -> BookDirs {
+        self.0.book_dirs()
     }
 
     fn prompt(&self) -> &'static PromptText {

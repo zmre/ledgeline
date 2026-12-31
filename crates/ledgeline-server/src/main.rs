@@ -292,12 +292,7 @@ fn run_import(args: &ledgeline::CliImport, app_dirs: AppDirs) -> Result<(), AppE
     let editor_path = journal_path
         .canonicalize()
         .unwrap_or_else(|_| journal_path.to_path_buf());
-    let state = AppState::from_journal_path(&editor_path)
-        .map_err(|source| AppError::OpenEditor {
-            path: journal_path.display().to_string(),
-            source,
-        })?
-        .with_app_dirs(app_dirs);
+    let state = open_for_a_command(&editor_path, journal_path, app_dirs)?;
 
     let report = ledgeline::run_cli_import(&state, args).map_err(AppError::Import)?;
     match report {
@@ -305,6 +300,26 @@ fn run_import(args: &ledgeline::CliImport, app_dirs: AppDirs) -> Result<(), AppE
         ledgeline::CliRunReport::QbJournal(report) => print_qb_report(&report),
     }
     Ok(())
+}
+
+/// The books at `journal` for a command that writes them, `asked` for by that
+/// name. When they are in a protected file somebody unlocked, what the command
+/// keeps goes into it, and none of our apps locks it meanwhile.
+fn open_for_a_command(
+    journal: &Path,
+    asked: &Path,
+    app_dirs: AppDirs,
+) -> Result<AppState, AppError> {
+    let protected = ProtectedBooks::for_app(&APP, &app_dirs);
+    let state = protected
+        .open_journal(journal, |journal| AppState::from_journal_path(journal))
+        .map_err(|source| AppError::OpenEditor {
+            path: asked.display().to_string(),
+            source,
+        })?;
+    Ok(state
+        .with_app_dirs(app_dirs)
+        .with_protected_books(protected))
 }
 
 /// `ledgeline sync …` — one bank sync command, then exit. The journal is
@@ -315,13 +330,8 @@ fn run_sync(args: &ledgeline::CliSync, app_dirs: AppDirs) -> Result<(), AppError
         .journal
         .canonicalize()
         .unwrap_or_else(|_| args.journal.clone());
-    let state = AppState::from_journal_path(&editor_path)
-        .map_err(|source| AppError::OpenEditor {
-            path: args.journal.display().to_string(),
-            source,
-        })?
-        .with_app_dirs(app_dirs)
-        .with_feed_fake_from_env();
+    let state =
+        open_for_a_command(&editor_path, &args.journal, app_dirs)?.with_feed_fake_from_env();
     let text = ledgeline::run_cli_sync(&state, args).map_err(AppError::Sync)?;
     println!("{text}");
     Ok(())

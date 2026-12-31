@@ -420,7 +420,7 @@ fn edited(
 }
 
 fn path(state: &Host) -> Result<PathBuf, AppError> {
-    state.app_dirs().config_file(FILE).ok_or_else(|| {
+    state.book_dirs().state_file(FILE).ok_or_else(|| {
         AppError::Unavailable("there is no config folder to keep saved reports in".to_string())
     })
 }
@@ -430,7 +430,10 @@ pub(crate) fn read_text(state: &Host) -> Result<String, AppError> {
     if state.is_browser() {
         return Ok(state.ai().recipes_memory().clone());
     }
-    match std::fs::read_to_string(path(state)?) {
+    let Ok(path) = path(state) else {
+        return Ok(String::new());
+    };
+    match std::fs::read_to_string(path) {
         Ok(text) => Ok(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         Err(_) => Err(AppError::Internal(format!("{FILE} could not be read"))),

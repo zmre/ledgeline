@@ -20,6 +20,7 @@
 //! The words the user sees are "locked" and "protected file", never "image",
 //! "mount" or "volume".
 
+mod book_dirs;
 #[cfg(any(target_os = "macos", test))]
 mod diskutil;
 #[cfg(any(test, feature = "test-fakes"))]
@@ -48,12 +49,13 @@ use std::sync::Arc;
 
 use zeroize::Zeroizing;
 
+pub use book_dirs::{BookDirs, PRIVATE_DIR};
 #[cfg(any(test, feature = "test-fakes"))]
 pub use fake::FakeUnlocker;
 #[cfg(any(target_os = "macos", test))]
 pub use hdiutil::Hdiutil;
 pub use helper::{HELPER_ARG, finish_when_left, run_helper_if_requested};
-pub use routes::{explain_full, routes};
+pub use routes::{routes, unless_left, while_protected};
 pub use service::{BooksEvent, BooksHost, Launch, Outcome, Page, ProtectedBooks, Status};
 pub use session::{LockedBooks, OpenBooks};
 pub use writes::wait_for_writes;

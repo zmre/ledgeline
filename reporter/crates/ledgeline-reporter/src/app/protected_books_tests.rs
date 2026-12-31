@@ -120,3 +120,50 @@ async fn a_folder_another_app_unlocked_is_remembered_by_its_file() {
         app.file.canonicalize().expect("canonical")
     );
 }
+
+/// What sync and the assistant write about the books goes into them, and
+/// nowhere once they are locked.
+#[cfg(all(feature = "sync", feature = "ai"))]
+#[tokio::test(flavor = "multi_thread")]
+async fn what_reporter_keeps_for_itself_stays_in_the_books() {
+    use ledgeline_core::import::ImportHost as _;
+    use ledgeline_shell::locked_books::BookDirs;
+    use ledgeline_sync::runner::SyncHost as _;
+
+    let app = app();
+    let settings = "[[sync.source]]\nid = \"box\"\nkind = \"csv\"\nlabel = \"Box\"\n\
+                    watch = \"in/\"\nrules = \"a.rules\"\ntarget = \"main.journal\"\n";
+    let inside = app.world.root().join(".locked/Our Books/Books");
+    std::fs::write(inside.join("ledgeline.toml"), settings).expect("a file");
+    app.post("/api/open", json!({ "path": app.file })).await;
+    app.unlock(PASSWORD).await;
+
+    let books = app.world.volumes().join("Books");
+    let dirs = app.state.book_dirs();
+    assert!(dirs.state_dir.is_some_and(|dir| dir.starts_with(&books)));
+    let synced = super::sync::hosts(&app.state);
+    let [sync] = synced.as_slice() else {
+        panic!("one journal syncs, not {}", synced.len());
+    };
+    assert!(sync.cache_dir().is_some_and(|dir| dir.starts_with(&books)));
+    let scratch = sync.scratch().expect("a scratch folder");
+    assert!(scratch.path().starts_with(&books) && sync.temp_dir().starts_with(&books));
+
+    // Though a run is still going on them.
+    let locked = app.post("/api/locked-books/lock", json!({})).await;
+    assert_eq!(locked["result"], "ok", "{locked}");
+    assert_eq!(sync.cache_dir(), None);
+    assert!(sync.scratch().is_err());
+
+    // Nor may it write among other books.
+    let other = app.world.root().join("other");
+    std::fs::create_dir(&other).expect("a folder");
+    std::fs::write(other.join("main.journal"), JOURNAL).expect("a file");
+    let target = Target::of(&other.join("main.journal")).expect("a journal");
+    app.state.open(&target).expect("opens");
+    assert_eq!(
+        app.state.book_dirs(),
+        BookDirs::of_app(app.state.app_dirs())
+    );
+    assert_eq!(sync.cache_dir(), None);
+}

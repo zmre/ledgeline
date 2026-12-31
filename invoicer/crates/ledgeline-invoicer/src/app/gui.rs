@@ -82,7 +82,6 @@ enum UserEvent {
 pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
     perf::start();
     let (process_token, security_plan) = plan_security(args)?;
-    crate::pdf::own_temp_pdfs(true);
     let event_loop = shell::build_event_loop::<UserEvent>();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -127,6 +126,7 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
             runtime.handle().clone(),
             true,
         );
+    crate::pdf::own_temp_pdfs(state.protected(), state.app_dirs(), true);
     // Ledgeline Timer, nested in this app's bundle: only the macOS window
     // opens it.
     #[cfg(all(target_os = "macos", not(feature = "mobile")))]

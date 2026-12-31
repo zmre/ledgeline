@@ -74,7 +74,11 @@ pub(crate) async fn run_forever(state: AppState) {
             () = auto.wake.notified() => {}
         }
         loop {
-            api::auto_sync(&state, App::Ledgeline, now_seconds()).await;
+            // Not to the end if the books are locked meanwhile.
+            state
+                .protected_books()
+                .unless_left(api::auto_sync(&state, App::Ledgeline, now_seconds()))
+                .await;
             tokio::select! {
                 () = tokio::time::sleep(auto::WAKE_EVERY) => {}
                 () = auto.wake.notified() => {}
@@ -101,7 +105,7 @@ async fn heartbeat(state: AppState) {
     loop {
         let worker = state.clone();
         let beat = tokio::task::spawn_blocking(move || {
-            api::beat(&worker, now_seconds()).zip(worker.app_dirs().cache_dir.clone())
+            api::beat(&worker, now_seconds()).zip(worker.book_dirs().cache_dir)
         })
         .await
         .ok()

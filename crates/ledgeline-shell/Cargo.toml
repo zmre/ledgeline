@@ -101,7 +101,7 @@ quick-xml = { version = "0.42", default-features = false }
 toml = "1"
 # `locked_books`: its routes run a program each, off the async workers. axum
 # brings it with `rt` anyway. The `gui` and `events` features add to it.
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["macros", "rt", "sync"] }
 
 # `http-client` (and so `update-check`). The versions and features
 # `ledgeline-server` has always used, so cargo unifies them: rustls, not

@@ -71,6 +71,7 @@ use provider::{GenaiFactory, ProviderFactory};
 use crate::error::AppError;
 
 pub use api::routes;
+pub use changeset::DIR as UNDO_DIR;
 pub use error::AppError as AiError;
 pub use host::{AssistantHost, Books, BooksSnapshot, Host, PromptText, Secrets};
 

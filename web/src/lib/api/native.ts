@@ -2541,6 +2541,12 @@ export class LedgelineApi {
         return this.mutate<unknown>("POST", "/api/books/closed-through", 200, {date});
     }
 
+    /** `POST /api/books/erase-leftovers`: erase what unprotected books left outside their folder, for every ledger. */
+    async booksEraseLeftovers(): Promise<boolean> {
+        const answer = await this.mutate<{erased?: unknown}>("POST", "/api/books/erase-leftovers", 200, {});
+        return answer.erased === true;
+    }
+
     /** `GET /api/settlements`: invoice/payment proposals and the open sides. */
     settlements(query: SettlementsQuery): Promise<unknown> {
         return this.getJson(`/api/settlements${queryString({...query})}`);

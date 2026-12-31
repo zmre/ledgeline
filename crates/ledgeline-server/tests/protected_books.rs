@@ -110,6 +110,31 @@ async fn unlocking_shows_the_books_and_locking_forgets_them() {
     assert!(app.state.location().is_none());
 }
 
+/// The browser would keep an answer that may be kept in its cache on disk.
+#[tokio::test]
+async fn no_answer_about_protected_books_may_be_kept() {
+    let app = App::unlocked().await;
+    let may_be_kept = async || {
+        let request = Request::get("/transactions").body(Body::empty());
+        let answer = router_with_state(app.state.clone())
+            .oneshot(request.expect("a request"))
+            .await
+            .expect("an answer");
+        assert!(answer.headers().contains_key(header::ETAG));
+        answer.headers()[header::CACHE_CONTROL] != "no-store"
+    };
+    assert!(!may_be_kept().await);
+
+    let plain = app.world.root().join("plain.journal");
+    std::fs::write(&plain, JOURNAL).expect("a file");
+    let opened = app
+        .state
+        .protected_books()
+        .open_journal(&plain, |at| app.state.rebind_editor(at));
+    opened.expect("opens");
+    assert!(may_be_kept().await);
+}
+
 #[tokio::test]
 async fn a_wrong_password_leaves_them_locked() {
     let app = App::new();
@@ -126,12 +151,14 @@ async fn a_wrong_password_leaves_them_locked() {
 #[tokio::test]
 async fn locking_forgets_a_statement_dropped_on_the_import_page() {
     let app = App::unlocked().await;
-    let staged = || {
-        walk(&app.state.app_dirs().temp_dir)
+    let files_in = |folder: &std::path::Path| {
+        walk(folder)
             .into_iter()
             .filter(|path| path.is_file())
             .count()
     };
+    let inside = app.state.book_dirs().temp_dir;
+    assert!(inside.starts_with(app.world.volumes()));
     let upload = Request::builder()
         .method("POST")
         .uri("/api/import/stage")
@@ -143,9 +170,16 @@ async fn locking_forgets_a_statement_dropped_on_the_import_page() {
         .await
         .expect("an answer");
     assert_eq!(answer.status(), StatusCode::OK);
-    assert!(staged() > 0);
+    assert!(files_in(&inside) > 0);
     app.post("lock", json!({})).await;
-    assert_eq!(staged(), 0);
+    let locked = app.world.root().join(".locked/Our Books/Books");
+    let kept = locked.join(
+        inside
+            .strip_prefix(app.world.volumes().join("Books"))
+            .expect("in"),
+    );
+    assert_eq!(files_in(&kept), 0);
+    assert_eq!(files_in(&app.state.app_dirs().temp_dir), 0);
     // And the next books can import again.
     app.post("unlock", json!({ "password": PASSWORD })).await;
 }
@@ -174,6 +208,7 @@ async fn the_routes_need_the_token() {
         ("POST", "/api/locked-books/unlock"),
         ("POST", "/api/locked-books/lock"),
         ("POST", "/api/locked-books/show"),
+        ("POST", "/api/books/erase-leftovers"),
     ] {
         let request = Request::builder()
             .method(method)

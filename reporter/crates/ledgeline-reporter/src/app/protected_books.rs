@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use ledgeline_shell::locked_books::{BooksHost, ProtectedBooks};
+use ledgeline_shell::locked_books::{BookDirs, BooksHost, ProtectedBooks};
 
 use super::folder::Target;
 use super::{AppState, Shared};
@@ -24,6 +24,11 @@ impl Shared {
         })
     }
 
+    /// Where what is written about the open books goes, if not into them.
+    pub(crate) fn book_dirs(&self) -> BookDirs {
+        self.protected().books.book_dirs(&self.app_dirs)
+    }
+
     /// See [`ProtectedBooks::check_room`].
     #[cfg(feature = "sync")]
     pub(crate) fn check_room(&self, bytes: u64, rewriting: &Path) -> Result<(), String> {
@@ -32,6 +37,12 @@ impl Shared {
 }
 
 impl AppState {
+    /// See [`Shared::book_dirs`].
+    #[cfg(feature = "ai")]
+    pub(crate) fn book_dirs(&self) -> BookDirs {
+        self.inner.book_dirs()
+    }
+
     /// Open books in protected files too, through `books`, on `runtime`. For a
     /// state nothing has been opened in yet.
     #[cfg(any(feature = "server", test))]
@@ -41,6 +52,8 @@ impl AppState {
         books: ProtectedBooks,
         runtime: tokio::runtime::Handle,
     ) -> Self {
+        #[cfg(feature = "sync")]
+        self.sync().stage_with_the_books(&books);
         let protected = Protected {
             books,
             runtime: Some(runtime),

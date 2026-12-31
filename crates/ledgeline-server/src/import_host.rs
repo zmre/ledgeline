@@ -48,7 +48,7 @@ impl ImportHost for AppState {
     }
 
     fn temp_dir(&self) -> PathBuf {
-        self.app_dirs().temp_dir.clone()
+        self.book_dirs().temp_dir
     }
 
     fn auto_sort_journal(&self) -> bool {

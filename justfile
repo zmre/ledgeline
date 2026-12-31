@@ -333,6 +333,7 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline --test qif_endpoints
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline --test review_rules_endpoints
     LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline --test sync_endpoints
+    LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline --test protected_books_leaks
     LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline --test sync_sources
     LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline-reporter --lib app::sync::
     LEDGELINE_HLEDGER_QBJOURNAL_CHECK=1 cargo test -p ledgeline --test qb_journal_hledger_check

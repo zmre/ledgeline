@@ -650,13 +650,21 @@ fn is_bare_name(name: &str) -> bool {
 
 /// The per-session staging area. One per host (Ledgeline's `AppState`), shared by
 /// every clone of it.
-#[derive(Debug)]
 pub struct StageArea {
     /// The directory the session root is created under — the injected
     /// the host's temp folder (Ledgeline's `AppDirs::temp_dir`), so a sandboxed
-    /// host stages into its own container rather than a shared `/tmp`.
-    temp_dir: PathBuf,
+    /// host stages into its own container rather than a shared `/tmp`. Asked for
+    /// each root: books in a protected file have their own.
+    temp_dir: Box<dyn Fn() -> PathBuf + Send + Sync>,
     inner: Mutex<Area>,
+}
+
+impl std::fmt::Debug for StageArea {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StageArea")
+            .field("inner", &self.inner)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The area's mutable half.
@@ -691,14 +699,14 @@ pub enum Origin {
 
 impl Area {
     /// The session root, made on first use.
-    fn session_root(&mut self, temp_dir: &Path) -> std::io::Result<PathBuf> {
+    fn session_root(&mut self, temp_dir: &dyn Fn() -> PathBuf) -> std::io::Result<PathBuf> {
         if let Some(root) = &self.root {
             return Ok(root.path().to_path_buf());
         }
         if self.closed {
             return Err(std::io::Error::other("the app is closing"));
         }
-        let root = SessionDir::create(temp_dir, SESSION_PREFIX)?;
+        let root = SessionDir::create(&temp_dir(), SESSION_PREFIX)?;
         let path = root.path().to_path_buf();
         self.root = Some(root);
         Ok(path)
@@ -709,8 +717,14 @@ impl StageArea {
     /// An empty area whose session root will be created under `temp_dir` on
     /// the first upload. Nothing touches the filesystem until then.
     pub fn new(temp_dir: PathBuf) -> Self {
+        Self::following(move || temp_dir.clone())
+    }
+
+    /// [`Self::new`] under whatever `temp_dir` answers when a session root is
+    /// needed. A host whose answer changes calls [`Self::clear`] then.
+    pub fn following(temp_dir: impl Fn() -> PathBuf + Send + Sync + 'static) -> Self {
         Self {
-            temp_dir,
+            temp_dir: Box::new(temp_dir),
             inner: Mutex::default(),
         }
     }
@@ -758,7 +772,7 @@ impl StageArea {
         statement: Option<usize>,
     ) -> std::io::Result<(StageId, Arc<Stage>)> {
         let mut area = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        let root = area.session_root(&self.temp_dir)?;
+        let root = area.session_root(&*self.temp_dir)?;
 
         let id = StageId::mint().ok_or_else(|| {
             std::io::Error::other("the operating system's random source is unavailable")
@@ -809,7 +823,7 @@ impl StageArea {
             .inner
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .session_root(&self.temp_dir)?;
+            .session_root(&*self.temp_dir)?;
         let id = StageId::mint().ok_or_else(|| {
             std::io::Error::other("the operating system's random source is unavailable")
         })?;
@@ -864,6 +878,12 @@ impl Drop for StageArea {
 /// gone (it crashed or was killed). For an app that is starting.
 pub fn sweep_abandoned(temp_dir: &Path) {
     session_dir::sweep_in_background(temp_dir, SESSION_PREFIX);
+}
+
+/// [`sweep_abandoned`], done when it returns, for somebody waiting for it.
+/// Answers how many there were.
+pub fn sweep_abandoned_now(temp_dir: &Path) -> usize {
+    session_dir::sweep(temp_dir, SESSION_PREFIX)
 }
 
 /// A scratch directory [`StageArea::scratch`] made. Removed, best effort, on

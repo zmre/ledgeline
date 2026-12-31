@@ -350,7 +350,7 @@ pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<Mb
         .merge(locked_books::routes::<AppState>())
         .layer(middleware::from_fn_with_state(
             state.protected().clone(),
-            locked_books::explain_full,
+            locked_books::while_protected,
         ));
     let api = security::protect(api, &security, &[]);
     let router = Router::new()

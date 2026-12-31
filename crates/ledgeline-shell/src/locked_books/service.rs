@@ -19,7 +19,9 @@ use ledgeline_core::main_journal::{
 };
 use ledgeline_core::vault::{LocalVault, VaultPath};
 use serde::Serialize;
+use tokio::sync::watch;
 
+use super::book_dirs::{self, BookDirs};
 use super::remembered::{self, MainJournal};
 use super::{
     Holder, Identity, LockError, LockedBooks, OpenBooks, Password, UnlockError, canonical,
@@ -282,7 +284,19 @@ enum Question {
 #[derive(Debug, Default)]
 struct State {
     open: Option<Open>,
+    /// The protected books that what the app keeps for itself belongs in. Known
+    /// from before they are opened until ordinary ones are: once they are
+    /// locked or gone, an answer still on its way has nowhere else to go.
+    home: Option<Home>,
     question: Option<Question>,
+}
+
+/// See [`State::home`].
+#[derive(Debug, Clone)]
+struct Home {
+    folder: PathBuf,
+    /// The size of the largest journal.
+    largest: u64,
 }
 
 struct Listener {
@@ -300,6 +314,10 @@ struct Inner {
     /// Never held while a program runs or books open.
     state: Mutex<State>,
     listener: Mutex<Option<Listener>>,
+    /// See [`ProtectedBooks::on_leaving`].
+    let_go: Mutex<Vec<Box<dyn Fn() + Send>>>,
+    /// Changes when [`Self::let_go`] runs.
+    left: watch::Sender<()>,
 }
 
 /// See the module docs. Cheap to clone.
@@ -344,6 +362,8 @@ impl ProtectedBooks {
                 work: Mutex::default(),
                 state: Mutex::default(),
                 listener: Mutex::default(),
+                let_go: Mutex::default(),
+                left: watch::Sender::new(()),
             }),
         }
     }
@@ -425,6 +445,66 @@ impl ProtectedBooks {
             self.tell(BooksEvent::OpenOther);
         }
         can
+    }
+
+    /// Where what the app keeps for itself about the open books goes: in the
+    /// protected file they are in, or its own folders. Ask each time.
+    #[must_use]
+    pub fn book_dirs(&self, app: &AppDirs) -> BookDirs {
+        let home = lock(&self.inner.state).home.clone();
+        home.map_or_else(
+            || BookDirs::of_app(app),
+            |home| BookDirs::in_books(&home.folder, home.largest),
+        )
+    }
+
+    /// `let_go` puts away what the app keeps open in [`Self::book_dirs`]. It
+    /// runs when protected books are locked, and when they or the ones opened in
+    /// their place are left for others: they can't be locked before.
+    pub fn on_leaving(&self, let_go: impl Fn() + Send + 'static) {
+        lock(&self.inner.let_go).push(Box::new(let_go));
+    }
+
+    /// `work`, or `None` if the books are left (as [`Self::on_leaving`] says)
+    /// before it is done. It is then dropped where it waits.
+    pub async fn unless_left<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+        let mut left = self.inner.left.subscribe();
+        tokio::select! {
+            biased;
+            done = work => Some(done),
+            _ = left.changed() => None,
+        }
+    }
+
+    fn let_go(&self) {
+        self.inner.left.send_replace(());
+        lock(&self.inner.let_go).iter().for_each(|let_go| let_go());
+    }
+
+    /// The books in `held` are about to be opened with `open`: what the app
+    /// writes about them goes there from the first moment.
+    fn moving_in<T, E>(
+        &self,
+        held: Option<&Held>,
+        main: &Path,
+        open: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        let Some(books) = held.map(|held| &held.books) else {
+            return open();
+        };
+        let home = Home {
+            folder: folder_of(books.folders(), &canonical(main)).to_path_buf(),
+            largest: largest_journal(books.folders()),
+        };
+        let already_here = lock(&self.inner.state)
+            .open
+            .as_ref()
+            .is_some_and(|open| open.books.file() == books.file());
+        if !already_here && books.writable() && books.other_apps().is_empty() {
+            book_dirs::sweep(&home.folder);
+        }
+        let before = lock(&self.inner.state).home.replace(home);
+        open().inspect_err(|_| lock(&self.inner.state).home = before)
     }
 
     /// Whether `bytes` more fit in the open books, `rewriting` the file at that
@@ -713,7 +793,7 @@ impl ProtectedBooks {
             };
         }
         let held = self.hold(path);
-        match host.open_books(path) {
+        match self.moving_in(held.as_ref(), path, || host.open_books(path)) {
             Ok(()) => {
                 self.keep(held, path);
                 self.tell(BooksEvent::Opened(path.to_path_buf()));
@@ -766,20 +846,18 @@ impl ProtectedBooks {
         identity: Identity,
         main: &Path,
     ) -> Outcome {
-        if let Err(message) = host.open_books(main) {
+        let held = Held {
+            books,
+            identity,
+            asked: true,
+        };
+        if let Err(message) = self.moving_in(Some(&held), main, || host.open_books(main)) {
             return Outcome::failed(format!(
                 "These books are unlocked, but {} couldn't be opened: {message}",
-                label(main, books.folders()),
+                label(main, held.books.folders()),
             ));
         }
-        self.keep(
-            Some(Held {
-                books,
-                identity,
-                asked: true,
-            }),
-            main,
-        );
+        self.keep(Some(held), main);
         self.tell(BooksEvent::Opened(main.to_path_buf()));
         Outcome::Ok
     }
@@ -829,7 +907,7 @@ impl ProtectedBooks {
     ) -> Result<T, E> {
         let _work = lock(&self.inner.work);
         let held = self.hold(journal);
-        let opened = open(journal)?;
+        let opened = self.moving_in(held.as_ref(), journal, || open(journal))?;
         self.keep(held, journal);
         self.tell(BooksEvent::Changed);
         Ok(opened)
@@ -880,13 +958,27 @@ impl ProtectedBooks {
                 main,
             }
         });
+        let now = open.as_ref().map(|open| Arc::clone(&open.books));
         let before = {
             let mut state = lock(&self.inner.state);
+            state.home = open.as_ref().map(|open| Home {
+                folder: open.folder().to_path_buf(),
+                largest: open.largest,
+            });
             (
                 std::mem::replace(&mut state.open, open),
                 state.question.take(),
             )
         };
+        let stayed = match (&before.0, &now) {
+            (None, None) => true,
+            (Some(before), Some(now)) => Arc::ptr_eq(&before.books, now),
+            _ => false,
+        };
+        if !stayed {
+            self.let_go();
+        }
+        // Last: dropping them may lock them.
         drop(before);
     }
 
@@ -913,6 +1005,7 @@ impl ProtectedBooks {
         if let Err(message) = host.close_books() {
             return Outcome::Failed { message };
         }
+        self.let_go();
         self.tell(BooksEvent::Closed);
         match lock_patiently(&open.books) {
             Ok(()) => {

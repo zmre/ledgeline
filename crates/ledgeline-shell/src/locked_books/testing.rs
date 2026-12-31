@@ -12,7 +12,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use super::fake::FAKE_ENV;
-use super::{FakeUnlocker, LockedBooks, ProtectedBooks, canonical};
+use super::{BookDirs, FakeUnlocker, LockedBooks, ProtectedBooks, canonical};
 use crate::AppDirs;
 
 /// The password of every made-up file here.
@@ -85,6 +85,14 @@ impl FakeWorld {
             dirs,
         )
     }
+}
+
+/// The folders of protected books unlocked as `folder`, whose largest journal
+/// has as many bytes as `largest` makes of those that still fit.
+#[must_use]
+pub fn book_dirs_in(folder: &Path, largest: impl FnOnce(u64) -> u64) -> BookDirs {
+    let left = super::space::room(folder).expect("a folder on a disk");
+    BookDirs::in_books(folder, largest(left))
 }
 
 /// Everything `server` prints while its unlock page is given a wrong password, the

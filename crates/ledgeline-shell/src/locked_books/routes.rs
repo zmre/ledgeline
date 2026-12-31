@@ -32,7 +32,7 @@ use zeroize::{Zeroize as _, Zeroizing};
 
 use super::Password;
 use super::service::{BooksHost, Outcome, ProtectedBooks, Status};
-use crate::security::no_store_json;
+use crate::security::{no_store, no_store_json};
 
 /// Longer than any password a file takes.
 const LONGEST_BODY: usize = 16 * 1024;
@@ -174,16 +174,25 @@ async fn show<S: BooksHost + 'static>(State(state): State<S>) -> StatusCode {
     }
 }
 
-/// Middleware: an error that says the disk is full, while protected books are
-/// open, says what is full and that nothing was lost. Ordinary books, and every
-/// answer that isn't an error, pass untouched.
-pub async fn explain_full(
+/// Middleware for every route that answers with the books' content. While
+/// protected books are open, no answer may be kept in the browser's cache on
+/// disk, and an error that says the disk is full says what is full and that
+/// nothing was lost. Ordinary books pass untouched.
+pub async fn while_protected(
     State(books): State<ProtectedBooks>,
     request: Request,
     next: Next,
 ) -> Response {
-    let response = next.run(request).await;
-    if !response.status().is_server_error() || !books.is_open() {
+    // Before too: they may be locked by the time it is answered.
+    let were_open = books.is_open();
+    let mut response = next.run(request).await;
+    if !were_open && !books.is_open() {
+        return response;
+    }
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, no_store());
+    if !response.status().is_server_error() {
         return response;
     }
     let (mut head, body) = response.into_parts();
@@ -195,6 +204,24 @@ pub async fn explain_full(
     };
     head.headers.remove(header::CONTENT_LENGTH);
     Response::from_parts(head, Body::from(said))
+}
+
+/// Middleware for work that takes a while and writes about the books in
+/// [`ProtectedBooks::book_dirs`] as it goes, as a bank sync does: it stops when
+/// protected books are locked or left. What it has to say then belongs nowhere.
+pub async fn unless_left(
+    State(books): State<ProtectedBooks>,
+    request: Request,
+    next: Next,
+) -> Response {
+    match books.unless_left(next.run(request)).await {
+        Some(response) => response,
+        None => (
+            StatusCode::CONFLICT,
+            "The books were locked, or others were opened, so this was stopped.",
+        )
+            .into_response(),
+    }
 }
 
 /// `error` with [`FULL`] for its message, if the disk is full: the whole text,

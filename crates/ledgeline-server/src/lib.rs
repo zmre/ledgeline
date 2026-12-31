@@ -72,6 +72,7 @@ mod intraday;
 mod invoicer_api;
 mod journal_api;
 mod journal_export_api;
+mod leftovers_api;
 mod location;
 mod lots_api;
 mod match_api;
@@ -1201,8 +1202,8 @@ impl AppState {
     /// would be dropped (and its directory removed) with the old area.
     #[must_use]
     pub fn with_app_dirs(mut self, dirs: AppDirs) -> Self {
-        self.stages = Arc::new(stage::StageArea::new(dirs.temp_dir.clone()));
         self.app_dirs = Arc::new(dirs);
+        self.stage_with_the_books();
         // Re-read the journal's snapshot under the new user directories: the
         // first one was built before they were known, so a `--auto` in
         // `~/.hledger.conf` would otherwise not apply until the next edit.
@@ -2263,7 +2264,10 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/invoicer/open", post(invoicer_api::open))
         // Bank sync: every `/api/sync/*` route, token-gated with the
         // rest (they read and write credentials and the journal).
-        .merge(sync::routes())
+        .merge(sync::routes().route_layer(middleware::from_fn_with_state(
+            state.protected.clone(),
+            locked_books::unless_left,
+        )))
         // The assistant. A build without it still answers its status,
         // so the SPA can tell "not in this build" from "not set up".
         .merge(ai_routes())
@@ -2274,11 +2278,13 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
             "/api/client-log",
             ledgeline_shell::client_log::route::<AppState>(),
         )
+        // Settings › Books › Erase leftover copies. It deletes files.
+        .route("/api/books/erase-leftovers", post(leftovers_api::erase))
         // The unlock page's, the same in every app.
         .merge(locked_books::routes::<AppState>())
         .layer(middleware::from_fn_with_state(
             state.protected.clone(),
-            locked_books::explain_full,
+            locked_books::while_protected,
         ));
 
     // Token-gate exactly the routes registered above, and put CORS for the

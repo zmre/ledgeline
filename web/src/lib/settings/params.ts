@@ -41,7 +41,7 @@ export const TAB_LABELS: Record<SettingsTab, string> = {
     // Bank sync through SimpleFIN.
     sync: "Sync",
     // Revenue and expense recognition, closed periods, invoice matching.
-    // Only with the accrual helpers on.
+    // Only with the accrual helpers on, or with protected books open.
     books: "Books",
     // The optional AI assistant. Always present, even with the
     // assistant off: this is the one place that says how to turn it on.

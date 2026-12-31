@@ -113,3 +113,56 @@ async fn books_with_a_problem_in_their_settings_unlock_and_lock() {
     assert_eq!(locked["result"], "ok", "{locked}");
     assert!(!app.state.has_books());
 }
+
+/// A PDF made to be looked at is a whole invoice. It is never outside the books,
+/// and is gone before they are locked. In a process of its own: where temporary
+/// PDFs go is one setting for the whole app.
+#[test]
+fn a_temporary_pdf_stays_in_the_books_and_goes_with_them() {
+    let scratch = tempfile::tempdir().expect("a scratch folder");
+    let output = std::process::Command::new(std::env::current_exe().expect("this program"))
+        .args(["--exact", "app::protected_books_tests::a_pdf_is_looked_at"])
+        .env(ALONE, "1")
+        .env("TMPDIR", scratch.path())
+        .output()
+        .expect("it runs");
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{said}");
+    assert!(said.contains("1 passed"), "{said}");
+}
+
+const ALONE: &str = "LEDGELINE_INVOICER_TEST_ALONE";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pdf_is_looked_at() {
+    if std::env::var_os(ALONE).is_none() {
+        return;
+    }
+    let app = app("");
+    crate::pdf::own_temp_pdfs(app.state.protected(), app.state.app_dirs(), false);
+    let make = || {
+        let pdf = crate::pdf::temp_dir().expect("a folder").join("7.pdf");
+        std::fs::write(&pdf, "%PDF").expect("a file");
+        pdf
+    };
+    let password = json!({ "password": PASSWORD });
+    app.post("unlock", password.clone()).await;
+    let pdf = make();
+    let books = app.state.books().expect("open").journal().to_path_buf();
+    let books = books.parent().expect("a folder");
+    assert!(pdf.starts_with(books), "{pdf:?}");
+
+    let folder = pdf.parent().expect("a folder").to_path_buf();
+    let gone = std::sync::Arc::new(std::sync::Mutex::new(false));
+    let seen = std::sync::Arc::clone(&gone);
+    let books = books.to_path_buf();
+    app.state.protected().on_leaving(move || {
+        *seen.lock().expect("unpoisoned") = books.exists() && !folder.exists();
+    });
+    app.post("lock", json!({})).await;
+    assert!(*gone.lock().expect("unpoisoned"));
+    // Nowhere to put one, until they are open again.
+    assert!(crate::pdf::temp_dir().is_err());
+    app.post("unlock", password).await;
+    assert!(make().is_file());
+}

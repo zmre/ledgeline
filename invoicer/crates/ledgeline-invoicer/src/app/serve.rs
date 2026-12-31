@@ -152,7 +152,11 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
         .with_protected_books(protected, runtime, false);
     // No sweep for the e2e harness: a test run must not delete anything from
     // the real temp folder.
-    crate::pdf::own_temp_pdfs(!state.ui_prefs().is_browser());
+    crate::pdf::own_temp_pdfs(
+        state.protected(),
+        state.app_dirs(),
+        !state.ui_prefs().is_browser(),
+    );
     if let Some(unopened) = unopened {
         state.set_unopened(unopened);
     }

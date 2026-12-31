@@ -4,7 +4,8 @@
 use std::path::Path;
 use std::sync::{Arc, PoisonError};
 
-use ledgeline_shell::locked_books::{BooksHost, ProtectedBooks, wait_for_writes};
+use ledgeline_core::import::stage::StageArea;
+use ledgeline_shell::locked_books::{BookDirs, BooksHost, ProtectedBooks, wait_for_writes};
 
 use crate::{AppState, Snapshot};
 
@@ -13,7 +14,30 @@ impl AppState {
     #[must_use]
     pub fn with_protected_books(mut self, protected: ProtectedBooks) -> Self {
         self.protected = protected;
+        self.stage_with_the_books();
         self
+    }
+
+    /// Where what is written about the open books goes, if not into them.
+    #[must_use]
+    pub fn book_dirs(&self) -> BookDirs {
+        self.protected.book_dirs(&self.app_dirs)
+    }
+
+    /// Stage imports in [`Self::book_dirs`], with nothing staged yet, and put
+    /// them away when the books are left.
+    pub(crate) fn stage_with_the_books(&mut self) {
+        let (protected, app_dirs) = (self.protected.clone(), Arc::clone(&self.app_dirs));
+        self.stages = Arc::new(StageArea::following(move || {
+            protected.book_dirs(&app_dirs).temp_dir
+        }));
+        let (stages, qb_stages) = (Arc::downgrade(&self.stages), Arc::clone(&self.qb_stages));
+        self.protected.on_leaving(move || {
+            if let Some(stages) = stages.upgrade() {
+                stages.clear();
+            }
+            qb_stages.clear();
+        });
     }
 
     /// See the field's docs.
@@ -47,8 +71,6 @@ impl BooksHost for AppState {
         }
         self.editor.clear_poison();
         self.set_reload_problem(None);
-        self.stages.clear();
-        self.qb_stages.clear();
         #[cfg(feature = "ai")]
         self.ai.close_all();
         Ok(())

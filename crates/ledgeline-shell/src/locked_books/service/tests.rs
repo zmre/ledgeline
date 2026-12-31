@@ -479,3 +479,116 @@ fn where_there_is_no_tool_ordinary_books_still_open() {
     assert_eq!(none.open_journal(&file, |_| Ok::<_, String>(3)), Ok(3));
     assert!(!none.can_lock());
 }
+
+impl App {
+    fn book_dirs(&self) -> BookDirs {
+        self.protected.book_dirs(&self.dirs)
+    }
+
+    /// How many times the app is told to put away what it has open.
+    fn count_leaving(&self) -> impl Fn() -> usize + use<> {
+        let left = Arc::new(Mutex::new(0));
+        let counted = Arc::clone(&left);
+        self.protected.on_leaving(move || *lock(&counted) += 1);
+        move || *lock(&left)
+    }
+
+    fn open_plain(&self) -> PathBuf {
+        let plain = self.world.root().join("plain.journal");
+        std::fs::write(&plain, "").expect("a file");
+        self.protected
+            .open_journal(&plain, |at| self.open_books(at))
+            .expect("open");
+        plain
+    }
+}
+
+#[test]
+fn what_an_app_keeps_goes_into_protected_books_and_nowhere_else_once_they_are_locked() {
+    let app = App::new();
+    let ordinary = BookDirs::of_app(&app.dirs);
+    assert_eq!(app.book_dirs(), ordinary);
+    let left = app.count_leaving();
+
+    let file = app.our_books();
+    app.ask(&file).expect("asked");
+    assert_eq!(app.unlock(PASSWORD), Outcome::Ok);
+    let books = app.volumes().join("Books");
+    let inside = app.book_dirs();
+    let cache = inside.cache_dir.clone().expect("a cache folder");
+    assert!(cache.starts_with(&books) && inside.temp_dir.starts_with(&books));
+    let told = left();
+
+    assert_eq!(app.protected.lock(&app), Outcome::Ok);
+    assert_eq!(left(), told + 1, "nothing of ours may keep them busy");
+    let locked = app.book_dirs();
+    assert_eq!((&locked.state_dir, &locked.cache_dir), (&None, &None));
+    assert!(!books.exists(), "and none was made where they were");
+
+    app.open_plain();
+    assert_eq!(app.book_dirs(), ordinary);
+}
+
+/// The app writes as soon as it has the books, which is before they count as
+/// open here.
+#[test]
+fn the_folders_are_right_from_the_first_moment() {
+    let app = App::new();
+    let journal = app.volumes().join("Books/main.journal");
+    app.our_books();
+    let tool = super::super::FakeUnlocker::new(app.world.root());
+    let password = Password::new(PASSWORD.into());
+    super::super::Unlocker::unlock(
+        &tool,
+        &app.world.root().join("Our Books.dmg"),
+        Some(&password),
+    )
+    .expect("unlocked, as in Finder");
+
+    let refused = app.protected.open_journal(&journal, |_| {
+        assert!(app.book_dirs().temp_dir.starts_with(app.volumes()));
+        Err::<(), _>("no")
+    });
+    assert_eq!(refused, Err("no"));
+    assert_eq!(app.book_dirs(), BookDirs::of_app(&app.dirs));
+}
+
+#[test]
+fn leaving_protected_books_for_others_puts_everything_away_before_they_are_locked() {
+    let (app, _) = App::with_books_open();
+    let books = app.volumes().join("Books");
+    let seen = Arc::new(Mutex::new(None));
+    let noted = Arc::clone(&seen);
+    let folder = books.clone();
+    app.protected
+        .on_leaving(move || *lock(&noted) = Some(folder.exists()));
+    app.open_plain();
+    assert_eq!(*lock(&seen), Some(true));
+}
+
+#[test]
+fn what_a_crashed_app_left_in_the_books_is_removed_when_they_open() {
+    let app = App::new();
+    let left = "Books/.ledgeline-private/tmp/ledgeline-stage-1/data.csv";
+    let kept = "Books/.ledgeline-private/state/ai-changesets/1.json";
+    let file = app.file(
+        "Our Books",
+        &format!("password = {PASSWORD}\nid = one"),
+        &[("Books/main.journal", ""), (left, "x"), (kept, "x")],
+    );
+    app.ask(&file).expect("asked");
+    assert_eq!(app.unlock(PASSWORD), Outcome::Ok);
+    assert!(!app.volumes().join(left).exists());
+    assert!(app.volumes().join(kept).exists());
+}
+
+#[tokio::test]
+async fn long_work_stops_when_the_books_are_locked() {
+    let (app, _) = App::with_books_open();
+    assert_eq!(app.protected.unless_left(async { 1 }).await, Some(1));
+    let work = app.protected.unless_left(std::future::pending::<()>());
+    let locking = async {
+        assert_eq!(app.protected.lock(&app), Outcome::Ok);
+    };
+    assert_eq!(tokio::join!(work, locking).0, None);
+}

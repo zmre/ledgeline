@@ -190,4 +190,4 @@ After you approve, add the login the recipe names, then **Add a fetcher** in Imp
 
 ## Personal data
 
-Only the columns a recipe lists are written to the CSV, but whatever they hold is written: names, emails, descriptions. Fields named like secrets or account numbers (`token`, `password`, `account_number` and so on) are only written when a column names them. If your books folder is in git, treat the CSV and hledger's `.latest` and `.seen` files as you would the journal. Detail responses are cached in the OS cache folder, never beside your books.
+Only the columns a recipe lists are written to the CSV, but whatever they hold is written: names, emails, descriptions. Fields named like secrets or account numbers (`token`, `password`, `account_number` and so on) are only written when a column names them. If your books folder is in git, treat the CSV and hledger's `.latest` and `.seen` files as you would the journal. Detail responses are cached in the OS cache folder, never beside your books. When Ledgeline fetches for books in a protected file, they are cached inside that file instead.
