@@ -585,7 +585,13 @@ pub(crate) fn plan(
     for (replacement, row) in &mut replacements {
         let written = &mut replacement.transaction;
         let dropped = position_of(journal, replacement.index).map_or(0, |position| {
-            let existing = &journal.transactions[position];
+            let existing = match &row.join {
+                Some(Join::Over(sides)) => all_of(&closed, sides, &written.postings),
+                _ => None,
+            };
+            let existing = existing
+                .as_ref()
+                .unwrap_or_else(|| &journal.transactions[position]);
             keep_off_closed_statements(&closed, existing, written, &row.flags);
             dropped_marks(&closed, existing, &written.postings, &row.flags)
         });
@@ -710,6 +716,34 @@ pub(crate) fn plan(
         },
         planned,
     ))
+}
+
+/// `sides` as one entry: what `lines` replace. Where one of `lines` is several
+/// of theirs added up, and those are on one statement, they are one line here.
+fn all_of(checkpoints: &Checkpoints, sides: &[Side], lines: &[Posting]) -> Option<Transaction> {
+    let mut all = sides.first()?.entry.clone();
+    let mut postings: Vec<Posting> = Vec::new();
+    for posting in sides.iter().flat_map(|side| &side.entry.postings) {
+        let closed = |line: &Posting| closed_by(checkpoints, &all, line);
+        let is_a_line = pair_postings(std::slice::from_ref(posting), lines, false) != [None];
+        let same = postings.iter_mut().find(|other| {
+            !is_a_line && other.account == posting.account && closed(other) == closed(posting)
+        });
+        let sum = |line: &Posting| {
+            let ([a], [b]) = (line.amounts.as_slice(), posting.amounts.as_slice()) else {
+                return None;
+            };
+            (a.commodity == b.commodity)
+                .then(|| a.quantity.add(b.quantity).ok())
+                .flatten()
+        };
+        match same.and_then(|line| sum(line).map(|sum| (line, sum))) {
+            Some((line, sum)) => line.amounts[0].quantity = sum,
+            None => postings.push(posting.clone()),
+        }
+    }
+    all.postings = postings;
+    Some(all)
 }
 
 /// `row`, a split, over the first of `sides`, and the places of the others.

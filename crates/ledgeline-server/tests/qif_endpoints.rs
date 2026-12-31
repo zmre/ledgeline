@@ -2469,6 +2469,20 @@ async fn a_joined_transfer_keeps_what_was_said_of_the_side_that_was_there() {
     assert!(text.contains("2026-01-05 * Acme Payroll"), "{text}");
     assert_all_there(&tree, &[&savings, &checking]).await;
 
+    // Two transfers that are one line of the split are as reconciled as they were.
+    let twice = registers(&[(
+        "Checking",
+        "D1/5/26\nT800.00\nPAcme Payroll\nS[Savings]\n$-100.00\nS[Savings]\n$-100.00\nSSalary\n\
+         $1000.00\n^\n",
+    )]);
+    let both = registers(&[("Savings", &into_savings("X").repeat(2))]);
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    import_all(&tree, &[&both, &twice]).await;
+    let text = tree.journal_text();
+    assert!(text.contains("$200.00\n"), "{text}");
+    assert!(text.contains("statement:200.00"), "{text}");
+    assert_all_there(&tree, &[&both, &twice]).await;
+
     // One is reconciled and the other isn't.
     let checking = checking.replacen("CX", "C", 1);
     let tree = Tree::with_journal(RECONCILE_ALIASES);
@@ -2511,6 +2525,94 @@ async fn a_transfer_with_a_slash_in_a_name_is_joined_too() {
         assert_all_there(&tree, &files).await;
     }
 }
+
+/// A file per account, in any order, comes to what one file of them all does.
+#[tokio::test]
+async fn a_file_per_account_comes_to_what_one_file_does() {
+    const NAMES: [&str; 3] = ["Checking", "Savings", "Broker"];
+    let journal = format!("alias Broker = assets:broker\n{RECONCILE_ALIASES}");
+    let mut seed = 7_u32;
+    let mut random = move |below: u32| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16) % below
+    };
+    for run in 0..JOIN_RUNS {
+        let mut records = [String::new(), String::new(), String::new()];
+        for _ in 0..=random(4) {
+            let day = 5 + random(2);
+            let amount = 50 * (1 + random(2));
+            let from = random(3) as usize;
+            let to = (from + 1 + random(2) as usize) % 3;
+            let third = 3 - from - to;
+            let mark = if random(2) == 0 { "X" } else { "" };
+            let (at, other) = (NAMES[from], NAMES[to]);
+            let split = match random(3) {
+                0 => format!("L[{other}]\n"),
+                1 => format!("S[{other}]\n$-{amount}\nSFood\n$-5\n"),
+                _ => format!("S[{other}]\n$-{amount}\nS[{}]\n$-50\n", NAMES[third]),
+            };
+            let total = match split.matches('S').count() - split.matches("[S").count() {
+                0 => amount,
+                _ if split.contains("Food") => amount + 5,
+                _ => amount + 50,
+            };
+            records[from] += &format!("D1/{day}/26\nT-{total}\nC{mark}\nP{at} pays\n{split}^\n");
+            // The other side is missing now and then.
+            if random(5) > 0 {
+                records[to] += &record(
+                    &format!("1/{day}/26"),
+                    &amount.to_string(),
+                    mark,
+                    "Arrives",
+                    &format!("[{at}]"),
+                );
+            }
+            if split.contains("$-50\n") && split.matches("$-").count() == 2 && random(5) > 0 {
+                records[third] += &record(
+                    &format!("1/{day}/26"),
+                    "50",
+                    mark,
+                    "Arrives",
+                    &format!("[{at}]"),
+                );
+            }
+        }
+        let parts: Vec<(&str, &str)> = NAMES
+            .into_iter()
+            .zip(records.iter().map(String::as_str))
+            .filter(|(_, records)| !records.is_empty())
+            .collect();
+        let accounts = [
+            "assets:bank:checking",
+            "assets:bank:savings",
+            "assets:broker",
+        ];
+        let whole = registers(&parts);
+        let once = Tree::with_journal(&journal);
+        import_all(&once, &[&whole]).await;
+        let files: Vec<String> = parts.iter().map(|part| registers(&[*part])).collect();
+        let mut files: Vec<&str> = files.iter().map(String::as_str).collect();
+        let turn = random(3) as usize % files.len();
+        files.rotate_left(turn);
+        if random(2) == 0 {
+            files.reverse();
+        }
+        let tree = Tree::with_journal(&journal);
+        import_all(&tree, &files).await;
+        for account in accounts {
+            assert_eq!(
+                held_in(&tree, account),
+                held_in(&once, account),
+                "{run} {account}\n{}\n{}\n{files:#?}",
+                once.journal_text(),
+                tree.journal_text()
+            );
+        }
+        assert_all_there(&tree, &files).await;
+    }
+}
+
+const JOIN_RUNS: usize = 30;
 
 /// Entries typed by hand, or that other transfers are, aren't the other side.
 #[tokio::test]
