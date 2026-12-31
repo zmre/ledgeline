@@ -42,7 +42,7 @@ What is lost: tax rates (the tax amounts arrive as their own lines to your tax a
 2. Keep the default settings. Either layout works, simple or multi-line.
 3. Select all accounts and the date range, then save.
 
-What comes through: each transaction's date, number, description and splits, with each split's full account name (`Expenses:Groceries`), memo and value. A transaction with a split marked reconciled or cleared is imported as cleared (`*`). Voided transactions are skipped. The `id:` tag is `gnucash-` plus GnuCash's transaction ID, which stays the same between exports.
+What comes through: each transaction's date, number, description and splits, with each split's full account name (`Expenses:Groceries`), memo and value. Each split marked reconciled or cleared is imported as cleared (`*`), and what is reconciled is recorded as described for [QIF](qif.md#reconciled-entries). Voided transactions are skipped. The `id:` tag is `gnucash-` plus GnuCash's transaction ID, which stays the same between exports.
 
 What is lost: transaction notes, split actions, reconcile dates, prices and scheduled transactions. Ledgeline matches column headings in English, so an export from GnuCash set to another language isn't recognised.
 
@@ -65,7 +65,7 @@ What is lost: secondary dates, transaction comments (apart from `id:`), per-post
 1. In YNAB, open the plan menu and choose **Export Plan**.
 2. Unzip the download and import the file whose name ends in **Register.csv**. The other file is the budget, which isn't imported.
 
-Each row's **Account** is the register account. Its **Category Group/Category** (`Everyday Expenses: Groceries`) is the other side. **Inflow** adds to the account and **Outflow** takes from it. Rows marked Cleared or Reconciled are imported as cleared. A starting-balance row with no category maps to a category called `Starting Balance`, which is usually your opening-balances equity account.
+Each row's **Account** is the register account. Its **Category Group/Category** (`Everyday Expenses: Groceries`) is the other side. **Inflow** adds to the account and **Outflow** takes from it. Rows marked Cleared or Reconciled are imported as cleared, and what is reconciled is recorded as described for [QIF](qif.md#reconciled-entries). A starting-balance row with no category maps to a category called `Starting Balance`, which is usually your opening-balances equity account.
 
 Split transactions arrive as consecutive rows with memos starting `Split (1/3)`, `Split (2/3)` and so on. They become one transaction with a posting for each part, and the `Split (n/N)` prefix is removed from each memo.
 
