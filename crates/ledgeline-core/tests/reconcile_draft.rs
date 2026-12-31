@@ -64,6 +64,7 @@ fn all_ticked(editor: &JournalEditor) -> Draft {
                     .clone(),
             })
             .collect(),
+        lost: Vec::new(),
     });
     let text = drafts.to_text().expect("something to keep");
     let read = Drafts::parse(&text);
@@ -133,6 +134,27 @@ fn a_tick_stays_with_the_second_of_two_alike_when_the_first_is_changed() {
     assert_eq!((kept.len(), lost.len()), (3, 0));
 }
 
+/// Two alike were ticked, one went, and the other was then unticked. The one
+/// that went doesn't tick it again, nor itself when it is back.
+#[test]
+fn a_lost_tick_takes_no_other_s_place() {
+    let mut draft = all_ticked(&editor(BOOKS));
+    let second = draft
+        .ticked
+        .iter()
+        .rposition(|tick| tick.description == "Baker")
+        .expect("there");
+    draft.lost.push(draft.ticked.remove(second));
+    draft.ticked.retain(|tick| tick.description != "Baker");
+    let baker = "2026-03-09 Baker\n    expenses:food             $4.00\n    \
+                 assets:bank:checking\n\n";
+    let once = session(&editor(&BOOKS.replacen(baker, "", 1)));
+    let (kept, lost) = draft.resume(&once);
+    assert_eq!((kept.len(), lost), (2, draft.lost.iter().collect()));
+    let (kept, lost) = draft.resume(&session(&editor(BOOKS)));
+    assert_eq!((kept.len(), lost.len()), (2, 0));
+}
+
 #[test]
 fn each_statement_has_one() {
     let draft = |account: &str, commodity: &str, date: &str, reopen: Option<&str>| Draft {
@@ -143,6 +165,7 @@ fn each_statement_has_one() {
         inclusive: None,
         reopen: reopen.map(Into::into),
         ticked: Vec::new(),
+        lost: Vec::new(),
     };
     let mut drafts = Drafts::default();
     drafts.put(draft("a", "$", "2026-02-28", Some("2026-02-28")));
@@ -213,6 +236,12 @@ proptest! {
                 quantity: Dec::new(i128::from(cents), 2),
                 description,
             }; 2],
+            lost: vec![Tick {
+                id: "b".into(),
+                date: "2026-03-02".into(),
+                quantity: Dec::new(1, 0),
+                description: "Baker".into(),
+            }],
         });
         prop_assert_eq!(Drafts::parse(&drafts.to_text().expect("kept")), drafts);
     }

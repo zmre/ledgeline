@@ -123,6 +123,7 @@ fn one_that_no_longer_matches_is_first_then_one_half_done() {
         inclusive: None,
         reopen: None,
         ticked: Vec::new(),
+        lost: Vec::new(),
     });
     assert_eq!(standing(BOOKS, &drafts)[0].account, "assets:owed to me");
 

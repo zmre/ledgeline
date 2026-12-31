@@ -12,7 +12,6 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use crate::assert_rules::today_utc;
 use crate::decimal::Dec;
 use crate::edit::{JournalEditor, dominant_line_terminator, with_line_terminator};
 use crate::holdings::commodities::CurrencyCodes;
@@ -20,7 +19,7 @@ use crate::holdings::shown::same_currency;
 use crate::model::{Commodity, Journal, Transaction};
 use crate::reconcile::explain::{Kind, TIME_LIMIT};
 use crate::reconcile::finish::locks;
-use crate::reconcile::session::has_come;
+use crate::reconcile::session::{has_come, latest_today};
 use crate::reconcile::words::{self, Money};
 use crate::reconcile::{
     self, Ask, Checkpoints, Finish, Group, Locked, ReconcileError, Row, Session,
@@ -72,9 +71,11 @@ pub struct Asked {
 /// The balance `request` carries, if it carries one, on the statement's day:
 /// the one the request gives, else the one the file gives, else the day of the
 /// newest entry in `rows` (every row of the statement, imported before or not).
+/// A bank can date a row ahead, and that is no statement's day.
 ///
 /// # Errors
-/// [`ImportError::BadRequest`] for a field that can't be used.
+/// [`ImportError::BadRequest`] for a field that can't be used, and a day given
+/// that hasn't come.
 pub fn asked(
     plan: &Plan,
     request: &WireDryRunRequest,
@@ -90,15 +91,25 @@ pub fn asked(
         )
     })?;
     let account = argument_field(account, "balance account")?;
-    let date = match (request.balance_date.as_deref(), plan.staged.as_of()) {
-        (Some(given), _) => crate::parse::normalize_date(given.trim(), None)
-            .map_err(|_| refused(&ReconcileError::BadDate(given.trim().to_string())))?,
-        (None, Some(as_of)) => as_of.to_string(),
-        (None, None) => match newest_date(rows) {
+    let today = latest_today();
+    let given = match (request.balance_date.as_deref(), plan.staged.as_of()) {
+        (Some(given), _) => Some(
+            crate::parse::normalize_date(given.trim(), None)
+                .map_err(|_| refused(&ReconcileError::BadDate(given.trim().to_string())))?,
+        ),
+        (None, as_of) => as_of.map(str::to_string),
+    };
+    let date = match given {
+        Some(date) => {
+            has_come(&date, &today).map_err(|error| refused(&error))?;
+            date
+        }
+        None => match newest_date(rows, &today) {
             Some(date) => date,
             None => newest_date(
                 &read_text(&**plan.location.vault(), &plan.target_path)
                     .map_err(journal_unreadable)?,
+                &today,
             )
             .ok_or_else(|| {
                 ImportError::BadRequest(
@@ -109,7 +120,6 @@ pub fn asked(
             })?,
         },
     };
-    has_come(&date, &today_utc()).map_err(|error| refused(&error))?;
     Ok(Some(Asked {
         balance,
         account,
@@ -117,13 +127,14 @@ pub fn asked(
     }))
 }
 
-/// The newest entry date in `text`.
-fn newest_date(text: &str) -> Option<String> {
+/// The newest entry date in `text`, of those that aren't after `today`.
+fn newest_date(text: &str, today: &str) -> Option<String> {
     crate::parse_journal(text, "journal")
         .ok()?
         .transactions
         .into_iter()
         .map(|txn| txn.date)
+        .filter(|date| date.as_str() <= today)
         .max()
 }
 

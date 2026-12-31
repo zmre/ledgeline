@@ -116,7 +116,13 @@ pub fn adjust(
         return refused("everything matches already".to_string());
     }
     let against = adjust.against.trim();
-    if covers(&session.account, session.inclusive, against) {
+    // One that differs in its capitals alone is a slip, and would be a second
+    // account of the same money.
+    if covers(
+        &session.account.to_lowercase(),
+        session.inclusive,
+        &against.to_lowercase(),
+    ) {
         return refused(format!(
             "{} is the account you are reconciling, so choose another one",
             words::name(against)

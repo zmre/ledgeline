@@ -41,7 +41,7 @@ use crate::journals::JournalTarget;
 use crate::location::{JournalLocation, NoLocalPath};
 use crate::model::{Commodity, Status};
 use crate::qb_journal::{self, ImportSource, QbJournal};
-use crate::reconcile::{self, Checkpoints};
+use crate::reconcile::{self, Affected, Checkpoints};
 use crate::redact::Redactor;
 use crate::reimport::{self, RowClassification};
 use crate::rules::exec::{Conversion, Dedup, ExecError, dedup};
@@ -3067,6 +3067,7 @@ pub fn run_commit(
     let asks = !request.into_reconciled && !Checkpoints::find(&state.books().raw).all().is_empty();
     let records = request.write_assertion && request.plan.balance.is_some();
     let mut balance = None;
+    let mut added = None;
     if (asks || records || !request.plan.overrides.is_empty())
         && let Some(preflight) = preflight(state, &plan, &request.plan)?
     {
@@ -3076,16 +3077,19 @@ pub fn run_commit(
         if let Some(asked) = &balance {
             statement::require_match(state, &plan, asked, &preflight.reviewed.text)?;
         }
-        if asks
-            && let Some(staged) = preflight.reviewed.staged
-            && let Some(question) =
-                reconcile::into_reconciled(&state.books().raw, &staged.current().transactions)
-        {
-            return Err(ImportError::IntoReconciled(question));
-        }
+        added = preflight.reviewed.staged;
     }
-    if !request.journal_edits.is_empty() {
-        preflight_journal_edits(state, &request.journal_edits, asks)?;
+    let affected = if request.journal_edits.is_empty() {
+        Vec::new()
+    } else {
+        preflight_journal_edits(state, &request.journal_edits, asks)?
+    };
+    let added = added
+        .iter()
+        .flat_map(|staged| &staged.current().transactions);
+    if asks && let Some(question) = reconcile::into_reconciled(&state.books().raw, added, &affected)
+    {
+        return Err(ImportError::IntoReconciled(question));
     }
 
     // A broken import state stops the import here, before the CSV is written.
@@ -3381,13 +3385,13 @@ fn preflight(
 
 /// The commit's journal-edit check, before anything is written: every
 /// fingerprint still current, every index there. When the commit `asks` about
-/// reconciled periods, the edits are made to a copy to see whether they change
-/// one; otherwise no op is built.
+/// reconciled periods, the edits are made to a copy, and the answer is the ones
+/// they change; otherwise no op is built.
 pub fn preflight_journal_edits(
     state: &dyn ImportHost,
     edits: &[BatchEditIn],
     asks: bool,
-) -> Result<(), ImportError> {
+) -> Result<Vec<Affected>, ImportError> {
     let guard = state.lock_editor()?;
     let editor = guard.as_ref().ok_or_else(crate::import::editing_disabled)?;
     let indices: Vec<_> = edits.iter().map(BatchEditIn::index).collect();
@@ -3395,16 +3399,12 @@ pub fn preflight_journal_edits(
         crate::edit_wire::check_fingerprint(edit, current.as_ref())?;
     }
     if !asks {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let mut edited = editor.clone();
     crate::edit_wire::apply_edits(&mut edited, edits)?;
-    let affected = reconcile::affected(editor.journal(), edited.journal())
-        .map_err(|error| ImportError::BadRequest(error.to_string()))?;
-    match reconcile::changes_reconciled(&affected) {
-        Some(question) => Err(ImportError::IntoReconciled(question)),
-        None => Ok(()),
-    }
+    reconcile::affected(editor.journal(), edited.journal())
+        .map_err(|error| ImportError::BadRequest(error.to_string()))
 }
 
 /// The review edits a commit saved, and what it takes to take them back: the

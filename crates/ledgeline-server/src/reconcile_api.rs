@@ -146,8 +146,8 @@
 //!
 //! # `PUT /api/reconcile/draft`
 //!
-//! Keeps the ticks. `statement` is null until it is typed. An id in `lost` that
-//! is sent again stays lost; left out, it is forgotten.
+//! Keeps the ticks. `statement` is null until it is typed. The ids in `lost`
+//! stay lost when they are sent as `lost`; left out, they are forgotten.
 //!
 //! ```json
 //! {
@@ -217,7 +217,8 @@
 //! # `POST /api/reconcile/finish`
 //!
 //! The same body again, with the session's `revision`, and `markCleared`
-//! (default true): give each ticked entry a `*`.
+//! (default true): give each ticked entry a `*`. A `date` after `today`, the
+//! person's, is refused.
 //!
 //! ```json
 //! {
@@ -373,7 +374,7 @@ use ledgeline_core::pinned::read_held;
 use ledgeline_core::reconcile::draft::{self, Draft, Drafts, Tick};
 use ledgeline_core::reconcile::explain::TIME_LIMIT;
 use ledgeline_core::reconcile::periods::{PeriodState, causes, check_periods};
-use ledgeline_core::reconcile::session::{has_come, is_owed};
+use ledgeline_core::reconcile::session::{has_come, is_owed, latest_today};
 use ledgeline_core::reconcile::{
     self, AccountKind, Ask, Books, Checkpoints, Fix, Group, Locked, ReconcileError, Session,
     Touched, words,
@@ -500,9 +501,19 @@ pub(crate) struct StatementIn {
     #[serde(default)]
     statement: Option<WireDecIn>,
     ticked: Vec<String>,
-    /// For [`explain`]: the reader's date, whose year needn't be said.
+    /// For a draft: what was ticked and is gone.
+    #[serde(default)]
+    lost: Vec<String>,
+    /// The person's date: whose year needn't be said, and after which no
+    /// statement ends.
     #[serde(default)]
     today: Option<String>,
+}
+
+/// The day it is for the person: what their page sends, but never one that it
+/// isn't anywhere yet. Without it, the latest it could be.
+fn own_day(today: Option<&String>) -> Result<String, AppError> {
+    Ok(parse_date("today", today.cloned(), latest_today)?.min(latest_today()))
 }
 
 impl StatementIn {
@@ -547,11 +558,15 @@ impl DraftFile {
         ledgeline_sync::runner::device_store(state).map(Self)
     }
 
+    fn name(&self) -> String {
+        draft::file_name(self.0.me())
+    }
+
     fn path(&self) -> std::io::Result<ledgeline_core::vault::VaultPath> {
         self.0
             .location()
             .root_dir()
-            .child(&draft::file_name(self.0.me()))
+            .child(&self.name())
             .map_err(std::io::Error::other)
     }
 
@@ -602,16 +617,21 @@ fn kept(state: &AppState, can_finish: bool) -> Result<Drafts, AppError> {
     can_finish
         .then(|| DraftFile::of(state))
         .flatten()
-        .map_or_else(|| Ok(Drafts::default()), |file| file.read().map_err(unread))
+        .map_or_else(
+            || Ok(Drafts::default()),
+            |file| file.read().map_err(|error| unread(&file, &error)),
+        )
 }
 
-fn unread(error: std::io::Error) -> AppError {
+fn unread(file: &DraftFile, error: &std::io::Error) -> AppError {
     let message = format!(
-        "the ticks kept on this device couldn't be read ({}), and they are left as they are: try \
-         again in a moment",
-        error.kind()
+        "the ticks kept on this device couldn't be read ({}), and they are left as they are. Try \
+         again in a moment. If it goes on, delete {} beside your journal: only the ticks of \
+         statements you haven't finished are lost",
+        error.kind(),
+        file.name()
     );
-    AppError::unless_not_downloaded(&error, AppError::Internal(message))
+    AppError::unless_not_downloaded(error, AppError::Internal(message))
 }
 
 fn unsaved(error: std::io::Error) -> AppError {
@@ -746,6 +766,7 @@ pub(crate) struct SessionQuery {
     date: String,
     inclusive: Option<bool>,
     reopen: Option<String>,
+    today: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -825,9 +846,13 @@ fn session_body(state: &AppState, query: &SessionQuery) -> Result<SessionBody, A
         date: query.date.clone(),
         inclusive: query.inclusive,
     };
-    // One that was finished so can still be opened, to give it another day.
-    if query.reopen.as_ref() != Some(&ask.date) {
-        has_come(&ask.date, &today_utc())?;
+    // One that was finished so can still be opened, to give it another day, and
+    // so can the day after the newest: from there that one can be taken back.
+    let next = Checkpoints::find(read.journal())
+        .latest(&ask.account, &ask.commodity)
+        .map(|newest| add_days(&newest.date, 1));
+    if query.reopen.as_ref() != Some(&ask.date) && next.as_ref() != Some(&ask.date) {
+        has_come(&ask.date, &own_day(query.today.as_ref())?)?;
     }
     let session = read.session(&ask, query.reopen.as_deref())?;
     let journal = read.journal();
@@ -956,7 +981,7 @@ fn draft_saved(state: &AppState, request: &StatementIn) -> Result<DraftSaved, Ap
         )
     })?;
     let session = reconcile::open(editor, &request.ask(), request.reopen.as_deref())?;
-    let mut drafts = file.read().map_err(unread)?;
+    let mut drafts = file.read().map_err(|error| unread(&file, &error))?;
     let earlier = drafts.get(
         &session.account,
         &session.commodity,
@@ -976,19 +1001,26 @@ fn draft_saved(state: &AppState, request: &StatementIn) -> Result<DraftSaved, Ap
         })
         .collect();
     let there: HashSet<&str> = session.rows.iter().map(|row| row.id.as_str()).collect();
-    ticked.extend(
+    let gone = |wanted: &dyn Fn(&String) -> bool| {
+        let mut seen: HashSet<&str> = HashSet::new();
         earlier
             .iter()
-            .flat_map(|draft| &draft.ticked)
-            .filter(|tick| asked.contains(&tick.id) && !there.contains(tick.id.as_str()))
-            .cloned(),
-    );
+            .flat_map(|draft| draft.ticked.iter().chain(&draft.lost))
+            .filter(|tick| wanted(&tick.id) && !there.contains(tick.id.as_str()))
+            .filter(|tick| seen.insert(tick.id.as_str()))
+            .cloned()
+            .collect::<Vec<Tick>>()
+    };
+    // Changed since the page read it: it may be another's of them by now.
+    ticked.extend(gone(&|id| asked.contains(id)));
+    let lost = gone(&|id| request.lost.contains(id) && !asked.contains(id));
     let count = ticked.len();
     drafts.put(Draft {
         statement: request.statement(session.owed)?,
         inclusive: request.inclusive,
         reopen: request.reopen.clone(),
         ticked,
+        lost,
         account: session.account,
         commodity: session.commodity,
         date: session.date,
@@ -1260,7 +1292,10 @@ pub(crate) async fn finish(
 fn finished(state: &AppState, request: &FinishIn) -> Result<FinishBody, AppError> {
     let mut guard = lock_editor(state)?;
     let editor = bound(&mut guard)?;
-    has_come(&request.statement.date, &today_utc())?;
+    has_come(
+        &request.statement.date,
+        &own_day(request.statement.today.as_ref())?,
+    )?;
     let owed = is_owed(editor.journal(), &request.statement.account);
     let wanted = reconcile::Finish {
         ask: request.statement.ask(),

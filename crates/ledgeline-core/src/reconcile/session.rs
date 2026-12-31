@@ -7,6 +7,7 @@
 use super::checkpoint::{Checkpoint, Checkpoints, OwnTag, covers, quantity_in};
 use super::periods::status;
 use super::words::{self, Money};
+use crate::assert_rules::today_utc;
 use crate::assertions::effective_date;
 use crate::decimal::Dec;
 use crate::edit::{EditError, Fingerprint};
@@ -377,15 +378,21 @@ pub(super) fn iso(date: &str) -> Result<String, ReconcileError> {
     normalize_date(date, None).map_err(|_| ReconcileError::BadDate(date.to_string()))
 }
 
+/// The day it is where it is latest: no one's today is after it. For callers
+/// that don't know the person's own.
+#[must_use]
+pub fn latest_today() -> String {
+    add_days(&today_utc(), 1)
+}
+
 /// Refuse a statement that ends after `today`. A year typed wrong would close
-/// everything until then. One more day is let through: `today` can be another
-/// time zone's.
+/// everything until then.
 ///
 /// # Errors
 /// [`ReconcileError::NotYet`], and [`ReconcileError::BadDate`].
 pub fn has_come(date: &str, today: &str) -> Result<(), ReconcileError> {
     let date = iso(date)?;
-    if date > add_days(today, 1) {
+    if date.as_str() > today {
         return Err(ReconcileError::NotYet(date));
     }
     Ok(())

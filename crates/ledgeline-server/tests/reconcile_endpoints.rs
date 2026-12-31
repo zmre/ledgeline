@@ -563,6 +563,46 @@ async fn ticks_are_kept_until_it_is_finished() {
     assert!(books.drafts().is_empty(), "nothing left to keep");
 }
 
+/// Two alike are ticked, one is deleted elsewhere, and the other is unticked.
+/// It stays unticked, and the one that went is still named.
+#[tokio::test]
+async fn an_entry_that_was_unticked_does_not_come_back_ticked() {
+    let twin = "2026-03-25 Baker\n    expenses:food  $4.00\n    assets:bank:checking\n\n";
+    let books = Books::with(&format!("{MAIN}\n{twin}{twin}"), &[]);
+    let both = books
+        .ticking(CHECKING, "2026-03-31", MARCH_CENTS, &["Pay", "Baker"])
+        .await;
+    books
+        .ok("PUT", "/api/reconcile/draft", Some(both.clone()))
+        .await;
+    std::fs::write(books.path("main.journal"), format!("{MAIN}\n{twin}")).expect("deleted");
+    let books = Books {
+        state: Books::state(books.dir.path()),
+        dir: books.dir,
+    };
+    let session = books.session(CHECKING, "2026-03-31", "").await;
+    assert_eq!(
+        session["draft"]["ticked"].as_array().map(Vec::len),
+        Some(2),
+        "{session}"
+    );
+    let lost = session["draft"]["lost"][0]["id"].clone();
+    let one = books
+        .ticking(CHECKING, "2026-03-31", MARCH_CENTS, &["Pay"])
+        .await;
+    let saved = books
+        .ok(
+            "PUT",
+            "/api/reconcile/draft",
+            Some(with(one.clone(), "lost", json!([lost]))),
+        )
+        .await;
+    assert_eq!(saved, json!({ "ticked": 1 }));
+    let session = books.session(CHECKING, "2026-03-31", "").await;
+    assert_eq!(session["draft"]["ticked"], one["ticked"]);
+    assert_eq!(session["draft"]["lost"][0]["id"], lost);
+}
+
 /// March done over while April is half done: neither costs the other its ticks.
 #[tokio::test]
 async fn a_statement_done_again_and_the_next_one_are_both_kept() {
@@ -678,8 +718,11 @@ async fn ticks_that_cannot_be_read_are_not_saved_over() {
             StatusCode::INTERNAL_SERVER_ERROR,
             "{method} {uri}: {words}"
         );
+        let name = file.file_name().expect("a name").to_string_lossy();
         assert!(
-            words.as_str().is_some_and(|words| words.contains("ticks")),
+            words
+                .as_str()
+                .is_some_and(|words| words.contains(&*name) && words.contains("only the ticks")),
             "{words}"
         );
     }
@@ -1340,6 +1383,12 @@ async fn a_statement_of_a_day_to_come_is_refused() {
     };
     books.ok("GET", &uri(&day(1)), None).await;
     books.refused("GET", &uri(&day(3)), None).await;
+    // A page that says what day it is there is held to it, and never believed
+    // about one that it isn't anywhere.
+    let on = |date: &str, today: &str| format!("{}&today={today}", uri(date));
+    books.refused("GET", &on(&day(0), &day(-1)), None).await;
+    books.ok("GET", &on(&day(0), &day(0)), None).await;
+    books.refused("GET", &on(&day(3), &day(9)), None).await;
 
     // Nor is one finished, whatever page asks.
     let mut request = books
@@ -1350,4 +1399,30 @@ async fn a_statement_of_a_day_to_come_is_refused() {
         .refused("POST", "/api/reconcile/finish", Some(request))
         .await;
     assert!(said.contains("hasn't come yet"), "{said}");
+
+    // Reconciled through a day that is the latest anywhere, the day after it
+    // still opens: that is where the last one is taken back. It can't be
+    // finished yet.
+    let newest = day(1);
+    let request = books
+        .ticking(
+            CHECKING,
+            &newest,
+            95_088 - 400,
+            &["Pay", "Corner Shop", "Bookshop", "Cafe"],
+        )
+        .await;
+    books.finish(&request).await;
+    let next = books
+        .session(CHECKING, &day(2), &format!("&today={}", day(0)))
+        .await;
+    assert_eq!(next["previous"]["date"], json!(newest));
+    let request = ticking(&next, 0, |_| false);
+    let (_, said) = books
+        .refused("POST", "/api/reconcile/finish", Some(request))
+        .await;
+    assert!(said.contains("hasn't come yet"), "{said}");
+    books.refused("GET", &uri(&day(3)), None).await;
+    let last = json!({ "account": CHECKING, "commodity": "$", "date": newest });
+    books.ok("POST", "/api/reconcile/remove", Some(last)).await;
 }

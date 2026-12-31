@@ -797,9 +797,7 @@ fn ask_first(
     if affected.is_empty() {
         return Ok(());
     }
-    let question = reconcile::into_reconciled(before, &written.added)
-        .or_else(|| reconcile::changes_reconciled(&affected));
-    match question {
+    match reconcile::into_reconciled(before, &written.added, &affected) {
         Some(question) => Err(AppError::IntoReconciled(question).into()),
         None => Ok(()),
     }

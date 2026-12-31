@@ -11,8 +11,8 @@ use ledgeline_core::model::{Commodity, Status, Tindex};
 use ledgeline_core::reconcile::periods::{PeriodState, check_periods};
 use ledgeline_core::reconcile::{
     Adjust, Ask, Books, Checkpoints, Finish, Finished, Group, Locked, ReconcileError, Session,
-    Touched, adjust, affected, changes_reconciled, finish, into_reconciled, open, remove,
-    set_aside, settle, usual_account,
+    Touched, adjust, affected, finish, into_reconciled, open, remove, set_aside, settle,
+    usual_account,
 };
 use ledgeline_core::{Dec, Journal};
 use proptest::prelude::*;
@@ -1206,6 +1206,10 @@ fn an_adjustment_that_makes_no_sense_is_refused() {
         say("700", CHECKING),
         "nothing was written: checking is the account you are reconciling, so choose another one"
     );
+    assert!(
+        say("700", "Assets:Bank:CHECKING").contains("is the account you are reconciling"),
+        "a slip in the capitals is no other account"
+    );
     assert!(say("700", " ").contains("needs an account"));
     say("700", "two  spaces");
     say("700", "a\n2026-01-01 b");
@@ -1695,7 +1699,7 @@ fn the_question_says_what_would_become_of_the_books() {
     let journal = books.editor.journal();
     let asked = |added: &str| {
         let added = ledgeline_core::parse_journal(added, "new.journal").expect("parses");
-        into_reconciled(journal, &added.transactions).expect("a question")
+        into_reconciled(journal, &added.transactions, &[]).expect("a question")
     };
     let of = |date: &str, amount: &str| entry(date, "New", amount);
     for refuses in [
@@ -1720,8 +1724,8 @@ fn the_question_says_what_would_become_of_the_books() {
     }
 
     let asked = |(editor, before, _): (JournalEditor, Arc<Journal>, Touched)| {
-        changes_reconciled(&affected(&before, editor.journal()).expect("adds up"))
-            .expect("a question")
+        let affected = affected(&before, editor.journal()).expect("adds up");
+        into_reconciled(&before, [], &affected).expect("a question")
     };
     let to_may = EditOp::SetDate("2026-05-12".into());
     let question = asked(setting(&books, "Groceries", to_may));
@@ -1739,6 +1743,20 @@ fn the_question_says_what_would_become_of_the_books() {
     let question = asked(setting(&books, "Statement balance", figure));
     assert!(
         question.contains("it won't match its statement"),
+        "{question}"
+    );
+
+    // New entries that come to nothing, and an edit that doesn't: one account,
+    // said once, and what is worse of the two.
+    let to_may = EditOp::SetDate("2026-05-12".into());
+    let (editor, before, _) = setting(&books, "Groceries", to_may);
+    let affected = affected(&before, editor.journal()).expect("adds up");
+    let added = of("2026-03-12", "5.00") + &of("2026-03-13", "-5.00");
+    let added = ledgeline_core::parse_journal(&added, "new.journal").expect("parses");
+    let question = into_reconciled(&before, &added.transactions, &affected).expect("a question");
+    assert_eq!(question.matches("checking").count(), 1, "{question}");
+    assert!(
+        question.contains("hledger won't read the journal until"),
         "{question}"
     );
 }

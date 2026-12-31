@@ -62,6 +62,9 @@ pub struct Draft {
     /// The date of the statement this one replaces.
     pub reopen: Option<String>,
     pub ticked: Vec<Tick>,
+    /// Ticked once, and known to be gone. They are only named, so that a
+    /// person isn't told of one twice or not at all.
+    pub lost: Vec<Tick>,
 }
 
 impl Draft {
@@ -73,7 +76,9 @@ impl Draft {
     /// there to tick, or is now dated after the statement.
     ///
     /// Entries that say the same are numbered in order, so when one of them
-    /// goes the last number does: its tick is then another's of them.
+    /// goes the last number does: its tick is then another's of them. One that
+    /// was lost before takes no other's place, which may have been unticked
+    /// since, and isn't lost once its entry is back.
     #[must_use]
     pub fn resume(&self, session: &Session) -> (HashSet<String>, Vec<&Tick>) {
         let there: Vec<&str> = session
@@ -88,7 +93,7 @@ impl Draft {
             .iter()
             .partition(|tick| ids.contains(tick.id.as_str()));
         let mut kept: HashSet<String> = same.into_iter().map(|tick| tick.id.clone()).collect();
-        let lost = gone
+        let mut lost: Vec<&Tick> = gone
             .into_iter()
             .filter(|tick| {
                 let twin = there
@@ -97,6 +102,11 @@ impl Draft {
                 twin.is_none_or(|id| !kept.insert((*id).to_string()))
             })
             .collect();
+        for tick in &self.lost {
+            if !ids.contains(tick.id.as_str()) && lost.iter().all(|other| other.id != tick.id) {
+                lost.push(tick);
+            }
+        }
         (kept, lost)
     }
 }
@@ -204,22 +214,24 @@ impl Drafts {
 
 fn read(table: &dyn TableLike) -> Option<Draft> {
     let text = |key: &str| table.get(key).and_then(Item::as_str).map(str::to_string);
-    let ticked = table
-        .get("ticked")
-        .and_then(Item::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|tick| {
-            let mut fields = tick.as_array()?.iter().map(|field| field.as_str());
-            let mut next = || Some(fields.next()??.to_string());
-            Some(Tick {
-                id: next()?,
-                date: next()?,
-                quantity: Dec::parse(&next()?, '.').ok()?,
-                description: next()?,
+    let ticks = |key: &str| {
+        table
+            .get(key)
+            .and_then(Item::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|tick| {
+                let mut fields = tick.as_array()?.iter().map(|field| field.as_str());
+                let mut next = || Some(fields.next()??.to_string());
+                Some(Tick {
+                    id: next()?,
+                    date: next()?,
+                    quantity: Dec::parse(&next()?, '.').ok()?,
+                    description: next()?,
+                })
             })
-        })
-        .collect();
+            .collect()
+    };
     Some(Draft {
         account: text("account")?,
         commodity: Commodity(text("commodity")?),
@@ -227,7 +239,8 @@ fn read(table: &dyn TableLike) -> Option<Draft> {
         statement: text("statement").and_then(|typed| Dec::parse(&typed, '.').ok()),
         inclusive: table.get("inclusive").and_then(Item::as_bool),
         reopen: text("reopen"),
-        ticked,
+        ticked: ticks("ticked"),
+        lost: ticks("lost"),
     })
 }
 
@@ -245,8 +258,16 @@ fn write(draft: &Draft) -> Table {
     if let Some(reopen) = &draft.reopen {
         table["reopen"] = value(reopen);
     }
-    let mut ticked = Array::new();
-    for tick in &draft.ticked {
+    table["ticked"] = value(rows(&draft.ticked));
+    if !draft.lost.is_empty() {
+        table["lost"] = value(rows(&draft.lost));
+    }
+    table
+}
+
+fn rows(ticks: &[Tick]) -> Array {
+    let mut rows = Array::new();
+    for tick in ticks {
         let mut one: toml_edit::Value = [
             tick.id.as_str(),
             &tick.date,
@@ -258,12 +279,11 @@ fn write(draft: &Draft) -> Table {
         .into();
         // One to a line, so two versions of the file can be compared.
         one.decor_mut().set_prefix("\n  ");
-        ticked.push_formatted(one);
+        rows.push_formatted(one);
     }
-    if !ticked.is_empty() {
-        ticked.set_trailing("\n");
-        ticked.set_trailing_comma(true);
+    if !rows.is_empty() {
+        rows.set_trailing("\n");
+        rows.set_trailing_comma(true);
     }
-    table["ticked"] = value(ticked);
-    table
+    rows
 }

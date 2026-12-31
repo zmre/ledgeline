@@ -42,9 +42,7 @@ pub mod periods;
 pub mod session;
 pub mod words;
 
-pub use absorb::{
-    Affected, Touched, affected, changes_reconciled, into_reconciled, set_aside, settle,
-};
+pub use absorb::{Affected, Touched, affected, into_reconciled, set_aside, settle};
 pub use adjust::{Adjust, adjust, usual_account};
 pub use checkpoint::{Checkpoint, CheckpointSpec, Checkpoints, checkpoint_entry};
 pub use draft::{Draft, Drafts, Tick};

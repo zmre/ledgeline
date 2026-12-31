@@ -2653,6 +2653,32 @@ async fn a_statement_of_a_day_to_come_is_refused() {
     assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
 }
 
+/// Nobody gave a day, so a row the bank dated ahead, or an entry scheduled in
+/// the journal, says nothing about the statement's.
+#[tokio::test]
+async fn an_entry_dated_ahead_is_not_the_day_of_the_statement() {
+    let scheduled = "\n2062-02-01 Rent\n    expenses:rent  $5.00\n    assets:bank:checking\n";
+    let tree = tree_of(&format!("{OPENING}{scheduled}"));
+    let ahead = format!("{STATEMENT}01/20/2062,SCHEDULED PAYMENT,9.00,\n");
+    for (rows, date, balance) in [
+        (ahead.as_str(), "2026-01-20", "2143.55"),
+        (
+            "Date,Description,Withdrawal,Deposit\n",
+            "2026-01-01",
+            "1000.00",
+        ),
+    ] {
+        let (_, staged) = upload(&tree, "bank.csv", rows.as_bytes().to_vec()).await;
+        let id = staged["stageId"].as_str().expect("a stageId");
+        let mut body = dry_run_body(id, "import/bank.csv.rules");
+        body["balance"] = json!(balance);
+        body["balanceAccount"] = json!("assets:bank:checking");
+        let found = balance_of_dry_run(&tree, &body).await;
+        assert_eq!(found["date"], json!(date), "{found}");
+        assert_eq!(found["matches"], json!(true), "{found}");
+    }
+}
+
 /// An OFX statement says what day its balance is of.
 #[tokio::test]
 async fn an_ofx_statement_is_checked_on_its_own_day() {
@@ -5623,6 +5649,39 @@ async fn journal_edits_that_change_a_reconciled_month_are_asked_about_first() {
     body["journalEdits"] = edit(json!({"op": "setTxnTag", "name": "reviewed", "value": "x"}));
     let (status, response) = post(&tree, "/api/import/commit", body).await;
     assert_eq!(status, StatusCode::OK, "{response}");
+}
+
+/// One yes answers for the rows of the file and for the edits, so the question
+/// is about both.
+#[tokio::test]
+async fn rows_and_edits_that_reach_two_statements_are_one_question() {
+    let closed = |account: &str, date: &str, balance: &str| {
+        format!(
+            "\n{date} * Statement balance  ; assert:, reconciled:{date}, statement:{balance}\n    \
+             {account}  $0.00 = ${balance}\n"
+        )
+    };
+    let tree = tree_of(&format!(
+        "{OPENING}\n2026-01-05 Bistro\n    expenses:food  $20.00\n    liabilities:visa\n{}{}",
+        closed("liabilities:visa", "2026-01-12", "-20.00"),
+        closed("assets:bank:checking", "2026-01-31", "1000.00"),
+    ));
+    let (id, _) = review_dry_run(&tree, REVIEW_STATEMENT).await;
+    let (_, item) = get(&tree, "/api/review/item/2").await;
+    let mut body = dry_run_body(&id, "import/bank.csv.rules");
+    body["writeAssertion"] = json!(false);
+    body["journalEdits"] = json!([{
+        "index": 2, "fingerprint": item["item"]["fingerprint"],
+        "ops": [{"op": "setDate", "date": "2026-01-14"}],
+    }]);
+    let before = tree.snapshot();
+    let (status, question) = post(&tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{question}");
+    let question = as_text(&question);
+    for named in ["checking through Jan 31, 2026", "visa through Jan 12, 2026"] {
+        assert!(question.contains(named), "{named}: {question}");
+    }
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
 }
 
 /// An import that fails puts its edits back, and there is nothing of it to

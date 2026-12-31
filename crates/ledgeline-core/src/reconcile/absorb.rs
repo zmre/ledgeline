@@ -181,18 +181,18 @@ pub fn affected(before: &Journal, after: &Journal) -> Result<Vec<Affected>, Reco
     Ok(found)
 }
 
-/// What to ask before `added` go into `journal`, when some of them are dated in
-/// a period that is already reconciled. `None` when none are, and there is
+/// What to ask before an import that puts `added` into `journal`, and changes
+/// the periods in `affected` by its edits to what is there. One yes answers for
+/// both, so both are in it, and an account that both reach is named once. `None`
+/// when neither reaches a period that is already reconciled, and there is
 /// nothing to ask.
 #[must_use]
 pub fn into_reconciled<'a>(
     journal: &Journal,
     added: impl IntoIterator<Item = &'a Transaction>,
+    affected: &[Affected],
 ) -> Option<String> {
     let checkpoints = Checkpoints::find(journal);
-    if checkpoints.all().is_empty() {
-        return None;
-    }
     let mut entries = 0;
     let mut accounts: BTreeMap<String, String> = BTreeMap::new();
     // How much they move each balance check. One of the check's own day goes in
@@ -225,15 +225,19 @@ pub fn into_reconciled<'a>(
         }
         entries += usize::from(reaches);
     }
-    (entries > 0).then(|| {
+    let (same, others): (Vec<&Affected>, Vec<&Affected>) = affected
+        .iter()
+        .partition(|one| accounts.contains_key(&one.account));
+    let new = (entries > 0).then(|| {
         let (are, them) = if entries == 1 {
             ("is", "it")
         } else {
             ("are", "them")
         };
-        let fails = moved
-            .values()
-            .any(|total| total.is_none_or(|total| !total.is_zero()));
+        let fails = same.iter().any(|one| !one.book.is_zero())
+            || moved
+                .values()
+                .any(|total| total.is_none_or(|total| !total.is_zero()));
         format!(
             "{entries} of these entries {are} dated in a period you have already reconciled: {}. \
              Importing {them} changes what the books say about it, and {} until you have put it \
@@ -241,20 +245,29 @@ pub fn into_reconciled<'a>(
             through(&accounts),
             consequence(fails),
         )
-    })
+    });
+    let changed = changed_in(&others, new.is_some());
+    match (new, changed) {
+        (Some(new), Some(changed)) => Some(format!("{new} {changed}")),
+        (new, changed) => new.or(changed),
+    }
 }
 
-/// The same question for a change that isn't only new entries.
-#[must_use]
-pub fn changes_reconciled(affected: &[Affected]) -> Option<String> {
+/// The same for what isn't only new entries. `also`: it comes after that.
+fn changed_in(affected: &[&Affected], also: bool) -> Option<String> {
     let accounts = affected
         .iter()
         .map(|one| (one.account.clone(), one.date.clone()))
         .collect();
     (!affected.is_empty()).then(|| {
         format!(
-            "This changes entries in a period you have already reconciled: {}, and {} until you \
-             have put it right.",
+            "{} entries in a period you have already reconciled: {}, and {} until you have put it \
+             right.",
+            if also {
+                "It also changes"
+            } else {
+                "This changes"
+            },
             through(&accounts),
             consequence(affected.iter().any(|one| !one.book.is_zero())),
         )
