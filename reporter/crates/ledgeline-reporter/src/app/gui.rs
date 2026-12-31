@@ -1,7 +1,7 @@
 //! The desktop window (`gui`): the shell's boot pieces strung together
 //! around Reporter's state, in the invoicer's order:
 //!
-//! 1. Open the folder (the positional folder or journal, else the most
+//! 1. Open the folder (the positional folder, journal or protected file, else the most
 //!    recent books' folder from the shared recents, else none).
 //! 2. [`shell::spawn_server`]: the server on `127.0.0.1:0`.
 //! 3. Menus, window, webview at `/app/` with the token and the shared theme
@@ -20,7 +20,7 @@ use ledgeline_shell::AppDirs;
 use ledgeline_shell::gui::{
     self as shell, AppMenu, HelpLink, MenuSpec, RecentMenu, Shortcut, appearance_init_script, perf,
 };
-use ledgeline_shell::recents;
+use ledgeline_shell::locked_books::{BooksEvent, BooksHost as _, Launch, Page, is_protected_file};
 use ledgeline_shell::security::token_init_script;
 use ledgeline_shell::update_check::UpdateChecker;
 use muda::accelerator::{Accelerator, Code};
@@ -38,7 +38,7 @@ use tao::{
 use super::desktop::{self, DesktopHost, LoopNative, NativeEvent};
 use super::folder::Target;
 use super::native::Native;
-use super::serve::plan_security;
+use super::serve::{plan_security, protected_books_of};
 use super::{APP, AppState, SPA_BASE, prefs, router};
 use crate::AppCli;
 
@@ -59,6 +59,12 @@ enum UserEvent {
     Menu(MenuEvent),
     Picked(PathBuf),
     Native(NativeEvent),
+    /// Books in a protected file were opened or locked, by the unlock page
+    /// or a menu.
+    Books(BooksEvent),
+    /// A protected file somebody picked: which page to show for it, or why it
+    /// couldn't be opened.
+    ProtectedAsked(PathBuf, Result<Page, String>),
 }
 
 /// GUI entry point.
@@ -75,18 +81,34 @@ pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
         UserEvent::Native,
         desktop::capabilities(true),
     ));
+    let launch = Launch::new(args.path.clone(), &app_dirs);
+    let protected = protected_books_of(&security_plan, &app_dirs);
     let state = AppState::new(app_dirs, Some(native), true)
-        .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")));
-    let start = args
-        .path
-        .clone()
-        .or_else(|| recents::most_recent(state.app_dirs()));
-    if let Some(path) = start {
-        let _entered = runtime.enter();
-        if let Err(error) = Target::of(&path).and_then(|target| state.open(&target)) {
-            show_open_error(&path, &error);
+        .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")))
+        .with_protected_books(protected, runtime.handle().clone());
+    let books_proxy = event_loop.create_proxy();
+    state.protected().listen(move |event| {
+        let _ = books_proxy.send_event(UserEvent::Books(event));
+    });
+    let page = match &launch {
+        Launch::Journal(path) => {
+            let _entered = runtime.enter();
+            if let Err(error) = Target::of(path).and_then(|target| state.open(&target)) {
+                show_open_error(path, &error);
+            }
+            Page::Books
         }
-    }
+        _ => state
+            .protected()
+            .begin(&state, &launch)
+            .unwrap_or_else(|message| {
+                if let Launch::Protected(file) = &launch {
+                    shell::show_protected_error(&APP, file, &message);
+                }
+                Page::Books
+            }),
+    };
+    state.protected().lock_abandoned();
     perf::stamp("folder_opened");
     // The auto sync loop, and what an earlier run's left in the temp folder.
     #[cfg(feature = "sync")]
@@ -122,6 +144,7 @@ pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
             token: process_token.token,
             state,
             runtime,
+            page,
         },
     )
 }
@@ -132,6 +155,8 @@ struct Context {
     token: ledgeline_shell::security::AccessToken,
     state: AppState,
     runtime: tokio::runtime::Runtime,
+    /// The page the window opens on.
+    page: Page,
 }
 
 /// A link the window may hand to the browser: plain https only (a report's
@@ -145,10 +170,7 @@ fn open_if_external(candidate: &str) -> bool {
 /// The folder picker, on its own thread (it blocks).
 fn spawn_folder_picker(proxy: EventLoopProxy<UserEvent>) {
     std::thread::spawn(move || {
-        if let Some(path) = rfd::FileDialog::new()
-            .set_title("Open a folder of reports, or a journal's folder")
-            .pick_folder()
-        {
+        if let Some(path) = desktop::pick_books() {
             let _ = proxy.send_event(UserEvent::Picked(path));
         }
     });
@@ -250,6 +272,15 @@ fn build_menu() -> (AppMenu, Vec<MenuItem>) {
     (menu, items)
 }
 
+/// Have the menus follow what is open now.
+fn show_open(state: &AppState, recent: &RecentMenu, menu: &AppMenu) {
+    let current = state
+        .folder()
+        .and_then(|folder| folder.journal().map(|path| state.protected().recent(path)));
+    recent.rebuild(&APP, state.app_dirs(), current.as_deref());
+    menu.set_can_lock(state.protected().can_lock());
+}
+
 /// Build the window and webview, then run the (diverging) event loop.
 fn run_event_loop(
     event_loop: tao::event_loop::EventLoop<UserEvent>,
@@ -267,12 +298,17 @@ fn run_event_loop(
     let appearance = prefs::boot_appearance(&ctx.state);
     let origin = shell::webview_origin(&ctx.url).map_err(|e| e.to_string())?;
     let home = format!("{}{}/", ctx.url, SPA_BASE.trim_start_matches('/'));
+    let unlock_page = format!("{home}{}", shell::UNLOCK_PATH);
+    let first_page = match ctx.page {
+        Page::Unlock => &unlock_page,
+        Page::Books => &home,
+    };
     let webview = shell::build_webview(
         &APP,
         ctx.state.app_dirs(),
         &window,
         &ctx.url,
-        &home,
+        first_page,
         vec![
             token_init_script(&APP, &origin, &ctx.token),
             appearance_init_script(&origin, &appearance),
@@ -302,12 +338,7 @@ fn run_event_loop(
         ctx.state.app_dirs(),
     );
     let Context { state, runtime, .. } = ctx;
-    let current_journal = |state: &AppState| {
-        state
-            .folder()
-            .and_then(|f| f.journal().map(Path::to_path_buf))
-    };
-    recent.rebuild(&APP, state.app_dirs(), current_journal(&state).as_deref());
+    show_open(&state, &recent, &menu);
 
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -317,7 +348,7 @@ fn run_event_loop(
             let _entered = runtime.enter();
             match Target::of(raw).and_then(|target| state.open(&target)) {
                 Ok(_) => {
-                    recent.rebuild(&APP, state.app_dirs(), current_journal(&state).as_deref());
+                    show_open(&state, &recent, &menu);
                     let _ = webview.load_url(&home);
                 }
                 Err(error) => {
@@ -328,6 +359,19 @@ fn run_event_loop(
                     );
                     show_open_error(raw, &error);
                 }
+            }
+        };
+
+        // What anything the user picked goes through: a file with a password
+        // is opened on a thread, which answers with `ProtectedAsked`.
+        let open_picked = |raw: &Path| {
+            if is_protected_file(raw) {
+                let proxy = picker_proxy.clone();
+                shell::open_protected(&APP, state.clone(), raw.to_path_buf(), move |file, page| {
+                    let _ = proxy.send_event(UserEvent::ProtectedAsked(file, page));
+                });
+            } else {
+                open(raw);
             }
         };
 
@@ -348,6 +392,9 @@ fn run_event_loop(
                 }
                 Shortcut::Zoom(zoom) => {
                     let _ = webview.evaluate_script(shell::zoom_script(zoom));
+                }
+                Shortcut::LockBooks => {
+                    let _ = webview.evaluate_script(shell::LOCK_BOOKS_SCRIPT);
                 }
                 #[cfg(target_os = "linux")]
                 Shortcut::Quit => return true,
@@ -371,17 +418,35 @@ fn run_event_loop(
                 } else if let Some(url) = menu.help_url_for(&menu_event.id) {
                     shell::open_in_browser(&APP, url);
                 } else if let Some(path) = recent.picked(&menu_event.id) {
-                    open(&path);
+                    open_picked(&path);
                 }
                 let _ = &items;
             }
-            Event::UserEvent(UserEvent::Picked(path)) => open(&path),
+            Event::UserEvent(UserEvent::Picked(path)) => open_picked(&path),
+            Event::UserEvent(UserEvent::ProtectedAsked(file, page)) => match page {
+                Ok(Page::Books) => {
+                    let _ = webview.load_url(&home);
+                }
+                Ok(Page::Unlock) => {
+                    let _ = webview.load_url(&unlock_page);
+                }
+                Err(message) => shell::show_protected_error(&APP, &file, &message),
+            },
+            // The page that asked goes where it belongs by itself.
+            Event::UserEvent(UserEvent::Books(event)) => match event {
+                BooksEvent::Opened(main) => {
+                    state.remember(&main);
+                    show_open(&state, &recent, &menu);
+                }
+                BooksEvent::Closed | BooksEvent::Changed => show_open(&state, &recent, &menu),
+                BooksEvent::OpenOther => spawn_folder_picker(picker_proxy.clone()),
+            },
             Event::UserEvent(UserEvent::Native(event)) => host.handle(target, event),
             // A document launch (Finder, `open -a`, Ledgeline's "Open in
             // Ledgeline Reporter"): macOS sends it as an event.
             Event::Opened { urls } => {
                 if let Some(path) = shell::first_file_path(&urls) {
-                    open(&path);
+                    open_picked(&path);
                 }
             }
             #[cfg(target_os = "linux")]

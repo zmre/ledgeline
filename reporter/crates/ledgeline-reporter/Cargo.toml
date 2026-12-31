@@ -92,7 +92,8 @@ hledger = [
 # the shared `ledgeline-assistant` crate, hosted over Reporter's books, with
 # hledger (desktop). `keychain` keeps hosted profiles' API keys in the OS
 # keychain, under the same items as Ledgeline's, so a key saved in one app
-# works in the other. `test-fakes` honours LEDGELINE_AI_FAKE (e2e, tests).
+# works in the other. `test-fakes` honours LEDGELINE_AI_FAKE and
+# LEDGELINE_LOCKED_BOOKS_FAKE (e2e, tests).
 ai = [
     "server-core",
     "dep:ledgeline-assistant",
@@ -106,7 +107,12 @@ keychain = ["dep:ledgeline-sync", "ledgeline-sync/keychain"]
 # (its `process`). Never the `ledgeline` server crate. Spreadsheets stay in
 # Ledgeline: Reporter's import host has no spreadsheet reader.
 sync = ["server", "dep:ledgeline-sync", "ledgeline-sync/process"]
-test-fakes = ["ai", "ledgeline-assistant/test-fakes", "ledgeline-sync?/test-fakes"]
+test-fakes = [
+    "ai",
+    "ledgeline-assistant/test-fakes",
+    "ledgeline-shell/test-fakes",
+    "ledgeline-sync?/test-fakes",
+]
 gui = [
     "server",
     "ledgeline-shell/gui",
@@ -175,6 +181,9 @@ rfd = { version = "0.18", optional = true }
 mbr-markdown-browser = { version = "=0.10.0", default-features = false, features = ["gui"], optional = true }
 
 [dev-dependencies]
+# The crate itself, with its test doubles: for the tests in `tests/`, which run
+# the built program.
+ledgeline-reporter = { path = ".", default-features = false, features = ["test-fakes"] }
 # The scripted model for the assistant's tests.
 ledgeline-assistant = { workspace = true, features = ["test-fakes"] }
 # Scratch copies of the fixture roots and a stand-in hledger.

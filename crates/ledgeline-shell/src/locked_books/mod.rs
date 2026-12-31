@@ -36,6 +36,7 @@ mod space;
 mod testdata;
 #[cfg(any(test, feature = "test-fakes"))]
 pub mod testing;
+mod writes;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -51,6 +52,7 @@ pub use helper::{HELPER_ARG, finish_when_left, run_helper_if_requested};
 pub use routes::{explain_full, routes};
 pub use service::{BooksEvent, BooksHost, Launch, Outcome, Page, ProtectedBooks, Status};
 pub use session::{LockedBooks, OpenBooks};
+pub use writes::wait_for_writes;
 
 /// A password for a protected file. It is wiped from memory when dropped, and
 /// prints as `***`.

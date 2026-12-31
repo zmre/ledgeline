@@ -3,17 +3,10 @@
 
 use std::path::Path;
 use std::sync::{Arc, PoisonError};
-use std::time::{Duration, Instant};
 
-use ledgeline_shell::locked_books::{BooksHost, ProtectedBooks};
-use tokio::sync::{Mutex, MutexGuard};
+use ledgeline_shell::locked_books::{BooksHost, ProtectedBooks, wait_for_writes};
 
 use crate::{AppState, Snapshot};
-
-/// How long an import or a bank sync may take to finish when the books are
-/// locked.
-const LAST_WRITE: Duration = Duration::from_secs(5);
-const BETWEEN_TRIES: Duration = Duration::from_millis(50);
 
 impl AppState {
     /// Open books in protected files too, through `protected`.
@@ -40,9 +33,7 @@ impl BooksHost for AppState {
     }
 
     fn close_books(&self) -> Result<(), String> {
-        let started = Instant::now();
-        let _import = wait_for(&self.import_writes, started)?;
-        let _rules = wait_for(&self.rules_writes, started)?;
+        let _writes = wait_for_writes([&*self.import_writes, &*self.rules_writes])?;
         let empty = ledgeline_core::parse_journal("", "").map_err(|error| error.to_string())?;
         {
             let mut editor = self.editor.lock().unwrap_or_else(PoisonError::into_inner);
@@ -65,22 +56,5 @@ impl BooksHost for AppState {
 
     fn has_books(&self) -> bool {
         self.location().is_some()
-    }
-}
-
-/// `writes`, once nothing is being written. For a blocking thread.
-fn wait_for(writes: &Mutex<()>, started: Instant) -> Result<MutexGuard<'_, ()>, String> {
-    loop {
-        if let Ok(guard) = writes.try_lock() {
-            return Ok(guard);
-        }
-        if started.elapsed() >= LAST_WRITE {
-            return Err(
-                "Something is still being saved in these books, an import perhaps. Try again \
-                 when it has finished."
-                    .into(),
-            );
-        }
-        std::thread::sleep(BETWEEN_TRIES);
     }
 }

@@ -97,6 +97,13 @@ impl Assistant {
             served: Mutex::new(None),
         }
     }
+
+    /// End every chat and forget the books they were about: they were closed.
+    pub(crate) fn close_all(&self) {
+        self.session.close_all();
+        *self.editor.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.served.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
 }
 
 /// [`Assistant::from_env`]'s session.

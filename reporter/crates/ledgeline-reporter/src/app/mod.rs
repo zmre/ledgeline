@@ -57,6 +57,8 @@ pub(crate) mod served;
 // Auto sync and Sync now, over `ledgeline-sync`.
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
+// Books in a file with a password.
+mod protected_books;
 // Where the open folder's files are read and written.
 pub(crate) mod storage;
 // The Track area's and the accounts editor's routes.
@@ -71,14 +73,15 @@ pub(crate) mod widget_files;
 
 #[cfg(feature = "server")]
 use std::sync::Mutex;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use arc_swap::{ArcSwap, ArcSwapOption};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::{Extension, Router};
+use axum::{Extension, Router, middleware};
 use ledgeline_core::ui_prefs::UiPrefsSession;
+use ledgeline_shell::locked_books::{self, BooksHost as _};
 #[cfg(feature = "server")]
 use ledgeline_shell::security::AccessToken;
 use ledgeline_shell::security::{self, Security};
@@ -174,6 +177,9 @@ struct Shared {
     /// The update check's last result: unavailable unless the boot gives it
     /// a checker ([`AppState::with_update_checker`]).
     update: ArcSwap<UpdateChecker>,
+    /// Books in a file with a password: unavailable unless the boot gives it
+    /// them ([`AppState::with_protected_books`]).
+    protected: OnceLock<protected_books::Protected>,
     theme: ThemeName,
     /// Reporter's MBR page templates, written at startup;
     /// `None` when they couldn't be, and MBR's own (with chrome) are used.
@@ -240,6 +246,7 @@ impl AppState {
                 update: ArcSwap::from_pointee(UpdateChecker::unavailable(env!(
                     "CARGO_PKG_VERSION"
                 ))),
+                protected: OnceLock::new(),
                 theme: Arc::new(RwLock::new("default".to_string())),
                 page_templates,
                 gui,
@@ -273,20 +280,56 @@ impl AppState {
         self.inner.folder.load_full()
     }
 
-    /// Open `target` in place of whatever was open, and watch it. Must run
-    /// inside the tokio runtime (MBR spawns its tasks on it).
+    /// Open `target` in place of whatever was open, watch it, and remember it
+    /// as the last one. Must run inside the tokio runtime (MBR spawns its tasks
+    /// on it). A folder that is a protected file, unlocked elsewhere, stays
+    /// unlocked for as long as it is open here.
     ///
     /// # Errors
     /// Why MBR can't start over the folder.
     pub(crate) fn open(&self, target: &Target) -> Result<Arc<OpenFolder>, String> {
-        let storage = Storage::Disk(target.root.clone());
-        let folder = self.open_in(target, storage, Follow::Changes)?;
-        if let Some(journal) = target.journal.as_deref()
-            && !self.ui_prefs().is_browser()
-        {
-            ledgeline_shell::recents::record(self.app_dirs(), journal);
+        let path = target.journal.as_deref().unwrap_or(&target.root);
+        let folder = self
+            .protected()
+            .open_journal(path, |_| self.open_on_disk(target))?;
+        if let Some(journal) = target.journal.as_deref() {
+            self.remember(journal);
         }
         Ok(folder)
+    }
+
+    /// Record the books at `journal` as the most recent: by the protected file
+    /// they are in, or the journal.
+    pub(crate) fn remember(&self, journal: &std::path::Path) {
+        if !self.ui_prefs().is_browser() {
+            ledgeline_shell::recents::record(self.app_dirs(), self.protected().recent(journal));
+        }
+    }
+
+    /// [`Self::open`], only that.
+    fn open_on_disk(&self, target: &Target) -> Result<Arc<OpenFolder>, String> {
+        let storage = Storage::Disk(target.root.clone());
+        self.open_in(target, storage, Follow::Changes)
+    }
+
+    /// Close the open folder, and forget what was read from it.
+    fn close(&self) {
+        #[cfg(feature = "server")]
+        {
+            let mut watcher = self
+                .inner
+                .watcher
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            *watcher = None;
+            self.inner.folder.store(None);
+        }
+        #[cfg(not(feature = "server"))]
+        self.inner.folder.store(None);
+        #[cfg(feature = "sync")]
+        self.inner.sync.close();
+        #[cfg(feature = "ai")]
+        self.inner.assistant.close_all();
     }
 
     /// [`Self::open`] with the folder's files in `storage`, whose root is
@@ -503,6 +546,13 @@ pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<Mb
         "/api/client-log",
         ledgeline_shell::client_log::route::<AppState>(),
     );
+    // The unlock page's, the same in every app.
+    let api = api
+        .merge(locked_books::routes::<AppState>())
+        .layer(middleware::from_fn_with_state(
+            state.protected().clone(),
+            locked_books::explain_full,
+        ));
     let api = security::protect(api, &security, &[]);
     let router = Router::new()
         .merge(api)
@@ -555,6 +605,8 @@ fn widget_asset(name: &str, content_type: &'static str) -> Response {
     }
 }
 
+#[cfg(test)]
+mod protected_books_tests;
 #[cfg(test)]
 mod tests;
 

@@ -7,9 +7,11 @@
 //! asks). Where the platform can't print (Linux with no display) or in a
 //! server-only build, the server runs alone and that route answers `503`.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ledgeline_shell::AppDirs;
+use ledgeline_shell::locked_books::{BooksEvent, BooksHost as _, Launch, ProtectedBooks};
 use ledgeline_shell::security::{self, ProcessToken, SecurityPlan};
 use ledgeline_shell::update_check::UpdateChecker;
 
@@ -61,7 +63,7 @@ pub(crate) fn plan_security(args: &AppCli) -> Result<(ProcessToken, SecurityPlan
 
 /// What the server needs, owned (it runs as a spawned task).
 struct Setup {
-    target: Target,
+    launch: Launch,
     host: String,
     port: u16,
     plan: SecurityPlan,
@@ -76,13 +78,16 @@ pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
     let path = args.path.clone().ok_or_else(|| {
         "no folder: pass one (ledgeline-reporter --server reports/) or a journal".to_string()
     })?;
-    let target = Target::of(&path)?;
+    let launch = Launch::new(Some(path), &app_dirs);
+    if let Launch::Journal(path) = &launch {
+        Target::of(path)?;
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|e| format!("building the async runtime: {e}"))?;
     let setup = Setup {
-        target,
+        launch,
         host: args.host.clone(),
         port: args.port.unwrap_or(DEFAULT_SERVER_PORT),
         plan,
@@ -105,7 +110,7 @@ pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
 /// The server itself, until a shutdown signal.
 async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), String> {
     let Setup {
-        target,
+        launch,
         host,
         port,
         plan,
@@ -113,11 +118,13 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
         app_dirs,
         extra_origins,
     } = setup;
+    let protected = protected_books_of(&plan, &app_dirs);
     let state = AppState::new(app_dirs, native, false)
-        .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")));
-    let opened = {
+        .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")))
+        .with_protected_books(protected, tokio::runtime::Handle::current());
+    let folder = {
         let state = state.clone();
-        tokio::task::spawn_blocking(move || state.open(&target))
+        tokio::task::spawn_blocking(move || begin(&state, &launch))
             .await
             .map_err(|e| e.to_string())??
     };
@@ -144,14 +151,13 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
          {prefix}: access token: {token}\n\
          {prefix}: send it as `Authorization: Bearer <token>` on every /api request{origin}",
         prefix = APP.log_prefix,
-        folder = opened.root().display(),
+        folder = folder.display(),
         origin = if process_token.from_env {
             format!(" (from ${})", APP.token_env)
         } else {
             format!(" (set ${} to choose it yourself)", APP.token_env)
         },
     );
-    drop(opened);
     let closing = state.clone();
     let app = router(
         state,
@@ -173,6 +179,40 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
         })
         .await
         .map_err(|e| format!("serving HTTP: {e}"))
+}
+
+/// Books in protected files, unless anybody but this computer can reach the
+/// server: they could then open them too.
+pub(super) fn protected_books_of(plan: &SecurityPlan, app_dirs: &AppDirs) -> ProtectedBooks {
+    if plan.is_loopback() {
+        ProtectedBooks::for_app(&APP, app_dirs)
+    } else {
+        ProtectedBooks::unavailable()
+    }
+}
+
+/// Open what the server was started with, or have the unlock page ask for its
+/// password. Answers with the folder, or the file.
+fn begin(state: &AppState, launch: &Launch) -> Result<PathBuf, String> {
+    let protected = state.protected();
+    let following = state.clone();
+    protected.listen_headless(move |event| {
+        if let BooksEvent::Opened(main) = event {
+            following.remember(&main);
+        }
+    });
+    let folder = match launch {
+        Launch::Journal(path) => state.open(&Target::of(path)?)?.root().to_path_buf(),
+        Launch::Protected(path) | Launch::Away(path) => {
+            if let Err(message) = protected.begin(state, launch) {
+                eprintln!("{}: {message}", APP.log_prefix);
+            }
+            path.clone()
+        }
+        Launch::Nothing => PathBuf::from("none"),
+    };
+    protected.lock_abandoned();
+    Ok(folder)
 }
 
 #[cfg(feature = "gui")]

@@ -257,6 +257,15 @@ impl ImportHost for BooksHost {
         &self.0.app_dirs.hledger_conf
     }
 
+    fn check_room(&self, bytes: u64, rewriting: &Path) -> Result<(), ImportError> {
+        match self.0.app.upgrade() {
+            Some(app) => app
+                .check_room(bytes, rewriting)
+                .map_err(ImportError::BadRequest),
+            None => Ok(()),
+        }
+    }
+
     fn temp_dir(&self) -> PathBuf {
         self.0.app_dirs.temp_dir.clone()
     }

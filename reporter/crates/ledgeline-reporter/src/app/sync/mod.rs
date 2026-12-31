@@ -119,6 +119,24 @@ impl SyncState {
         self.common.stages.close();
     }
 
+    /// Everything that is written to the books here, once nothing is being
+    /// written. For a blocking thread.
+    ///
+    /// # Errors
+    /// What to tell the user when something is still being saved.
+    pub(super) fn wait_for_writes(&self) -> Result<Vec<tokio::sync::MutexGuard<'_, ()>>, String> {
+        ledgeline_shell::locked_books::wait_for_writes([
+            &self.common.import_writes,
+            &self.common.rules_writes,
+        ])
+    }
+
+    /// Forget the books: they were closed.
+    pub(super) fn close(&self) {
+        self.forget();
+        self.common.stages.clear();
+    }
+
     /// Drop the hosts (File → Open: they hold the old folder).
     pub(crate) fn forget(&self) {
         *self.books.lock().unwrap_or_else(PoisonError::into_inner) = None;
