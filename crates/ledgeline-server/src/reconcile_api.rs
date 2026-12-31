@@ -297,7 +297,8 @@
 //! one, and the balances recorded since move with them. The statement's own
 //! figure never changes. Answers `{"generation": …, "index": 14, "undo": …}`,
 //! where `index` is the entry added, replaced or edited (null for more than
-//! one, and for a deleted one).
+//! one, and for a deleted one). `edits` also answer `edited`, as
+//! `POST /api/transactions/batch` does.
 //!
 //! # `GET /api/reconcile/changed?account=&commodity=`
 //!
@@ -343,6 +344,7 @@ use crate::edit_api::{
 };
 use crate::error::AppError;
 use crate::reports_api::{compute, parse_date, today_utc};
+use crate::review_api::edited_txns;
 use crate::undo_api::{Undoable, counted, named};
 use crate::{AppState, Snapshot, generation_of};
 use axum::Json;
@@ -1232,6 +1234,8 @@ pub(crate) struct Written {
     generation: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     index: Option<Option<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edited: Option<serde_json::Value>,
     undo: Option<Undoable>,
 }
 
@@ -1263,6 +1267,7 @@ fn removed(state: &AppState, request: &RemoveIn) -> Result<Written, AppError> {
     Ok(Written {
         generation: generation_of(&state.snapshot().etag).to_string(),
         index: None,
+        edited: None,
         undo,
     })
 }
@@ -1348,6 +1353,8 @@ struct Made {
     touched: Vec<Touched>,
     /// The one entry it is about, where it is now.
     index: Option<Tindex>,
+    /// A batch's entries, where they are now.
+    edited: Vec<Tindex>,
     /// For the undo.
     what: String,
 }
@@ -1372,6 +1379,7 @@ fn make(state: &AppState, editor: &mut JournalEditor, change: &ChangeIn) -> Resu
                     new: Some(at),
                 }],
                 index: editor.journal().transactions.get(at).map(|txn| txn.index),
+                edited: Vec::new(),
                 what: named("Added", &transaction),
             })
         }
@@ -1398,6 +1406,7 @@ fn make(state: &AppState, editor: &mut JournalEditor, change: &ChangeIn) -> Resu
                     new: None,
                 }],
                 index: None,
+                edited: Vec::new(),
                 what: what.unwrap_or_default(),
             })
         }
@@ -1444,6 +1453,7 @@ fn moved(
         (&[was], &[is]) => Made {
             touched,
             index: Some(is),
+            edited: now,
             what: describe(
                 state,
                 editor,
@@ -1455,6 +1465,7 @@ fn moved(
             touched,
             index: None,
             what: counted(now.len(), "transaction", "changed"),
+            edited: now,
         },
     })
 }
@@ -1565,11 +1576,11 @@ fn absorbed(state: &AppState, request: &AbsorbIn) -> Result<Written, AppError> {
     // On a copy, handed over whole: a refusal leaves nothing behind.
     let mut scratch = editor.clone();
     let before = Arc::clone(scratch.journal());
-    let (index, what) = match asked {
+    let (index, edited, what) = match asked {
         Asked::Change(change) => {
             let made = make(state, &mut scratch, change)?;
             reconcile::settle(&mut scratch, &before, &made.touched, books(state))?;
-            (made.index, made.what)
+            (made.index, made.edited, made.what)
         }
         Asked::Entries(wanted) => {
             let wanted = entries(&scratch, wanted)?;
@@ -1579,18 +1590,35 @@ fn absorbed(state: &AppState, request: &AbsorbIn) -> Result<Written, AppError> {
                     let txn = find_transaction(&scratch, one.0);
                     (
                         Some(one),
+                        Vec::new(),
                         txn.map(|txn| named("Set aside", txn)).unwrap_or_default(),
                     )
                 }
-                _ => (None, counted(wanted.len(), "transaction", "set aside")),
+                _ => (
+                    None,
+                    Vec::new(),
+                    counted(wanted.len(), "transaction", "set aside"),
+                ),
             }
         }
     };
     *editor = scratch;
     let undo = save_change(state, &mut guard, what)?;
+    // Read back under the lock, as a batch's answer is.
+    let fingerprints = bound(&mut guard)?
+        .transaction_fingerprints(&edited)
+        .iter()
+        .map(|fingerprint| fingerprint.as_ref().map(Fingerprint::token))
+        .collect();
+    let snapshot = state.snapshot();
+    let edited = (!edited.is_empty())
+        .then(|| serde_json::to_value(edited_txns(&snapshot, &edited, fingerprints)))
+        .transpose()
+        .map_err(|error| AppError::Internal(format!("serializing the response failed: {error}")))?;
     Ok(Written {
-        generation: generation_of(&state.snapshot().etag).to_string(),
+        generation: generation_of(&snapshot.etag).to_string(),
         index: Some(index.map(|index| index.0)),
+        edited,
         undo,
     })
 }

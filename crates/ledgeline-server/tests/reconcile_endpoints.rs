@@ -987,6 +987,9 @@ async fn with_files_kept_in_order_it_all_still_passes() {
     let done = books.ok("POST", "/api/reconcile/absorb", Some(body)).await;
     books.hledger_accepts();
     assert_eq!(books.entry("Cafe").await["index"], done["index"]);
+    // Read back as a batch's entries are, where the sort put them.
+    assert_eq!(done["edited"][0]["index"], done["index"], "{done}");
+    assert_eq!(done["edited"][0]["description"], "Cafe");
     let text = books.text();
     assert!(
         text.find("Late") < text.find("Corner Shop"),
