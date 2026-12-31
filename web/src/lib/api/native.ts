@@ -644,6 +644,8 @@ export interface ImportRunBody {
     journalId: string;
     balance: string | null;
     balanceAccount: string | null;
+    /** The day `balance` is of. Omitted, the engine uses the file's own. */
+    balanceDate?: string;
     /**
      * Review edits to staged transactions, applied by the engine
      * to the regenerated entries before they are shown or appended. Omitted

@@ -139,7 +139,7 @@ pub struct Row {
     /// What its own tags say already.
     pub(super) own: OwnTag,
     /// What the rule will say of it on this statement if nothing is tagged.
-    pub(super) on: bool,
+    pub on: bool,
 }
 
 /// The statement before.

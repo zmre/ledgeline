@@ -108,6 +108,11 @@ pub trait ImportHost: Send + Sync {
     /// `autoSortJournal` preference).
     fn auto_sort_journal(&self) -> bool;
 
+    /// Whether the books are read with their automatic posting rules on.
+    fn auto_rules(&self) -> bool {
+        false
+    }
+
     /// Lock the journal editor, recovering one a panic left half-edited.
     ///
     /// # Errors

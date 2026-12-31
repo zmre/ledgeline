@@ -134,6 +134,8 @@ let csvPathTouched = $state(false);
 let journalId = $state<string | null>(null);
 let balance = $state("");
 let balanceAccount = $state("");
+/** The statement's date, `YYYY-MM-DD`. Empty: the engine takes the file's own. */
+let balanceDate = $state("");
 /**
  * The user has aimed the assertion themselves, so choosing a different rules
  * file must not re-aim it.
@@ -265,6 +267,7 @@ function resetFlow(): void {
     csvPathTouched = false;
     balance = "";
     balanceAccount = "";
+    balanceDate = "";
     balanceAccountTouched = false;
     writeAssertion = true;
     dryRunRequested = false;
@@ -293,6 +296,7 @@ function seedFrom(file: StagedFile, journals: readonly JournalTarget[]): void {
     csvPathTouched = false;
     journalId = defaultJournalId(file.defaults, journals);
     balance = file.statement?.ledgerBalance ?? "";
+    balanceDate = file.statement?.balanceAsOf ?? "";
     balanceAccountTouched = false;
     seedBalanceAccount();
 }
@@ -328,6 +332,7 @@ function runBody(): ImportRunBody | null {
         journalId,
         balance: trimmedBalance === "" ? null : trimmedBalance,
         balanceAccount: trimmedBalance === "" ? null : balanceAccount.trim(),
+        ...(trimmedBalance === "" || balanceDate === "" ? {} : {balanceDate}),
         // Only when there are some: a body with no review edits is exactly the
         // one sent before review existed.
         ...withOverrides(),
@@ -492,6 +497,9 @@ export const importStore = {
     get balanceAccount(): string {
         return balanceAccount;
     },
+    get balanceDate(): string {
+        return balanceDate;
+    },
     get writeAssertion(): boolean {
         return writeAssertion;
     },
@@ -521,6 +529,10 @@ export const importStore = {
     setBalanceAccount(value: string): void {
         balanceAccount = value;
         balanceAccountTouched = true;
+        this.invalidateRun();
+    },
+    setBalanceDate(value: string): void {
+        balanceDate = value;
         this.invalidateRun();
     },
     setWriteAssertion(value: boolean): void {

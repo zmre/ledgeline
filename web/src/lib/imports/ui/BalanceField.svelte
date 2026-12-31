@@ -5,37 +5,41 @@
     // `LEDGERBAL/BALAMT` inside the statement, so an OFX drop already knows the
     // closing balance and the user does not retype their statement. It is
     // carried as verbatim decimal TEXT the whole way: nothing on this side
-    // parses it, because the reconciliation is the engine's arithmetic (done by
-    // concatenating the journal and the proposed entries — two `-f` flags
-    // silently give the wrong combined answer) and a browser-side float would
-    // only be able to disagree with it.
+    // parses it, because the reconciliation is the engine's arithmetic and a
+    // browser-side float would only be able to disagree with it.
     //
     // The account defaults to the chosen rules file's `account1`, which is the
     // account the imported postings actually land in — asserting a statement
     // balance against anything else is a check that is guaranteed to fail.
     import AccountInput from "#ui/components/AccountInput.svelte";
+    import DateInput from "#ui/components/DateInput.svelte";
     import type {StatementMeta} from "../importTypes";
 
     let {
         balance,
         balanceAccount,
+        balanceDate,
         statement,
         accountNames,
         writeAssertion,
         disabled,
         onBalance,
         onAccount,
+        onDate,
         onWriteAssertion,
     }: {
         balance: string;
         balanceAccount: string;
-        /** What the format volunteered, for the "as of" hint. Null when it volunteered nothing. */
+        /** The statement's date. Empty: the newest date in the file. */
+        balanceDate: string;
+        /** What the format volunteered. Null when it volunteered nothing. */
         statement: StatementMeta | null;
         accountNames: string[];
         writeAssertion: boolean;
         disabled: boolean;
         onBalance: (value: string) => void;
         onAccount: (value: string) => void;
+        onDate: (value: string) => void;
         onWriteAssertion: (value: boolean) => void;
     } = $props();
 
@@ -46,14 +50,13 @@
     <h2 class="text-sm font-semibold tracking-tight">Statement balance <span class="font-normal text-muted">(optional)</span></h2>
     <p class="text-xs text-muted">
         {#if prefilled}
-            Taken from the statement itself{statement?.balanceAsOf === null || statement?.balanceAsOf === undefined ? "" : `, as of ${statement.balanceAsOf}`}.
-            Ledgeline checks it against what your journal plus these transactions comes to, before writing anything.
+            Taken from the statement itself. Ledgeline checks it against your books with these transactions in them, before writing anything.
         {:else}
-            Type the closing balance from your statement and Ledgeline will check it against what your journal plus these transactions comes to.
+            Type the closing balance from your statement, and Ledgeline will check it against your books with these transactions in them.
         {/if}
     </p>
 
-    <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+    <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <label class="form-control">
             <span class="label-text text-xs">Balance</span>
             <input
@@ -67,6 +70,17 @@
                 placeholder="2945.05"
                 data-testid="imports-balance-amount"
                 oninput={(event) => onBalance(event.currentTarget.value)}
+            />
+        </label>
+        <label class="form-control">
+            <span class="label-text text-xs">on</span>
+            <DateInput
+                class="w-full"
+                value={balanceDate}
+                {disabled}
+                title="The statement's closing date. Left empty, the newest date in the file."
+                data-testid="imports-balance-date"
+                onchange={(event) => onDate(event.currentTarget.value)}
             />
         </label>
         <label class="form-control">
@@ -88,7 +102,9 @@
                 data-testid="imports-write-assertion"
                 onchange={(event) => onWriteAssertion(event.currentTarget.checked)}
             />
-            <span class="label-text text-xs"> Write it into the journal as a balance assertion, so hledger re-checks it every time it reads the file. </span>
+            <span class="label-text text-xs">
+                Record it in the journal once it matches. The account is then reconciled through that day, and hledger checks it from then on.
+            </span>
         </label>
     {/if}
 </section>

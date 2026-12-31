@@ -411,23 +411,38 @@ impl Checkpoints {
         journal: &Journal,
         checkpoint: &Checkpoint,
     ) -> Result<Dec, DecError> {
+        self.total_on(
+            journal,
+            &checkpoint.account.0,
+            checkpoint.inclusive,
+            &checkpoint.commodity,
+            &checkpoint.date,
+        )
+    }
+
+    /// What the rule says is on a statement of `account` on `date`, added up,
+    /// whether or not there is a checkpoint for it.
+    ///
+    /// # Errors
+    /// [`DecError`] when the sum overflows.
+    pub fn total_on(
+        &self,
+        journal: &Journal,
+        account: &str,
+        inclusive: bool,
+        commodity: &Commodity,
+        date: &str,
+    ) -> Result<Dec, DecError> {
         journal
             .transactions
             .iter()
             .flat_map(|txn| txn.postings.iter().map(move |posting| (txn, posting)))
             .filter(|(_, posting)| {
-                posting.generated.is_none()
-                    && covers(
-                        &checkpoint.account.0,
-                        checkpoint.inclusive,
-                        &posting.account.0,
-                    )
+                posting.generated.is_none() && covers(account, inclusive, &posting.account.0)
             })
-            .filter(|(txn, posting)| {
-                self.on_statement(txn, posting, &checkpoint.commodity, &checkpoint.date)
-            })
+            .filter(|(txn, posting)| self.on_statement(txn, posting, commodity, date))
             .try_fold(Dec::zero(), |total, (_, posting)| {
-                total.add(quantity_in(posting, &checkpoint.commodity)?)
+                total.add(quantity_in(posting, commodity)?)
             })
     }
 }

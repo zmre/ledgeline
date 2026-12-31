@@ -973,7 +973,7 @@ async fn capabilities_unrunnable_child() {
 /// | --- | --- |
 /// | `-f A -f B` | two journals. B's assertions never see A's balances |
 /// | `cat A B \| -f-` | one journal, the literal concatenation |
-/// | `include A` + B via stdin | one journal, what `verify_balance` actually sends |
+/// | `include A` + B via stdin | one journal, reached by an `include` |
 ///
 /// The two concatenations agree with each other and with the truth; the two-`-f`
 /// form does not. Both halves are asserted, because "they differ" alone would
@@ -1027,7 +1027,7 @@ fn concatenation_and_two_f_flags_disagree_and_two_f_is_wrong() {
         .run()
         .expect("hledger runs");
 
-    // --- form 3: what `import_api::verify_balance` actually sends ----------
+    // --- form 3: an `include` line in place of the journal's own text ------
     let included = format!("include {}\n\n{proposed}\n", journal.display());
     let wrapped = hledger
         .invoke([
@@ -1068,7 +1068,7 @@ fn concatenation_and_two_f_flags_disagree_and_two_f_is_wrong() {
         balance_of(&two_f.stdout_lossy()).as_deref(),
         Some(TRUTH),
         "two -f flags must NOT report the combined balance — if this ever passes, \
-         hledger changed and `verify_balance` can be simplified"
+         hledger changed and fact 3 no longer holds"
     );
     let diagnostic = format!("{}{}", two_f.stdout_lossy(), two_f.stderr_lossy());
     assert!(
@@ -2066,11 +2066,10 @@ async fn a_requested_assertion_is_verified_before_it_is_written() {
 
     let journal = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
     assert!(
-        journal.contains("assert balances  ; assert:"),
-        "the assertion must be in `hledger close --assert` shape: {journal}"
-    );
-    assert!(
-        journal.contains("assets:bank:checking    $0 = $2143.55"),
+        journal.contains(
+            "2026-01-20 * Statement balance  ; assert:, reconciled:2026-01-20, statement:2143.55\n    \
+             assets:bank:checking  $0.00  = $2143.55"
+        ),
         "{journal}"
     );
     assert_checks(&tree, "an asserted journal");
@@ -2096,33 +2095,6 @@ async fn a_requested_assertion_is_verified_before_it_is_written() {
         Vec::<String>::new(),
         "a balance that does not hold refuses the WHOLE commit: no CSV, no import, no assertion"
     );
-}
-
-/// The balance checked is the named account's own on hledger too: not a
-/// subaccount's, and not nothing for a name with regular expression
-/// characters in it.
-#[tokio::test]
-async fn hledgers_statement_balance_is_the_named_accounts_own() {
-    require_hledger!();
-    let tree = Tree::bare();
-    let root = tree.path("balance.journal");
-    std::fs::write(
-        &root,
-        "2026-01-01 a\n    assets:bank  $10.00\n    equity\n\n\
-         2026-01-02 b\n    assets:bank:savings  $3.00\n    equity\n",
-    )
-    .expect("journal");
-    let proposed = "2026-01-03 c\n    assets:Co-op & Sons (#1) [a+b]  $7.00\n    equity\n";
-    let hledger = resolve_hledger();
-    for (account, balance) in [
-        ("assets:bank", "$10.00"),
-        ("assets:Co-op & Sons (#1) [a+b]", "$7.00"),
-    ] {
-        let found =
-            ledgeline_core::import::pipeline::verify_balance(&hledger, &root, proposed, account)
-                .unwrap_or_else(|_| panic!("{account}: hledger runs"));
-        assert_eq!(found.as_deref(), Some(balance), "{account}");
-    }
 }
 
 /// Refuse `account` in a dry run and an asserting commit alike, writing
@@ -2272,9 +2244,8 @@ async fn a_bare_statement_balance_is_asserted_in_the_journals_own_commodity() {
 
     let journal = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
     assert!(
-        journal.contains("assets:bank:checking    $0 = $2143.55"),
-        "the assertion must carry the journal's commodity on BOTH amounts, in the \
-         `hledger close --assert` shape: {journal}"
+        journal.contains("assets:bank:checking  $0.00  = $2143.55"),
+        "the assertion must carry the journal's commodity on BOTH amounts: {journal}"
     );
     assert!(
         !journal.contains("= 2143.55"),
@@ -2301,6 +2272,308 @@ fn assert_checks(tree: &Tree, what: &str) {
         "{what} must pass `hledger check`; hledger said:\n{}",
         output.stderr_lossy()
     );
+}
+
+// ===========================================================================
+// The statement balance, by the rule the Reconcile page goes by
+// ===========================================================================
+
+/// [`OPENING`] marked as seen by the bank, and a check that isn't.
+const WITH_A_CHECK: &str = "2026-01-01 * opening balances\n\
+                            \x20   assets:bank:checking   $1000.00\n\
+                            \x20   equity:opening\n\n\
+                            2026-01-10 City Water\n\
+                            \x20   expenses:water           $50.00\n\
+                            \x20   assets:bank:checking    $-50.00\n";
+
+/// [`Tree::with_rules`] over `journal`.
+fn tree_of(journal: &str) -> Tree {
+    let tree = Tree::with_rules();
+    std::fs::write(tree.path("main.journal"), journal).expect("write the journal");
+    Tree {
+        state: open_journal(tree.path("main.journal")).expect("reopens"),
+        dir: tree.dir,
+    }
+}
+
+/// The body that imports [`STATEMENT`] with `balance` for checking.
+async fn with_balance(tree: &Tree, balance: &str) -> Value {
+    let (_, staged) = upload(tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+    let mut body = dry_run_body(id, "import/bank.csv.rules");
+    body["balance"] = json!(balance);
+    body["balanceAccount"] = json!("assets:bank:checking");
+    body
+}
+
+/// What a dry run of `body` says of its balance.
+async fn balance_of_dry_run(tree: &Tree, body: &Value) -> Value {
+    let (status, response) = post(tree, "/api/import/dry-run", body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    response["balance"].clone()
+}
+
+/// Commit `body` with its balance recorded, and the journal it leaves.
+async fn recorded(tree: &Tree, body: &Value) -> String {
+    let mut body = body.clone();
+    body["writeAssertion"] = json!(true);
+    let (status, response) = post(tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    std::fs::read_to_string(tree.path("main.journal")).expect("the journal")
+}
+
+/// Both hledgers accept `journal`: `hledger1` too, when there is one.
+fn both_accept(journal: &str, what: &str) {
+    if std::env::var_os(IMPORT_CHECK).is_none() {
+        return;
+    }
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("main.journal");
+    std::fs::write(&path, journal).expect("write");
+    for hledger in ["hledger", "hledger1"] {
+        match std::process::Command::new(hledger)
+            .args(["--no-conf", "-f"])
+            .arg(&path)
+            .arg("check")
+            .output()
+        {
+            Ok(output) => assert!(
+                output.status.success(),
+                "{hledger}, {what}: {}\n{journal}",
+                String::from_utf8_lossy(&output.stderr)
+            ),
+            Err(error) if hledger == "hledger1" => eprintln!("no hledger1 here: {error}"),
+            Err(error) => panic!("{hledger}: {error}"),
+        }
+    }
+}
+
+/// A check the bank hasn't seen is in the books and not in the statement. The
+/// balance still matches, the preview names the check, and what is written is
+/// true in hledger both before and after the check clears.
+#[tokio::test]
+async fn an_uncashed_check_leaves_a_right_statement_right() {
+    let tree = tree_of(WITH_A_CHECK);
+    let body = with_balance(&tree, "2143.55").await;
+
+    let balance = balance_of_dry_run(&tree, &body).await;
+    assert_eq!(balance["matches"], json!(true), "{balance}");
+    assert_eq!(balance["computed"], json!("$2143.55"), "{balance}");
+    assert_eq!(balance["difference"], json!("$0.00"), "{balance}");
+    assert_eq!(balance["date"], json!("2026-01-20"), "{balance}");
+    let note = as_text(&balance["note"]);
+    assert!(
+        note.contains("“City Water” on Jan 10, 2026 hasn't reached the bank yet"),
+        "{note}"
+    );
+
+    let journal = recorded(&tree, &body).await;
+    assert!(
+        journal.contains("assets:bank:checking    $-50.00  ; outstanding:2026-01-20"),
+        "{journal}"
+    );
+    assert!(
+        journal.contains(
+            "2026-01-20 * Statement balance  ; assert:, reconciled:2026-01-20, statement:2143.55"
+        ),
+        "{journal}"
+    );
+    // The books' own balance, which is what hledger adds up to.
+    assert!(journal.contains("= $2093.55"), "{journal}");
+    both_accept(&journal, "with the check outstanding");
+
+    // The bank pays it in February.
+    let cleared = format!(
+        "{}\n2026-02-28 * Statement balance  ; assert:, reconciled:2026-02-28, statement:2093.55\n    \
+         assets:bank:checking  $0.00 = $2093.55\n",
+        journal.replace("outstanding:2026-01-20", "reconciled:2026-02-28")
+    );
+    both_accept(&cleared, "with the check cleared");
+    let read = ledgeline_core::parse_journal(&cleared, "main.journal").expect("parses");
+    let checkpoints = ledgeline_core::reconcile::Checkpoints::find(&read);
+    assert_eq!(checkpoints.all().len(), 2);
+    for checkpoint in checkpoints.all() {
+        assert_eq!(
+            checkpoints.statement_total(&read, checkpoint).ok(),
+            checkpoint.statement,
+            "{checkpoint:?}"
+        );
+    }
+}
+
+/// An entry already tagged as waiting stays out of the balance by its tag.
+#[tokio::test]
+async fn an_entry_already_outstanding_stays_out_of_the_balance() {
+    let tree = tree_of(&format!(
+        "{}\n2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, statement:1000.00\n    \
+         assets:bank:checking  $0.00 = $950.00\n",
+        WITH_A_CHECK.replace("$-50.00\n", "$-50.00  ; outstanding:2026-01-12\n")
+    ));
+    let body = with_balance(&tree, "2143.55").await;
+    let balance = balance_of_dry_run(&tree, &body).await;
+    assert_eq!(balance["matches"], json!(true), "{balance}");
+    let journal = recorded(&tree, &body).await;
+    assert!(journal.contains("; outstanding:2026-01-12"), "{journal}");
+    assert!(journal.contains("statement:2143.55"), "{journal}");
+    assert!(journal.contains("= $2093.55"), "{journal}");
+    both_accept(&journal, "a second statement");
+}
+
+/// The balance is the account's on the statement's day. What the books hold
+/// after it is no part of it, wherever in the file it is.
+#[tokio::test]
+async fn the_balance_is_reckoned_on_the_statements_own_day() {
+    let later = "\n2026-01-28 * RENT\n    expenses:rent  $700.00\n    assets:bank:checking\n";
+    let tree = tree_of(&format!("{OPENING}{later}"));
+    let mut body = with_balance(&tree, "2143.55").await;
+    // The newest day in the file, when nothing says otherwise.
+    let balance = balance_of_dry_run(&tree, &body).await;
+    assert_eq!(balance["date"], json!("2026-01-20"), "{balance}");
+    assert_eq!(balance["matches"], json!(true), "{balance}");
+
+    body["balanceDate"] = json!("2026-01-31");
+    body["balance"] = json!("1443.55");
+    let balance = balance_of_dry_run(&tree, &body).await;
+    assert_eq!(balance["date"], json!("2026-01-31"), "{balance}");
+    assert_eq!(balance["matches"], json!(true), "{balance}");
+    let journal = recorded(&tree, &body).await;
+    assert!(journal.contains("reconciled:2026-01-31"), "{journal}");
+    both_accept(&journal, "dated by the statement");
+
+    body["balanceDate"] = json!("the last day");
+    let (status, response) = post(&tree, "/api/import/dry-run", body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
+}
+
+/// The same file again finds its statement recorded, and adds nothing.
+#[tokio::test]
+async fn a_statement_is_recorded_once() {
+    let tree = tree_of(OPENING);
+    let body = with_balance(&tree, "2143.55").await;
+    let once = recorded(&tree, &body).await;
+    let body = with_balance(&tree, "2143.55").await;
+    let balance = balance_of_dry_run(&tree, &body).await;
+    assert_eq!(balance["matches"], json!(true), "{balance}");
+    assert!(
+        as_text(&balance["note"]).contains("already recorded"),
+        "{balance}"
+    );
+    assert_eq!(recorded(&tree, &body).await, once);
+}
+
+/// Off by one entry that isn't marked either way: which it is can't be known,
+/// so it isn't left out, and the preview asks about it by name.
+#[tokio::test]
+async fn an_unmarked_entry_is_asked_about_and_not_left_out() {
+    let tree = tree_of(&WITH_A_CHECK.replace("2026-01-01 *", "2026-01-01"));
+    let mut body = with_balance(&tree, "2143.55").await;
+    let balance = balance_of_dry_run(&tree, &body).await;
+    assert_eq!(balance["matches"], json!(false), "{balance}");
+    assert_eq!(balance["difference"], json!("$50.00"), "{balance}");
+    let note = as_text(&balance["note"]);
+    assert!(
+        note.contains("Is “City Water” on January 10, for $-50.00, really on your statement?"),
+        "{note}"
+    );
+
+    let before = tree.snapshot();
+    body["writeAssertion"] = json!(true);
+    let (status, response) = post(&tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+}
+
+/// Entered by hand and then imported is one payment twice, not one the bank
+/// hasn't seen.
+#[tokio::test]
+async fn an_entry_the_statement_repeats_is_not_called_outstanding() {
+    let twice = "\n2026-01-16 STARBUCKS\n    expenses:coffee  $6.45\n    assets:bank:checking\n";
+    let tree = tree_of(&format!(
+        "{}{twice}",
+        OPENING.replace("2026-01-01 ", "2026-01-01 * ")
+    ));
+    let body = with_balance(&tree, "2143.55").await;
+    let balance = balance_of_dry_run(&tree, &body).await;
+    assert_eq!(balance["matches"], json!(false), "{balance}");
+    assert!(
+        as_text(&balance["note"]).contains("Was it entered twice?"),
+        "{balance}"
+    );
+}
+
+/// A month that is reconciled past the statement's day keeps its record.
+#[tokio::test]
+async fn a_statement_before_the_newest_one_is_checked_and_not_recorded() {
+    let tree = tree_of(&format!(
+        "{OPENING}\n2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, \
+         statement:2143.55\n    assets:bank:checking  $0.00  = $2143.55\n"
+    ));
+    let mut body = with_balance(&tree, "2143.55").await;
+    body["intoReconciled"] = json!(true);
+    let mut asked = body.clone();
+    asked
+        .as_object_mut()
+        .expect("an object")
+        .remove("intoReconciled");
+    let balance = balance_of_dry_run(&tree, &asked).await;
+    assert_eq!(balance["matches"], json!(true), "{balance}");
+    assert!(
+        as_text(&balance["note"]).contains("already reconciled through Jan 31, 2026"),
+        "{balance}"
+    );
+    let journal = recorded(&tree, &body).await;
+    assert_eq!(journal.matches("Statement balance").count(), 1, "{journal}");
+    both_accept(&journal, "a statement filled in behind another");
+}
+
+/// A subaccount's money is the bank's too, or it isn't: the balance is checked
+/// with it, and then without. The name is an account's and never a pattern.
+#[tokio::test]
+async fn the_balance_is_tried_with_subaccounts_and_without() {
+    let split = "2026-01-01 a\n    assets:bank:checking  $1000.00\n    equity:opening\n\n\
+                 2026-01-02 b\n    assets:bank:checking:holiday  $300.00\n    equity:opening\n";
+    for (typed, entry) in [
+        ("2443.55", "$0.00  =* $2443.55"),
+        ("2143.55", "$0.00  = $2143.55"),
+    ] {
+        let tree = tree_of(split);
+        let body = with_balance(&tree, typed).await;
+        let balance = balance_of_dry_run(&tree, &body).await;
+        assert_eq!(balance["matches"], json!(true), "{typed}: {balance}");
+        let journal = recorded(&tree, &body).await;
+        assert!(journal.contains(entry), "{typed}: {journal}");
+        both_accept(&journal, typed);
+    }
+
+    let odd = "assets:Co-op & Sons (#1) [a+b]";
+    let tree = tree_of(&format!(
+        "{OPENING}\n2026-01-03 c\n    {odd}  $7.00\n    equity:opening\n"
+    ));
+    let mut body = with_balance(&tree, "7.00").await;
+    body["balanceAccount"] = json!(odd);
+    let balance = balance_of_dry_run(&tree, &body).await;
+    assert_eq!(balance["computed"], json!("$7.00"), "{balance}");
+}
+
+/// An OFX statement says what day its balance is of.
+#[tokio::test]
+async fn an_ofx_statement_is_checked_on_its_own_day() {
+    let tree = tree_of(OPENING);
+    let ofx = std::fs::read(fixtures_dir().join("import/ofx/balances.ofx")).expect("fixture");
+    let (_, staged) = upload(&tree, "statement.ofx", ofx).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+    let as_of = staged["statement"]["balanceAsOf"].clone();
+    assert!(as_of.is_string(), "{staged}");
+    std::fs::write(
+        tree.path("import/statement.csv.rules"),
+        "skip 1\nfields date, amount, description\ncurrency $\naccount1 assets:bank:checking\n",
+    )
+    .expect("write rules");
+    let mut body = dry_run_body(id, "import/statement.csv.rules");
+    body["balance"] = staged["statement"]["ledgerBalance"].clone();
+    body["balanceAccount"] = json!("assets:bank:checking");
+    let (_, response) = post(&tree, "/api/import/dry-run", body).await;
+    assert_eq!(response["balance"]["date"], as_of, "{response}");
 }
 
 // ===========================================================================
@@ -2333,11 +2606,11 @@ const TREE_BALANCE: &str = "$895.00";
 const FRAGMENT_BALANCE: &str = "$-5.00";
 
 /// [`TREE_BALANCE`] plus the statement (`+$3000.00 -$6.45 -$1850.00`).
-const TREE_AFTER_IMPORT: &str = "$2038.55";
+const TREE_AFTER_IMPORT: &str = "$2,038.55";
 
 /// [`FRAGMENT_BALANCE`] plus the same statement — the wrong answer, spelled out
 /// so a test can assert we did not produce it. Equality with THIS is the bug.
-const FRAGMENT_AFTER_IMPORT: &str = "$1138.55";
+const FRAGMENT_AFTER_IMPORT: &str = "$1,138.55";
 
 /// The same statement reckoned against `2025/2025.journal` alone: `$900.00`
 /// closing plus `$1143.55`.
@@ -2346,7 +2619,7 @@ const FRAGMENT_AFTER_IMPORT: &str = "$1138.55";
 /// the aborted import. The 2025 fragment holds no assertion, so reading it alone
 /// exits zero and answers a plausible number that is $5.00 off — nothing
 /// anywhere says a file was missing. The 2026 fragment at least fails loudly.
-const PRIOR_YEAR_AFTER_IMPORT: &str = "$2043.55";
+const PRIOR_YEAR_AFTER_IMPORT: &str = "$2,043.55";
 
 /// The two figures above are hledger's, not ours.
 ///
@@ -2576,7 +2849,10 @@ async fn a_correct_statement_balance_is_accepted_in_a_split_layout() {
         "the start-of-year assertion must be untouched: {year}"
     );
     assert!(
-        year.contains(&format!("assets:bank:checking    $0 = {TREE_AFTER_IMPORT}")),
+        year.contains(&format!(
+            "assets:bank:checking  $0.00  = {}",
+            TREE_AFTER_IMPORT.replace(',', "")
+        )),
         "the new assertion must carry the TREE's balance: {year}"
     );
     assert!(

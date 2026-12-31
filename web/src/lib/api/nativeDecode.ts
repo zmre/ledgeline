@@ -1503,6 +1503,8 @@ interface RawBalanceCheck {
     computed?: string;
     matches?: boolean;
     difference?: string | null;
+    date?: string;
+    note?: string | null;
 }
 
 interface RawStatusChange {
@@ -5226,12 +5228,14 @@ function decodeBalanceCheck(raw: RawBalanceCheck | null | undefined, context: st
     return Object.freeze({
         statement: str(raw.statement, `${context} statement`),
         computed: str(raw.computed, `${context} computed`),
-        // `matches` is the ENGINE's verdict, computed by concatenation (fact 3).
-        // Nothing on this side re-derives it from the two strings.
+        // `matches` is the ENGINE's verdict. Nothing on this side re-derives
+        // it from the two strings.
         matches: raw.matches === true,
         // Null when the engine could not subtract the two — a multi-commodity
         // balance has no single gap to report. The mismatch is still a fact.
         difference: optStr(raw.difference, `${context} difference`),
+        date: optStr(raw.date, `${context} date`),
+        note: optStr(raw.note, `${context} note`),
     });
 }
 

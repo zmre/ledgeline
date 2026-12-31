@@ -55,6 +55,10 @@ impl ImportHost for AppState {
         ui_prefs::auto_sort_journal(self)
     }
 
+    fn auto_rules(&self) -> bool {
+        self.snapshot().auto.in_force
+    }
+
     fn lock_editor(&self) -> Result<EditorGuard<'_>, ImportError> {
         Ok(EditorGuard::new(edit_api::lock_editor(self)?))
     }

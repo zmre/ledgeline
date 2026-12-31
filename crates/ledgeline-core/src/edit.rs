@@ -813,6 +813,31 @@ impl JournalEditor {
         Self::open_parts(vault, main, main_key, source_name)
     }
 
+    /// [`open_in`](Self::open_in), with the texts in `given` in place of those
+    /// files': the journal as it will be once they are written, for finding out
+    /// what an edit would do then. A [`save`](Self::save) of one of them is
+    /// refused, since it isn't what is on disk.
+    ///
+    /// # Errors
+    /// As [`open_in`](Self::open_in).
+    pub fn open_with(
+        vault: Arc<dyn Vault>,
+        main: VaultPath,
+        given: &HashMap<VaultPath, String>,
+    ) -> Result<Self, EditError> {
+        let main_key = vault.key(&main);
+        let source_name = main_key.to_string_lossy().into_owned();
+        let parsed = crate::parse::parse_in(&*vault, &main, main_key.clone(), &source_name, given)?;
+        let given = given
+            .iter()
+            .map(|(path, text)| {
+                let revision = Revision::of_bytes(text.as_bytes());
+                (path.clone(), (text.as_str(), revision))
+            })
+            .collect();
+        Self::load(vault, main, main_key, source_name, parsed, &given)
+    }
+
     fn open_parts(
         vault: Arc<dyn Vault>,
         main: VaultPath,
@@ -826,7 +851,7 @@ impl JournalEditor {
             &source_name,
             &HashMap::new(),
         )?;
-        Self::load(vault, main, main_key, source_name, parsed, None)
+        Self::load(vault, main, main_key, source_name, parsed, &HashMap::new())
     }
 
     /// Re-open this editor's journal from its vault **without resolving it
@@ -903,27 +928,21 @@ impl JournalEditor {
             identity,
             ..Revision::of_bytes(text.as_bytes())
         };
-        Self::load(
-            vault,
-            main,
-            main_key,
-            source_name,
-            parsed,
-            Some((text, main_revision)),
-        )
+        let given = HashMap::from([(main.clone(), (text, main_revision))]);
+        Self::load(vault, main, main_key, source_name, parsed, &given)
     }
 
     /// Build an editor from a fresh parse. Every file a transaction came from
     /// gets a buffer from the text and revision the parse read it with; the
-    /// main file gets one always (from `main_text` when the caller supplied
-    /// the text instead).
+    /// main file gets one always. `given` has the texts the caller supplied
+    /// instead.
     fn load(
         vault: Arc<dyn Vault>,
         main: VaultPath,
         main_key: PathBuf,
         source_name: String,
         parsed: ParsedJournal,
-        main_text: Option<(&str, Revision)>,
+        given: &HashMap<VaultPath, (&str, Revision)>,
     ) -> Result<Self, EditError> {
         let ParsedJournal {
             journal,
@@ -949,12 +968,9 @@ impl JournalEditor {
         let mut revisions: Vec<(VaultPath, Option<Revision>)> = Vec::with_capacity(sources.len());
         for source in sources {
             let key = key_of(&source.path);
-            let read = match (&source.read, &main_text) {
-                (Some((text, revision)), _) => Some((text.as_str(), revision.clone())),
-                (None, Some((text, revision))) if source.path == main => {
-                    Some((*text, revision.clone()))
-                }
-                (None, _) => None,
+            let read = match &source.read {
+                Some((text, revision)) => Some((text.as_str(), revision.clone())),
+                None => given.get(&source.path).cloned(),
             };
             revisions.push((source.path.clone(), read.as_ref().map(|(_, r)| r.clone())));
             if let Some((text, revision)) = read

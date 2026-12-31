@@ -916,8 +916,8 @@ fn balance_after_import(tree: &Tree) -> String {
         .expect("the refusal names the computed balance")
         .1;
     after
-        .split_once(',')
-        .expect("the computed balance is followed by the difference")
+        .split_once(" on ")
+        .expect("the computed balance is followed by its date")
         .0
         .trim()
         .trim_start_matches('$')

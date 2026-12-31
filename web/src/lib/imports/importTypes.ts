@@ -354,6 +354,10 @@ export interface BalanceCheck {
      * field rather than something derived from this one being "0.00".
      */
     readonly difference: string | null;
+    /** The day it is the balance of. */
+    readonly date: string | null;
+    /** What else the engine has to say of it, as sentences. */
+    readonly note: string | null;
 }
 
 /** One clearing status a re-downloaded statement moved: an authorization hold that settled. */
