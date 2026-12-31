@@ -117,6 +117,8 @@ pub struct Checkpoints {
     all: Vec<Checkpoint>,
     /// Indices into `all`, by the account named.
     by_account: HashMap<String, Vec<usize>>,
+    /// One of them is [`Checkpoint::only_tagged`].
+    some_only_tagged: bool,
 }
 
 impl Checkpoints {
@@ -156,7 +158,11 @@ impl Checkpoints {
                 .or_default()
                 .push(at);
         }
-        Self { all, by_account }
+        Self {
+            some_only_tagged: all.iter().any(|checkpoint| checkpoint.only_tagged),
+            all,
+            by_account,
+        }
     }
 
     /// Every checkpoint, oldest first.
@@ -212,6 +218,16 @@ impl Checkpoints {
             .map(|at| &self.all[at])
     }
 
+    /// Whether only tagged postings are on the first statement on or after
+    /// `date`. Most books have none like that, and then nothing is searched.
+    fn only_tagged(&self, account: &str, commodity: &Commodity, date: &str) -> Option<bool> {
+        if !self.some_only_tagged {
+            return None;
+        }
+        self.first_from(account, commodity, date)
+            .map(|checkpoint| checkpoint.only_tagged)
+    }
+
     /// Whether `posting` of `txn` is on its account's statement of `on`, in
     /// `commodity`. Only the posting's own tags are read, never its status:
     ///
@@ -230,8 +246,7 @@ impl Checkpoints {
     ) -> bool {
         let date = effective_date(txn, posting);
         is_on(&OwnTag::of(posting), date, on, || {
-            self.first_from(&posting.account.0, commodity, date)
-                .map(|checkpoint| checkpoint.only_tagged)
+            self.only_tagged(&posting.account.0, commodity, date)
         })
     }
 
@@ -261,8 +276,7 @@ impl Checkpoints {
     ) -> Option<String> {
         let date = effective_date(txn, posting);
         on_from(&OwnTag::of(posting), date, || {
-            self.first_from(&posting.account.0, commodity, date)
-                .map(|checkpoint| checkpoint.only_tagged)
+            self.only_tagged(&posting.account.0, commodity, date)
         })
         .map(str::to_string)
     }
@@ -307,10 +321,7 @@ impl Checkpoints {
                         Ok(moved) if moved.mantissa == 0 => continue,
                         moved => moved.ok(),
                     };
-                    let from = on_from(&own, date, || {
-                        self.first_from(account, commodity, date)
-                            .map(|checkpoint| checkpoint.only_tagged)
-                    });
+                    let from = on_from(&own, date, || self.only_tagged(account, commodity, date));
                     let Some(from) = from else { continue };
                     let first = run.partition_point(|&at| self.all[at].date.as_str() < from);
                     // In the first statement it is on; the rest add up below.

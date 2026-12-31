@@ -5,10 +5,14 @@
 //! cargo test --release -p ledgeline-core --test reconcile_timing -- --ignored --nocapture --test-threads=1
 //! ```
 
-use ledgeline_core::reconcile::Checkpoints;
+use ledgeline_core::edit::JournalEditor;
+use ledgeline_core::model::Commodity;
+use ledgeline_core::reconcile::explain::TIME_LIMIT;
 use ledgeline_core::reconcile::periods::{PeriodState, check_periods};
+use ledgeline_core::reconcile::{Ask, Books, Checkpoints, Finish, Group, explain, finish, open};
 use ledgeline_core::reports::periods::{add_days, iso_from_days};
 use ledgeline_core::{Dec, Journal, parse_journal};
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
@@ -102,4 +106,71 @@ fn every_load_checks_the_statements() {
         let checkpoints = Checkpoints::find(&none);
         check_periods(&none, &checkpoints).len()
     });
+}
+
+/// Five years at once: nobody does this but the first time.
+#[test]
+#[ignore = "needs a release build"]
+fn a_long_statement_opens_explains_and_finishes() {
+    let text = books(57).replace("* Shop", "Shop");
+    let editor = JournalEditor::from_text("timing.journal", &text).expect("parses");
+    let ask = Ask {
+        account: "assets:bank:checking".to_string(),
+        commodity: Commodity("$".into()),
+        date: "2025-12-28".to_string(),
+        inclusive: None,
+    };
+    let session = timed("opening", Duration::from_millis(50), || {
+        open(&editor, &ask, None).expect("a session")
+    });
+    let ticked: HashSet<String> = session
+        .rows
+        .iter()
+        .filter(|row| row.group == Group::Current)
+        .map(|row| row.id.clone())
+        .collect();
+    assert!(ticked.len() >= 13_000, "{}", ticked.len());
+
+    let zero = Dec::zero();
+    let left = session.difference(zero, &ticked).expect("adds");
+    let statement = zero.sub(left).expect("adds");
+    // Nothing ticked, everything ticked, and off by an amount many entries are.
+    let off = |cents: i128| statement.add(Dec::new(cents, 2)).expect("adds");
+    let slack = TIME_LIMIT + Duration::from_millis(5);
+    for (what, statement, ticked) in [
+        ("explaining, none ticked", off(3), &HashSet::new()),
+        ("explaining, all ticked", off(3), &ticked),
+        ("explaining, one too many", off(2_519), &ticked),
+    ] {
+        let explained = timed(what, slack, || {
+            explain(editor.journal(), &session, statement, ticked, TIME_LIMIT).expect("adds up")
+        });
+        println!(
+            "  {:?}, partial: {}",
+            explained.ideas.len(),
+            explained.partial
+        );
+    }
+
+    let request = Finish {
+        ask,
+        reopen: None,
+        statement,
+        ticked,
+        revision: session.revision,
+        mark_cleared: true,
+    };
+    let finished = timed(
+        "finishing, every entry marked",
+        Duration::from_secs(1),
+        || {
+            let mut editor = editor.clone();
+            let books = Books {
+                auto: false,
+                sorted: true,
+            };
+            finish(&mut editor, &request, books).expect("finishes")
+        },
+    );
+    assert!(finished.marked >= 13_000);
 }

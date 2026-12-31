@@ -367,6 +367,19 @@ fn a_statement_that_is_reconciled_is_not_reconciled_twice() {
     assert!(matches!(error, ReconcileError::BadDate(_)));
 }
 
+/// A name typed wrong must not get a statement of its own.
+#[test]
+fn an_account_with_nothing_in_it_has_no_statement() {
+    let books = Folder::one(MARCH);
+    for (account, date) in [
+        ("assets:bank:chequing", "2026-03-31"),
+        (CHECKING, "2020-01-31"),
+    ] {
+        let error = open(&books.editor, &ask(account, date), None).expect_err("nothing there");
+        assert!(matches!(error, ReconcileError::Empty { .. }), "{error}");
+    }
+}
+
 #[test]
 fn an_account_of_shares_is_not_a_bank_statement() {
     let books = Folder::one(
@@ -1379,7 +1392,10 @@ proptest! {
         let mut closed = Vec::new();
         for (month, day) in ["2026-01-31", "2026-02-28"].into_iter().enumerate() {
             let wanted = Ask { inclusive: Some(inclusive), ..ask(CHECKING, day) };
-            let session = open(&editor, &wanted, None).expect("a session");
+            let session = match open(&editor, &wanted, None) {
+                Err(ReconcileError::Empty { .. }) => continue,
+                session => session.expect("a session"),
+            };
             let ticked: HashSet<String> = session
                 .rows
                 .iter()

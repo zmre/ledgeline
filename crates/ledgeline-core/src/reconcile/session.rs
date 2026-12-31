@@ -220,6 +220,12 @@ impl Session {
             date,
         };
         session.collect(journal, &checkpoints, previous, locked)?;
+        if previous.is_none() && session.rows.iter().all(|row| row.group == Group::After) {
+            return Err(ReconcileError::Empty {
+                account: session.account,
+                date: session.date,
+            });
+        }
         session.revision = session.token();
         Ok(session)
     }
