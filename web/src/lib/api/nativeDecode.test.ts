@@ -2342,6 +2342,8 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)",
             sourceLabel: "QuickBooks",
             suggestedAccounts: {},
             review: null,
+            fill: null,
+            similar: 0,
             // An engine that predates keeping QuickBooks names only ever renamed.
             mode: "rename",
             defaultMode: "rename",
@@ -2556,6 +2558,8 @@ describe("UNIT nativeDecode — QuickBooks Journal commit result", () => {
             arrival: null,
             arrivalFailed: null,
             balances: [],
+            filled: null,
+            same: 0,
         });
     });
 
