@@ -7,9 +7,10 @@
 //! | `POST /api/diagnostics/ignore` | add a rule (or `ignore`) to a transaction's `problems:` tag |
 //! | `POST /api/books/ignore-problems-through` | set or clear `[books] ignore-problems-through` |
 
-use crate::edit_api::{bound, json_body, lock_editor, redacted, save_and_publish};
+use crate::edit_api::{bound, json_body, lock_editor, redacted, save_change};
 use crate::error::AppError;
 use crate::reports_api::compute;
+use crate::undo_api::{Undoable, named};
 use crate::{AppState, generation_of};
 use axum::Json;
 use axum::extract::State;
@@ -43,6 +44,8 @@ pub(crate) struct IgnoreIn {
 pub(crate) struct IgnoreBody {
     generation: String,
     value: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    undo: Option<Undoable>,
 }
 
 /// `POST /api/diagnostics/ignore` — hide `rule` (or, for `null`, every rule)
@@ -94,6 +97,7 @@ fn ignore_locked(state: &AppState, request: &IgnoreIn) -> Result<IgnoreBody, App
                 .to_string(),
         ));
     }
+    let what = named("Problems hidden on", txn);
     let current = Ignored::of_tags(&txn.tags);
     let occurrences = txn
         .tags
@@ -111,6 +115,7 @@ fn ignore_locked(state: &AppState, request: &IgnoreIn) -> Result<IgnoreBody, App
         return Ok(IgnoreBody {
             generation: generation_of(&state.snapshot().etag).to_string(),
             value,
+            undo: None,
         });
     };
     let set = EditOp::SetTxnTag {
@@ -143,10 +148,11 @@ fn ignore_locked(state: &AppState, request: &IgnoreIn) -> Result<IgnoreBody, App
             }
             other => AppError::from(other),
         })?;
-    save_and_publish(state, &mut guard)?;
+    let undo = save_change(state, &mut guard, what)?;
     Ok(IgnoreBody {
         generation: generation_of(&state.snapshot().etag).to_string(),
         value,
+        undo,
     })
 }
 

@@ -329,6 +329,7 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_EXPORT_CHECK=1 cargo test -p ledgeline-core --test export_csv
     LEDGELINE_HLEDGER_NEW_LEDGER_CHECK=1 cargo test -p ledgeline-core --test new_ledger
     LEDGELINE_HLEDGER_WRITER_CHECK=1 cargo test -p ledgeline-core --test writer_roundtrip
+    LEDGELINE_HLEDGER_WRITER_CHECK=1 cargo test -p ledgeline-core --test journal_text
     LEDGELINE_HLEDGER_LOTS_CHECK=1 cargo test -p ledgeline-core --test lots_corpus
     LEDGELINE_HLEDGER_CONVERSION_CHECK=1 cargo test -p ledgeline-core --test report_conversions
     LEDGELINE_HLEDGER_CONVERSION_CHECK=1 cargo test -p ledgeline-core --test budget_conversions

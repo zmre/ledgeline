@@ -20,13 +20,12 @@ use ledgeline_core::model::Commodity;
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
-use crate::edit_api::{
-    bound, json_body, lock_editor, redacted, resync_from_disk, save_and_publish,
-};
+use crate::edit_api::{bound, json_body, lock_editor, redacted, resync_from_disk, save_change};
 use crate::error::AppError;
 use crate::prefs;
 use crate::reports_api::compute;
 use crate::security::no_store_json as no_store;
+use crate::undo_api::Undoable;
 
 /// One commodity a `lots:` tag tracks.
 #[derive(Serialize)]
@@ -115,6 +114,8 @@ pub(crate) struct TrackResponse {
     changed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     method: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    undo: Option<Undoable>,
 }
 
 /// `POST /api/lots/track` (module docs).
@@ -151,13 +152,23 @@ fn track_locked(
             return Err(error.into());
         }
     };
-    if changed {
-        save_and_publish(state, &mut guard)?;
-    }
+    let undo = if changed {
+        let what = match method {
+            Some(_) => format!("Lots tracked for {}", commodity.0),
+            None => format!("Lots no longer tracked for {}", commodity.0),
+        };
+        save_change(state, &mut guard, what)?
+    } else {
+        None
+    };
     let editor = bound(&mut guard)?;
     let method = ledgeline_core::lots::tracked_commodities(editor.journal())
         .into_iter()
         .find(|(tracked, _)| tracked == commodity)
         .map(|(_, method)| method);
-    Ok(TrackResponse { changed, method })
+    Ok(TrackResponse {
+        changed,
+        method,
+        undo,
+    })
 }

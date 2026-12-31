@@ -2347,6 +2347,9 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)",
             accountList: null,
             keep: null,
             listTypes: {},
+            // One that refused a file with an unreadable record has none to list.
+            problemCount: 0,
+            problems: [],
         });
     });
 
@@ -2394,6 +2397,16 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)",
         expect(decodeQbPreview({...PREVIEW, suggestedAccounts: suggested}).suggestedAccounts).toEqual(suggested);
         expect(() => decodeQbPreview({...PREVIEW, suggestedAccounts: {"1000 Checking": 7}})).toThrow(ApiShapeError);
         expect(() => decodeQbPreview({...PREVIEW, suggestedAccounts: ["x"]})).toThrow(ApiShapeError);
+    });
+
+    it("decodes the records that can't be read, on the preview and on the commit's answer", () => {
+        const problem = {line: 11, account: "Checking", text: "T-41.10\nPHardware", reason: "no date"};
+        const listed = {problemCount: 250, problems: [problem, {...problem, account: null}]};
+        expect(decodeQbPreview({...PREVIEW, ...listed})).toMatchObject(listed);
+        const commit = {imported: 1, updated: 0, idMatches: {new: 1, unchanged: 0, conflicting: [], conflictingTotal: 0}, ordering: {inOrder: true, files: []}};
+        expect(decodeQbCommitResult({...commit, ...listed})).toMatchObject(listed);
+        expect(() => decodeQbPreview({...PREVIEW, problems: [without(problem, "reason")]})).toThrow(ApiShapeError);
+        expect(() => decodeQbPreview({...PREVIEW, problems: "three"})).toThrow(ApiShapeError);
     });
 
     it("decodes the whole-book source a QIF preview names", () => {
@@ -2458,7 +2471,15 @@ describe("UNIT nativeDecode — QuickBooks Journal commit result", () => {
     };
 
     it("decodes what was written and the per-file ordering", () => {
-        expect(decodeQbCommitResult(COMMIT)).toEqual({...COMMIT, updatedIds: [], ordering: {...COMMIT.ordering, sorted: 0}, overrides: 0, journalEdited: 0});
+        expect(decodeQbCommitResult(COMMIT)).toEqual({
+            ...COMMIT,
+            updatedIds: [],
+            ordering: {...COMMIT.ordering, sorted: 0},
+            overrides: 0,
+            journalEdited: 0,
+            problemCount: 0,
+            problems: [],
+        });
     });
 
     it("decodes which ids were replaced, none from an engine that does not say", () => {

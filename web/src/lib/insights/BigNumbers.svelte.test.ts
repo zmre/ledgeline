@@ -83,3 +83,35 @@ describe("UNIT BigNumbers — the lead commodity", () => {
         expect(document.body.textContent).not.toContain("$0.00");
     });
 });
+
+describe("UNIT BigNumbers — as a column beside the chart", () => {
+    const rows = (): string[][] =>
+        [...document.querySelectorAll("dl > div")].map((row) =>
+            [...row.querySelectorAll("dt, [data-figure], dd > span")].map((cell) => cell.textContent?.trim() ?? "")
+        );
+
+    it("keeps every figure, with the other commodities under their own", () => {
+        render(BigNumbers, {
+            column: true,
+            summary: {
+                ...summary(),
+                commodities: ["$", "₹"],
+                perCommodity: [
+                    {commodity: "$", style: BARE, income: dec(250_000, 2), expenses: dec(128_411, 2), net: dec(121_589, 2), categories: ["expense"]},
+                    {commodity: "₹", style: BARE, income: dec(0, 0), expenses: dec(5_000, 2), net: dec(-5_000, 2), categories: ["expense"]},
+                ],
+                primary: "$",
+            },
+        });
+        expect(rows()).toEqual([
+            ["Income", "$2,500.00"],
+            ["Expenses", "$1,284.11", "₹50.00"],
+            ["Net", "$1,215.89", "₹-50.00"],
+        ]);
+    });
+
+    it("shows no figure before the first answer", () => {
+        render(BigNumbers, {summary: null, column: true});
+        expect(rows().map((row) => row[1])).toEqual(["…", "…", "…"]);
+    });
+});

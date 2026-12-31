@@ -167,6 +167,16 @@ export default defineConfig({
             url: "http://127.0.0.1:5089/",
             reuseExistingServer: false,
         },
+        {
+            // The quick-edit engine (e2e/quickEdit.e2e.ts): another scratch copy
+            // of fixtures/review-rules/ (target/e2e-quick-edit/, gitignored),
+            // because the spec edits the journal and adds a rule while
+            // review.e2e.ts is counting on its own copy's entries.
+            command: `rm -rf ../target/e2e-quick-edit && mkdir -p ../target && cp -R ../fixtures/review-rules ../target/e2e-quick-edit && exec ${process.env.LEDGELINE_BIN ?? "../target/debug/ledgeline"} --server ../target/e2e-quick-edit/main.journal --port 5088 --allow-origin http://localhost:4173`,
+            env: ENGINE_ENV,
+            url: "http://127.0.0.1:5088/",
+            reuseExistingServer: false,
+        },
         {command: "bun run build && bun run preview", port: 4173},
     ],
     // With multiple webServers playwright does not infer baseURL from `port`.

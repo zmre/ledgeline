@@ -198,7 +198,9 @@ impl AssistantHost for LedgelineHost {
     }
 
     fn save_and_publish(&self, slot: &mut Option<JournalEditor>) -> Result<(), AiError> {
-        crate::edit_api::save_and_publish(&self.0, slot).map_err(to_ai)
+        crate::edit_api::save_change(&self.0, slot, "Assistant's change".to_string())
+            .map(drop)
+            .map_err(to_ai)
     }
 
     fn resync_from_disk(&self, slot: &mut Option<JournalEditor>) -> Result<(), AiError> {

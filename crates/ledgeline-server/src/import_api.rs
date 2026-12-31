@@ -2075,6 +2075,13 @@ pub struct CliImport {
     #[arg(long)]
     update_changed: bool,
 
+    /// QIF and QMTF files only: import the rest of a file when some of its
+    /// records can't be read (no date, an amount that isn't a number). Without
+    /// it, such a file is refused with a list of those records, and nothing is
+    /// written. With it, they are listed and left out.
+    #[arg(long)]
+    skip_problems: bool,
+
     /// QuickBooks Journal exports only: `keep` writes QuickBooks' own account
     /// names (made safe to write) and declares each with a type; `rename`
     /// maps each through the journal's aliases. Defaults to whichever the
@@ -2198,6 +2205,8 @@ pub struct CliQbReport {
     pub conflicts: Vec<CliQbConflict>,
     /// `--update-changed` was given.
     pub update_changed: bool,
+    /// The records left out because they can't be read (`--skip-problems`).
+    pub problems: Vec<ledgeline_core::qb_journal::ImportProblem>,
     /// How many of `conflicts` `--update-changed` would replace: an id
     /// carried by more than one transaction, or one differing only in what an
     /// update keeps (status, code, secondary date, header comment), is not.
@@ -2426,6 +2435,12 @@ fn cli_import_csv(
                 .to_string(),
         ));
     }
+    if args.skip_problems {
+        return Err(AppError::BadRequest(
+            "--skip-problems only applies to a QIF or QMTF file; this input is not one."
+                .to_string(),
+        ));
+    }
     let output = args.output.as_deref().expect("checked above");
     let rules = args.rules.as_deref().expect("checked above");
 
@@ -2624,6 +2639,10 @@ fn cli_import_qb_journal(
         )));
     }
 
+    if !parsed.problems.is_empty() && !args.skip_problems {
+        return Err(unread_refusal(&parsed.problems));
+    }
+
     let requested = crate::qb_journal_api::parse_mode(args.names.as_deref())?;
     let list = args
         .account_list
@@ -2643,6 +2662,7 @@ fn cli_import_qb_journal(
             sort: args.sort,
             dry_run: args.dry_run,
             update_changed: args.update_changed,
+            skip_problems: args.skip_problems,
             names: mode.as_str(),
             account_list: list.as_ref().map(|(shown, _)| shown.as_str()),
         },
@@ -2678,6 +2698,7 @@ fn cli_import_qb_journal(
             conflicting: report.conflicting,
             conflicts: report.conflicts,
             update_changed: args.update_changed,
+            problems: parsed.problems,
             updatable: report.updatable,
             names: mode.as_str(),
             account_list,
@@ -2746,6 +2767,7 @@ fn cli_import_qb_journal(
         conflicting: report.conflicting,
         conflicts: report.conflicts,
         update_changed: args.update_changed,
+        problems: parsed.problems,
         updatable: report.updatable,
         names: mode.as_str(),
         account_list,
@@ -2766,11 +2788,30 @@ fn cli_import_qb_journal(
     })
 }
 
+/// Every record a file holds that can't be read. A script has nobody to ask
+/// whether the rest is worth having without them, so it has to say so.
+fn unread_refusal(problems: &[ledgeline_core::qb_journal::ImportProblem]) -> AppError {
+    let (count, them) = match problems.len() {
+        1 => ("1 record".to_string(), "it"),
+        many => (format!("{many} records"), "them"),
+    };
+    let list: Vec<String> = problems
+        .iter()
+        .map(|problem| format!("  {}", problem.to_string().replace('\n', "\n  ")))
+        .collect();
+    AppError::BadRequest(format!(
+        "{count} in this file can't be read, so nothing was written:\n{}\nCorrect {them} in the \
+         file, or give --skip-problems to import the rest without {them}.",
+        list.join("\n")
+    ))
+}
+
 /// The switches [`qb_cli_invocation`] echoes.
 struct QbCliFlags<'a> {
     sort: bool,
     dry_run: bool,
     update_changed: bool,
+    skip_problems: bool,
     names: &'static str,
     account_list: Option<&'a str>,
 }
@@ -2885,6 +2926,7 @@ fn qb_cli_invocation(
         sort,
         dry_run,
         update_changed,
+        skip_problems,
         names,
         account_list,
     } = flags;
@@ -2904,6 +2946,9 @@ fn qb_cli_invocation(
     }
     if update_changed {
         argv.push("--update-changed".to_string());
+    }
+    if skip_problems {
+        argv.push("--skip-problems".to_string());
     }
     // The mode the run resolved to, always: the journal's default can change
     // once the import has written, and the line must reproduce this run.

@@ -31,6 +31,7 @@ Statement conversion handles CSV/TSV/SSV, OFX/QFX/QBO, and xls/xlsx/xlsm/xlsb/od
 | `crates/ledgeline-core/src/rules/exec/` | The native rules engine: runs a rules file over CSV data the way hledger's CSV reader does |
 | `crates/ledgeline-core/src/convert/` | Statement preprocessors: `ofx`, `spreadsheet`, `delimited`, shared `encoding` |
 | `crates/ledgeline-core/src/reimport.rs` | Matching a re-downloaded statement against the journal by row id, and the four-way split that follows |
+| `crates/ledgeline-core/src/journal_text.rs` | Making a payee, memo, code or category name safe to write |
 | `crates/ledgeline-core/src/sort.rs` | Format-preserving date sort of a journal file |
 | `crates/ledgeline-core/src/journals.rs` | Ranking candidate target journals, by content only |
 | `crates/ledgeline-core/src/aliases.rs` | `alias` directives: forwarding them to `--alias`, and the one-line-wide span editor |
@@ -488,6 +489,8 @@ $ hledger print -f bank.csv --rules bank.csv.rules -O json | jq '.[0].ttags'
 [["id","FIT0001"]]
 ```
 
+`NAME` and `MEMO` reach their columns as the bank wrote them, with one exception: `id:` where it would start a tag is written `id :`. A drafted file puts the memo in the comment after `id:%fitid`, and the id index reads every `id:` a transaction has, so a memo holding another row's id would make that row look already imported.
+
 A `FITID` reaches the `fitid` column **with its commas removed**. An hledger tag value ends at the first comma (verified against 2.0 and 1.52), and our own `parse::parse_tags` splits the same way. One credit union's Web Connect file writes `20260227 212165 561,516 1,041,790`, which hledger reads back as `20260227 212165 561`. Every row sharing that prefix then shares an id, so the second row is classified against the first and silently left out. `convert::ofx::tag_safe` strips the commas and collapses whitespace runs, and `a_fitid_with_commas_survives_as_a_whole_hledger_tag` pins it. A draft from `rules/generate.rs` writes `comment id:%fitid` whenever the data has a `fitid` column, so a rules file made by Ledgeline is on this path from its first import.
 
 The tag must also come through **our own** parser, and that is the part that matters. `parse.rs`'s
@@ -940,6 +943,25 @@ How to export the report and map accounts is on the user page, [Importing from Q
 
 Re-imports are deduplicated by QuickBooks' own Trans #, which every imported transaction carries as an `id:` tag. The commit uses the same id index as the CSV/OFX path's [re-download matching](#matching-a-re-download-by-row-id): a transaction whose id is already in the journal is left alone, and one whose id is present but whose content differs is reported as a conflict and never overwritten. That is why re-running "All dates" every time is safe, and it is the recommended practice.
 
+## Writing someone else's text
+
+A payee, a memo, a check number or a category name is outside text, and hledger's journal format has no escapes. `crates/ledgeline-core/src/journal_text.rs` holds the one rule for each place such text is written, checked against hledger 2.0.99 and 1.52.4:
+
+| Text | Problem | Written |
+| --- | --- | --- |
+| Payee `(K.17)HARBOR`, `(K.17 HARBOR` | Read as a code; unclosed, hledger refuses the journal | `() (K.17)HARBOR`, an empty code first |
+| Payee `* HARBOR` on an unmarked entry | Read as a status mark | `() * HARBOR` |
+| Memo `[12/31]` | Sets the posting's date | `[ 12/31]` |
+| Memo `8841: HARBOR`, `date: Friday` | A tag; hledger refuses a bad date | `8841 : HARBOR` |
+| Category `Food:`, `A::B`, `Food:{x}` | hledger 2 refuses the account name | `Food`, `A:B`, `Food:x` |
+| `;`, a line break | Starts a comment, ends the line | `,`, a space |
+
+The header rule is in the writer (`edit::format_header`) and in the native rules engine, so every write has it. The others are for importers only: what a person types into a comment may well be a tag. A memo column of hledger's own CSV is a journal comment already, so it is left alone too.
+
+Behind them, the editor's read-back guard compares every header field, comment, posting date, account and amount with what was meant, and refuses an edit that adds something only `FindingKind::Strict` would flag. `tests/journal_text.rs` writes arbitrary text and reads it back, and with `LEDGELINE_HLEDGER_WRITER_CHECK=1` compares 1,500 such entries with hledger's reading.
+
+hledger's own `print` and `import` leave the empty code out, so a bracketed payee imported *by hledger* (the fallback when Ledgeline's reader can't run a rules file) still becomes a code.
+
 ## Security
 
 A `PUT` keyed by a client-supplied path could **write anywhere**, which is worse than the read
@@ -1168,6 +1190,7 @@ cargo test -p ledgeline-core --test convert_tabular  # delimited + spreadsheet
 cargo test -p ledgeline-core --test matching         # rules-file scoring
 cargo test -p ledgeline-core --test sort             # format-preserving date sort
 cargo test -p ledgeline-core --test journals         # target ranking, by content only
+cargo test -p ledgeline-core --test journal_text     # outside text reads back as what was meant
 cargo test -p ledgeline-core --lib reimport          # the id classifier's four-way split
 cargo test -p ledgeline-core --test reimport         # …over the committed re-download corpus
 cargo test -p ledgeline --test prefs          # prefs store + hledger resolution
@@ -1181,6 +1204,7 @@ stays hermetic. `just hledger-checks` runs all of them:
 LEDGELINE_HLEDGER_RENDER_CHECK=1 cargo test -p ledgeline-core --test rules_hledger_render
 LEDGELINE_HLEDGER_MATCH_CHECK=1  cargo test -p ledgeline-core --test matching
 LEDGELINE_HLEDGER_GENERATE_CHECK=1 cargo test -p ledgeline-core --test rules_generate
+LEDGELINE_HLEDGER_WRITER_CHECK=1 cargo test -p ledgeline-core --test journal_text
 LEDGELINE_HLEDGER_REIMPORT_CHECK=1 cargo test -p ledgeline-core --test reimport
 LEDGELINE_HLEDGER_SORT_CHECK=1   cargo test -p ledgeline-core --test sort
 LEDGELINE_HLEDGER_LAYOUT_CHECK=1 cargo test -p ledgeline-core --test journals

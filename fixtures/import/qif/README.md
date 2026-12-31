@@ -14,6 +14,6 @@ habits, and the payees, accounts and amounts are made up.
 | `categories-classes.qif` | `!Type:Cat` and `!Type:Class` lists, and classes on `L` and `S` lines (`LRent/Duplex A`). |
 | `investment.qif` | `!Type:Invst` actions (`XIn`, `Buy`, `Div`, `ReinvDiv`, `SellX`, `StkSplit`, `IntInc`) plus the bank side of the two cash transfers, which collapse into the investment records. |
 | `banktivity.qif` | Banktivity's habits: every transfer written in both accounts (plain, card payment, and a split transfer whose other side is a plain record), and the account and category lists repeated, as in its per-currency files. Ten transactions survive. |
-| `quicken-mac.qmtf` | Quicken for Mac's QMTF: an unknown `!Type:Tag` section, `U` alongside `T`, and Quicken's `1/ 2'26` dates. |
+| `quicken-mac.qmtf` | Quicken for Mac's QMTF: a `!Type:Tag` list, `U` alongside `T`, and Quicken's `1/ 2'26` dates. |
 | `ambiguous-dates.qif` | Every date reads as both month/day and day/month, so the date format is flagged ambiguous. |
 | `windows-1252.qif` | A payee in Windows-1252 (`Caf\xE9`), not UTF-8. |

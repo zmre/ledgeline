@@ -188,6 +188,8 @@ describe("UNIT qbJournalModel — the commit gate", () => {
         sample: [],
         idMatches: unmapped.length === 0 ? idMatches() : null,
         txns: [],
+        problemCount: 0,
+        problems: [],
     });
 
     it("is blocked before a preview has answered", () => {

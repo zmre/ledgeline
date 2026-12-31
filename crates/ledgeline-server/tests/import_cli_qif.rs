@@ -136,3 +136,54 @@ fn a_dry_run_reports_and_writes_nothing() {
     assert!(stdout.contains("Nothing was written"), "{stdout}");
     assert_eq!(tree.journal_text(), before);
 }
+
+const TWO_BAD: &str = "!Account\nNChecking\nTBank\n^\n!Type:Bank\n\
+    D1/13/26\nT-5\nPHarbor Cafe\nLBank Charges\n^\n\
+    T-41.10\nPHardware\u{1b}[31m\nLHome\n^\n\
+    D1/14/26\nT1O.00\nPKiosk\nLBank Charges\n^\n";
+
+/// `line` of the run's output for the two records of [`TWO_BAD`].
+const LISTED: &str = "  line 11, Checking: no date\n\
+    \x20     T-41.10\n\
+    \x20     PHardware [31m\n\
+    \x20     LHome\n\
+    \x20 line 16, Checking: \"1O.00\" isn't an amount\n\
+    \x20     D1/14/26\n\
+    \x20     T1O.00\n";
+
+#[test]
+fn a_file_with_bad_records_is_refused_with_all_of_them() {
+    let tree = Tree::write(&format!("{ALIASES}\n{OPENING}"));
+    std::fs::write(tree.dir.path().join("books.qif"), TWO_BAD).expect("write qif");
+    let before = tree.journal_text();
+    for extra in [&[][..], &["--dry-run"]] {
+        let args = [&["-i", "books.qif", "-j", "main.journal"], extra].concat();
+        let output = tree.import(&args);
+        assert!(!output.status.success(), "{}", transcript(&output));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("2 records in this file can't be read, so nothing was written:"),
+            "{stderr}"
+        );
+        assert!(stderr.contains(LISTED), "{stderr}");
+        assert!(stderr.contains("--skip-problems"), "{stderr}");
+        assert_eq!(tree.journal_text(), before);
+    }
+}
+
+#[test]
+fn skip_problems_imports_the_rest_and_says_what_it_left_out() {
+    let tree = Tree::write(&format!("{ALIASES}\n{OPENING}"));
+    std::fs::write(tree.dir.path().join("books.qif"), TWO_BAD).expect("write qif");
+    let output = tree.import(&["-i", "books.qif", "-j", "main.journal", "--skip-problems"]);
+    assert!(output.status.success(), "{}", transcript(&output));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains(&format!("left out 2 records that can't be read:\n{LISTED}")),
+        "{stdout}"
+    );
+    assert!(stdout.contains("appended 1 transaction "), "{stdout}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(" --skip-problems"), "echoed: {stderr}");
+    assert!(tree.journal_text().contains("Harbor Cafe"));
+}

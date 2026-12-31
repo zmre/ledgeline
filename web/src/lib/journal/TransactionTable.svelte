@@ -24,8 +24,12 @@
     // Below `md` the list has no scroller of its own: the page
     // scrolls, and the window is worked out from where the list sits in the
     // viewport, so a phone has ONE scroll, not a list nested inside a page.
-    // From `md` up the list scrolls inside its own box under a fixed page.
-    import {untrack} from "svelte";
+    // From `md` up the list scrolls inside its own box. The page around it fits
+    // the window, except with Insights open (routes/+page.svelte): then it
+    // scrolls as well, and a cursor move brings both along (`reveal`).
+    import {tick, untrack} from "svelte";
+    import {on} from "svelte/events";
+    import {imeComposing} from "#ui/keys/ime.js";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {statusPatch} from "#lib/api/editMapping.js";
     import type {Transaction} from "#lib/domain/types.js";
@@ -40,6 +44,7 @@
     import ReviewIcon from "#lib/review/ui/ReviewIcon.svelte";
     import ReviewSettings from "#lib/review/ui/ReviewSettings.svelte";
     import {editing} from "#lib/stores/editing.svelte.js";
+    import {lastChange} from "#lib/stores/lastChange.svelte.js";
     import {filters, localToday} from "#lib/stores/filters.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {journalView} from "#lib/stores/journalView.svelte.js";
@@ -65,8 +70,9 @@
     import TxnDetailSheet, {type DetailAction} from "./TxnDetailSheet.svelte";
     import {measureAccountColumn} from "./accountColumn.svelte";
     import {txnModal} from "./edit/modalState.svelte";
-    import {rowActions} from "./rowAction.svelte";
+    import {quickEdit, quickFields, type QuickField, type QuickFields, type QuickTarget} from "./quickEdit.svelte";
     import {ENTRY_MOVED} from "./sameEntry";
+    import {listInPlace, pageShift, type Band} from "./listInPage";
     import {buildLineLayout, lineGeometry, runLinesAt, type LineGeometry, type PositionOverride, type RowsMode} from "./lineGeometry";
     import {canGroup, legRowCount, transactionLegs} from "./legs";
     import {
@@ -103,11 +109,22 @@
     /** Below `md`: the page scrolls and the list scrolls with it (no inner scroller). */
     const pageScroll = $derived(belowMd());
 
+    let section = $state<HTMLElement | null>(null);
     let scroller = $state<HTMLDivElement | null>(null);
     let scrollTop = $state(0);
     let viewportHeight = $state(600);
     let containerWidth = $state(1024);
     let headHeight = $state(0);
+    // The page around the list's own scroller (from `md`): with Insights open
+    // it is taller than the window, so it scrolls too.
+    let pageY = $state(0);
+    let pageLength = $state(0);
+    /**
+     * Whether the page has brought the list as far up as it goes. Until then
+     * the list does not take the wheel or a finger: they move the page first,
+     * and nobody is left scrolling a strip of list at the window's edge.
+     */
+    let inPlace = $state(true);
 
     // Rem row geometry at the live root size (`listGeometry`), so a zoom
     // re-derives the window, and EFFECT 2 re-anchors the cursor.
@@ -359,6 +376,12 @@
      * context around the target is what you want.
      */
     function reveal(position: number, how: "center" | "nearest"): void {
+        revealInList(position, how);
+        revealInPage(position);
+    }
+
+    /** `reveal`'s first half: the list's own scroll (below `md`, the page's). */
+    function revealInList(position: number, how: "center" | "nearest"): void {
         if (position < 0) return;
         const top =
             how === "center"
@@ -383,11 +406,121 @@
 
     /** Scroll so that list offset `top` sits at the top of what is visible: the list's box, or the page. */
     function scrollListTo(top: number): void {
-        if (scroller !== null) {
-            if (pageScroll) window.scrollTo({top: window.scrollY + scroller.getBoundingClientRect().top - topCover() + top});
-            else scroller.scrollTop = top;
-        }
+        applyScroll(top);
         scrollTop = top;
+        void holdScroll(top);
+    }
+
+    function applyScroll(top: number): void {
+        if (scroller === null) return;
+        if (pageScroll) window.scrollTo({top: window.scrollY + scroller.getBoundingClientRect().top - topCover() + top});
+        else scroller.scrollTop = top;
+    }
+
+    /**
+     * Scroll to `top` again once its rows are in. While they are swapped the
+     * list is briefly shorter, and WebKit cuts the scroll to that length: `G`
+     * stopped rows short of the end. Skipped when something else has scrolled
+     * the list since.
+     */
+    async function holdScroll(top: number): Promise<void> {
+        await tick();
+        if (scrollTop === top) applyScroll(top);
+    }
+
+    /** Where slot `position` is in the window, or null with no list to be in. */
+    function bandOf(position: number): Band | null {
+        if (scroller === null || position < 0) return null;
+        // Below `md` the box itself moves with the page, and has no scroll of its own.
+        const scrolled = pageScroll ? 0 : scrollTop;
+        const top = scroller.getBoundingClientRect().top + topInset + headroom + slotGeometry.offsetOf(position) - scrolled;
+        return {top, bottom: top + slotGeometry.heightOf(position)};
+    }
+
+    /**
+     * `reveal`'s second half: the list shows the row, so make sure the window
+     * shows the list. Below `md` this is what brings up a list that starts
+     * under the fold; its own arithmetic counts from a list already at the top.
+     */
+    function revealInPage(position: number): void {
+        const row = bandOf(position);
+        if (row === null || scroller === null || section === null) return;
+        // A row taller than the list ends, on screen, where the list does.
+        const bottom = Math.min(row.bottom, scroller.getBoundingClientRect().bottom);
+        const shift = pageShift({top: row.top, bottom}, section.getBoundingClientRect().top, topCover(), window.innerHeight);
+        if (shift === 0) return;
+        window.scrollBy({top: shift});
+        readPage();
+    }
+
+    /** Read the page's scroll: where it is, and whether the list has reached its place. */
+    function readPage(): void {
+        if (section === null) return;
+        pageY = window.scrollY;
+        const pageLeft = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+        inPlace = listInPlace(section.getBoundingClientRect().top, topCover(), pageLeft);
+    }
+
+    $effect(() => {
+        if (pageScroll || scroller === null) return;
+        untrack(readPage);
+        window.addEventListener("scroll", readPage, {passive: true});
+        window.addEventListener("resize", readPage);
+        // <body> is as long as the page: it grows when Insights' figures land
+        // or its rows wrap, which moves the list with no scroll event.
+        const observer =
+            typeof ResizeObserver === "undefined"
+                ? null
+                : new ResizeObserver(() => {
+                      pageLength = document.body.clientHeight;
+                      readPage();
+                  });
+        observer?.observe(document.body);
+        return () => {
+            window.removeEventListener("scroll", readPage);
+            window.removeEventListener("resize", readPage);
+            observer?.disconnect();
+        };
+    });
+
+    // A cursor on screen stays on screen when the layout moves under it: the
+    // window resized, Insights loaded or wrapped above the list. One the reader
+    // had scrolled away from is left where it is. `cursorSeen` is therefore
+    // read BEFORE the effect below brings it up to date.
+    let cursorSeen = false;
+    $effect(() => {
+        void viewportHeight;
+        void pageLength;
+        untrack(() => {
+            if (!pageScroll && cursorSeen) reveal(cursor.index, "nearest");
+        });
+    });
+    $effect(() => {
+        void cursor.index;
+        void scrollTop;
+        void pageY;
+        untrack(() => {
+            const row = pageScroll ? null : bandOf(cursor.index);
+            const box = scroller?.getBoundingClientRect();
+            if (row === null || box === undefined) {
+                cursorSeen = false;
+                return;
+            }
+            // A resize can scroll the page too (Insights is shorter in a
+            // shorter window), and says so before the new sizes are in. The
+            // effect above still needs to know what was on screen before it.
+            if (scroller?.clientHeight !== viewportHeight || document.body.clientHeight !== pageLength) return;
+            // The row's first line: a tall band counts from its header.
+            const top = Math.max(topCover(), box.top + headroom);
+            const bottom = Math.min(window.innerHeight, box.bottom);
+            cursorSeen = row.top >= top - 1 && row.top + rowHeight <= bottom + 1;
+        });
+    });
+
+    /** Keep the cursor's row in the list's view after its rows changed height, and in the window's if it was on screen. */
+    function resettleCursor(): void {
+        if (cursorSeen) reveal(cursor.index, "nearest");
+        else revealInList(cursor.index, "nearest");
     }
 
     // Page-scroll mode: the window follows the page's scroll, in list
@@ -427,12 +560,117 @@
         return true;
     }
 
-    /** Open an inline editor on the cursored row. Reveal FIRST, so the row is mounted to hear it. */
-    function requestRowAction(action: "description" | "category"): void {
-        const txn = cursor.item;
-        if (txn === null || !editing.canEdit || showsReadOnly()) return;
+    /** What slot `at` lets you edit in place: nothing in a card, and a recognition month is not one transaction. */
+    function quickFieldsAt(at: number): QuickFields {
+        const slot = at === -1 ? null : slotFor(at);
+        if (mode !== "table" || slot === null || slot.shows === null || standsForMonth(slot)) return {description: false, account: null};
+        return quickFields(quickEdit.shown(slot.shows.txn), columns, !slotExpanded(at) && slot.shows.transfer === undefined);
+    }
+
+    /** Edit a field of the cursored row in place, or the whole transaction where the row has no such field. */
+    function quickEditCursor(focus: QuickField): void {
+        const slot = cursor.index === -1 ? null : slotFor(cursor.index);
+        if (slot === null || slot.shows === null || !editing.canEdit || showsReadOnly()) return;
+        const fields = quickFieldsAt(cursor.index);
+        const here = focus === "description" ? fields.description : fields.account !== null;
         reveal(cursor.index, "nearest");
-        rowActions.open(txn.index, action);
+        if (here) quickEdit.open({...fields, txn: slot.shows.txn, half: slot.half !== null, focus});
+        else openWhole(slot);
+    }
+
+    /** A slot that stands for a month of recognition entries, not for one transaction. */
+    const standsForMonth = (slot: Slot): boolean => slot.half === null && slot.row?.recognitionGroup !== undefined;
+
+    /** Open the editor on `slot`'s transaction, once any edit of it has been saved. An entry made from CSV data opens its details. */
+    function openWhole(slot: Slot): void {
+        const shows = slot.shows;
+        if (shows === null || standsForMonth(slot)) return;
+        if (shows.txn.csv !== undefined) openDetail(shows);
+        else if (editing.canEdit) quickEdit.afterSave(() => txnModal.openEdit(shows.txn.index));
+    }
+
+    // The mouse. One click selects the row it lands on, and on a field opens it
+    // (the row's own buttons do that); a second one opens the whole transaction.
+    // The second click is found here and not by `dblclick`: the first may have
+    // put a field under the pointer, and engines differ on whether two clicks on
+    // two elements are a double one.
+
+    /** How far apart in time (ms) and place (px) two clicks can be and still be a double one. */
+    const DOUBLE_CLICK = {within: 500, near: 4};
+    let lastClick: {at: number; x: number; y: number; time: number; opened: QuickTarget | null} | null = null;
+    /** The open fields before the click being handled. */
+    let openBefore: QuickTarget | null = null;
+
+    const within = (target: EventTarget | null, selector: string): HTMLElement | null =>
+        target instanceof Element ? target.closest<HTMLElement>(selector) : null;
+
+    /** A press on the row being edited, outside its fields, keeps the focus, so the row holds still until the click. */
+    function onListPress(event: MouseEvent): void {
+        if (within(event.target, "[data-quick-editing]") !== null && within(event.target, "input") === null) event.preventDefault();
+    }
+
+    /** Before a control in the row being edited acts: save first, then click it again. */
+    function beforeListClick(event: MouseEvent): void {
+        openBefore = quickEdit.target;
+        const button = within(event.target, "button, a");
+        if (button === null || !quickEdit.changed || within(button, "[data-quick-editing]") === null) return;
+        if (within(button, "[data-quick-edit], [data-quick-open]") !== null) return;
+        event.stopPropagation();
+        event.preventDefault();
+        quickEdit.save();
+        quickEdit.afterSave(() => button.isConnected && button.click());
+    }
+
+    function onListClick(event: MouseEvent): void {
+        const at = slotOfTarget(event.target);
+        if (mode !== "table" || at === null || within(event.target, "[data-quick-strip]") !== null) return;
+        const inField = within(event.target, "[data-quick-edit]") !== null;
+        const opens = within(event.target, "[data-quick-open]") !== null;
+        cursor.to(at);
+        // Anywhere else on its row, a click ends the edit, as one outside it does.
+        if (!inField && !opens && quickEdit.target === openBefore) quickEdit.save();
+        if (!inField && !opens && within(event.target, "button, a, input, label") !== null) {
+            lastClick = null;
+            return;
+        }
+        const before = lastClick;
+        const second =
+            before !== null &&
+            before.at === at &&
+            (event.detail === 2 || event.timeStamp - before.time < DOUBLE_CLICK.within) &&
+            Math.hypot(event.clientX - before.x, event.clientY - before.y) <= DOUBLE_CLICK.near;
+        if (!second) {
+            const opened = quickEdit.target === openBefore ? null : quickEdit.target;
+            lastClick = {at, x: event.clientX, y: event.clientY, time: event.timeStamp, opened};
+            return;
+        }
+        lastClick = null;
+        // In a field that was already open, it selects a word.
+        if (inField && before.opened === null) return;
+        quickEdit.cancel();
+        openWhole(slotFor(at));
+    }
+
+    /** Enter saves the row's open fields and Escape leaves them, unless the field took the key for itself (a list of accounts is open). */
+    function onListKeydown(event: KeyboardEvent): void {
+        // A key between two clicks makes them two.
+        lastClick = null;
+        if (event.defaultPrevented || imeComposing(event) || within(event.target, "[data-quick-edit]") === null) return;
+        const act = event.key === "Escape" ? quickEdit.cancel : event.key === "Enter" && within(event.target, "input") !== null ? quickEdit.save : null;
+        if (act === null) return;
+        event.preventDefault();
+        act();
+    }
+
+    /** The list hears its rows' clicks and keys (`on`, so a row's own controls hear them first). */
+    function listenToRows(node: HTMLElement): () => void {
+        const stops = [
+            on(node, "mousedown", onListPress),
+            on(node, "click", beforeListClick, {capture: true}),
+            on(node, "click", onListClick),
+            on(node, "keydown", onListKeydown),
+        ];
+        return () => stops.forEach((stop) => stop());
     }
 
     async function cycleStatus(): Promise<void> {
@@ -801,29 +1039,18 @@
                         if (cursor.item === null) return;
                         // A recognition group row stands for a month, not one transaction: Enter opens it.
                         const slot = slotFor(cursor.index);
-                        if (slot.half === null && slot.row?.recognitionGroup !== undefined) toggleGroupAt(slot.position, slot.row);
-                        else if (!showsReadOnly()) txnModal.openEdit(cursor.item.index);
+                        if (slot.row !== null && standsForMonth(slot)) toggleGroupAt(slot.position, slot.row);
+                        else openWhole(slot);
                     },
                 },
-                // A transaction showing its postings has no one description
-                // field to edit in place worth the trade, and no one category:
-                // `e` opens the editor and `c` stands down.
-                {
-                    keys: "e",
-                    label: "Edit description (the whole transaction when its postings show)",
-                    group: "Journal",
-                    enabled: canEdit,
-                    run: () => {
-                        if (cursor.item === null || !slotExpanded(cursor.index)) requestRowAction("description");
-                        else if (!showsReadOnly()) txnModal.openEdit(cursor.item.index);
-                    },
-                },
+                {keys: "e", label: "Edit description", group: "Journal", enabled: canEdit, run: () => quickEditCursor("description")},
+                // A transaction showing its postings has no one category.
                 {
                     keys: "c",
                     label: "Edit category (one-line rows)",
                     group: "Journal",
                     enabled: () => canEdit() && !slotExpanded(cursor.index),
-                    run: () => requestRowAction("category"),
+                    run: () => quickEditCursor("category"),
                 },
                 {keys: "s", label: "Cycle status", group: "Journal", enabled: canEdit, run: () => void cycleStatus()},
                 {keys: "x", label: "Delete transaction", group: "Journal", enabled: canEdit, run: armOrConfirmDelete},
@@ -871,7 +1098,7 @@
                 editorBinding("Journal", () => {
                     if (cursor.item === null) return null;
                     const slot = slotFor(cursor.index);
-                    if (slot.half === null && slot.row?.recognitionGroup !== undefined) return null;
+                    if (standsForMonth(slot)) return null;
                     return {transaction: cursor.item.index};
                 }),
             ] satisfies Binding[]
@@ -884,10 +1111,15 @@
 
     /** Keep the cursor in step with the mouse: clicking a row's button cursors that row. */
     function syncCursorFromTarget(target: EventTarget | null): void {
-        const row = (target as HTMLElement | null)?.closest?.("[data-slot]");
-        if (row === null || row === undefined) return;
-        const at = Number(row.getAttribute("data-slot"));
-        if (Number.isSafeInteger(at)) cursor.to(at);
+        const at = slotOfTarget(target);
+        if (at !== null) cursor.to(at);
+    }
+
+    /** The display slot of the row `target` is in, or null outside the rows. */
+    function slotOfTarget(target: EventTarget | null): number | null {
+        const row = within(target, "[data-slot]");
+        const at = row === null ? NaN : Number(row.getAttribute("data-slot"));
+        return Number.isSafeInteger(at) ? at : null;
     }
 
     // EFFECT 1 — when the FILTER changes, jump back to the top: it is a
@@ -926,7 +1158,7 @@
      * engine says where it is (`/api/journal/position`); a transaction the
      * filter hides is not jumped to.
      */
-    export async function scrollToTxn(index: number): Promise<void> {
+    export async function scrollToTxn(index: number, how: "center" | "nearest" = "center"): Promise<void> {
         const found = await journalView.locate(index).catch(() => null);
         if (calendar) {
             // The calendar has no scroll to move: it turns to the transaction's
@@ -938,7 +1170,7 @@
         }
         const position = found === null || found.position === null ? null : layout.slotOf(found.position);
         if (position === null) return;
-        reveal(position, "center");
+        reveal(position, how);
         // Arriving from the drawer leaves you on that row, so `j` continues from
         // there rather than starting over at the top.
         cursor.to(position);
@@ -959,10 +1191,7 @@
     // to make fixable: with a cursor there is finally a "here" to return to.
     $effect(() => {
         void pitch;
-        reveal(
-            untrack(() => cursor.index),
-            "nearest"
-        );
+        untrack(resettleCursor);
     });
 
     // A new rows mode (`d`, the View menu, Settings) is a new way to read the
@@ -995,7 +1224,7 @@
             if (anchor < 0) return;
             const top = Math.max(0, next.geometry.offsetOf(anchor) - (before.geometry.offsetOf(anchor) - scrollTop));
             if (top !== scrollTop) scrollListTo(top);
-            if (cursor.index !== -1) reveal(cursor.index, "nearest");
+            if (cursor.index !== -1) resettleCursor();
         });
     });
 
@@ -1015,6 +1244,15 @@
         if (request === null) return;
         void scrollToTxn(request.txnIndex);
         reviewLaunch.clearReturn();
+    });
+
+    // EFFECT 5 — an undo brought an entry back, or put it as it was: the cursor
+    // goes to it, so what changed is seen to change.
+    $effect(() => {
+        const request = lastChange.restored;
+        if (request === null) return;
+        lastChange.clearRestored();
+        void scrollToTxn(request.txnIndex, "nearest");
     });
 
     // The review settings move the badges' counts: re-read the summary (not
@@ -1123,13 +1361,17 @@
     />
 {/snippet}
 
-<!-- `min-h-40`, not `min-h-0`: on a window short in rem (a big interface
-     scale, or the insights panel open on a small screen) the table keeps a few
-     rows and the page scrolls, rather than squeezing to nothing and leaving its
-     toolbar to spill under the totals footer. -->
+<!-- From `md` the list starts from nothing (`basis-0`) and grows into what its
+     frame has (routes/+page.svelte), never below 16rem: on a window short in rem
+     (a big interface scale, a small screen) the page scrolls, rather than the
+     table squeezing to nothing and its toolbar spilling under the totals. -->
 <!-- The calendar's weeks are a fixed height, so in it the section is as tall as
      its content (the page scrolls) rather than a share of the window. -->
-<section class={["flex grow flex-col", calendar ? "shrink-0" : "min-h-40"]} bind:clientWidth={null, (width) => (sectionWidth = width ?? null)}>
+<section
+    bind:this={section}
+    class={["flex grow flex-col", calendar ? "shrink-0" : "min-h-40 md:min-h-64 md:basis-0"]}
+    bind:clientWidth={null, (width) => (sectionWidth = width ?? null)}
+>
     {#if pageScroll}
         <!-- Below `md`: Add, one Review menu and the column menu on
              one line (wrapping at a big interface scale). The menu holds the
@@ -1436,8 +1678,9 @@
     {#if calendar}
         <CalendarView pulse={pulseIndex} />
     {:else}
-        <!-- From `md` the list is its own scroller and takes what the fixed-height
-             page leaves. Below `md` the page scrolls (routes/+page.svelte) and the
+        <!-- From `md` the list is its own scroller and fills the section; until
+             the page has brought it into place (`inPlace`) it leaves scrolling to
+             the page, its scrollbar's room kept so the columns hold still. Below `md` the page scrolls (routes/+page.svelte) and the
              list is simply as tall as its rows: the window comes from the page's
              scroll (the effect above), not from this box. -->
         <div
@@ -1451,9 +1694,14 @@
             bind:clientWidth={containerWidth}
             onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
             onfocusin={(event) => syncCursorFromTarget(event.target)}
+            {@attach listenToRows}
+            data-journal-list
             class={pageScroll
                 ? "rounded-lg border border-base-300"
-                : "h-[calc(100dvh-9rem-var(--ll-chrome-top))] min-h-64 grow overflow-y-auto rounded-lg border border-base-300 md:h-auto md:min-h-0"}
+                : [
+                      "h-[calc(100dvh-9rem-var(--ll-chrome-top))] min-h-64 grow rounded-lg border border-base-300 md:h-auto md:min-h-0",
+                      inPlace ? "overflow-y-auto" : "[scrollbar-gutter:stable] overflow-y-hidden",
+                  ]}
         >
             {#if journalView.rowsError !== null}
                 <!-- A failed rows request never answers: without this the

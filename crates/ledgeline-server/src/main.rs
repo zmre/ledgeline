@@ -435,6 +435,16 @@ fn print_qb_report(report: &ledgeline::CliQbReport) {
             ""
         }
     );
+    if !report.problems.is_empty() {
+        println!(
+            "left out {} record{} that can't be read:",
+            report.problems.len(),
+            plural(report.problems.len())
+        );
+        for problem in &report.problems {
+            println!("  {}", problem.to_string().replace('\n', "\n  "));
+        }
+    }
     if report.update_changed {
         println!(
             "{} new, {} already imported, {} conflicting ({} {} updated from the export)",
