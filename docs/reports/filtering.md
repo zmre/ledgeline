@@ -11,7 +11,7 @@ The field at the top of Reports, Holdings and Budget narrows what those pages sh
 
 Press <kbd>/</kbd> to go to the field and <kbd>\</kbd> to clear it. On a phone, or in a narrow window, the empty field folds into a magnifier button in the header.
 
-While a filter is on, a line beside the field says so, with how many transactions it finds: "Filtered by payee:acme, 24 of 280 transactions". The line stays under the header as you scroll. **Clear**, or the field's ✕, turns the filter off too.
+While a filter is on, a line beside the field says so, with how many transactions it finds: "Filtered by payee:acme, 24 of 280 transactions". The line stays under the header as you scroll. When you change the filter, the figures already on the page are greyed until the new ones arrive. **Clear**, or the field's ✕, turns the filter off too.
 
 A filter is never saved. It lasts until you clear it, open other books or quit, and Ledgeline always starts unfiltered. It is part of the page's address (`q`), so a reload keeps it and a link you share carries it.
 
@@ -73,7 +73,7 @@ The text stays as you typed it when you move on to Reports or Budget, where a pl
 
 ## From a figure to the journal
 
-Opening an account from a filtered report lists exactly the entries the figure counted, and the journal's total is the same number. The journal shows a chip, **From the report: payee:acme**. Its ✕, or <kbd>\</kbd>, removes it and leaves the account and the dates as they are. A search you type in the journal applies on top of the chip. From Holdings, a word that found a stock arrives as the stock itself: `apple` becomes `cur:AAPL`.
+Opening an account from a filtered report lists exactly the entries the figure counted, and the journal's total is the same number. The journal shows a chip, **From the report: payee:acme**. Its ✕, or <kbd>\</kbd>, removes it and leaves the account and the dates as they are. A search you type in the journal applies on top of the chip. From Holdings, a word that found a stock arrives as the stock itself: `apple` becomes `cur:AAPL`. A few filters that find stocks by a plain word can't be written that way, such as one inside `expr:`. The journal then lists everything in the account, and a line above the list says so.
 
 ## Exports
 
