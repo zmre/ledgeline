@@ -73,6 +73,13 @@
     const LIST_WIDTH_REM = 30;
     const LIST_HEIGHT_REM = 22;
 
+    /** What a plain word finds in each place. */
+    const TYPE_HELP: Readonly<Record<FilterPlace, string>> = {
+        journal: "Type any text",
+        reports: "Type part of an account",
+        holdings: "Type part of an account or a stock",
+    };
+
     const uid = $props.id();
     const listId = `query-list-${uid}`;
 
@@ -164,8 +171,10 @@
             close();
             return;
         }
-        // An answer on its way is for older text. The list it would replace stays up meanwhile, so it doesn't blink.
+        // An answer on its way is for older text. The list it would replace stays up meanwhile, so it doesn't
+        // blink, but a row picked in it was picked for the older text too, and would undo what was just typed.
         asked += 1;
+        highlighted = -1;
         if (list === "examples") close();
         timer = setTimeout(suggest, SUGGEST_AFTER_MS);
     }
@@ -361,7 +370,7 @@
     >
         {#if list === "examples"}
             <p class="border-b border-base-300 px-3 py-2 text-xs text-muted">
-                {place === "reports" ? "Type part of an account, or use one of these." : "Type any text, or use one of these."} Words side by side must all match.
+                {TYPE_HELP[place]}, or use one of these. Words side by side must all match.
             </p>
         {/if}
         <ul id={listId} role="listbox" aria-label={list === "examples" ? "Examples" : "Suggestions"} class="min-h-0 overflow-y-auto p-1">

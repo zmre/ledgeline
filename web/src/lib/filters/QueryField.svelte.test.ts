@@ -7,6 +7,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {connectFakeEngine} from "#lib/testing/fakeEngine.js";
 import {keymap} from "#ui/keys/keymap.svelte.js";
 import QueryField from "./QueryField.svelte";
+import type {FilterPlace} from "./types";
 
 const json = (body: unknown): Response => new Response(JSON.stringify(body), {status: 200, headers: {"Content-Type": "application/json"}});
 
@@ -51,11 +52,11 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-function setup(value = "") {
+function setup(value = "", place: FilterPlace = "reports") {
     const applied: string[] = [];
     const view = render(QueryField, {
         value,
-        place: "reports",
+        place,
         label: "Filter",
         placeholder: "Filter",
         clearLabel: "Clear filter",
@@ -122,6 +123,21 @@ describe("COMPONENT QueryField", () => {
         expect(applied).toEqual(["payee:'corner m' "]);
         expect(document.activeElement).toBe(field());
         expect(field().selectionStart).toBe("payee:'corner m' ".length);
+    });
+
+    it.each(["Enter", "Tab"])("forgets the picked row once more is typed, so %s uses the text", async (key) => {
+        const {applied, field, type, press} = setup();
+        await type("corner");
+        await waitFor(() => expect(options()).toHaveLength(2));
+        await press("ArrowDown");
+        await type(" market");
+        // The list for the older text is still up, with nothing in it picked.
+        expect(options()).toHaveLength(2);
+        expect(selected()).toBeUndefined();
+        const taken = await press(key);
+        expect(taken).toBe(key === "Enter");
+        expect(field().value).toBe("corner market");
+        expect(applied).toEqual(key === "Enter" ? ["corner market"] : []);
     });
 
     it("goes round through what was typed", async () => {
@@ -201,6 +217,16 @@ describe("COMPONENT QueryField", () => {
         await waitFor(() => expect(options()).toHaveLength(2));
         await fireEvent.click(screen.getByText("Everything else"));
         await waitFor(() => expect(field().value).toBe("not:payee:acme "));
+    });
+
+    it.each([
+        ["journal", "Type any text, or use one of these."],
+        ["reports", "Type part of an account, or use one of these."],
+        ["holdings", "Type part of an account or a stock, or use one of these."],
+    ] as const)("says what a plain word finds on %s", async (place, help) => {
+        const {press} = setup("", place);
+        await press("?");
+        await waitFor(() => expect(screen.getByTestId("query-list").textContent).toContain(help));
     });
 
     it("clears with the ✕, keeping the field", async () => {
