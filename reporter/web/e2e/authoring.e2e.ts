@@ -121,18 +121,18 @@ test("ready-made blocks: one in two keys, and Spending by tag asks which", async
     await page.keyboard.type("by tag");
     await page.keyboard.press("Enter");
     await expect(dialog).toContainText("Spending by which tag?");
-    await expect(page.getByTestId("add-tag-color")).toBeVisible();
+    await expect(page.getByTestId("add-tag-trip")).toBeVisible();
     // Escape goes back to the blocks, and then closes.
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("add-ready-top-payees")).toBeVisible();
     await page.keyboard.type("by tag");
     await page.keyboard.press("Enter");
-    await page.keyboard.type("col");
+    await page.keyboard.type("tri");
     await page.keyboard.press("Enter");
     await expect(dialog).toBeHidden();
     await expect(reportFrame(page).locator(".lr-block")).toHaveCount(before + 2);
     await blocksRendered(page);
-    expect(file(WALK)).toContain('bal type:X tag:^color$ -b "this year" --pivot color\n\nTop\n');
+    expect(file(WALK)).toContain('bal type:X tag:^trip$ -b "this year" --pivot trip\n\nTop\n');
 });
 
 test("the focus ring shows only while navigating by keyboard", async ({page}) => {

@@ -29,7 +29,7 @@ commodity 1.0 mi
     expenses:rent       $1,200.00
     assets:checking
 
-2026-11-09 Grocer
+2026-11-09 Grocer  ; trip:lakes
     expenses:food          $97.10
     assets:checking
 
