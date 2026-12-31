@@ -18,6 +18,7 @@ import {classify, type EditFailure} from "#lib/api/editFailure.js";
 import {LedgelineApi, NotFoundError, NativeApiUnavailableError} from "#lib/api/native.js";
 import {isZero, type Dec} from "#lib/domain/money.js";
 import type {ISODate} from "#lib/domain/types.js";
+import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
 import {editing} from "#lib/stores/editing.svelte.js";
 import {localToday} from "#lib/stores/filters.svelte.js";
 import {journal} from "#lib/stores/journal.svelte.js";
@@ -649,3 +650,13 @@ export const sheet = {
         forget();
     },
 };
+
+holdUnsaved({
+    what: "the entries you’ve ticked",
+    dirty: () => kept !== "kept",
+    save: async () => {
+        await flush();
+        return kept === "kept";
+    },
+    discard: forget,
+});
