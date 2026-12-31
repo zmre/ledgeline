@@ -30,13 +30,13 @@ pub struct Affected {
     pub commodity: Commodity,
     /// The statement's date.
     pub date: String,
-    /// How much more the entries on the statement would come to. Not zero: the
-    /// period would no longer match.
+    /// How much more the entries on the statement would come to than the figure
+    /// it showed. Not zero: the period would no longer match.
     pub statement: Dec,
     /// How much more the books would hold at the end of it. Not zero: hledger
     /// would refuse the journal.
     pub book: Dec,
-    /// The change takes out the entry that closed it.
+    /// The change takes out the entry that closed it, or the figure in it.
     pub removed: bool,
     /// It is the account's newest statement, so it can be reopened.
     pub newest: bool,
@@ -157,10 +157,17 @@ pub fn affected(before: &Journal, after: &Journal) -> Result<Vec<Affected>, Reco
         if new.holds() {
             continue;
         }
-        let statement = match (old.total, new.total) {
-            (Some(old), Some(new)) => new.sub(old)?,
-            _ => Dec::zero(),
+        // Another figure is as much a change as another entry.
+        let (said, says) = (checkpoint.statement, new.checkpoint.statement);
+        if said.is_some() && says.is_none() {
+            found.push(affected(Dec::zero(), Dec::zero(), true));
+            continue;
+        }
+        let moved = |from: Option<Dec>, to: Option<Dec>| match (from, to) {
+            (Some(from), Some(to)) => to.sub(from),
+            _ => Ok(Dec::zero()),
         };
+        let statement = moved(old.total, new.total)?.sub(moved(said, says)?)?;
         // Against what it asserts, so that asserting something else is one too.
         let book = new
             .held
@@ -313,7 +320,20 @@ pub fn settle(
     }
     let edits = unlocked(&scratch, edits)?;
     apply(&mut scratch, &edits)?;
-    verify(before, &scratch, None, books)?;
+    verify(before, &scratch, None, None, books)?;
+    for new in Closed::all(scratch.journal())? {
+        let old = was.iter().find(|old| old.is(&new));
+        if old.is_some_and(|old| old.checkpoint.statement != new.checkpoint.statement)
+            && !new.holds()
+        {
+            return Err(ReconcileError::Refused(format!(
+                "it changes the balance on the {} statement of {}, and the entries on it don't \
+                 come to that",
+                words::name(&new.checkpoint.account.0),
+                words::date(&new.checkpoint.date)
+            )));
+        }
+    }
     if let Some(gone) = was.iter().find(|old| {
         !Checkpoints::find(scratch.journal())
             .all()
