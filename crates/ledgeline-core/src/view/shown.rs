@@ -93,8 +93,8 @@ impl ShownInsights {
 }
 
 /// The transactions at `positions` (display order) under `filter`, read as
-/// `conversion` asks: see the module doc. The postings `filter`'s account
-/// selection leaves out are kept as recorded, since no figure reads them.
+/// `conversion` asks: see the module doc. The postings `filter` doesn't count
+/// are kept as recorded, since no figure reads them.
 ///
 /// # Errors
 /// [`ReportError::Unconvertible`] when the Show in target converts nothing
@@ -117,14 +117,15 @@ pub fn shown_insights(
     for &position in positions {
         let txn = &journal.transactions[position as usize];
         let mut shown = Vec::with_capacity(if identity { 0 } else { txn.postings.len() });
-        for posting in &txn.postings {
-            let account = posting.account.0.as_str();
-            if !filter.includes_account(account) {
+        let counted = filter.counted(journal, position);
+        for (k, own) in txn.postings.iter().enumerate() {
+            let Some(posting) = counted.posting(k) else {
                 if !identity {
-                    shown.push(posting.amounts.clone());
+                    shown.push(own.amounts.clone());
                 }
                 continue;
-            }
+            };
+            let account = posting.account.0.as_str();
             tally.note(posting, conversion)?;
             let date = effective_date(txn, posting);
             latest = Some(latest.map_or(date, |seen| seen.max(date)));

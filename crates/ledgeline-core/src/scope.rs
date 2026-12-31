@@ -126,6 +126,13 @@ pub struct Filter {
     day: Option<String>,
 }
 
+impl std::hash::Hash for Filter {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.text.hash(state);
+        self.day.hash(state);
+    }
+}
+
 impl Filter {
     /// `text` as an hledger query, so a bare word is part of an account's
     /// name. `None` when there is nothing in it: the whole books. `today`
@@ -305,11 +312,12 @@ enum Counted<'j> {
 
 /// One posting a filter picked.
 #[derive(Debug, Clone, Copy)]
-enum Pick {
+pub(crate) enum Pick {
     /// Its position in the transaction.
     Own(u32),
-    /// Its position among the scope's cut-down copies.
-    Narrowed(u32),
+    /// Cut down: its copy's position among the scope's, and its own in the
+    /// transaction.
+    Narrowed { copy: u32, of: u32 },
 }
 
 impl<'j> Iterator for Postings<'j> {
@@ -325,7 +333,7 @@ impl<'j> Iterator for Postings<'j> {
                 picks,
             } => picks.next().map(|pick| match pick {
                 Pick::Own(at) => &own[*at as usize],
-                Pick::Narrowed(at) => &narrowed[*at as usize],
+                Pick::Narrowed { copy, .. } => &narrowed[*copy as usize],
             }),
         }
     }
@@ -473,6 +481,25 @@ impl Scope {
         }
     }
 
+    /// What is counted of the transaction at position `at` of `journal`, for a
+    /// view that goes through transactions in an order of its own. As
+    /// [`Self::entries`], `journal` must be the one this was made from.
+    #[must_use]
+    pub(crate) fn at<'j>(&'j self, journal: &'j Journal, at: u32) -> Counting<'j> {
+        let own = journal.transactions[at as usize].postings.as_slice();
+        match self.parts.binary_search_by_key(&at, |part| part.at) {
+            Err(_) => Counting::Nothing,
+            Ok(part) => match &self.parts[part].picks {
+                None => Counting::Everything(own),
+                Some(picks) => Counting::Picked {
+                    own,
+                    narrowed: &self.narrowed,
+                    picks: &self.picks[picks.start as usize..picks.end as usize],
+                },
+            },
+        }
+    }
+
     /// How many transactions have a posting that is counted.
     #[must_use]
     pub fn transactions(&self) -> usize {
@@ -483,6 +510,37 @@ impl Scope {
     #[must_use]
     pub fn postings(&self) -> usize {
         self.postings
+    }
+}
+
+/// Which of one transaction's postings are counted.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Counting<'j> {
+    Nothing,
+    Everything(&'j [Posting]),
+    Picked {
+        own: &'j [Posting],
+        narrowed: &'j [Posting],
+        picks: &'j [Pick],
+    },
+}
+
+impl<'j> Counting<'j> {
+    /// The transaction's `k`th posting as it is counted, cut down to the
+    /// amounts that are; `None` when it isn't.
+    pub(crate) fn posting(self, k: usize) -> Option<&'j Posting> {
+        match self {
+            Self::Nothing => None,
+            Self::Everything(own) => own.get(k),
+            Self::Picked {
+                own,
+                narrowed,
+                picks,
+            } => picks.iter().find_map(|pick| match *pick {
+                Pick::Own(at) => (at as usize == k).then(|| &own[k]),
+                Pick::Narrowed { copy, of } => (of as usize == k).then(|| &narrowed[copy as usize]),
+            }),
+        }
     }
 }
 
@@ -584,9 +642,10 @@ impl<'a> Builder<'a> {
                     .any(|amount| amount.commodity == fragment.amount.commodity)
             });
         }
-        self.scope
-            .picks
-            .push(Pick::Narrowed(position(self.scope.narrowed.len())));
+        self.scope.picks.push(Pick::Narrowed {
+            copy: position(self.scope.narrowed.len()),
+            of: position(k),
+        });
         self.scope.narrowed.push(copy);
     }
 
