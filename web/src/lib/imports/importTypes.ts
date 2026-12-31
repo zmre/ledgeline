@@ -709,6 +709,8 @@ export interface CommitResult {
     readonly journalEdited: number;
     /** As {@link DryRunOk.arrival}, looked for in the journal as saved. */
     readonly arrival: Arrival | null;
+    /** Why `arrival` couldn't be worked out, though the import was written. */
+    readonly arrivalFailed: string | null;
 }
 
 /** `POST /api/import/sort` — how many transactions the confirmed re-sort moved. */

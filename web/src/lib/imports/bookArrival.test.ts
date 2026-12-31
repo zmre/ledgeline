@@ -65,6 +65,7 @@ describe("UNIT bookArrival", () => {
         expect(left("address")).toBe("2 lines of payees' addresses");
         expect(left("section")).toContain("holds no transactions");
         expect(left("no-place")).toContain("a journal has no place for");
+        expect(left("share-split")).toBe("2 lines of a share split. The number of shares isn't changed, so correct it yourself");
         expect(left("unknown")).toContain("isn't part of the format");
     });
 

@@ -80,6 +80,11 @@ const PART_WORDS: Readonly<Record<ArrivalPart, string>> = Object.freeze({
     line: "Line",
 });
 
+/** The import is in the journal, and looking for it there failed: `why`. */
+export function arrivalFailedWords(why: string): string {
+    return `The import was written, but it couldn't be checked against the file afterwards: ${why}`;
+}
+
 /** What is missing: `Note: lunch with the choir`. */
 export function missingWords({part, text}: Pick<ArrivalMissing, "part" | "text">): string {
     return text === "" ? PART_WORDS[part] : `${PART_WORDS[part]}: ${text}`;
@@ -95,6 +100,8 @@ export function leftOutWords({section, code, lines, reason}: Arrival["leftOut"][
             return `${count} of ${section}, which holds no transactions`;
         case "no-place":
             return `${count} beginning with ${code} in ${section}, which a journal has no place for`;
+        case "share-split":
+            return `${count} of a share split. The number of shares isn't changed, so correct it yourself`;
         default:
             return `${count} beginning with ${code} in ${section}, which isn't part of the format`;
     }

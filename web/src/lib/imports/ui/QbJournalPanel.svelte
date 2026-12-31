@@ -54,6 +54,7 @@
     import {appWords, bookSummary, compareWords, counted, heldAlready, importNote} from "../bookMapping";
     import {canFill, importLabel} from "../bookFill";
     import {withMatched} from "../bookArrival";
+    import {notImportedWords} from "../bookProblems";
     import type {QbCommitResult, QbNameMode} from "../importTypes";
     import StagedEditsNote from "./StagedEditsNote.svelte";
     import StagedReviewButtons from "./StagedReviewButtons.svelte";
@@ -334,7 +335,7 @@
                     >
                         {#if qbJournalStore.commitError !== null}
                             <p class="text-sm text-error-text" role="alert" data-testid="qb-commit-error">
-                                Nothing was imported. {qbJournalStore.commitError.message} Your answers are still here.
+                                {notImportedWords(qbJournalStore.commitError.message)}
                             </p>
                         {:else if qbJournalStore.sameMoved}
                             <p class="text-sm text-error-text" role="alert" data-testid="qb-same-moved">

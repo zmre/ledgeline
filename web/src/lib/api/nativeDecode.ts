@@ -1610,6 +1610,7 @@ interface RawCommitResult {
     overrides?: number;
     journalEdited?: number;
     arrival?: unknown;
+    arrivalFailed?: string | null;
 }
 
 interface RawSortResult {
@@ -5488,6 +5489,7 @@ export function decodeCommitResult(raw: unknown): CommitResult {
         overrides: optNum(result.overrides, "commit result overrides") ?? 0,
         journalEdited: optNum(result.journalEdited, "commit result journalEdited") ?? 0,
         arrival: decodeArrival(result.arrival, "commit result arrival"),
+        arrivalFailed: optStr(result.arrivalFailed, "commit result arrivalFailed"),
     });
 }
 

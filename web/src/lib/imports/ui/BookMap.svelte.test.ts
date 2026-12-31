@@ -285,6 +285,19 @@ describe("COMPONENT BookMap: a name with no account", () => {
     });
 });
 
+describe("COMPONENT BookMap: a record with a second fault", () => {
+    it("takes its correction away once only the file can put it right", async () => {
+        const {held} = await mount("two-faults", {problems: [NO_AMOUNT], problemCount: 1});
+        await fireEvent.click(screen.getByTestId("book-fix"));
+        expect(screen.getByRole("textbox", {name: "Amount"})).toBeTruthy();
+        held.preview = {...held.preview, problems: [{...NO_AMOUNT, reason: "two of its amounts can't be read", fix: null}]};
+        await qbJournalStore.refreshPreviewQuietly(FAKE_ENGINE, "two-faults");
+        await vi.waitFor(() => expect(screen.getByTestId("book-effect").textContent).toContain("Only the file can put it right"));
+        expect(screen.queryByTestId("book-fix")).toBeNull();
+        expect(screen.queryByRole("textbox", {name: "Amount"})).toBeNull();
+    });
+});
+
 describe("COMPONENT BookMap: reconciled totals", () => {
     const entry = {
         account: "assets:bank:everyday",
@@ -293,6 +306,14 @@ describe("COMPONENT BookMap: reconciled totals", () => {
         balance: "$980.00",
         message: "Everyday: reconciled in the QIF file through May 31, 2025, balance $980.00. Does that match your last statement?",
     };
+
+    it("says when an earlier import's balance is corrected in the same save", async () => {
+        const message =
+            "Everyday: this adds entries from before Jan 12, 2026, so the balance an earlier import wrote for that day is corrected to include them.";
+        await mount("match-corrects", {reconciled: [{...entry, through: null, balance: null, corrects: "2026-01-12", message}]});
+        expect(screen.getByTestId("book-reconciled").textContent).toContain("This adds entries from before Jan 12, 2026, so the balance an earlier import");
+        expect(screen.queryByTestId("book-matches-yes")).toBeNull();
+    });
 
     it("asks about each account's own total, first, and y says it matches", async () => {
         await mount("match-1", {reconciled: [entry]});
@@ -431,6 +452,15 @@ describe("COMPONENT BookMap: reading the file again", () => {
 });
 
 describe("COMPONENT BookMap: after Import", () => {
+    it("says once that a refused import wrote nothing", async () => {
+        const why = "Your journal says assets:bank holds $5.00 on 2026-01-12, and with these entries it would hold $4.00, so nothing was imported.";
+        const refused = new Response(why, {status: 400});
+        await mount("refused-1", {}, {commit: refused});
+        await press("y", "mod+Enter");
+        const shown = await screen.findByTestId("qb-commit-error");
+        expect(shown.textContent?.replace(/\s+/g, " ").trim()).toBe(`${why} Your answers are still here.`);
+    });
+
     it("keeps every answer when the import fails", async () => {
         await mount("fail-1", {}, {commit: new Response("the disk is full", {status: 500})});
         await press("y", "mod+Enter");

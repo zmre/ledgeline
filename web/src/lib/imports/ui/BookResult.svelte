@@ -8,6 +8,7 @@
     import ImportMatches from "#lib/matching/ui/ImportMatches.svelte";
     import {settings} from "#lib/stores/settings.svelte.js";
     import {balanceWords, counted, reconciledResult} from "../bookMapping";
+    import {arrivalFailedWords} from "../bookArrival";
     import {filledWords, leftWords} from "../bookFill";
     import {problemsAsText} from "../bookProblems";
     import {sameResult} from "../bookSame";
@@ -113,7 +114,7 @@
         <ArrivalCount arrival={result.arrival} saved />
     {:else if result.arrivalFailed !== null}
         <p class="rounded-box border border-warning/60 p-3 text-sm" role="alert" data-testid="arrival-failed">
-            The import was written, but it couldn't be checked against the file afterwards: {result.arrivalFailed}
+            {arrivalFailedWords(result.arrivalFailed)}
         </p>
     {/if}
 

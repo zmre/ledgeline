@@ -26,6 +26,7 @@
     import {filledWords} from "../bookFill";
     import {reorderOffer, writtenLines} from "../importModel";
     import {reveal, revealArm} from "#ui/ui/reveal.js";
+    import {arrivalFailedWords} from "../bookArrival";
     import UnusedByRules from "./UnusedByRules.svelte";
     import type {CommitResult} from "../importTypes";
 
@@ -71,6 +72,11 @@
             </ul>
 
             <UnusedByRules arrival={commit.arrival} saved />
+            {#if commit.arrivalFailed !== null}
+                <p class="rounded-box border border-warning/60 p-3 text-sm" role="alert" data-testid="arrival-failed">
+                    {arrivalFailedWords(commit.arrivalFailed)}
+                </p>
+            {/if}
 
             <ImportMatches
                 since={importSince(commit.journalWritten, commit.imported, (sortMoved ?? 0) + commit.ordering.sorted > 0)}
