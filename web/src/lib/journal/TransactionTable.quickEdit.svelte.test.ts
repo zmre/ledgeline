@@ -200,6 +200,14 @@ describe("COMPONENT TransactionTable clicks", () => {
         expect(cursored()).toBe("2");
     });
 
+    it("counts two quick clicks with a key between them as two", async () => {
+        await click(row(2).getByTestId("row-description"));
+        await fireEvent.keyDown(description() as Element, {key: "Escape"});
+        await click(row(2).getByTestId("row-description"));
+        expect(txnModal.open).toBe(false);
+        expect(document.activeElement).toBe(description());
+    });
+
     it("does not open anything for two clicks on a row's own button", async () => {
         const status = row(1).getByRole("button", {name: /^Cycle status/});
         await click(status);

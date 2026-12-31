@@ -653,6 +653,8 @@
 
     /** Enter saves the row's open fields and Escape leaves them, unless the field took the key for itself (a list of accounts is open). */
     function onListKeydown(event: KeyboardEvent): void {
+        // A key between two clicks makes them two.
+        lastClick = null;
         if (event.defaultPrevented || imeComposing(event) || within(event.target, "[data-quick-edit]") === null) return;
         const act = event.key === "Escape" ? quickEdit.cancel : event.key === "Enter" && within(event.target, "input") !== null ? quickEdit.save : null;
         if (act === null) return;

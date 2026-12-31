@@ -153,17 +153,38 @@ Each edit changes only the lines of the transaction you touched. Ledgeline re-re
 
 ### Quick edits in the table
 
-Three edits happen in place, without opening a dialog:
+One click on a description or an account opens both as fields in the row, with the one you clicked selected and ready to type over. Press <kbd>Tab</kbd> to go from one to the other. Press <kbd>Enter</kbd> or click anywhere else to save, or <kbd>Esc</kbd> to leave the transaction as it was. The buttons under the row do the same.
 
-- Click the description to rename it. Press <kbd>Enter</kbd> to save or <kbd>Esc</kbd> to cancel. Clicking away also saves.
-- Click an account chip to recategorize it. The field suggests existing account names as you type. Every posting in that transaction on the old account moves to the new one. This works on one-line rows only. A posting line's account can't be edited in place.
-- Click the status badge to cycle it from unmarked to pending to cleared and back to unmarked.
+- The account field suggests existing account names as you type. Every posting in that transaction on the old account moves to the new one.
+- A transaction showing its posting lines opens its description only. A posting line's account can't be edited in place, and neither can the two accounts of a linked transfer.
+- When you rename a transaction, Ledgeline keeps what the bank called the payee in a `payee-key:` tag, as [review](review.md) does, so it can suggest the same name next time.
 
-The same edits have [keyboard shortcuts](keyboard.md): <kbd>e</kbd> for the description, <kbd>c</kbd> for the category, and <kbd>s</kbd> for status, all on the row under the cursor. On a transaction showing its posting lines, <kbd>e</kbd> opens the [transaction editor](#the-transaction-editor) instead, and <kbd>c</kbd> does nothing, since there is no one category to change. Clicking the description on its header line still renames it in place.
+Click the status badge to cycle it from unmarked to pending to cleared and back to unmarked.
+
+A click anywhere else on a row selects it and shows **Edit details**, which opens the [transaction editor](#the-transaction-editor). So does a double-click anywhere on the row.
+
+The same edits have [keyboard shortcuts](keyboard.md): <kbd>e</kbd> for the description, <kbd>c</kbd> for the category, and <kbd>s</kbd> for status, all on the row under the cursor. On a transaction showing its posting lines, <kbd>c</kbd> does nothing, since there is no one category to change.
+
+In a narrow window, where each transaction is a card, a tap opens its details instead, with an **Edit** button.
+
+### Undo
+
+After a change, a bar at the foot of the page says what was done, with **Undo** beside it. The bar goes after eight seconds, but <kbd>z</kbd> still works: each press takes back one more change, up to the last 20. That covers adding, editing, deleting and reviewing transactions, linking transfers, renaming an account, and the changes the AI assistant makes to transactions.
+
+Undo puts the file back exactly as it was. If something else has changed the file since, such as your text editor, Ledgeline leaves it alone and says so. It doesn't reach budgets, prices, rules files, settings, or the transactions a bank statement import adds. Ledgeline forgets the list when you quit.
+
+### After a quick edit
+
+The bar can also offer what often comes next:
+
+- **Always do this for Blue Bottle** (<kbd>Shift</kbd>+<kbd>R</kbd>) opens the [rule builder](review.md), filled in from your change, so the next import makes it for you. It appears when Ledgeline finds a rules file the transaction could have come from.
+- **Also change 6 like it** (<kbd>Shift</kbd>+<kbd>A</kbd>) makes the same change to the payee's other transactions that you haven't reviewed. It is one change, so one <kbd>z</kbd> takes it back.
+
+Neither gets in the way: carry on, and they go with the bar. Close the bar with ✕ and that payee's offers stay away until you reopen Ledgeline.
 
 ### The transaction editor
 
-Press <kbd>Enter</kbd> on the row under the cursor, or click the pencil button that appears when you hover a description, to open the transaction in the editor. **Add transaction** above the table, or <kbd>n</kbd>, opens a blank one. The editor is the [review](review.md) card on its own, without a queue around it.
+Press <kbd>Enter</kbd> on the row under the cursor, double-click any row, or click **Edit details** on the selected one, to open the transaction in the editor. **Add transaction** above the table, or <kbd>n</kbd>, opens a blank one. The editor is the [review](review.md) card on its own, without a queue around it.
 
 ![The Edit transaction card for a paycheck with four postings: salary, federal tax, state tax and checking](images/transaction-editor.png)
 
@@ -223,7 +244,7 @@ On accrual books, the toolbar has a **Recognition** button. It posts each month'
 
 ### Deleting a transaction
 
-There are two ways to delete:
+There are two ways to delete. Either way, <kbd>z</kbd> [brings it back](#undo).
 
 - In the table, put the cursor on the row and press <kbd>x</kbd>. A bar above the table names the transaction and offers **Delete** and **Keep**. Press <kbd>x</kbd> again to confirm, or <kbd>Esc</kbd> to back out.
 - In the editor, choose ⋯ → **Delete transaction**, or press <kbd>Shift</kbd>+<kbd>X</kbd>. The footer asks you to **Confirm delete** or **Keep**. Press <kbd>Shift</kbd>+<kbd>X</kbd> again to confirm, or <kbd>Esc</kbd> to back out.
