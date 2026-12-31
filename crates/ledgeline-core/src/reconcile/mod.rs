@@ -86,5 +86,16 @@ pub const FROM_IMPORT: &str = "from-import";
 /// balance assertion.
 pub const ASSERT: &str = "assert";
 
+/// Every tag here is written by Ledgeline to say what is on a statement, and is
+/// not one a person tags entries with.
+pub const TAGS: [&str; 6] = [
+    RECONCILED,
+    OUTSTANDING,
+    STATEMENT,
+    ONLY_TAGGED,
+    FROM_IMPORT,
+    ASSERT,
+];
+
 /// A checkpoint's description.
 pub const DESCRIPTION: &str = "Statement balance";

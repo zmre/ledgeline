@@ -37,6 +37,7 @@ use crate::decimal::Dec;
 use crate::model::{Commodity, Journal, Posting, Tindex, Transaction};
 use crate::projections::is_generated;
 use crate::reconcile::Reconciled;
+use crate::reconcile::checkpoint::is_checkpoint;
 use crate::reports::AccountType;
 use crate::reports::periods::add_days;
 pub use crate::reports::subscriptions::payee_of;
@@ -1431,11 +1432,13 @@ pub fn payees(journal: &Journal) -> Vec<PayeeUse> {
 
 /// Every transaction-header tag name in `journal`, most used first (then by
 /// name), each with its commonest values. Hidden tags (`_name`, hledger's
-/// machinery) and forecast-generated transactions are left out.
+/// machinery), forecast-generated transactions and the entries that close a
+/// reconciled period are left out: nobody writes their tags by hand.
 #[must_use]
 pub fn tag_uses(journal: &Journal) -> Vec<TagUse> {
     let mut found: HashMap<&str, (usize, HashMap<&str, usize>)> = HashMap::new();
-    for txn in journal.transactions.iter().filter(|txn| !is_generated(txn)) {
+    let written = |txn: &&Transaction| !is_generated(txn) && !is_checkpoint(txn);
+    for txn in journal.transactions.iter().filter(written) {
         for (name, value) in &txn.tags {
             if name.is_empty() || name.starts_with('_') {
                 continue;
