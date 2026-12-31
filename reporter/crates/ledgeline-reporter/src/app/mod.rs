@@ -335,7 +335,11 @@ impl AppState {
             }
         }
         #[cfg(not(feature = "server"))]
-        self.inner.folder.store(Some(Arc::clone(&folder)));
+        {
+            // Nothing here watches a folder: the host says when to look.
+            let _ = follow;
+            self.inner.folder.store(Some(Arc::clone(&folder)));
+        }
         // The old folder's sync hosts hold it.
         #[cfg(feature = "sync")]
         self.inner.sync.forget();
