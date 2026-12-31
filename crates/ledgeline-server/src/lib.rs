@@ -1142,6 +1142,13 @@ impl AppState {
         self.snapshot().location.clone()
     }
 
+    /// Which publication of the journal is served: another one after every read
+    /// and every write.
+    #[must_use]
+    pub fn generation(&self) -> String {
+        generation_of(&self.snapshot().etag).to_string()
+    }
+
     /// The current snapshot (a cheap atomic load; the returned `Arc` is a stable
     /// view for the duration of one request even if a swap happens meanwhile).
     pub(crate) fn snapshot(&self) -> Arc<Snapshot> {
