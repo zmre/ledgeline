@@ -8,6 +8,7 @@
 //!   embedded-mode marker injected and a per-response CSP.
 //! - [`client_log`] — `POST /api/client-log`, the SPA's uncaught errors on
 //!   the server's stderr.
+//! - [`cloud`] — which cloud a folder syncs with.
 //! - [`logging`] — the stderr log (`-v`, `--debug`, `$LEDGELINE_LOG`), the
 //!   panic hook, and the server-error lines [`security::harden`] writes.
 //! - [`app_dirs`] — where an app keeps its own state ([`AppDirs`]).
@@ -36,6 +37,7 @@
 pub mod app_dirs;
 pub mod child;
 pub mod client_log;
+pub mod cloud;
 #[cfg(feature = "events")]
 pub mod events;
 pub mod external_editor;

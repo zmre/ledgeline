@@ -1,0 +1,254 @@
+//! The unlock page's routes, the same in every app.
+//!
+//! | Route | |
+//! | --- | --- |
+//! | `GET /api/locked-books` | [`Status`] |
+//! | `POST /api/locked-books/unlock` `{"password": "…"}` | `password` may be missing: try again |
+//! | `POST /api/locked-books/main` `{"choice": 0}` | a place in [`Status::candidates`] |
+//! | `POST /api/locked-books/lock` | |
+//! | `POST /api/locked-books/cancel` | back to the books behind the question |
+//! | `POST /api/locked-books/other` | File > Open, in the desktop window |
+//! | `POST /api/locked-books/show` | the unlocked folder, in Finder |
+//!
+//! Each `POST` answers an [`Outcome`] with the new status in it. A request
+//! never names a file: the app knows which one it asked about.
+//!
+//! # The password
+//!
+//! It crosses the loopback connection once, in a request body. Nothing here
+//! logs a body, and a body that can't be read is refused with a fixed sentence:
+//! serde's would quote what it found.
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::http::{StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use zeroize::{Zeroize as _, Zeroizing};
+
+use super::Password;
+use super::service::{BooksHost, Outcome, ProtectedBooks, Status};
+use crate::security::no_store_json;
+
+/// Longer than any password a file takes.
+const LONGEST_BODY: usize = 16 * 1024;
+/// The longest error that is looked into for a full disk.
+const LONGEST_ERROR: usize = 64 * 1024;
+/// How the system's words for a full disk end: `ENOSPC`, on macOS and Linux.
+const DISK_FULL: &str = "(os error 28)";
+/// What a save says then.
+const FULL: &str = "There's no room left in this protected file, so nothing was saved. Your \
+                    change is still here.";
+
+/// The routes. Put them behind the access token.
+pub fn routes<S>() -> Router<S>
+where
+    S: BooksHost + Clone + 'static,
+{
+    Router::new()
+        .route("/api/locked-books", get(status::<S>))
+        .route("/api/locked-books/unlock", post(unlock::<S>))
+        .route("/api/locked-books/main", post(choose_main::<S>))
+        .route("/api/locked-books/lock", post(lock::<S>))
+        .route("/api/locked-books/cancel", post(cancel::<S>))
+        .route("/api/locked-books/other", post(other::<S>))
+        .route("/api/locked-books/show", post(show::<S>))
+        .route_layer(DefaultBodyLimit::max(LONGEST_BODY))
+}
+
+#[derive(Serialize)]
+struct Answer {
+    #[serde(flatten)]
+    outcome: Outcome,
+    status: Status,
+}
+
+/// No `Debug`: it holds the password.
+#[derive(Default, Deserialize)]
+struct UnlockBody {
+    #[serde(default)]
+    password: Option<Zeroizing<String>>,
+}
+
+#[derive(Deserialize)]
+struct MainBody {
+    choice: usize,
+}
+
+/// `body` as a `T`, and the bytes wiped.
+fn read<T: DeserializeOwned>(body: Bytes) -> Result<T, StatusCode> {
+    let read = serde_json::from_slice(&body);
+    if let Ok(mut bytes) = body.try_into_mut() {
+        bytes.zeroize();
+    }
+    read.map_err(|_| StatusCode::BAD_REQUEST)
+}
+
+fn unreadable(status: StatusCode) -> Response {
+    (status, "That request couldn't be read.").into_response()
+}
+
+/// Do `work` off the async workers, and answer with the status after it.
+async fn run<S>(state: S, work: impl FnOnce(&S) -> Outcome + Send + 'static) -> Response
+where
+    S: BooksHost + 'static,
+{
+    let done = tokio::task::spawn_blocking(move || Answer {
+        outcome: work(&state),
+        status: state.protected().status(&state),
+    })
+    .await;
+    match done {
+        Ok(answer) => no_store_json(answer),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The books couldn't be opened or locked: the app hit a bug.",
+        )
+            .into_response(),
+    }
+}
+
+async fn status<S: BooksHost + 'static>(State(state): State<S>) -> Response {
+    match tokio::task::spawn_blocking(move || state.protected().status(&state)).await {
+        Ok(status) => no_store_json(status),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+async fn unlock<S: BooksHost + 'static>(State(state): State<S>, body: Bytes) -> Response {
+    let UnlockBody { mut password } = match read(body) {
+        Ok(body) => body,
+        Err(status) => return unreadable(status),
+    };
+    // Taken out of its wrapper, so there is still one copy.
+    let password = password
+        .as_mut()
+        .map(|given| Password::new(std::mem::take(&mut **given)));
+    run(state, |state| state.protected().unlock(state, password)).await
+}
+
+async fn choose_main<S: BooksHost + 'static>(State(state): State<S>, body: Bytes) -> Response {
+    let MainBody { choice } = match read(body) {
+        Ok(body) => body,
+        Err(status) => return unreadable(status),
+    };
+    run(state, move |state| {
+        state.protected().choose_main(state, choice)
+    })
+    .await
+}
+
+async fn lock<S: BooksHost + 'static>(State(state): State<S>) -> Response {
+    run(state, |state| state.protected().lock(state)).await
+}
+
+async fn cancel<S: BooksHost + 'static>(State(state): State<S>) -> Response {
+    run(state, |state| state.protected().cancel(state)).await
+}
+
+async fn other<S: BooksHost + 'static>(State(state): State<S>) -> StatusCode {
+    if state.protected().show_other() {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::NOT_IMPLEMENTED
+    }
+}
+
+async fn show<S: BooksHost + 'static>(State(state): State<S>) -> StatusCode {
+    let Some(folder) = state.protected().folder_to_show() else {
+        return StatusCode::NOT_FOUND;
+    };
+    if !cfg!(target_os = "macos") {
+        return StatusCode::NOT_IMPLEMENTED;
+    }
+    let mut finder = std::process::Command::new("/usr/bin/open");
+    // Working in the books would keep them from being locked.
+    match crate::child::spawn_reaped(finder.arg(folder).current_dir("/")) {
+        Ok(_) => StatusCode::NO_CONTENT,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+/// Middleware: an error that says the disk is full, while protected books are
+/// open, says what is full and that nothing was lost. Ordinary books, and every
+/// answer that isn't an error, pass untouched.
+pub async fn explain_full(
+    State(books): State<ProtectedBooks>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let response = next.run(request).await;
+    if !response.status().is_server_error() || !books.is_open() {
+        return response;
+    }
+    let (mut head, body) = response.into_parts();
+    let Ok(body) = axum::body::to_bytes(body, LONGEST_ERROR).await else {
+        return head.status.into_response();
+    };
+    let Some(said) = std::str::from_utf8(&body).ok().and_then(say_it_is_full) else {
+        return Response::from_parts(head, Body::from(body));
+    };
+    head.headers.remove(header::CONTENT_LENGTH);
+    Response::from_parts(head, Body::from(said))
+}
+
+/// `error` with [`FULL`] for its message, if the disk is full: the whole text,
+/// or a JSON body's `error`.
+fn say_it_is_full(error: &str) -> Option<String> {
+    if !error.contains(DISK_FULL) {
+        return None;
+    }
+    let json = serde_json::from_str(error)
+        .ok()
+        .and_then(|body| match body {
+            serde_json::Value::Object(mut body) => {
+                body.insert("error".into(), FULL.into());
+                serde_json::to_string(&body).ok()
+            }
+            _ => None,
+        });
+    Some(json.unwrap_or_else(|| FULL.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_disk_is_explained_in_either_sort_of_body() {
+        let system = std::io::Error::from_raw_os_error(28);
+        if cfg!(unix) {
+            assert_eq!(system.kind(), std::io::ErrorKind::StorageFull);
+            assert!(system.to_string().ends_with(DISK_FULL), "{system}");
+        }
+        assert_eq!(
+            say_it_is_full("saving main.journal: No space left on device (os error 28)"),
+            Some(FULL.to_string())
+        );
+        let json = say_it_is_full(r#"{"code":"io","error":"… (os error 28)"}"#).expect("explained");
+        let body: serde_json::Value = serde_json::from_str(&json).expect("still JSON");
+        assert_eq!(body["code"], "io");
+        assert_eq!(body["error"], FULL);
+        assert_eq!(say_it_is_full("Permission denied (os error 13)"), None);
+    }
+
+    #[test]
+    fn a_body_that_is_not_understood_is_not_repeated() {
+        for body in [
+            r#"{"password": "four unrelated words""#,
+            r#"{"password": ["four unrelated words"]}"#,
+            r#""four unrelated words""#,
+        ] {
+            assert_eq!(
+                read::<UnlockBody>(Bytes::from(body.to_string())).err(),
+                Some(StatusCode::BAD_REQUEST)
+            );
+        }
+        let none: UnlockBody = read(Bytes::from("{}")).unwrap_or_default();
+        assert!(none.password.is_none());
+    }
+}

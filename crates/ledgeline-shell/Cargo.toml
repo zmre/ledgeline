@@ -23,7 +23,8 @@ gui = [
     "dep:tao",
     "dep:muda",
     "dep:rfd",
-    "dep:tokio",
+    "tokio/net",
+    "tokio/sync",
     "dep:gtk",
     "dep:webkit2gtk",
     "dep:objc2-core-foundation",
@@ -43,7 +44,11 @@ http-client = ["dep:reqwest", "dep:webpki-root-certs"]
 update-check = ["http-client"]
 # Live change events (`events`: `GET /api/events` as server-sent events),
 # shared by the invoicer and Reporter.
-events = ["dep:tokio", "dep:futures-util"]
+events = ["tokio/sync", "dep:futures-util"]
+# `LEDGELINE_LOCKED_BOOKS_FAKE=<dir>` opens made-up protected books instead of
+# the system's (`locked_books::FakeUnlocker`): the browser tests. Never in a
+# release build.
+test-fakes = []
 
 [dependencies]
 ledgeline-core = { workspace = true }
@@ -89,8 +94,14 @@ shlex = "2"
 # `locked_books`: the password of a protected file is wiped from memory, and
 # `hdiutil` answers in XML property lists. Both already in Cargo.lock (rustls;
 # calamine), at these versions.
-zeroize = "1"
+zeroize = { version = "1", features = ["serde"] }
 quick-xml = { version = "0.42", default-features = false }
+# `locked_books`: `locked-books.toml`, which protected books were opened and
+# which journal in each is the main one. Already in Cargo.lock (invoicer-core).
+toml = "1"
+# `locked_books`: its routes run a program each, off the async workers. axum
+# brings it with `rt` anyway. The `gui` and `events` features add to it.
+tokio = { version = "1", features = ["rt"] }
 
 # `http-client` (and so `update-check`). The versions and features
 # `ledgeline-server` has always used, so cargo unifies them: rustls, not
@@ -108,9 +119,6 @@ wry = { version = "0.58", optional = true }
 tao = { version = "0.38", optional = true }
 muda = { version = "0.22", optional = true }
 rfd = { version = "0.18", optional = true }
-# The GUI boot binds the in-process server on the app's runtime; `events`
-# broadcasts change events on it.
-tokio = { version = "1", features = ["net", "sync"], optional = true }
 # The change events' stream (`events`). Already in Cargo.lock (axum's own).
 futures-util = { version = "0.3", default-features = false, features = ["alloc"], optional = true }
 # Decodes an app's window icon (`gui::WindowIcon`) for tao. Already in
@@ -121,6 +129,11 @@ png = { version = "0.18", optional = true }
 # "Make <App> the Default for <Documents>" (`gui::file_assoc`) calls Launch
 # Services directly. Both crates are already in the tree (notify's FSEvents
 # backend links them), so this adds no crate to Cargo.lock.
+[target.'cfg(unix)'.dependencies]
+# `locked_books`: the room left on a disk, and stopping an hledger of ours that
+# keeps books open.
+rustix = { workspace = true, features = ["process"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # `locked_books`: what `hdiutil attach` says, in a file with no name. Already in
 # Cargo.lock, and this crate's dev-dependency.

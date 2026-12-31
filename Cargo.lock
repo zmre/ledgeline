@@ -3359,6 +3359,7 @@ dependencies = [
  "reqwest",
  "rfd",
  "rust-embed",
+ "rustix",
  "semver",
  "serde",
  "serde_json",
@@ -3368,6 +3369,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.27",
  "tokio",
+ "toml 1.2.3+spec-1.1.0",
  "tower-http",
  "tracing",
  "tracing-subscriber",
@@ -7754,6 +7756,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

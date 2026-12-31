@@ -267,6 +267,22 @@ impl OpenBooks {
         self.password_proven
     }
 
+    /// How many bytes still fit in `folder`, one of [`Self::folders`].
+    #[must_use]
+    pub fn room(&self, folder: &Path) -> Option<u64> {
+        self.unlocker.room(folder)
+    }
+
+    /// The other Ledgeline apps that have the books open, by name.
+    #[must_use]
+    pub fn other_apps(&self) -> Vec<String> {
+        let folder = self.lease.folder();
+        Gate::enter(folder).map_or_else(
+            |_| Vec::new(),
+            |_gate| live_leases(folder, Some(&self.lease.path)),
+        )
+    }
+
     /// Lock the books now, whoever unlocked them. The app first stops what it
     /// has running on them.
     ///
@@ -283,7 +299,7 @@ impl OpenBooks {
                     .into_iter()
                     .map(|program| Holder {
                         program,
-                        paths: Vec::new(),
+                        ..Holder::default()
                     })
                     .collect(),
             ));

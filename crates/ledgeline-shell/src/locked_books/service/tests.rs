@@ -1,0 +1,430 @@
+//! Over [`FakeUnlocker`]'s made-up files, with an app that only notes what it is
+//! asked to do.
+
+use std::sync::Mutex;
+
+use tempfile::TempDir;
+
+use super::super::FakeUnlocker;
+use super::*;
+
+const PASSWORD: &str = "four unrelated words";
+
+/// An app, its folders, and the made-up files it can open.
+struct App {
+    protected: ProtectedBooks,
+    world: TempDir,
+    dirs: AppDirs,
+    open: Mutex<Option<PathBuf>>,
+    events: Arc<Mutex<Vec<BooksEvent>>>,
+}
+
+impl BooksHost for App {
+    fn protected(&self) -> &ProtectedBooks {
+        &self.protected
+    }
+
+    fn open_books(&self, main: &Path) -> Result<(), String> {
+        std::fs::read_to_string(main).map_err(|error| error.to_string())?;
+        *lock(&self.open) = Some(main.to_path_buf());
+        Ok(())
+    }
+
+    fn close_books(&self) {
+        *lock(&self.open) = None;
+    }
+
+    fn has_books(&self) -> bool {
+        lock(&self.open).is_some()
+    }
+}
+
+fn protected(world: &Path, dirs: &AppDirs, app: &'static str) -> ProtectedBooks {
+    ProtectedBooks::new(
+        Some(LockedBooks::new(
+            world.join("state"),
+            Arc::new(FakeUnlocker::new(world)),
+            app,
+            |_| Err(std::io::Error::other("no helper in these tests")),
+        )),
+        dirs,
+    )
+}
+
+impl App {
+    fn new() -> Self {
+        let world = tempfile::tempdir().expect("a scratch folder");
+        let dirs = AppDirs::under(world.path().join("app"));
+        let protected = protected(world.path(), &dirs, "Ledgeline");
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&events);
+        protected.listen(move |event| lock(&heard).push(event));
+        Self {
+            protected,
+            world,
+            dirs,
+            open: Mutex::default(),
+            events,
+        }
+    }
+
+    /// `name.dmg`, saying `facts` about itself, with `files` in it.
+    fn file(&self, name: &str, facts: &str, files: &[(&str, &str)]) -> PathBuf {
+        let inside = self.world.path().join(".locked").join(name);
+        std::fs::create_dir_all(&inside).expect("a folder");
+        files.iter().for_each(|(at, text)| {
+            let at = inside.join(at);
+            std::fs::create_dir_all(at.parent().expect("a folder")).expect("a folder");
+            std::fs::write(at, text).expect("a file");
+        });
+        let file = self.world.path().join(format!("{name}.dmg"));
+        std::fs::write(&file, facts).expect("a file");
+        canonical(&file)
+    }
+
+    /// One with a password and one journal.
+    fn our_books(&self) -> PathBuf {
+        self.file(
+            "Our Books",
+            &format!("password = {PASSWORD}\nid = one"),
+            &[("Books/main.journal", "2026-01-01 Opening\n")],
+        )
+    }
+
+    fn volumes(&self) -> PathBuf {
+        canonical(self.world.path()).join("Volumes")
+    }
+
+    fn is_open(&self, at: &str) -> bool {
+        lock(&self.open).as_deref() == Some(&self.volumes().join(at))
+    }
+
+    fn ask(&self, file: &Path) -> Result<Page, String> {
+        self.protected.ask_for(self, file)
+    }
+
+    fn unlock(&self, password: &str) -> Outcome {
+        self.protected
+            .unlock(self, Some(Password::new(password.into())))
+    }
+
+    fn status(&self) -> Status {
+        self.protected.status(self)
+    }
+
+    fn state(&self) -> StateName {
+        self.status().state
+    }
+
+    fn heard(&self) -> Vec<BooksEvent> {
+        std::mem::take(&mut lock(&self.events))
+    }
+
+    /// Our books, open.
+    fn with_books_open() -> (Self, PathBuf) {
+        let app = Self::new();
+        let file = app.our_books();
+        assert_eq!(app.ask(&file), Ok(Page::Unlock));
+        assert_eq!(app.unlock(PASSWORD), Outcome::Ok);
+        app.heard();
+        (app, file)
+    }
+}
+
+#[test]
+fn a_password_opens_the_books() {
+    let app = App::new();
+    let file = app.our_books();
+    assert_eq!(app.ask(&file), Ok(Page::Unlock));
+    let asked = app.status();
+    assert_eq!(asked.state, StateName::Locked);
+    assert_eq!(asked.name, "Our Books");
+    assert!(asked.has_password && !asked.can_go_back && !asked.gone && !asked.just_locked);
+
+    assert_eq!(app.unlock("something else"), Outcome::WrongPassword);
+    assert_eq!(
+        app.protected.unlock(&app, None),
+        Outcome::NeedsPassword,
+        "it is not taken for a file without one"
+    );
+    assert_eq!(app.state(), StateName::Locked);
+
+    assert_eq!(app.unlock(PASSWORD), Outcome::Ok);
+    assert!(app.is_open("Books/main.journal"));
+    let main = app.volumes().join("Books/main.journal");
+    assert_eq!(app.heard(), [BooksEvent::Opened(main.clone())]);
+    assert_eq!(app.state(), StateName::Open);
+    assert!(app.protected.can_lock());
+    assert_eq!(app.protected.recent(&main), file, "not the journal in it");
+}
+
+#[test]
+fn a_file_without_a_password_just_opens() {
+    let app = App::new();
+    let file = app.file("Archive", "", &[("Old/2019.journal", "")]);
+    assert_eq!(app.ask(&file), Ok(Page::Books));
+    assert!(app.is_open("Old/2019.journal"));
+    let status = app.status();
+    assert_eq!(status.state, StateName::Open);
+    assert!(!status.has_password && !app.protected.can_lock());
+}
+
+#[test]
+fn the_main_journal_is_asked_for_once() {
+    let app = App::new();
+    let file = app.file(
+        "Our Books",
+        &format!("password = {PASSWORD}\nid = one"),
+        &[("Books/shop.journal", ""), ("Books/home.journal", "")],
+    );
+    app.ask(&file).expect("asked");
+    assert_eq!(app.unlock(PASSWORD), Outcome::ChooseMain);
+    let status = app.status();
+    assert_eq!(status.state, StateName::ChooseMain);
+    assert_eq!(status.candidates, ["home.journal", "shop.journal"]);
+    assert!(matches!(
+        app.protected.choose_main(&app, 7),
+        Outcome::Failed { .. }
+    ));
+    assert_eq!(app.protected.choose_main(&app, 1), Outcome::Ok);
+    assert!(app.is_open("Books/shop.journal"));
+
+    assert_eq!(app.protected.lock(&app), Outcome::Ok);
+    assert_eq!(app.unlock(PASSWORD), Outcome::Ok);
+    assert!(app.is_open("Books/shop.journal"));
+    let kept = std::fs::read_to_string(app.dirs.config_file(STORE_FILE).expect("a place"))
+        .expect("remembered");
+    assert!(!kept.contains(PASSWORD), "{kept}");
+}
+
+#[test]
+fn the_journal_that_includes_the_others_is_the_main_one() {
+    let app = App::new();
+    let file = app.file(
+        "Our Books",
+        "",
+        &[
+            ("Books/all.journal", "include 2025.journal\n"),
+            ("Books/2025.journal", ""),
+        ],
+    );
+    assert_eq!(app.ask(&file), Ok(Page::Books));
+    assert!(app.is_open("Books/all.journal"));
+}
+
+#[test]
+fn several_folders_in_one_file() {
+    let app = App::new();
+    let one = app.file(
+        "Mixed",
+        "",
+        &[
+            ("Photos/cat.txt", ""),
+            ("Money/main.journal", "2026-01-01 Opening\n"),
+        ],
+    );
+    assert_eq!(app.ask(&one), Ok(Page::Books), "one has the only journal");
+    assert!(app.is_open("Money/main.journal"));
+
+    let both = app.file(
+        "Both",
+        "",
+        &[("Home/main.journal", ""), ("Shop/main.journal", "")],
+    );
+    assert_eq!(app.ask(&both), Ok(Page::Unlock));
+    let status = app.status();
+    assert_eq!(
+        status.candidates,
+        ["Home/main.journal", "Shop/main.journal"]
+    );
+    assert!(status.can_go_back);
+    assert_eq!(app.protected.choose_main(&app, 1), Outcome::Ok);
+    assert!(app.is_open("Shop/main.journal"));
+}
+
+#[test]
+fn an_empty_file_and_one_that_cannot_be_opened_say_so() {
+    let app = App::new();
+    let empty = app.file("New", "", &[("New/readme.txt", "")]);
+    assert_eq!(app.ask(&empty), Ok(Page::Unlock));
+    assert_eq!(app.state(), StateName::Empty);
+    assert_eq!(
+        app.protected.folder_to_show(),
+        Some(app.volumes().join("New"))
+    );
+
+    let new_kind = app.world.path().join("Later.asif");
+    std::fs::write(&new_kind, "").expect("a file");
+    assert_eq!(app.ask(&new_kind), Ok(Page::Unlock));
+    assert_eq!(app.state(), StateName::Unsupported);
+}
+
+#[test]
+fn going_back_to_the_books_behind_the_question() {
+    let (app, _) = App::with_books_open();
+    let other = app.file(
+        "Shop",
+        "password = another",
+        &[("Shop/main.journal", "2026-01-01 Opening\n")],
+    );
+    assert_eq!(app.ask(&other), Ok(Page::Unlock));
+    assert!(app.status().can_go_back);
+    assert_eq!(app.protected.cancel(&app), Outcome::Ok);
+    assert_eq!(app.state(), StateName::Open);
+    assert!(app.is_open("Books/main.journal"));
+}
+
+#[test]
+fn locking_closes_the_books_first() {
+    let (app, _) = App::with_books_open();
+    assert_eq!(app.protected.lock(&app), Outcome::Ok);
+    assert!(!app.has_books());
+    assert!(!app.volumes().join("Books").exists());
+    assert_eq!(app.heard(), [BooksEvent::Closed, BooksEvent::Changed]);
+    let status = app.status();
+    assert_eq!(status.state, StateName::Locked);
+    assert!(status.just_locked && !status.can_go_back);
+    assert!(!app.protected.can_lock());
+}
+
+#[test]
+fn books_another_program_has_open_stay_open() {
+    let (app, file) = App::with_books_open();
+    std::fs::write(
+        &file,
+        format!("password = {PASSWORD}\nid = one\nbusy = Microsoft Excel|march.xlsx"),
+    )
+    .expect("changed");
+    assert_eq!(
+        app.protected.lock(&app),
+        Outcome::Busy {
+            holders: vec![WireHolder {
+                program: "Microsoft Excel".into(),
+                files: vec!["march.xlsx".into()],
+            }]
+        }
+    );
+    assert!(app.is_open("Books/main.journal"));
+    assert_eq!(app.state(), StateName::Open);
+}
+
+#[test]
+fn books_another_of_our_apps_has_open_are_never_closed() {
+    let (app, file) = App::with_books_open();
+    let other = protected(app.world.path(), &app.dirs, "Ledgeline Invoicer");
+    // Handed over by path, as one app opens another.
+    let main = app.volumes().join("Books/main.journal");
+    other
+        .open_journal(&main, |_| Ok::<_, String>(()))
+        .expect("open");
+    assert_eq!(other.recent(&main), file);
+    assert_eq!(
+        app.protected.lock(&app),
+        Outcome::Busy {
+            holders: vec![WireHolder {
+                program: "Ledgeline Invoicer".into(),
+                files: Vec::new(),
+            }]
+        }
+    );
+    assert_eq!(app.heard(), [], "nothing was closed");
+    drop(other);
+    assert_eq!(app.protected.lock(&app), Outcome::Ok);
+}
+
+#[test]
+fn a_folder_that_goes_away_is_noticed_and_nothing_is_dropped() {
+    let (app, _) = App::with_books_open();
+    // Pulled out: the file is as it was, and nothing is unlocked.
+    let inside = app.world.path().join(".locked/Our Books/Books");
+    std::fs::rename(app.volumes().join("Books"), inside).expect("moved");
+    std::fs::remove_file(app.world.path().join(".unlocked/Our Books")).expect("removed");
+    let status = app.status();
+    assert_eq!(status.state, StateName::Locked);
+    assert!(status.gone && !status.can_go_back);
+    assert!(app.has_books(), "a page may have something typed on it");
+    assert_eq!(app.heard(), [BooksEvent::Changed]);
+    assert_eq!(app.unlock(PASSWORD), Outcome::Ok);
+    assert_eq!(app.state(), StateName::Open);
+}
+
+#[test]
+fn a_drive_that_was_away_is_tried_again() {
+    let app = App::new();
+    let journal = app.world.path().join("stick/main.journal");
+    app.protected.ask_for_away(journal.clone());
+    assert_eq!(app.state(), StateName::Away);
+    assert_eq!(app.protected.unlock(&app, None), Outcome::Missing);
+    std::fs::create_dir(app.world.path().join("stick")).expect("plugged in");
+    std::fs::write(&journal, "").expect("there");
+    assert_eq!(app.protected.unlock(&app, None), Outcome::Ok);
+    assert_eq!(app.heard(), [BooksEvent::Opened(journal)]);
+    assert_eq!(app.state(), StateName::None);
+}
+
+#[test]
+fn opening_ordinary_books_lets_go_of_the_protected_ones() {
+    let (app, _) = App::with_books_open();
+    let plain = app.world.path().join("plain.journal");
+    std::fs::write(&plain, "").expect("a file");
+    let refused = app
+        .protected
+        .open_journal(&plain, |_| Err::<(), _>("no".to_string()));
+    assert_eq!(refused, Err("no".into()));
+    assert_eq!(app.state(), StateName::Open, "nothing changed");
+    app.protected
+        .open_journal(&plain, |at| app.open_books(at))
+        .expect("open");
+    assert_eq!(app.state(), StateName::None);
+    assert!(!app.protected.can_lock());
+    assert_eq!(app.protected.recent(&plain), plain);
+}
+
+#[test]
+fn read_only_and_nearly_full_books_say_so() {
+    let app = App::new();
+    let archive = app.file(
+        "Archive",
+        "read-only = yes\nleft = 0",
+        &[("Old/a.journal", "")],
+    );
+    app.ask(&archive).expect("open");
+    let status = app.status();
+    assert!(status.read_only);
+    assert_eq!(status.left, None, "nothing can be saved anyway");
+
+    let full = app.file("Full", "left = 8000000", &[("Full/a.journal", "12345")]);
+    app.ask(&full).expect("open");
+    assert_eq!(app.status().left, Some(8_000_000));
+    let main = app.volumes().join("Full/a.journal");
+    assert_eq!(app.protected.check_room(7_999_995, &main), Ok(()));
+    let error = app
+        .protected
+        .check_room(7_999_996, &main)
+        .expect_err("too much");
+    assert!(error.starts_with("There isn't enough room left"), "{error}");
+}
+
+#[test]
+fn a_start_goes_to_the_last_books_or_the_named_ones() {
+    let app = App::new();
+    let start = |asked: Option<&Path>| Launch::new(asked.map(Path::to_path_buf), &app.dirs);
+    assert_eq!(start(None), Launch::Nothing);
+    let file = app.our_books();
+    assert_eq!(start(Some(&file)), Launch::Protected(file.clone()));
+    let journal = app.world.path().join("a.journal");
+    std::fs::write(&journal, "").expect("a file");
+    assert_eq!(start(Some(&journal)), Launch::Journal(journal.clone()));
+    crate::recents::record(&app.dirs, &file);
+    assert_eq!(start(None), Launch::Protected(file));
+}
+
+#[test]
+fn where_there_is_no_tool_ordinary_books_still_open() {
+    let app = App::new();
+    let none = ProtectedBooks::unavailable();
+    let file = app.our_books();
+    assert!(none.ask_for(&app, &file).is_err());
+    assert_eq!(none.open_journal(&file, |_| Ok::<_, String>(3)), Ok(3));
+    assert!(!none.can_lock());
+}

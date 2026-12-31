@@ -198,6 +198,48 @@ pub fn last(dirs: &AppDirs) -> Option<Recent> {
         .and_then(|file| usable_entries(&file, portable_drive(dirs)).next())
 }
 
+/// The books opened last, when they were on a drive that isn't there now: one
+/// that was pulled out, or is locked. `None` when they are where they were, or
+/// were deleted from a disk that is there.
+#[must_use]
+pub fn away(dirs: &AppDirs) -> Option<PathBuf> {
+    let file = dirs.config_file(RECENT_FILE)?;
+    let first = read_raw(&file).into_iter().next()?;
+    let path = resolved_path(&first, portable_drive(dirs));
+    drive_is_away(&path).then_some(path)
+}
+
+/// Whether `path` is on a drive that comes and goes, and it has gone.
+fn drive_is_away(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        // A share that doesn't answer is not a drive, and asking can take long.
+        path.to_str()
+            .and_then(drive_and_rest)
+            .is_some_and(|(drive, _)| !Path::new(&format!("{drive}:\\")).exists())
+    }
+    #[cfg(not(windows))]
+    {
+        // Where each system puts them: `/Volumes/Backup`, `/media/ann/Backup`.
+        const DRIVES: [(&str, usize); 4] = [
+            ("/Volumes", 1),
+            ("/run/media", 2),
+            ("/media", 2),
+            ("/mnt", 1),
+        ];
+        DRIVES
+            .iter()
+            .find(|(all, _)| path.starts_with(all))
+            .and_then(|(all, below)| {
+                let rest = path.strip_prefix(all).ok()?;
+                // The journal is further down than the drive.
+                (rest.components().count() > *below)
+                    .then(|| Path::new(all).join(rest.iter().take(*below).collect::<PathBuf>()))
+            })
+            .is_some_and(|drive| !drive.exists())
+    }
+}
+
 /// The recently-opened journals that still exist on disk, most-recent-first.
 /// Not protected files: see [`entries`].
 #[must_use]
@@ -444,6 +486,31 @@ mod tests {
     use tempfile::TempDir;
 
     #[cfg(feature = "gui")]
+    /// Only the last books, and only when their whole drive is gone.
+    #[cfg(not(windows))]
+    #[test]
+    fn books_on_a_drive_that_is_gone_are_away() {
+        assert!(drive_is_away(Path::new(
+            "/Volumes/No Such Drive 61A9/b/main.journal"
+        )));
+        assert!(drive_is_away(Path::new(
+            "/media/ann/No Such Drive 61A9/Our Books.dmg"
+        )));
+        assert!(!drive_is_away(Path::new("/Volumes/main.journal")));
+        assert!(!drive_is_away(Path::new("/no/such/folder/main.journal")));
+
+        let root = tempfile::tempdir().expect("a scratch folder");
+        let dirs = AppDirs::under(root.path());
+        assert_eq!(away(&dirs), None);
+        let gone = Path::new("/Volumes/No Such Drive 61A9/main.journal");
+        record_location(&dirs, RecentLocation::new(gone.display().to_string()));
+        assert_eq!(away(&dirs), Some(gone.to_path_buf()));
+        let here = root.path().join("main.journal");
+        std::fs::write(&here, "").expect("a journal");
+        record(&dirs, &here);
+        assert_eq!(away(&dirs), None);
+    }
+
     #[test]
     fn labels_collapse_the_home_directory() {
         let home = Path::new("/Users/me");

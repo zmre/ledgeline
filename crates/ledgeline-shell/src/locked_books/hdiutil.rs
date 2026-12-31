@@ -27,8 +27,8 @@ use zeroize::Zeroizing;
 
 use super::plist::{self, Value};
 use super::{
-    Holder, Identity, LockError, Password, ToolError, UnlockError, Unlocked, Unlocker, canonical,
-    containing, has_extension,
+    Holder, Identity, LockError, Password, Process, ToolError, UnlockError, Unlocked, Unlocker,
+    canonical, containing, has_extension,
 };
 
 /// Where macOS puts the disks a person can see.
@@ -214,7 +214,7 @@ impl Unlocker for Hdiutil {
         // Given the folder a disk is at, it lists everything open on the disk.
         // The exit code only says whether it could look at every process.
         Self::command(&self.lsof)
-            .args(["-w", "+c", "0", "-F0pcn", "--"])
+            .args(["-w", "+c", "0", "-F0pRcn", "--"])
             .args(&books.folders)
             .output()
             .map(|output| open_files(&String::from_utf8_lossy(&output.stdout)))
@@ -338,19 +338,24 @@ fn last_message(output: &Output) -> String {
         )
 }
 
-/// The programs in `lsof -F0pcn`'s answer. Each field starts with its letter
-/// and ends in a NUL: `p` starts a process, `c` names it, `n` is one open file.
+/// The programs in `lsof -F0pRcn`'s answer. Each field starts with its letter
+/// and ends in a NUL: `p` starts a process, `R` is its parent, `c` names it, `n`
+/// is one open file.
 fn open_files(listing: &str) -> Vec<Holder> {
     listing
         .split(['\0', '\n'])
         .fold(Vec::new(), |mut holders: Vec<Holder>, field| {
-            if field.starts_with('p') {
+            if let Some(id) = field.strip_prefix('p') {
                 holders.push(Holder {
-                    program: String::new(),
-                    paths: Vec::new(),
+                    process: id.parse().ok().map(|id| Process { id, parent: 0 }),
+                    ..Holder::default()
                 });
             } else if let Some(holder) = holders.last_mut() {
-                if let Some(name) = field.strip_prefix('c') {
+                if let Some(parent) = field.strip_prefix('R') {
+                    if let (Some(process), Ok(parent)) = (&mut holder.process, parent.parse()) {
+                        process.parent = parent;
+                    }
+                } else if let Some(name) = field.strip_prefix('c') {
                     holder.program = name.to_string();
                 } else if let Some(path) = field.strip_prefix('n') {
                     holder.paths.push(PathBuf::from(path));
@@ -394,17 +399,19 @@ mod tests {
     fn open_files_are_grouped_by_program() {
         assert_eq!(
             open_files(
-                "p61\0cMicrosoft Excel\0\nf3\0n/Volumes/B/märz 1.xlsx\0\nf9\0n/Volumes/B/x\0\n\
-                 p7\0czsh\0\nfcwd\0n/Volumes/B\0\n"
+                "p61\0R1\0cMicrosoft Excel\0\nf3\0n/Volumes/B/märz 1.xlsx\0\nf9\0n/Volumes/B/x\0\n\
+                 p7\0R6\0czsh\0\nfcwd\0n/Volumes/B\0\n"
             ),
             [
                 Holder {
                     program: "Microsoft Excel".into(),
                     paths: vec!["/Volumes/B/märz 1.xlsx".into(), "/Volumes/B/x".into()],
+                    process: Some(Process { id: 61, parent: 1 }),
                 },
                 Holder {
                     program: "zsh".into(),
                     paths: vec!["/Volumes/B".into()],
+                    process: Some(Process { id: 7, parent: 6 }),
                 },
             ]
         );

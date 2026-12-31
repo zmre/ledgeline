@@ -130,6 +130,7 @@ impl Unlocker for FakeTool {
         vec![Holder {
             program: "Microsoft Excel".into(),
             paths: vec![self.at.join("inside/march.xlsx")],
+            process: None,
         }]
     }
 }
@@ -462,6 +463,7 @@ fn asking_to_lock_says_what_is_in_the_way() {
         Err(LockError::Busy(vec![Holder {
             program: program.into(),
             paths,
+            process: None,
         }]))
     };
     assert_eq!(open.lock(), held("Ledgeline Invoicer", Vec::new()));

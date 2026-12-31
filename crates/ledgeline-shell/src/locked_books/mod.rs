@@ -11,18 +11,27 @@
 //!   supply the folder one day.
 //! - [`LockedBooks`] opens a file for an app and answers with [`OpenBooks`],
 //!   which holds the books open until it is dropped.
+//! - [`ProtectedBooks`] is what an app's state holds: the question the unlock
+//!   page asks, the books that are open, and going from one to the other. Its
+//!   [`routes`] are the same in every app.
 //! - `helper.rs` is the process that locks them again once the last app has
 //!   gone, whether it quit, crashed or was forced to quit.
 //!
 //! The words the user sees are "locked" and "protected file", never "image",
 //! "mount" or "volume".
 
+#[cfg(any(test, feature = "test-fakes"))]
+mod fake;
 #[cfg(any(target_os = "macos", test))]
 mod hdiutil;
 mod helper;
 #[cfg(any(target_os = "macos", test))]
 mod plist;
+mod remembered;
+mod routes;
+mod service;
 mod session;
+mod space;
 #[cfg(test)]
 mod testdata;
 
@@ -32,9 +41,13 @@ use std::sync::Arc;
 
 use zeroize::Zeroizing;
 
+#[cfg(any(test, feature = "test-fakes"))]
+pub use fake::FakeUnlocker;
 #[cfg(any(target_os = "macos", test))]
 pub use hdiutil::Hdiutil;
 pub use helper::{HELPER_ARG, finish_when_left, run_helper_if_requested};
+pub use routes::{explain_full, routes};
+pub use service::{BooksEvent, BooksHost, Launch, Outcome, Page, ProtectedBooks, Status};
 pub use session::{LockedBooks, OpenBooks};
 
 /// A password for a protected file. It is wiped from memory when dropped, and
@@ -101,12 +114,30 @@ pub struct Unlocked {
 }
 
 /// A program that keeps books from being locked.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Holder {
     /// Its name, as the system gives it: "Microsoft Excel".
     pub program: String,
     /// The files and folders of the books it has open.
     pub paths: Vec<PathBuf>,
+    /// Which process it is, where that is known.
+    pub process: Option<Process>,
+}
+
+/// A running program and the one that started it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Process {
+    pub id: u32,
+    pub parent: u32,
+}
+
+impl Holder {
+    /// Whether it is this app, or a program this app started.
+    fn is_ours(&self) -> bool {
+        let me = std::process::id();
+        self.process
+            .is_some_and(|process| process.id == me || process.parent == me)
+    }
 }
 
 /// The tool itself failed: it couldn't be run, or said something unexpected.
@@ -199,6 +230,11 @@ pub trait Unlocker: fmt::Debug + Send + Sync {
     /// The programs that have something open in `books`. Best effort.
     fn holders(&self, books: &Unlocked) -> Vec<Holder>;
 
+    /// How many bytes can still be saved in `folder`, one of an [`Unlocked`]'s.
+    fn room(&self, folder: &Path) -> Option<u64> {
+        space::room(folder)
+    }
+
     /// The unlocked file `path` is in, if it is in one.
     ///
     /// # Errors
@@ -224,6 +260,10 @@ fn canonical(path: &Path) -> PathBuf {
 /// unlocks the books, and an app opens the folder like any other.
 #[must_use]
 pub fn system_unlocker() -> Option<Arc<dyn Unlocker>> {
+    #[cfg(any(test, feature = "test-fakes"))]
+    if let Some(fake) = FakeUnlocker::from_env() {
+        return Some(Arc::new(fake));
+    }
     #[cfg(target_os = "macos")]
     {
         Some(Arc::new(Hdiutil::system()))
