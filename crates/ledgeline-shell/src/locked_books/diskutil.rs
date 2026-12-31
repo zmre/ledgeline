@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use super::plist::{self, Value};
 use super::tool::{
-    attached_disks, command, is_in_use, last_message, property_list, refused, repeats,
+    attached_disks, command, is_in_use, last_message, property_list, refused, repeats, run,
     run_with_password, starts_with,
 };
 use super::{Holder, LockError, Password, Process, UnlockError, Unlocked};
@@ -38,6 +38,20 @@ pub(super) const ENCRYPTED: &[u8] = b"encrcdsa";
 const FIRST_WITH_ASIF: u32 = 26;
 /// Far longer than it takes, even on a slow drive.
 const LIMIT: Duration = Duration::from_secs(60);
+
+/// How a drive can be connected, in `diskutil`'s words. Any other answer may be an
+/// image.
+const DRIVES: [&str; 9] = [
+    "USB",
+    "Thunderbolt",
+    "FireWire",
+    "Secure Digital",
+    "SATA",
+    "ATA",
+    "SAS",
+    "PCI-Express",
+    "Apple Fabric",
+];
 
 /// `/usr/sbin/diskutil`.
 #[derive(Debug, Clone)]
@@ -118,6 +132,26 @@ impl Diskutil {
             .is_none_or(|major| major >= FIRST_WITH_ASIF)
     }
 
+    /// Whether the disk at the folder `mounted_at` is a drive somebody plugged in,
+    /// or one inside the Mac. `false` when it is an image, and when that isn't
+    /// clear.
+    pub(super) fn is_a_drive(&self, mounted_at: &Path, limit: Duration) -> bool {
+        run(
+            command(&self.program)
+                .args(["info", "-plist"])
+                .arg(mounted_at),
+            limit,
+        )
+        .and_then(|output| property_list(NAME, &output))
+        .is_ok_and(|about| {
+            // An image says "Disk Image".
+            about
+                .get("BusProtocol")
+                .and_then(Value::text)
+                .is_some_and(|bus| DRIVES.contains(&bus))
+        })
+    }
+
     /// Eject `books`, or their `disk` when no folder of theirs is open. Never by
     /// force.
     pub(super) fn eject(&self, books: &Unlocked, disk: &str) -> Result<(), LockError> {
@@ -125,11 +159,7 @@ impl Diskutil {
             .folders
             .first()
             .map_or(OsStr::new(disk), |folder| folder.as_os_str());
-        let output = run_with_password(
-            command(&self.program).arg("eject").arg(what),
-            None,
-            self.limit,
-        )?;
+        let output = run(command(&self.program).arg("eject").arg(what), self.limit)?;
         if output.status.success() {
             return Ok(());
         }

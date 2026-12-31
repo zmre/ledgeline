@@ -612,7 +612,8 @@ fn a_journal_is_traced_to_the_file_it_is_in() {
     let _open = books
         .open(&mac.file, Some(&mac.password()))
         .expect("opened");
-    assert_eq!(books.file_holding(&journal), Ok(Some(mac.file.clone())));
+    let holding = books.file_holding(&journal).expect("asked").expect("found");
+    assert_eq!((&holding.path, holding.needs_password), (&mac.file, true));
     assert_eq!(books.file_holding(&mac.file), Ok(None));
 }
 

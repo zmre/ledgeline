@@ -41,8 +41,8 @@ const BETWEEN_TRIES: Duration = Duration::from_millis(100);
 /// Why [`ProtectedBooks::open_journal`] opened nothing.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum OpenJournalError<E> {
-    /// It is in a protected file that couldn't be kept track of, or that couldn't
-    /// be ruled out. Opened all the same, what the app keeps about the books would
+    /// It is in a file with a password that couldn't be kept track of, or that
+    /// couldn't be ruled out. Opened all the same, what the app keeps about the books would
     /// be left unprotected. For the user.
     #[error("{0}")]
     Protected(String),
@@ -969,7 +969,8 @@ impl ProtectedBooks {
     /// Hold the protected file `path` is in, if it is in one.
     ///
     /// # Errors
-    /// That isn't known, or the file can't be kept track of. For the user.
+    /// That isn't known, or the file has a password and can't be kept track of. For
+    /// the user.
     fn hold(&self, path: &Path) -> Result<Option<Held>, String> {
         let path = canonical(path);
         let ours = lock(&self.inner.state)
@@ -996,20 +997,23 @@ impl ProtectedBooks {
         else {
             return Ok(None);
         };
-        let books = locked.open(&file, None).map_err(|error| {
-            in_full(
+        match locked.open(&file.path, None) {
+            Ok(books) => Ok(Some(Held {
+                books: Arc::new(books),
+                asked: false,
+            })),
+            // Nothing in it is protected, so there is nothing to keep it from. Its
+            // file may have been deleted, or be on a share that dropped.
+            Err(_) if !file.needs_password => Ok(None),
+            Err(error) => Err(in_full(
                 format!(
                     "These books are in the protected file {}, and it couldn't be opened \
                      safely. Try again.",
-                    name_of(&file)
+                    name_of(&file.path)
                 ),
                 Some(format!("Details: {error}")),
-            )
-        })?;
-        Ok(Some(Held {
-            books: Arc::new(books),
-            asked: false,
-        }))
+            )),
+        }
     }
 
     /// The books at `main` are open now, in `held` if that is a protected file.

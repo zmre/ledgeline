@@ -130,8 +130,8 @@ png = { version = "0.18", optional = true }
 # Services directly. Both crates are already in the tree (notify's FSEvents
 # backend links them), so this adds no crate to Cargo.lock.
 [target.'cfg(unix)'.dependencies]
-# `locked_books`: the room left on a disk, and stopping an hledger of ours that
-# keeps books open.
+# `locked_books`: the room left on a disk and what kind it is, whether a program
+# still runs, and stopping an hledger of ours that keeps books open.
 rustix = { workspace = true, features = ["process"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

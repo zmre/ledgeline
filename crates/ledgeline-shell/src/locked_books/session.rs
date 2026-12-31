@@ -57,6 +57,15 @@ const SOME_APP: &str = "another Ledgeline app";
 /// Makes the command that runs this program as the helper for a lease.
 type HelperCommand = dyn Fn(&Path) -> io::Result<Command> + Send + Sync;
 
+/// The unlocked file a path is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HoldingFile {
+    /// Where it was when it was unlocked.
+    pub path: PathBuf,
+    /// Whether it has a password, and so protects what is in it.
+    pub needs_password: bool,
+}
+
 /// Opens protected books for one app.
 #[derive(Clone)]
 pub struct LockedBooks {
@@ -113,12 +122,16 @@ impl LockedBooks {
     /// The protected file `path` is in, if it is in one that is unlocked now.
     /// Any open may be handed such a path, by Finder or another of our apps;
     /// [`open`](Self::open) with the answer and no password then counts this app
-    /// among those using the books.
+    /// among those using the books. That can fail while the books are open: their
+    /// file may be gone since.
     ///
     /// # Errors
     /// The tool failed.
-    pub fn file_holding(&self, path: &Path) -> Result<Option<PathBuf>, ToolError> {
-        Ok(self.unlocker.holding(path)?.map(|books| books.file))
+    pub fn file_holding(&self, path: &Path) -> Result<Option<HoldingFile>, ToolError> {
+        Ok(self.unlocker.holding(path)?.map(|books| HoldingFile {
+            path: books.file,
+            needs_password: books.needs_password,
+        }))
     }
 
     /// Unlock `file`, or join whoever has it unlocked already. That takes no
@@ -463,6 +476,11 @@ pub(super) fn lock_if_last(folder: &Path, unlocker: &dyn Unlocker, last_try: boo
         }
         // An app that died while unlocking leaves the tool to finish by itself.
         None if marker.instance.is_none() && !last_try => return Leaving::NotYet,
+        // Should macOS still open it after this, it counts as opened in Finder and
+        // stays open after a quit. That takes longer than the limit on attaching
+        // and the helper's patience together. Keeping the marker would be worse:
+        // it fits any unlocking of the file, so books the user opened in Finder
+        // days later would be ejected.
         None => {}
     }
     Marker::remove(folder);

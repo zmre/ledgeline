@@ -227,8 +227,11 @@ fn every_kind_of_image_opens_and_locks() {
         let saved = std::fs::write(folder.join("main.journal"), "; books\n");
         assert_eq!(saved.is_ok(), writable, "{shown}: {saved:?}");
         assert_eq!(
-            books.file_holding(folder).expect("asked").as_deref(),
-            Some(file.as_path())
+            books
+                .file_holding(folder)
+                .expect("asked")
+                .map(|held| held.path),
+            Some(file.clone())
         );
         assert_eq!(open.lock(), Ok(()), "{shown}");
         assert!(!images.is_unlocked(), "{shown}");
@@ -316,7 +319,10 @@ fn a_file_open_elsewhere_is_joined_whatever_it_is_called_now() {
         std::fs::rename(&file, &renamed).expect("renamed");
         joins(&renamed);
         assert_eq!(
-            books.file_holding(&theirs.folders[0]).expect("asked"),
+            books
+                .file_holding(&theirs.folders[0])
+                .expect("asked")
+                .map(|held| held.path),
             Some(renamed)
         );
         assert!(images.is_unlocked(), "it was left as it was");

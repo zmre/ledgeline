@@ -61,7 +61,7 @@ pub use service::{
     BooksEvent, BooksHost, Launch, OpenJournalError, Outcome, Page, ProtectedBooks, StateName,
     Status,
 };
-pub use session::{LockedBooks, OpenBooks};
+pub use session::{HoldingFile, LockedBooks, OpenBooks};
 pub use writes::wait_for_writes;
 
 /// A password for a protected file. It is wiped from memory when dropped, and

@@ -96,6 +96,8 @@ pub struct Hdiutil {
     is_there: fn(&str) -> bool,
     /// Whether a path is on the Mac's own disk, and so in no image.
     is_built_in: fn(&Path) -> bool,
+    /// Whether a path is on another computer, and so in no image here.
+    is_on_a_share: fn(&Path) -> bool,
     limits: Limits,
 }
 
@@ -126,6 +128,7 @@ impl Hdiutil {
             lsof: PathBuf::from("/usr/sbin/lsof"),
             is_there: |device| Path::new(device).exists(),
             is_built_in: is_on_the_macs_own_disk,
+            is_on_a_share,
             limits: LIMITS,
         }
     }
@@ -219,6 +222,15 @@ impl Hdiutil {
             .filter_map(|path| path.ancestors().find(|path| has_protected_name(path)))
             .find(|path| path.exists())
             .map(Path::to_path_buf)
+    }
+
+    /// Whether `path` is on a drive for certain, and so in no image. Slower than
+    /// the list of images, which says more.
+    fn is_on_a_drive(&self, path: &Path) -> bool {
+        self.diskutil
+            .as_ref()
+            .zip(mounted_at(path))
+            .is_some_and(|(diskutil, at)| diskutil.is_a_drive(at, self.limits.answer))
     }
 
     /// `hdiutil detach`.
@@ -339,7 +351,17 @@ impl Unlocker for Hdiutil {
         if !path.starts_with(VOLUMES) && (self.is_built_in)(&path) {
             return Ok(None);
         }
-        Ok(containing(self.unlocked()?, &path))
+        if (self.is_on_a_share)(&path) {
+            return Ok(None);
+        }
+        match self.unlocked() {
+            Ok(images) => Ok(containing(images, &path)),
+            // Without it no image can be opened here.
+            Err(_) if !self.hdiutil.exists() => Ok(None),
+            // An ordinary drive opens all the same.
+            Err(_) if self.is_on_a_drive(&path) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -362,6 +384,50 @@ fn is_on_the_macs_own_disk(path: &Path) -> bool {
     {
         let _ = path;
         true
+    }
+}
+
+/// Whether `path` is on a network share, by the kind of file system. One this
+/// doesn't know counts as a disk.
+fn is_on_a_share(path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        const SHARES: [&[u8]; 5] = [b"smbfs", b"nfs", b"afpfs", b"webdav", b"ftp"];
+        path.ancestors()
+            .find_map(|path| rustix::fs::statfs(path).ok())
+            .is_some_and(|disk| {
+                let kind: Vec<u8> = disk
+                    .f_fstypename
+                    .iter()
+                    .map(|letter| letter.to_ne_bytes()[0])
+                    .take_while(|letter| *letter != 0)
+                    .collect();
+                SHARES.contains(&kind.as_slice())
+            })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// The folder the disk `path` is on is at.
+fn mounted_at(path: &Path) -> Option<&Path> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let disk = |path: &Path| std::fs::metadata(path).map(|meta| meta.dev()).ok();
+        let there = path.ancestors().find(|path| disk(path).is_some())?;
+        let this = disk(there);
+        there
+            .ancestors()
+            .take_while(|path| disk(path) == this)
+            .last()
+    }
+    #[cfg(not(unix))]
+    {
+        Some(path)
     }
 }
 
@@ -656,6 +722,7 @@ mod tests {
                 diskutil: None,
                 is_there: |_| true,
                 is_built_in: |_| true,
+                is_on_a_share: |_| false,
                 limits: LIMITS,
             };
             (dir, tool)
@@ -1163,12 +1230,145 @@ mod tests {
             assert_eq!(file, Some("/Users/ann/Documents/Tom & Ann.dmg".into()));
         }
 
+        /// Whether `/Volumes/USB stick/main.journal` counts as in no image, when
+        /// `hdiutil` fails and `diskutil` answers `about`.
+        fn is_ruled_out(about: &str) -> bool {
+            let (dir, tool) = stand_in("");
+            std::fs::remove_file(dir.path().join("info.plist")).expect("removed");
+            let program = write_program(&dir, "diskutil", "");
+            let script = format!("#!/bin/sh\necho \"$@\" > asked-about\n{about}\n");
+            let script = script.replace(
+                "asked-about",
+                &dir.path().join("asked").display().to_string(),
+            );
+            std::fs::write(&program, script).expect("written");
+            let tool = Hdiutil {
+                diskutil: Some(Diskutil::at(program)),
+                ..tool
+            };
+            let found = tool.holding(Path::new("/Volumes/USB stick/main.journal"));
+            // Nothing is at that folder here, so what holds it is asked about.
+            assert!(read(&dir, "asked").starts_with("info -plist /"));
+            assert!(matches!(found, Ok(None) | Err(_)));
+            found.is_ok()
+        }
+
+        #[test]
+        fn a_drive_opens_when_the_images_cannot_be_listed() {
+            let bus = |bus: &str| {
+                format!(
+                    "echo '<plist><dict><key>BusProtocol</key><string>{bus}</string></dict></plist>'"
+                )
+            };
+            assert!(is_ruled_out(&bus("USB")));
+            for unclear in [
+                &bus("Disk Image"),
+                &bus("Something New"),
+                "exit 1",
+                "echo hm",
+            ] {
+                assert!(!is_ruled_out(unclear), "{unclear}");
+            }
+        }
+
+        #[test]
+        fn books_on_a_share_or_without_the_program_are_in_no_image() {
+            let journal = Path::new("/Volumes/Our Books/Books/main.journal");
+            let (dir, tool) = stand_in("");
+            let on_a_share = Hdiutil {
+                is_on_a_share: |_| true,
+                ..tool.clone()
+            };
+            assert_eq!(on_a_share.holding(journal), Ok(None));
+            assert_eq!(read(&dir, "ran"), "");
+            let without_it = Hdiutil {
+                hdiutil: dir.path().join("no-such-program"),
+                ..tool.clone()
+            };
+            assert_eq!(without_it.holding(journal), Ok(None));
+            std::fs::remove_file(dir.path().join("info.plist")).expect("removed");
+            assert!(tool.holding(journal).is_err(), "it is there, and failed");
+        }
+
+        #[test]
+        fn the_folder_a_disk_is_at_is_found() {
+            assert_eq!(mounted_at(Path::new("/dev/null")), Some(Path::new("/dev")));
+            assert_eq!(
+                mounted_at(Path::new("/dev/no/such")),
+                Some(Path::new("/dev"))
+            );
+            assert!(!is_on_a_share(Path::new("/dev/null")));
+            assert!(!is_on_a_share(&std::env::temp_dir()));
+        }
+
         #[test]
         fn the_macs_own_disk_is_told_from_others() {
             assert!(is_on_the_macs_own_disk(Path::new("/")));
             assert!(is_on_the_macs_own_disk(Path::new("/no-such-folder/a/b")));
             // Always a file system of its own.
             assert!(!is_on_the_macs_own_disk(Path::new("/dev/null")));
+        }
+
+        /// Whether `/Volumes/<folder>/main.journal` opens, with `tool`.
+        fn opens(dir: &TempDir, tool: Hdiutil, folder: &str) -> bool {
+            let dirs = crate::AppDirs::under(dir.path().join("app"));
+            let books = LockedBooks::new(
+                dir.path().join("state"),
+                Arc::new(tool),
+                "Ledgeline",
+                |_| Err(std::io::Error::other("no helper")),
+            );
+            let journal = Path::new(VOLUMES).join(folder).join("main.journal");
+            super::super::super::ProtectedBooks::new(Some(books), &dirs)
+                .open_journal(&journal, |_| Ok::<_, String>(()))
+                .is_ok()
+        }
+
+        /// It was deleted, or is on a share that dropped, or never was one: a disk
+        /// made of memory. None of the files in the list are there.
+        #[test]
+        fn books_with_no_password_open_when_their_file_cannot_be_found() {
+            let (dir, tool) = stand_in("");
+            assert!(opens(&dir, tool.clone(), "Our Books 1"));
+            assert!(!opens(&dir, tool, "Our Books"), "it has a password");
+        }
+
+        /// The names of open files, and what is attached, are never on the Mac's
+        /// own disk. And a full one stops nobody from asking.
+        #[test]
+        fn answers_are_kept_in_memory() {
+            let (dir, tool) = stand_in("");
+            let script = std::fs::read_to_string(&tool.hdiutil).expect("read");
+            let script = script.replace(
+                "[ \"$1\" = -p ]",
+                "[ -p /dev/fd/1 ] && [ -p /dev/fd/2 ] || echo \"$1\" >> not-piped\n[ \"$1\" = -p ]",
+            );
+            std::fs::write(&tool.hdiutil, script).expect("written");
+            let file = dir.path().join("b.dmg");
+            std::fs::write(&file, "").expect("written");
+            let books = tool.unlocked().expect("listed").remove(0);
+            let gone = Unlocked {
+                instance: "/dev/disk8#9".into(),
+                ..books.clone()
+            };
+            let _ = (tool.identify(&file), tool.lock(&gone), tool.holders(&books));
+            let ran = read(&dir, "ran");
+            for what in ["info", "isencrypted", "detach", "-w"] {
+                assert!(ran.contains(&format!("tool {what}\n")), "{what}: {ran}");
+            }
+            assert_eq!(read(&dir, "not-piped"), "");
+        }
+
+        /// It has ended, but a program it started still has its output.
+        #[test]
+        fn an_answer_is_complete_when_the_program_has_ended() {
+            let (_dir, tool) = stand_in("");
+            let script = std::fs::read_to_string(&tool.hdiutil).expect("read");
+            let script = script.replace("info) ", "info) sleep 20 & ");
+            std::fs::write(&tool.hdiutil, script).expect("written");
+            let began = Instant::now();
+            assert_eq!(tool.unlocked().map(|images| images.len()), Ok(4));
+            assert!(began.elapsed() < Duration::from_secs(9));
         }
 
         /// The programs never answer, and what they started goes on.

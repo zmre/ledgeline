@@ -887,3 +887,19 @@ fn books_that_cannot_be_kept_track_of_are_not_opened_as_ordinary_ones() {
     );
     assert!(app.has_books() && app.protected.can_lock());
 }
+
+/// There is nothing to protect, so they open as they would without any of this.
+#[test]
+fn books_with_no_password_open_even_when_they_cannot_be_kept_track_of() {
+    let app = App::new();
+    let file = app.file("Plain", "", &[("Plain/main.journal", "")]);
+    app.world.open_elsewhere(&file);
+    // Nowhere to note who has them open.
+    std::fs::write(app.world.root().join("state"), "").expect("in the way");
+    let main = app.volumes().join("Plain/main.journal");
+    let opened = app.protected.open_journal(&main, |at| app.open_books(at));
+    assert_eq!(opened, Ok(()));
+    assert!(app.is_open("Plain/main.journal"));
+    assert_eq!(app.state(), StateName::None);
+    assert_eq!(app.book_dirs(), BookDirs::of_app(&app.dirs));
+}

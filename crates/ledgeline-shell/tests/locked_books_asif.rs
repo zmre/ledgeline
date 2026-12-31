@@ -257,7 +257,11 @@ fn right_password(images: &Images) {
     assert!(open.password_proven());
     let inside = open.folders()[0].join("main.journal");
     assert_eq!(
-        images.books().file_holding(&inside).expect("asked"),
+        images
+            .books()
+            .file_holding(&inside)
+            .expect("asked")
+            .map(|held| held.path),
         Some(images.file.clone())
     );
     use_and_lock(images, &open);

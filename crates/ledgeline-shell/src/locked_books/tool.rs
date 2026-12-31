@@ -5,6 +5,7 @@ use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use zeroize::Zeroizing;
@@ -17,6 +18,8 @@ use super::{Password, ToolError, UnlockError};
 pub(super) const LONGEST_PASSWORD: usize = 4096;
 /// How often to look whether a program with a time limit has finished.
 const BETWEEN_LOOKS: Duration = Duration::from_millis(20);
+/// How long the output of a program that has ended may still be on its way.
+const LAST_WORDS: Duration = Duration::from_secs(2);
 
 /// `program`, with nothing of ours in its environment, and working outside the
 /// books: a program's working folder keeps a disk from being ejected.
@@ -32,8 +35,9 @@ pub(super) fn command(program: &Path) -> Command {
     command
 }
 
-/// Run `command` with `password` on its stdin, ended by a NUL, or an empty stdin
-/// without one. A program still running after `limit` is stopped.
+/// Run `command`, which attaches a disk, with `password` on its stdin, ended by a
+/// NUL, or an empty stdin without one. A program still running after `limit` is
+/// stopped. For any other, see [`run`].
 ///
 /// Its output goes to files, not pipes. A process it leaves behind to serve the
 /// disk keeps its stderr for as long as the disk is attached, so a pipe would
@@ -85,9 +89,68 @@ pub(super) fn run_with_password(
     })
 }
 
-/// [`run_with_password`] for a program that has nothing to read.
+/// Run `command`, from [`command`], with nothing to read. A program still running
+/// after `limit` is stopped.
+///
+/// Its output is only ever in memory: it can name the files that are open in the
+/// books. And it can be had when the Mac's disk is full.
 pub(super) fn run(command: &mut Command, limit: Duration) -> Result<Output, ToolError> {
-    run_with_password(command, None, limit)
+    let program = command.get_program().to_string_lossy().into_owned();
+    let failed = |error: std::io::Error| not_started(&program, &error);
+    let mut child = command.spawn().map_err(failed)?;
+    let (stdout, stderr) = (
+        child.stdout.take().map(listen).transpose(),
+        child.stderr.take().map(listen).transpose(),
+    );
+    let ended = wait(&mut child, limit);
+    if !matches!(ended, Ok(Some(_))) {
+        stop(child);
+    }
+    let status = ended
+        .map_err(failed)?
+        .ok_or_else(|| ToolError("macOS took too long to answer".into()))?;
+    let give_up = Instant::now() + LAST_WORDS;
+    let all_of = |said: std::io::Result<Option<Receiver<Vec<u8>>>>| {
+        said.map(|said| said.map_or_else(Vec::new, |said| heard(&said, give_up)))
+            .map_err(failed)
+    };
+    Ok(Output {
+        status,
+        stdout: all_of(stdout)?,
+        stderr: all_of(stderr)?,
+    })
+}
+
+/// Read `pipe` to its end on a thread, and send what comes. It reads on when
+/// nobody hears it any more: a program that writes to a closed pipe is stopped.
+fn listen(mut pipe: impl std::io::Read + Send + 'static) -> std::io::Result<Receiver<Vec<u8>>> {
+    let (send, said) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("read-tool".to_string())
+        .spawn(move || {
+            let mut part = [0_u8; 8192];
+            loop {
+                match pipe.read(&mut part) {
+                    Ok(0) => break,
+                    Ok(length) => {
+                        let _ = send.send(part[..length].to_vec());
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
+        })?;
+    Ok(said)
+}
+
+/// What a program that has ended said. A program it started may keep the pipe
+/// open, so not all of it is waited for after `give_up`.
+fn heard(said: &Receiver<Vec<u8>>, give_up: Instant) -> Vec<u8> {
+    let mut all = Vec::new();
+    while let Ok(part) = said.recv_timeout(give_up.saturating_duration_since(Instant::now())) {
+        all.extend(part);
+    }
+    all
 }
 
 /// End `child` without waiting for that: one that is stuck in the system, on a
