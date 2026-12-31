@@ -915,7 +915,7 @@ async fn balancesheet_grouped_validates_depth_and_value() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "GET {uri}");
     }
     let (_, message) = get_error(&journal, "/api/reports/balancesheet/grouped?value=fair").await;
-    assert!(message.contains("market|cost|none"), "{message}");
+    assert!(message.contains("market|main|cost|none"), "{message}");
 }
 
 /// The new route must not disturb the old one, whose bytes are pinned by
@@ -1781,7 +1781,7 @@ async fn incomestatement_grouped_validates_value_and_compare() {
         get_error(&journal, "/api/reports/incomestatement/grouped?compare=yoy").await;
     assert!(message.contains("previous|none"), "{message}");
     let (_, message) = get_error(&journal, "/api/reports/incomestatement/grouped?value=fair").await;
-    assert!(message.contains("market|cost|none"), "{message}");
+    assert!(message.contains("market|main|cost|none"), "{message}");
 
     let (status, _, _) = get_on(&journal, "/api/reports/incomestatement/grouped?depth=deep").await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "a depth must be a number");
@@ -3831,7 +3831,7 @@ async fn conversions_refuse_what_they_cannot_answer() {
         for (query, says) in [
             ("only=$&except=AAPL", "only and except cannot be combined"),
             ("atCost=yes", "atCost=yes"),
-            ("value=fair", "market|cost|none"),
+            ("value=fair", "market|main|cost|none"),
             (
                 "valueIn=GBP",
                 "cannot show this report in 'GBP': no price directive or cost connects",
@@ -4115,7 +4115,7 @@ async fn cashflow_converts_and_still_reconciles() {
     for (query, says) in [
         ("only=$&except=AAPL", "only and except cannot be combined"),
         ("atCost=yes", "atCost=yes"),
-        ("value=fair", "market|cost|none"),
+        ("value=fair", "market|main|cost|none"),
         (
             "valueIn=GBP",
             "cannot show this report in 'GBP': no price directive or cost connects",
