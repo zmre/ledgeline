@@ -106,7 +106,7 @@ That's all. Go to [Every day](#every-day).
 
 Do this before you touch the original.
 
-1. In Finder's list, click the eject button (⏏) beside *My Books*. The disk disappears. Your books are now locked. Don't skip this step, or Ledgeline finds the file already unlocked and doesn't ask for the password.
+1. **In Finder's list, click the eject button (⏏) beside *My Books*. The disk disappears. Your books are now locked. Don't skip this step, or Ledgeline finds the file already unlocked and doesn't ask for the password.**
 2. Open Ledgeline. It opens your old books, the ones without a password.
 3. Go to **Reports**, choose **Balance Sheet** and write down **Total Assets**, near the bottom.
 4. Go to **Journal** and write down the newest two or three transactions.
