@@ -49,6 +49,7 @@ export function bookArrival(over: Record<string, unknown> = {}): Record<string, 
         missingTotal: 0,
         missingEarlier: 0,
         leftOut: [],
+        balances: [],
         ...over,
     };
 }
@@ -94,6 +95,7 @@ export function bookPreview(stageId: string, over: Record<string, unknown> = {})
         arrival: null,
         fill: null,
         similar: 0,
+        refused: null,
         ...over,
     };
 }

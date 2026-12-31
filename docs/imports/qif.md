@@ -103,14 +103,28 @@ A file exported from a single account, with no account list, takes its account n
 
 Before the import and after it, Ledgeline counts the file's own lines and looks for each transaction, note, check number and class in your journal, one by one. It also compares the date and total of each record with the entry written for it. The count doesn't use anything the import itself worked out, so a mistake in how Ledgeline reads the file shows up as something missing.
 
-- **Everything arrived** means just that. **How that was counted** has the figures, and accounts for the rest: a transfer that is in the file twice is one entry, and records left out are counted apart.
+- **Everything arrived** means just that, and that each account comes to what the file has for it. **How that was counted** has the figures, and accounts for the rest: a transfer that is in the file twice is one entry, and records left out are counted apart.
+- **2 accounts won't have the balance they have in the app the file is from** says how much each differs, why, and which records make the difference. See [Balances that differ](#balances-that-differ).
 - **3 things didn't arrive** lists each one with its line number in the file. That is a fault in Ledgeline, so please report it. The line numbers and the letter each line begins with are enough.
 - **How that was counted** also names the lines nothing uses, such as payees' addresses, and lists share splits first: the number of shares isn't changed, so you have to correct it yourself.
 - When the journal can't be read again after the import, the page says that it couldn't be checked. Nothing is known to be missing then.
 
 If you imported the file before with an older version, entries already in your journal may lack a note the file has. The page lists those, and [Fill in missing details](#fill-in-missing-details) can add them.
 
-From a terminal, `--strict` makes anything missing an error, before a line is written. See [Books from another app](../cli/ledgeline.md#books-from-another-app).
+From a terminal, `--strict` makes anything missing an error, before a line is written, and a balance that differs for a reason you haven't been asked about. See [Books from another app](../cli/ledgeline.md#books-from-another-app).
+
+### Balances that differ
+
+The records of an account, its opening balance among them, add up to its balance in the app you exported from. Ledgeline adds them up from the file's own lines, and compares that with everything your journal has in the account from the first of those days to the last. Under each account in the list is whether the two are the same. When they aren't, the reason is one of these:
+
+- **A transfer is in it twice.** The app has the two halves with different dates or amounts, so nothing shows that they are one, and each was written. Delete one of the two entries.
+- **A transfer isn't in the account's own list.** Another account has a transfer with this one, and this one doesn't. That is so in the app as well. Look there for which is right.
+- **An entry of another account is in a category that goes to this account.** You gave a category the account of a register, so its entries count there too. Give the category another account.
+- **An entry that isn't from the file has the amount of one that is.** You typed it, or a bank sync wrote it, and the file has the same. If they are the same, delete yours, or say so under [Probably the same](#probably-the-same) before you import.
+- **An entry isn't in the file.** Your journal has more than the app. That can be right.
+- **Records can't be read**, or **you changed entries** since an earlier import. The file has them another way.
+
+A file that begins in the middle of an account's history is compared for its own days only. Several accounts of the app that go to one in your journal are compared as one. For an investment account it is the cash.
 
 ### Compare the balances
 
@@ -204,7 +218,7 @@ Each account's row gives its last reconciled day and balance before you import, 
 
 > Checking: reconciled in the QIF file through Jan 12, 2026, balance $800.00. Does that match your last statement?
 
-Compare it with the statement, and answer **Yes** or **No**. Either way you can import: the answer is for you, and isn't written. When the file has a last statement of its own with another figure for that day, the row says so. The figure is lower or higher than the statement's when:
+That balance is what is reconciled, so it can be far from what the account holds now. The line under it is the [whole balance](#balances-that-differ), reconciled or not. Compare the reconciled one with the statement, and answer **Yes** or **No**. Either way you can import: the answer is for you, and isn't written. When the file has a last statement of its own with another figure for that day, the row says so. The figure is lower or higher than the statement's when:
 
 - a reconciled record [can't be read](#records-it-cant-read) and is left out, which the panel tells you;
 - the account's opening balance was never reconciled in the source app;
@@ -229,9 +243,18 @@ It works the same way when each account is in a file of its own, whichever you i
 
 Losing a transfer is worse than having one twice, so two sides from two files are joined only when the entry in your journal is certain to be the other side. It has to have the `id:` a QIF import gave it, with the date it was imported with, and a split also its payee; its line has to be in exactly the account the new side is from, with the same amount; and no other transfer can have been joined to that line. Transfers of the same amount between the same accounts on the same day are paired one to one. It doesn't matter which goes with which.
 
-Every other transfer that may be there already is written, and listed under [Probably the same](#probably-the-same) for you to decide. That happens when you have changed the entry's date or a split's payee since, when you typed it, or when two accounts of the file are one account in your journal.
+Every other transfer that may be there already is written, and listed under [Probably the same](#probably-the-same) for you to decide. That happens when you have changed the entry since: its date, a split's payee, or the line for the other account, such as one you divided in two or gave a fee. It also happens when you typed the entry, and when two accounts of the file are one account in your journal.
 
-Some are written twice and not listed: a transfer whose two sides have different dates, and one whose other side is in a file Ledgeline doesn't change. Delete one of the two.
+A few are written twice and not listed. Delete one of the two when you see:
+
+- a transfer whose two sides have different dates in the source app;
+- one you have moved by more than five days since;
+- a transfer whose other side is in a file Ledgeline doesn't change;
+- one you have changed both lines of, or with an `id:` you edited by hand.
+
+When you say that two are the same and they weren't, a later transfer can't be compared with the entry that is gone, so it isn't listed either.
+
+The joined entry keeps the cleared mark (`*`) it had. If the entry with the split was imported first and only the other account's file says the transfer is cleared, that isn't copied. What is reconciled is.
 
 ### Opening balances
 
@@ -296,7 +319,7 @@ The second time there is nothing left to fill in. It works for every whole-book 
 
 If you typed some entries by hand, or downloaded them from the bank, before you import the file, they have no id in common with it. The page lists the new entries that look like one of those under **Probably the same**, with yours beside each. Two look the same when they move the same amount in the same account, on the same day, or for the same payee up to five days apart, because a bank dates a check when it is paid. Each entry of yours stands for one of the file's at most.
 
-Those in the list aren't added. Yours stay as they are and get the file's id, so the next import knows them. Tick any that is a different transaction to add it. An entry you change in the [review](#where-everything-goes) is always added. **Import** waits until you have the whole list in front of you.
+Those in the list aren't added. Yours stay as they are and get the file's id, so the next import knows them. An `id:` that the bank gave one stays too. Tick any that is a different transaction to add it. An entry you change in the [review](#where-everything-goes) is always added. **Import** waits until you have the whole list in front of you.
 
 Leaving out a transaction you really made is worse than having one twice, so everything else is added:
 
@@ -305,7 +328,15 @@ Leaving out a transaction you really made is worse than having one twice, so eve
 - Entries that look like ones in a file Ledgeline doesn't change, such as one outside your books' folder. It couldn't give yours an id.
 - Entries that look like ones dated before or after everything in the file.
 
-Transfers are the other way round. When a new entry may be the other side of a transfer you have, and the file doesn't show that it is, it is ticked and is added, so the transfer may be there twice. If the two are one, clear the tick. They become one entry, with what both of them say. See [Transfers written twice](#transfers-written-twice).
+Some are the other way round. They are ticked at first and are added, so something may be there twice. If the two are one, clear the tick. Under each is what that does to your entry. Ledgeline never changes an entry of yours, except to give it the file's id, unless you clear a tick.
+
+- A new entry that may be the other side of a transfer you have, when the file doesn't show that it is. See [Transfers written twice](#transfers-written-twice).
+- A new entry that does more than the one you typed: you typed $100 to savings, and the file has the whole paycheck that $100 is a part of.
+- A new entry that moves money in an account of yours, when neither your entry nor another one of yours has that. You typed a paycheck of $900 without its $100 for savings, and savings has no deposit of $100 within five days either. When there is one, all the money is there, so the new entry is left out and the deposit gets an id as well.
+
+A paycheck you typed without its line for savings gets that line when you clear the tick. Your line for the rest, the only other one there is, has so much less. No line of yours is taken out, and none for another account of yours is changed. When Ledgeline can't tell which line the money is in, clearing the tick only gives your entry the file's id, and it says what isn't written and why.
+
+It won't join two when that would lose something. If you have given a line a date of its own, a balance check or another amount, **Import** tells you which entry it is and writes nothing. Tick that one, and take one of the two out afterwards. The same goes for two new entries that you say are one line of yours.
 
 After the import, the page lists each one it left out beside yours, and the count of what arrived has them as "left out, matched to yours". To add one after all, delete the `id:` tag shown under it from your own entry, import the file again, and tick it in the list.
 

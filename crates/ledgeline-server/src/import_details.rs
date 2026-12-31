@@ -67,8 +67,12 @@ fn together(entry: &Transaction, rows: &[&Classified]) -> (Transaction, Option<u
     let lines = details::pair_postings(&file.postings, &entry.postings, true);
     for row in rows {
         let Some(part) = &row.part_of else { continue };
-        let account = &entry.postings[part.line].account;
-        let line = lines.iter().position(|line| *line == Some(part.line));
+        // Without its line, somebody changed the entry since.
+        let Some(at) = part.line.place_in(entry) else {
+            continue;
+        };
+        let account = &entry.postings[at].account;
+        let line = lines.iter().position(|line| *line == Some(at));
         // One line there can be several of the file's.
         let line = line.or_else(|| {
             let mut postings = file.postings.iter();

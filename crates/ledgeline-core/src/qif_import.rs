@@ -55,8 +55,10 @@
 //! a plain transfer record in register `B` naming `[A]` is dropped when another
 //! record on the same date, in register `A`, posts the same amount to `B` —
 //! the other side of a plain transfer (the earlier of the two is kept) or a
-//! split line `S[B]` (the split record is kept, since it says more). Each
-//! posting is matched once, so two identical transfers on one day stay two.
+//! split line `S[B]` (the split record is kept, since it says more). A split of
+//! one line is a transfer too: it stays for a plain one, and goes for a split
+//! that says more. Each posting is matched once, so two identical transfers on
+//! one day stay two.
 //!
 //! Each copy knows things the other doesn't: whether *its* account's statement
 //! has the money, and its own note and number. Those move to the kept copy's
@@ -254,7 +256,7 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
     }
 
     let ids = ids(&built);
-    let copies = mirrored(&built);
+    let copies = mirrored(&built, &names);
     let mut sources = sources(file, &names, &registers, &built, &copies);
     for account in &file.accounts {
         let date = account.balance_date.as_deref();
@@ -1016,6 +1018,22 @@ impl Built {
         )
     }
 
+    /// The other account, of a split whose one line is a transfer to it.
+    fn one_line_to(&self, names: &Names) -> Option<&str> {
+        match self.postings.as_slice() {
+            [own, other]
+                if self.transfer_to.is_none()
+                    && own.account == self.register
+                    && other.account != self.register
+                    && other.units.is_none()
+                    && names.is_account(&other.account) =>
+            {
+                Some(&other.account)
+            }
+            _ => None,
+        }
+    }
+
     /// The register posting's amount (always the first posting).
     fn amount(&self) -> Dec {
         self.postings.first().map_or_else(Dec::zero, |p| p.amount)
@@ -1511,7 +1529,7 @@ struct Copied {
 
 /// The records to drop because another one already says the same thing. See
 /// the module docs.
-fn mirrored(built: &[Built]) -> Vec<Copied> {
+fn mirrored(built: &[Built], names: &Names) -> Vec<Copied> {
     let mut by_register: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
     for (at, row) in built.iter().enumerate() {
         by_register
@@ -1522,19 +1540,32 @@ fn mirrored(built: &[Built]) -> Vec<Copied> {
     let mut copies: Vec<Copied> = Vec::new();
     let mut dropped: HashSet<usize> = HashSet::new();
     let mut consumed: HashSet<(usize, usize)> = HashSet::new();
-    for (at, row) in built.iter().enumerate() {
-        let Some(other) = &row.transfer_to else {
+    let mut has_copy: HashSet<usize> = HashSet::new();
+    let plain = built.iter().enumerate();
+    let plain = plain.filter_map(|(at, row)| Some((at, row, row.transfer_to.as_deref()?)));
+    // The plain ones first: a split of one line is what stays of those two.
+    let one_line = built.iter().enumerate();
+    let one_line = one_line.filter_map(|(at, row)| Some((at, row, row.one_line_to(names)?)));
+    for (at, row, other) in plain.chain(one_line) {
+        if has_copy.contains(&at) {
             continue;
-        };
+        }
         let amount = row.amount();
-        let Some(candidates) = by_register.get(&(other.as_str(), row.date.as_str())) else {
+        let Some(candidates) = by_register.get(&(other, row.date.as_str())) else {
             continue;
         };
-        let partner = candidates.iter().find_map(|&candidate| {
+        // The line of a longer split is no transfer by itself, so it has only these
+        // to go with. A split of one line has more to choose from.
+        let is_one = |at: &&usize| built[**at].one_line_to(names).is_some();
+        let longer = candidates.iter().filter(|at| !is_one(at));
+        let candidates = longer.chain(candidates.iter().filter(is_one));
+        let partner = candidates.copied().find_map(|candidate| {
             let side = &built[candidate];
             if candidate == at
                 || dropped.contains(&candidate)
-                || (side.transfer_to.is_some() && candidate > at)
+                || (candidate > at
+                    && (side.transfer_to.is_some()
+                        || side.one_line_to(names) == Some(&row.register)))
             {
                 return None;
             }
@@ -1550,6 +1581,7 @@ fn mirrored(built: &[Built]) -> Vec<Copied> {
         });
         if let Some((kept, leg)) = partner {
             consumed.insert((kept, leg));
+            has_copy.insert(kept);
             dropped.insert(at);
             copies.push(Copied {
                 dropped: at,
@@ -1609,6 +1641,20 @@ fn is_id_of(id: &str, key: &str) -> bool {
 #[must_use]
 pub fn is_transfer_id(id: &str, date: &str, account: &str, other: &str, amount: Dec) -> bool {
     is_id_of(id, &transfer_key(date, account, other, amount))
+}
+
+/// The ids that the equal transfers of one day have, in the order a file has them:
+/// `amount` in `account`, to or from `other`. Without a `/` in either name.
+pub fn transfer_ids(
+    date: &str,
+    account: &str,
+    other: &str,
+    amount: Dec,
+) -> impl Iterator<Item = String> + use<> {
+    let is_plain = !account.contains('/') && !other.contains('/');
+    let hash = fnv1a(FNV_START, &transfer_key(date, account, other, amount));
+    let ids = (0..ALIKE).map(move |occurrence| id_after(hash, occurrence));
+    ids.filter(move |_| is_plain)
 }
 
 /// Whether `id` proves that its entry is a record of `date` in `register`, the
@@ -1982,6 +2028,53 @@ mod tests {
         assert_eq!(journal.transactions.len(), 1);
         assert_eq!(journal.transactions[0].postings.len(), 3);
         balanced(&journal);
+    }
+
+    /// Each side of a transfer can be a split, and then the longer one stays.
+    #[test]
+    fn a_split_of_one_line_is_the_other_side_of_a_split() {
+        let one = "!Account\nNSavings\nTBank\n^\n!Type:Bank\nD1/5/26\nT60\nPSet aside\n\
+            S[Checking]\nEHouse\n$60\n^\n";
+        let split = "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD1/5/26\nT-100\nS[Savings]\n\
+            $-60\nSFood\n$-40\n^\n";
+        let plain = "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD1/5/26\nT-60\nL[Savings]\n^\n";
+        let other =
+            "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD1/5/26\nT-60\nS[Savings]\n$-60\n^\n";
+        for (text, lines) in [
+            (format!("{one}{split}"), 3),
+            (format!("{split}{one}"), 3),
+            (format!("{one}{plain}"), 2),
+            (format!("{plain}{one}"), 2),
+            (format!("{one}{other}"), 2),
+        ] {
+            let journal = import_text(&text);
+            let [txn] = journal.transactions.as_slice() else {
+                panic!("{text}\n{:#?}", journal.transactions);
+            };
+            assert_eq!(txn.postings.len(), lines, "{text}");
+            assert!(
+                txn.postings
+                    .iter()
+                    .flat_map(QbPosting::notes)
+                    .any(|n| n == "House")
+            );
+        }
+        // Two longer ones can't be the sides of one transfer, so each goes with one
+        // that can.
+        let mirror = "!Account\nNSavings\nTBank\n^\n!Type:Bank\nD1/5/26\nT20\nS[Checking]\n\
+            $60\nSFood\n$-40\n^\n";
+        for last in [plain, other] {
+            let four = import_text(&format!("{one}{mirror}{split}{last}"));
+            assert_eq!(four.transactions.len(), 2, "{:#?}", four.transactions);
+        }
+        // Each is one side of one transfer.
+        let two = import_text(&format!(
+            "{one}{split}{}",
+            split
+                .split_once("Bank\nD")
+                .map_or(String::new(), |(_, r)| format!("D{r}"))
+        ));
+        assert_eq!(two.transactions.len(), 2, "{:#?}", two.transactions);
     }
 
     #[test]

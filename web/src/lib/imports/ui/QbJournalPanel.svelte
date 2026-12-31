@@ -251,8 +251,13 @@
                         {/if}
                     </section>
 
+                    {#if preview.refused !== null}
+                        <div class="alert items-start rounded-box py-2 text-sm alert-warning" role="alert" data-testid="imports-refused">
+                            <span class="break-words">This can't be imported as it is. {preview.refused}</span>
+                        </div>
+                    {/if}
                     {#if preview.arrival !== null}<ArrivalCount
-                            arrival={withMatched(preview.arrival, qbJournalStore.matchedCount)}
+                            arrival={withMatched(preview.arrival, qbJournalStore.matchedCount, qbJournalStore.isSameChanged)}
                             saved={false}
                             fillable={canFill(preview.fill)}
                         />{/if}

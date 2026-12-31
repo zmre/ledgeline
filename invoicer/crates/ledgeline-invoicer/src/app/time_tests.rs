@@ -807,8 +807,8 @@ async fn pins_and_slot_0_are_each_books_own_in_the_app_and_the_command_line() {
     assert_eq!(top.and_then(|t| t.get("pinned")), None, "{saved}");
     assert_eq!(top.and_then(|t| t.get("other")), None, "{saved}");
     let own = |app: &App| {
-        let key = app.books.vault().key(app.books.main());
-        saved["ledgers"][key.to_string_lossy().as_ref()]["time"].clone()
+        let key = invoicer_core::prefs::ledger_id(&**app.books.vault(), app.books.main());
+        saved["ledgers"][key.as_str()]["time"].clone()
     };
     assert_eq!(
         own(&a)

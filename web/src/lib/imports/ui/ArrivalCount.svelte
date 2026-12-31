@@ -5,9 +5,9 @@
     //
     // The same card before the import, about what would be written, and after
     // it, about the journal as saved.
-    import {arrivalHeadline, arrivalRows, earlierNote, leftOutWords, missingWords, newlyMissing, type ArrivalRow} from "../bookArrival";
-    import {groupDigits} from "../bookMapping";
-    import type {Arrival, ArrivalMissing} from "../importTypes";
+    import {arrivalHeadline, arrivalRows, earlierNote, leftOutWords, missingWords, newlyMissing, oddPlace, offBalances, type ArrivalRow} from "../bookArrival";
+    import {groupDigits, withDigitsGrouped} from "../bookMapping";
+    import type {Arrival, ArrivalMissing, ArrivalSum} from "../importTypes";
 
     let {
         arrival,
@@ -25,6 +25,8 @@
     const listed = $derived(arrival.missing.filter((item) => !item.earlier));
     const earlier = $derived(arrival.missing.filter((item) => item.earlier));
     const rows = $derived(arrivalRows(arrival));
+    const off = $derived(offBalances(arrival));
+    const wrong = $derived(missing > 0 || off.some((sum) => !sum.isKnown));
     const count = (value: number): string => groupDigits(String(value));
 </script>
 
@@ -46,17 +48,38 @@
     </ul>
 {/snippet}
 
+{#snippet balance(sum: ArrivalSum)}
+    <li class="py-2" data-testid="arrival-balance" data-account={sum.account}>
+        <p>{withDigitsGrouped(sum.message)}</p>
+        <p class="text-xs text-muted tabular-nums">
+            {sum.account}: {groupDigits(sum.inFile)} in the file, {groupDigits(sum.inBooks)} in your journal
+        </p>
+        {#if sum.records.length > 0}
+            <details open={sum.records.length <= 5}>
+                <summary class="cursor-pointer text-xs text-muted">What makes the difference</summary>
+                <ul class="max-h-60 overflow-auto">
+                    {#each sum.records as odd, i (i)}
+                        <li class="flex flex-wrap gap-x-3 py-0.5" data-testid="arrival-odd">
+                            <span class="w-20 shrink-0 text-muted tabular-nums">{oddPlace(odd)}</span>
+                            <span class="min-w-0 grow [overflow-wrap:anywhere]">{[odd.date, odd.payee].filter((part) => part !== "").join(", ")}</span>
+                            <span class="shrink-0 tabular-nums">{groupDigits(odd.amount)}</span>
+                        </li>
+                    {/each}
+                </ul>
+                {#if sum.recordsTotal > sum.records.length}<p class="text-xs text-muted">And {count(sum.recordsTotal - sum.records.length)} more.</p>{/if}
+            </details>
+        {/if}
+    </li>
+{/snippet}
+
 <section
-    class={[
-        "flex flex-col gap-2 rounded-box border p-3",
-        missing > 0 ? "border-warning/60 bg-warning/5" : saved ? "border-success/50" : "border-base-content/10",
-    ]}
+    class={["flex flex-col gap-2 rounded-box border p-3", wrong ? "border-warning/60 bg-warning/5" : saved ? "border-success/50" : "border-base-content/10"]}
     aria-label={saved ? "What arrived" : "What will arrive"}
     data-testid="arrival"
     data-missing={missing}
 >
     <h3 class={["flex items-baseline gap-2 font-semibold tracking-tight", saved ? "text-lg" : "text-sm"]} data-testid="arrival-headline">
-        <span class={missing > 0 ? "text-warning" : "text-success"} aria-hidden="true">{missing > 0 ? "!" : "✓"}</span>
+        <span class={wrong ? "text-warning" : "text-success"} aria-hidden="true">{wrong ? "!" : off.length > 0 ? "·" : "✓"}</span>
         {arrivalHeadline(arrival, saved)}
     </h3>
     {#if missing > 0}
@@ -69,6 +92,15 @@
         <p class="text-sm text-muted">
             This is a fault in how Ledgeline reads the file, not in your file. Please report it: the line numbers and the letter each line begins with are
             enough to find it.
+        </p>
+    {/if}
+    {#if off.length > 0}
+        <ul class="divide-y divide-base-content/10 text-sm" data-testid="arrival-balances">
+            {#each off as sum (sum.account)}{@render balance(sum)}{/each}
+        </ul>
+    {:else if arrival.balances === null}
+        <p class="text-sm text-muted" data-testid="arrival-balances-later">
+            Your answers under Probably the same change what the accounts come to. Each is compared with the file again once it is imported.
         </p>
     {/if}
     <details open={saved} class="text-sm">

@@ -5,7 +5,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ledgeline_core::import::audit::{self, Check, Entries, Known};
-use ledgeline_core::model::Journal;
+use ledgeline_core::import::register_sums;
+use ledgeline_core::model::{Journal, Tindex};
 use ledgeline_core::qb_journal::{QbJournal, SourceRole};
 use ledgeline_core::reimport::IdIndex;
 use ledgeline_core::{Dec, JournalEditor};
@@ -29,7 +30,42 @@ pub(crate) fn wire(mut check: Check, redactor: &Redactor) -> Check {
     for left in &mut check.left_out {
         left.lines.example = reported(redactor, &left.lines.example);
     }
+    for sum in &mut check.balances {
+        for name in &mut sum.names {
+            *name = redactor.apply(name);
+        }
+        for text in [&mut sum.account, &mut sum.message] {
+            *text = redactor.apply(text);
+        }
+        for odd in &mut sum.records {
+            for text in [&mut odd.payee, &mut odd.date] {
+                *text = reported(redactor, text);
+            }
+        }
+    }
     check
+}
+
+/// Everything [`audit`] and [`register_sums`] find. `saved` says whether `entries`
+/// are in the books or about to be, and `journal` how amounts are written.
+///
+/// # Errors
+/// `500` when a sum overflows.
+fn checked(
+    parsed: &QbJournal,
+    entries: &Entries<'_>,
+    known: &Known<'_>,
+    saved: bool,
+    journal: &Journal,
+) -> Result<Option<Check>, AppError> {
+    let Some(check) = audit::check(parsed, entries, known) else {
+        return Ok(None);
+    };
+    let commodity = commodity_for(journal);
+    let written = |amount: Dec| money(journal, &commodity, amount);
+    let balances = register_sums::compare(parsed, entries, known, saved, &commodity, &written)
+        .map_err(|_| AppError::Internal("a balance is too large".to_string()))?;
+    Ok(Some(Check { balances, ..check }))
 }
 
 /// The comparison with what an import of `built` would write, and with
@@ -72,24 +108,45 @@ pub(crate) fn before(
         let (entry, _) = index.get(&row.id)?;
         Some(entry_at(position_of(journal, entry.index)?))
     });
-    let mut entries = Entries::new(text.current().transactions.iter().chain(in_books));
+    // A split goes over the transfers in it.
+    let sides = built.iter().filter(|row| row.is_added());
+    let sides = sides.filter_map(|row| match &row.join {
+        Some(Join::Over(sides)) => Some(sides),
+        _ => None,
+    });
+    let gone: HashSet<Tindex> = sides.flatten().map(|side| side.entry.index).collect();
+    let stays = (0..journal.transactions.len()).filter(|at| {
+        let entry = &journal.transactions[*at];
+        !gone.contains(&entry.index)
+    });
+    let mut entries =
+        Entries::new(text.current().transactions.iter().chain(in_books)).among(stays.map(entry_at));
     for row in &matched {
         if let Some(same) = &row.same {
             entries.know_as(&row.id, &journal.transactions[same.position_in(journal)?]);
         }
     }
     for &(position, row) in &places {
-        if row.join == Some(Join::Into) {
+        if row.join == Some(Join::Into) || row.part_of.is_some() {
             entries.know_as(&row.id, entry_at(position));
         }
     }
     let known = Known {
         earlier,
         matched: matched.iter().map(|row| row.id.as_str()).collect(),
-        accounts: accounts(parsed, resolve),
+        names: names(parsed, &resolve),
+        accounts: accounts(parsed, &resolve),
         ..Known::default()
     };
-    Ok(audit::check(parsed, &entries, &known))
+    checked(parsed, &entries, &known, false, journal)
+}
+
+/// The journal's account for each name in the export.
+fn names(parsed: &QbJournal, resolve: impl Fn(&str) -> Option<String>) -> HashMap<&str, String> {
+    let names = parsed.sources.keys();
+    names
+        .filter_map(|name| Some((name.as_str(), resolve(name)?)))
+        .collect()
 }
 
 /// The journal's account for each that the export has records of.
@@ -131,14 +188,16 @@ pub(crate) fn after(
     };
     let ids = parsed.places.iter().map(|place| place.id.as_str());
     let earlier: HashSet<&str> = ids.filter(|id| !written.contains(id)).collect();
-    let entries = Entries::new(&reopened.journal().transactions);
+    let journal = reopened.journal();
+    let entries = Entries::new(&journal.transactions).among(&journal.transactions);
     let known = Known {
         earlier,
         edited: edited.clone(),
         matched: matched.clone(),
-        accounts: accounts(parsed, resolve),
+        names: names(parsed, &resolve),
+        accounts: accounts(parsed, &resolve),
     };
-    Ok(audit::check(parsed, &entries, &known))
+    checked(parsed, &entries, &known, true, journal)
 }
 
 /// What one of the export's accounts comes to in the journal, to compare with

@@ -278,7 +278,7 @@ impl Standing {
         for periods in accounts.values() {
             let effects = periods.iter().map(|(old, new)| {
                 let its_own = dated_in.contains(&key(&old.checkpoint));
-                let effect = if its_own && !old.matches() && new.matches() {
+                let effect = if its_own && old.is_put_right(new) && new.passes() {
                     Some(Effect::Missing)
                 } else {
                     waits(&old.checkpoint).then_some(Effect::Waiting)
@@ -374,7 +374,8 @@ impl Standing {
     }
 
     /// `editor` holds what an import adds, unsaved. Correct the balances that
-    /// it makes wrong and that were right before.
+    /// it makes wrong and that were right before, and those of the statements
+    /// that match with it and didn't before.
     ///
     /// # Errors
     /// [`KeepError::NotOurs`] when a balance is in a file that is not to be
@@ -395,7 +396,7 @@ impl Standing {
             let restated = new
                 .total
                 .filter(|total| checkpoint.computed && old.matches() && Some(*total) != old.total);
-            let off = old.held == old.asserted && new.held != new.asserted;
+            let off = (old.passes() || old.is_put_right(new)) && !new.passes();
             if restated.is_none() && !off {
                 continue;
             }
@@ -581,6 +582,16 @@ impl Period {
     /// Whether its entries come to what the statement says.
     fn matches(&self) -> bool {
         self.total.is_some() && self.total == self.checkpoint.statement
+    }
+
+    /// Whether hledger's check of it passes.
+    fn passes(&self) -> bool {
+        self.held == self.asserted
+    }
+
+    /// Whether it matches its statement as it is in `new`, and didn't here.
+    fn is_put_right(&self, new: &Self) -> bool {
+        !self.matches() && new.matches()
     }
 
     fn is(&self, other: &Self) -> bool {

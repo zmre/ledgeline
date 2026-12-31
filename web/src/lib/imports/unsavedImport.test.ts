@@ -23,6 +23,8 @@ const HELD: SimilarEntry = {
     existing: {index: 4, date: "2026-03-02", description: "From checking", amount: "$50.00"},
     same: ["transfer"],
     replaces: false,
+    leftOut: false,
+    ifSame: "",
 };
 
 /** An engine that stages a file of `format`, and writes it. */

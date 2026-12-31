@@ -767,13 +767,15 @@ pub(crate) fn write_import(
     let mut refused = BTreeSet::new();
     let written = loop {
         let editor = bound(&mut guard)?;
-        let before = (!into_reconciled).then(|| Arc::clone(editor.journal()));
-        let applied = apply_import(state, editor, edits, position, plan, &refused);
-        let applied = applied.and_then(|written| match &before {
-            Some(before) => ask_first(before, editor, &written.restated).map(|()| written),
-            None => Ok(written),
-        });
-        match applied {
+        match apply_or_ask(
+            state,
+            editor,
+            into_reconciled,
+            edits,
+            position,
+            plan,
+            &refused,
+        ) {
             Ok(written) => break written,
             Err(ImportFailure::Checkpoints(accounts))
                 if accounts.iter().any(|account| !refused.contains(account)) =>
@@ -795,6 +797,60 @@ pub(crate) fn write_import(
             counted(updated.max(1), "transaction", "updated by an import")
         };
         save_change(state, &mut guard, what)?;
+    }
+    Ok(written)
+}
+
+/// Refuse what [`write_import`] would refuse, and ask what it would ask, having
+/// made the edit on a copy. Nothing is written.
+///
+/// # Errors
+/// As [`write_import`].
+pub(crate) fn try_import(
+    state: &AppState,
+    into_reconciled: bool,
+    position: InsertPosition,
+    plan: &mut PlanImport<'_>,
+) -> Result<(), AppError> {
+    let held = bound(&mut *lock_editor(state)?)?.clone();
+    let mut refused = BTreeSet::new();
+    loop {
+        let mut editor = held.clone();
+        match apply_or_ask(
+            state,
+            &mut editor,
+            into_reconciled,
+            &[],
+            position,
+            plan,
+            &refused,
+        ) {
+            Ok(_) => return Ok(()),
+            Err(ImportFailure::Checkpoints(accounts))
+                if accounts.iter().any(|account| !refused.contains(account)) =>
+            {
+                refused.extend(accounts);
+            }
+            Err(failure) => return Err(failure.into()),
+        }
+    }
+}
+
+/// [`apply_import`], and an error with the question to ask first, unless it may
+/// go `into_reconciled` periods.
+fn apply_or_ask(
+    state: &AppState,
+    editor: &mut JournalEditor,
+    into_reconciled: bool,
+    edits: &[crate::review_api::BatchEditIn],
+    position: InsertPosition,
+    plan: &mut PlanImport<'_>,
+    refused: &BTreeSet<String>,
+) -> Result<ImportWritten, ImportFailure> {
+    let before = (!into_reconciled).then(|| Arc::clone(editor.journal()));
+    let written = apply_import(state, editor, edits, position, plan, refused)?;
+    if let Some(before) = before {
+        ask_first(&before, editor, &written.restated)?;
     }
     Ok(written)
 }

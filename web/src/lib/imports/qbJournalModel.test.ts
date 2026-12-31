@@ -137,6 +137,7 @@ describe("UNIT qbJournalModel — the commit gate", () => {
         arrival: null,
         fill: null,
         similar: 0,
+        refused: null,
     });
 
     it("is blocked before a preview has answered", () => {

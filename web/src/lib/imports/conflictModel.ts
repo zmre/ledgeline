@@ -81,6 +81,9 @@ export function notUpdatableReason(conflict: QbConflict): string | null {
     if (conflict.diffs.some((diff) => diff.field === ID_TAG)) {
         return "More than one transaction in your journal carries this id, so there's no telling which one to replace.";
     }
+    if (conflict.diffs.some((diff) => diff.field === "postings")) {
+        return "Your journal has a part of this in another entry, or more in this one, so an update would count money twice or lose some.";
+    }
     return "Only the status, code or note differs, and an update keeps yours.";
 }
 

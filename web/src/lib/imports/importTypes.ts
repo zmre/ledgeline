@@ -504,6 +504,10 @@ export interface SimilarEntry {
     readonly same: readonly ("payee" | "date" | "amount" | "transfer")[];
     /** The new one takes the place of the journal's when they are the same, so it is added all the same. */
     readonly replaces: boolean;
+    /** The new one isn't added unless the user says that it is another. */
+    readonly leftOut: boolean;
+    /** What saying that they are the same does, in a sentence or a few. */
+    readonly ifSame: string;
 }
 
 /** `POST /api/import/qb-journal/{stageId}/similar`: one page of them. */
@@ -916,6 +920,8 @@ export interface QbPreview {
     readonly fill: BookFill | null;
     /** How many of the new entries look like ones the journal has from somewhere else. */
     readonly similar: number;
+    /** Why an import would be refused as things are, such as a balance in the journal it would make wrong. Null when it wouldn't be. */
+    readonly refused: string | null;
 }
 
 /** What a name in a whole-book export is, as the engine tells them apart. */
@@ -1010,6 +1016,35 @@ export interface ArrivalTally {
     readonly missing: number;
 }
 
+/** Why a record, or an entry of the journal's, makes a balance another one. */
+export type ArrivalWhy = "twice" | "one-sided" | "category" | "left-out" | "lost" | "again" | "other";
+
+/** One account's own records in the file, added up, and what the journal has in it for the same days. */
+export interface ArrivalSum {
+    /** What the file calls it: several when they became one. */
+    readonly names: readonly string[];
+    readonly account: string;
+    readonly inFile: string;
+    readonly inBooks: string;
+    /** How much more the journal has. Null when they are the same. */
+    readonly difference: string | null;
+    /** All of it is of the user's doing: what they changed, or left out. */
+    readonly isKnown: boolean;
+    /** What makes the difference. `line` is null for an entry of the journal's. */
+    readonly records: readonly {
+        readonly line: number | null;
+        readonly date: string;
+        readonly payee: string;
+        readonly amount: string;
+        readonly why: ArrivalWhy;
+    }[];
+    readonly recordsTotal: number;
+    /** The file has where the account starts, so `inFile` is its balance in the app the file is from. */
+    readonly fromStart: boolean;
+    /** How much, and why. */
+    readonly message: string;
+}
+
 /** What the file's own lines hold, compared with the journal. */
 export interface Arrival {
     readonly transactions: ArrivalTally;
@@ -1023,6 +1058,8 @@ export interface Arrival {
     readonly missingEarlier: number;
     /** Lines nothing uses, and why. */
     readonly leftOut: readonly {readonly section: string; readonly code: string; readonly lines: readonly number[]; readonly reason: string}[];
+    /** Each account of the file whose records are counted. Null when the user's answers have changed what they come to. */
+    readonly balances: readonly ArrivalSum[] | null;
 }
 
 /** An account's balance once the import is in the journal, to compare with the app it came from. */

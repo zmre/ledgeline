@@ -417,6 +417,7 @@ pub fn check<'a>(raw: &RawRows, entries: impl IntoIterator<Item = &'a Transactio
         missing_total: 0,
         missing_earlier: 0,
         left_out: Vec::new(),
+        balances: Vec::new(),
     };
     for (row, entry) in raw.rows.iter().zip(&of_row) {
         let entry = entry.map(|at| &found[at]);
