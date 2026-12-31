@@ -209,6 +209,11 @@ fn main() -> ExitCode {
     if let Some(code) = ledgeline::run_worker_if_requested() {
         return code;
     }
+    // And one to lock protected books after the app has gone, for the same
+    // reasons.
+    if let Some(code) = ledgeline_shell::locked_books::run_helper_if_requested() {
+        return code;
+    }
     let cli = Cli::parse();
     ledgeline_shell::logging::init(ledgeline_shell::logging::LogOptions {
         verbose: cli.verbose,

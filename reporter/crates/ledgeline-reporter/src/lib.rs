@@ -237,6 +237,12 @@ const CHANGED_ON_DISK: u8 = 4;
 
 /// The command line: parse, run, and answer the exit code.
 pub fn run_cli() -> ExitCode {
+    // This program started again to lock protected books after the app has gone:
+    // before the arguments are read (it is hidden from them) and before any
+    // window.
+    if let Some(code) = ledgeline_shell::locked_books::run_helper_if_requested() {
+        return code;
+    }
     // The stderr log and panic hook every app's server shares: errors and
     // panics by default, more with `$LEDGELINE_LOG` / `$RUST_LOG`.
     #[cfg(feature = "server-core")]

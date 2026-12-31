@@ -2171,3 +2171,18 @@ fn time_slot_0_is_per_books_from_the_command_line() {
     let own = ledgers.values().next().expect("one");
     assert_eq!(own["time"]["other"].as_str(), Some("internal:sales"));
 }
+
+/// The program is started again as the helper that locks protected books after
+/// the app has gone. It must do that and nothing else: not refuse the hidden
+/// argument, and not open a window.
+#[test]
+fn the_locking_helper_runs_before_anything_else() {
+    let output = Command::new(BIN)
+        .arg(ledgeline_shell::locked_books::HELPER_ARG)
+        .arg(Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-such-books/x.lease"))
+        .output()
+        .expect("the binary runs");
+    assert_eq!(output.status.success(), cfg!(target_os = "macos"));
+    let said = [output.stdout, output.stderr].concat();
+    assert_eq!(String::from_utf8_lossy(&said), "");
+}

@@ -82,6 +82,7 @@ This crate has the code that turns a router and a built SPA into a hardened loca
 - **`security`.** The bearer token, the `Host` guard, the CORS allowlist and the security headers, with `protect` (token + CORS over the explicit routes) and `harden` (everything else) to put them on a router. `SecurityPlan` sets the bind posture.
 - **`spa`.** `spa::fallback::<E>(&APP)` serves a `RustEmbed`-ed SPA with the embedded marker and a per-response CSP.
 - **`app_dirs`, `recents`.** One config directory for every app, so recents and `ui-prefs.toml` are shared.
+- **`locked_books`.** Books in a file that needs a password. See [Protected books](#protected-books).
 - **`gui`** (feature). `spawn_server`, `AppMenu`, `RecentMenu`, `build_window`, `build_webview` and the Linux and macOS glue code. An app's own `gui` module combines them around its state.
   Quitting ends in `process::exit` inside tao, so no destructor runs. What has to happen first goes in the `QuitStep` list the app hands to `run_quit_steps` on `Event::LoopDestroyed`. Steps run on their own thread and the quit waits two seconds at most.
   The webview's navigation policy has two layers. Every frame stays on the app's own origin, and an allowlisted external link opens in the system browser instead. The main frame may show only the SPA under `AppIdentity::spa_base`. If it commits to any other page, even one on the same origin (an MBR page in the invoicer), the last SPA page is loaded back. wry's navigation handler can't tell frames apart, so the main-frame rule runs on commit, and the invoicer's sandboxed MBR iframes still load. The token's init script (`security::token_init_script`) checks the origin and, for a base other than `/`, `location.pathname` too, so a non-SPA page never receives the token.
@@ -91,6 +92,16 @@ This crate has the code that turns a router and a built SPA into a hardened loca
 Statements staged for an import (`import::stage`) and Invoicer's temporary PDFs hold the user's own data, so each process keeps them in a `0700` folder from `ledgeline_core::session_dir`. The folder goes when the process ends in an orderly way: from the quit steps in a window, and on SIGTERM or Ctrl-C in a headless server. A start sweeps the folders of processes that were killed. It tells them from live ones by a file each process keeps locked, which the system unlocks when the process dies. A folder with no lock file, from a version before there was one, goes only if it dates from more than a day before the computer last started.
 
 Only the apps' start-up code sweeps. The e2e and live-contract servers (`LEDGELINE_UI_PREFS_IN_BROWSER`) don't, and a Rust test that runs a real server gives it its own `TMPDIR`, so a test run never deletes from the machine's own temp folder.
+
+## Protected books
+
+`ledgeline_shell::locked_books` opens books kept in an encrypted Mac disk image, and locks them again when the last app has finished. No app offers it yet: the three `main`s only start the helper below. On Windows and Linux there is no tool, and `LockedBooks::for_app` answers `None`.
+
+- **`Unlocker`** is the tool that turns a file into a folder and back. `Hdiutil` is the only one. It hands the password to `/usr/bin/hdiutil` on stdin, never in an argument or the environment, and it never forces a disk out. Nothing else knows it is a disk image.
+- **`LockedBooks::open`** answers with `OpenBooks`, which counts the app among those using the books until it is dropped. Each file in use has a folder in `<data dir>/locked-books/`, named after the file's device and inode. In it, a `.lease` for each app is a file the app keeps locked, so the system lets go of it when the app dies. `unlocked-by-us.json` says one of our apps unlocked the file. If somebody unlocked it in Finder there is no such note, and quitting leaves it unlocked. `gate.lock` keeps two apps from unlocking and locking at once.
+- **The helper** is the app's own program, started again with `--lock-books-when-left <lease>`. It waits for the lease to come free, which happens after a quit, a crash or a force quit, and locks the books if no other app has a lease. If something still has them open it tries for 30 seconds. `LockedBooks::lock_abandoned`, at the next start, deals with what is left.
+
+`just locked-books-check` runs the tests that attach real disk images. They are opt-in because they attach disks to the Mac they run on, and the Nix sandbox can't. The rest run everywhere with a stand-in for the tool.
 
 ## Hosts
 
