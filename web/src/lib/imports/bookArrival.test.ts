@@ -9,6 +9,7 @@ import {
     oddPlace,
     offBalances,
     sameBalanceWords,
+    unsureBalances,
     unusedByRules,
     unusedHeadline,
     withMatched,
@@ -81,6 +82,15 @@ describe("UNIT bookArrival", () => {
         // The user has said that others are the same since these were compared.
         expect(withMatched(one, 0, true).balances).toBeNull();
         expect(offBalances({balances: null})).toEqual([]);
+    });
+
+    it("says that an account may be off when a record can mean two things", () => {
+        const fee = {line: 7, date: "1/6'26", payee: "", amount: "$-25.00", why: "unsure"} as const;
+        const one = sum({isKnown: false, records: [fee], recordsTotal: 1, message: "1 of its records has a minus."});
+        const some = arrival({balances: [sum(), one]});
+        expect([offBalances(some), unsureBalances(some)]).toEqual([[], [one]]);
+        expect(arrivalHeadline(some, true)).toBe("1 account may not have the balance it has in the app the file is from");
+        expect(sameBalanceWords(one, "Quicken")).toBeNull();
     });
 
     it("says that a balance is the one the app has only when the file has its start", () => {

@@ -122,6 +122,7 @@ The records of an account, its opening balance among them, add up to its balance
 - **An entry of another account is in a category that goes to this account.** You gave a category the account of a register, so its entries count there too. Give the category another account.
 - **An entry that isn't from the file has the amount of one that is.** You typed it, or a bank sync wrote it, and the file has the same. If they are the same, delete yours, or say so under [Probably the same](#probably-the-same) before you import.
 - **An entry isn't in the file.** Your journal has more than the app. That can be right.
+- **A record has a minus that can mean two things.** Some apps put a minus on every fee and withdrawal of an investment account, and in others it means that money came back. Nothing else in the file says which, so look at the record and turn its amounts round if it is wrong. The balance can be right.
 - **Records can't be read**, or **you changed entries** since an earlier import. The file has them another way.
 
 A file that begins in the middle of an account's history is compared for its own days only. Several accounts of the app that go to one in your journal are compared as one. For an investment account it is the cash.
@@ -283,9 +284,15 @@ A trade that moves shares is written with the shares as a commodity, the same wa
 | `Sell` | Shares out of `Account:Security` at the sale price, the commission as above, the proceeds into cash. No realized-gain posting is written. The holdings report works the gain out from average cost, or, for a commodity [tracked by lot](../holdings/lots.md), hledger 2 infers the gain posting from the lots the sale takes |
 | `ReinvDiv`, `ReinvInt`, `ReinvLg`, `ReinvSh` | Shares into `Account:Security`, paid from `Investment Income:…` |
 | `ShrsIn`, `ShrsOut` | Shares into or out of `Account:Security`, against `Equity:Opening Balances`, at the record's price (or total). With neither, the shares carry no cost (`@@ $0`) |
-| `Div`, `IntInc`, `CGLong`, `CGShort`, `MiscInc` | Cash in, from `Investment Income:…` |
+| `Div`, `IntInc`, `CGLong`, `CGMid`, `CGShort`, `MiscInc` | Cash in, from `Investment Income:…` |
 | `XIn`, `XOut`, `ContribX`, `WithdrwX`, `Cash` | Cash in or out, against the `L` account |
 | `MargInt`, `MiscExp` | Cash out, to the `L` category or `Investment Expenses` |
+
+The action says which way the money goes, and the amount has no sign. When it has one:
+
+- A minus on income or on `RtrnCap` takes money back, as a corrected dividend does.
+- A minus on a sale means that its commission was more than the shares were worth, if that adds up. Otherwise a purchase and a sale go the way their action says.
+- A minus on a fee or a withdrawal means that money came back, unless your app writes one for all money that goes out. Ledgeline looks at the other half of the transfer, then at the purchases in the file, then at the other withdrawals and fees. What nothing explains is listed under [Balances that differ](#balances-that-differ).
 
 An action ending in `X` (`BuyX`, `SellX`, `DivX` …) moves the cash through the `L` account instead of the investment account's own cash.
 

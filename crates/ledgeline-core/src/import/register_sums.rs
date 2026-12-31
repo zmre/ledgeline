@@ -22,7 +22,8 @@
 //!   of them comes to nothing in both.
 //! - An investment account's cash. What an action does to that is worked out here
 //!   again, and an action that moves its money through another account (`BuyX`)
-//!   does nothing to it.
+//!   does nothing to it. The sign is the one in the file. Where that can mean two
+//!   things and the file doesn't settle which ([`Minus`]), the record is named.
 //! - An account without records of its own has nothing to compare with.
 //!
 //! An entry that was in the books already can have been changed since, and one can
@@ -66,6 +67,9 @@ pub enum Why {
     Again,
     /// An entry that isn't of this file.
     Other,
+    /// Its amount has a minus, and nothing says whether that is money out or money
+    /// back. The difference has nothing of it: it counts as it was read.
+    Unsure,
 }
 
 impl Why {
@@ -106,7 +110,8 @@ pub struct Sum {
     /// Whether the person knows all that makes the difference: what they changed,
     /// and what is left out.
     pub is_known: bool,
-    /// The records it comes from, up to [`LISTED`].
+    /// The records it comes from, up to [`LISTED`], and those that can be another
+    /// amount.
     pub records: Vec<Odd>,
     pub records_total: usize,
     /// Whether the file has where it starts, so that `in_file` is its balance in that
@@ -124,6 +129,8 @@ struct Record<'a> {
     account: &'a str,
     /// What it moves there. `None` when it can't be read.
     amount: Option<Dec>,
+    /// Its sign can mean two things, and it is counted as it was read.
+    is_unsure: bool,
     place: Option<&'a RecordPlace>,
     is_skipped: bool,
 }
@@ -246,6 +253,22 @@ pub fn compare(
         })
         .map(|record| record.account)
         .collect();
+    // What was there before this import was asked about then.
+    let unsure = records.iter().enumerate().filter(|(_, record)| {
+        let id = record.place.map(|place| place.id.as_str());
+        let is_there = |id: &str| known.earlier.contains(id) || known.edited.contains(id);
+        record.is_unsure && !record.is_skipped && !id.is_some_and(is_there)
+    });
+    let unsure: Vec<Loose<'_>> = unsure
+        .map(|(at, record)| Loose {
+            account: record.account,
+            from: record.account,
+            at: At::Record(at),
+            amount: record.amount.unwrap_or_else(Dec::zero),
+            why: Why::Unsure,
+        })
+        .collect();
+
     let unread = |account: &str| {
         let unread = records.iter().filter(|record| record.amount.is_none());
         unread.filter(|record| record.account == account).count()
@@ -261,6 +284,7 @@ pub fn compare(
             if difference.is_zero() {
                 loose.clear();
             }
+            loose.extend(unsure.iter().filter(|loose| loose.account == account));
             loose.sort_by_key(|loose| match loose.at {
                 At::Record(at) => (0, records[at].raw.first),
                 At::Journal(entry) => (1, entry.index.0 as usize),
@@ -307,6 +331,7 @@ fn records<'a>(parsed: &'a QbJournal, raw: &'a RawFile, known: &'a Known<'_>) ->
         [only] => Some(only.as_str()),
         _ => None,
     };
+    let minus = Minus::of(parsed, raw);
     raw.records
         .iter()
         .filter(|record| record.unread_section.is_none())
@@ -320,11 +345,13 @@ fn records<'a>(parsed: &'a QbJournal, raw: &'a RawFile, known: &'a Known<'_>) ->
                 .or(only)?;
             let (name, account) = known.accounts.get_key_value(name)?;
             let at = problems.partition_point(|line| *line < record.first);
+            let (amount, is_unsure) = record.moves(raw.mark, place, &minus);
             Some(Record {
                 raw: record,
                 name,
                 account,
-                amount: record.moves(raw.mark, place.map(|place| place.amount)),
+                amount,
+                is_unsure,
                 place,
                 is_skipped: problems.get(at).is_some_and(|line| *line <= record.last),
             })
@@ -527,7 +554,7 @@ impl<'a> Books<'a> {
 }
 
 /// An amount as its digits, the same however many zeros it was written with.
-fn digits(amount: Dec) -> (i128, u32) {
+pub(crate) fn digits(amount: Dec) -> (i128, u32) {
     let amount = amount.normalized();
     (amount.mantissa, amount.places)
 }
@@ -711,6 +738,11 @@ fn message(
                 "{} entries in it aren't in the file.",
             ),
             one_or(
+                count(Why::Unsure),
+                "1 of its records has a minus, and nothing in the file says whether that is money out or money back. Check that it goes the right way.",
+                "{} of its records have a minus, and nothing in the file says whether that is money out or money back. Check that they go the right way.",
+            ),
+            one_or(
                 count(Why::LeftOut),
                 "1 of its records can't be read and is left out.",
                 "{} of its records can't be read and are left out.",
@@ -736,31 +768,126 @@ fn message(
     Ok(said.join(" "))
 }
 
-/// What an investment's action does to the account's own cash: puts money in, takes
-/// it out, or nothing. `None` when its amount says which.
-fn cash_of(action: &str) -> Option<i8> {
-    let action = action.trim().to_ascii_lowercase();
-    // `XIn` and `XOut` move cash to or from another account, as these do.
-    match action.as_str() {
-        "xin" | "contrib" | "contribx" => return Some(1),
-        "xout" | "withdrw" | "withdrwx" => return Some(-1),
-        "cash" => return None,
-        _ => {}
+/// What an investment's action does to the account's own cash.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cash {
+    /// Income, and money that comes from elsewhere. A minus takes some back.
+    In,
+    /// The price of what was sold.
+    Sold,
+    /// The price of what was bought.
+    Bought,
+    /// Money that goes elsewhere.
+    Out,
+    /// A fee or interest that was paid.
+    Fee,
+    /// Its amount says which way it goes.
+    Signed,
+    /// Nothing.
+    None,
+}
+
+impl Cash {
+    fn of(action: &str) -> Self {
+        match action.trim().to_ascii_lowercase().as_str() {
+            // `XIn` and `XOut` move cash to or from another account, as these do.
+            "xin" | "contrib" | "contribx" | "div" | "intinc" | "cglong" | "cgmid" | "cgshort"
+            | "miscinc" | "rtrncap" => Self::In,
+            "xout" | "withdrw" | "withdrwx" => Self::Out,
+            "sell" | "shtsell" => Self::Sold,
+            "buy" | "cvrshrt" => Self::Bought,
+            "margint" | "miscexp" => Self::Fee,
+            "cash" => Self::Signed,
+            // Any other that ends in `X` moves its money through another account.
+            _ => Self::None,
+        }
     }
-    Some(match action.as_str() {
-        "sell" | "shtsell" | "div" | "intinc" | "cglong" | "cgmid" | "cgshort" | "miscinc"
-        | "rtrncap" => 1,
-        "buy" | "cvrshrt" | "margint" | "miscexp" => -1,
-        // Any other that ends in `X` moves its money through another account.
-        _ => 0,
-    })
+}
+
+/// What a minus means on money that goes out of an investment account, by the raw
+/// lines of the file.
+///
+/// The action says that it goes out, so most programs write no sign, and a minus is
+/// money back. Others write one because it goes out. What was bought tells which, and
+/// what is known to have gone elsewhere, or else what may have.
+struct Minus<'a> {
+    /// Whether it is money that goes out. `None` when nothing tells.
+    is_out: Option<bool>,
+    /// Whether all that tells says the same.
+    is_sure: bool,
+    /// The entries that have the other half of a transfer, which says which way it
+    /// went.
+    joined: HashSet<&'a str>,
+}
+
+impl<'a> Minus<'a> {
+    fn of(parsed: &'a QbJournal, raw: &RawFile) -> Self {
+        let places: HashMap<usize, &RecordPlace> =
+            parsed.places.iter().map(|p| (p.line, p)).collect();
+        let place = |record: &RawRecord| places.get(&record.first).copied();
+        let banks = raw.records.iter().filter(|record| !record.investment);
+        let joined: HashSet<&str> = banks
+            .filter_map(place)
+            .map(|place| place.id.as_str())
+            .collect();
+        // How many say that it is money back, and money out: those that are known, and
+        // the others.
+        let (mut known, mut others) = ([0_usize; 2], [0_usize; 2]);
+        for record in raw.records.iter().filter(|record| record.investment) {
+            let action = record.action.as_ref().map_or("", |action| &action.text);
+            let bought = Cash::of(action.trim_end_matches(['x', 'X'])) == Cash::Bought;
+            if !bought && Cash::of(action) != Cash::Out {
+                continue;
+            }
+            let half = place(record).filter(|place| joined.contains(place.id.as_str()));
+            for total in record.totals_of(raw.mark).iter().filter(|t| !t.is_zero()) {
+                let is_negative = *total < Dec::zero();
+                match half.filter(|_| !bought) {
+                    Some(half) => {
+                        let went_out = half.amount < Dec::zero();
+                        known[usize::from(went_out == is_negative)] += 1;
+                    }
+                    None if bought => known[usize::from(is_negative)] += 1,
+                    None => others[usize::from(is_negative)] += 1,
+                }
+            }
+        }
+        let [back, out] = if known == [0, 0] { others } else { known };
+        Self {
+            is_out: (out != back).then_some(out > back),
+            is_sure: out == 0 || back == 0,
+            joined,
+        }
+    }
+
+    /// What `total` moves when its action says that it goes out: `None` when that isn't
+    /// sure. `is_bought`: it does so whatever its sign is.
+    fn moves(&self, total: Dec, is_bought: bool) -> Option<Dec> {
+        let is_negative = total < Dec::zero();
+        let is_as_usual = match self.is_out {
+            Some(is_out) => is_out == is_negative,
+            None if is_negative => return None,
+            None => true,
+        };
+        let size = total.abs().ok()?;
+        match is_as_usual {
+            true => size.neg().ok(),
+            false => (self.is_sure && !is_bought).then_some(size),
+        }
+    }
 }
 
 impl RawRecord {
-    /// What it moves in its register's account, from its own lines. `read` is what
-    /// the reader made of it, for a total that can be read in more than one way or
-    /// isn't there.
-    fn moves(&self, mark: Option<char>, read: Option<Dec>) -> Option<Dec> {
+    /// What it moves in its register's account, from its own lines, and whether that
+    /// can be another amount than it is taken for. `place` has what the reader made of
+    /// it, for a total that can be read in more than one way or isn't there.
+    fn moves(
+        &self,
+        mark: Option<char>,
+        place: Option<&RecordPlace>,
+        minus: &Minus<'_>,
+    ) -> (Option<Dec>, bool) {
+        let read = place.map(|place| place.amount);
         let totals = self.totals_of(mark);
         let sure = |amounts: Vec<Dec>| match amounts.as_slice() {
             [] => read,
@@ -768,23 +895,26 @@ impl RawRecord {
             several => read.filter(|read| several.contains(read)),
         };
         if !self.investment {
-            return sure(totals);
+            return (sure(totals), false);
         }
         let action = self.action.as_ref().map_or("", |action| &action.text);
-        match cash_of(action) {
-            None => sure(totals),
-            Some(0) => Some(Dec::zero()),
-            Some(way) => {
-                let signed = totals.into_iter().filter_map(|total| {
-                    let total = total.abs().ok()?;
-                    if way < 0 {
-                        total.neg().ok()
-                    } else {
-                        Some(total)
-                    }
-                });
-                sure(signed.collect())
-            }
+        let has_half = place.is_some_and(|place| minus.joined.contains(place.id.as_str()));
+        let moved = |total: Dec| match Cash::of(action) {
+            Cash::None => Some(Dec::zero()),
+            Cash::Signed | Cash::In => Some(total),
+            // Its fee can be more than its price, or the minus is another thing.
+            Cash::Sold => Some(total).filter(|t| *t >= Dec::zero() || read == Some(*t)),
+            // The other half says it.
+            Cash::Out if has_half => read,
+            Cash::Bought => minus.moves(total, true),
+            Cash::Out | Cash::Fee => minus.moves(total, false),
+        };
+        if Cash::of(action) == Cash::None {
+            return (Some(Dec::zero()), false);
+        }
+        match totals.into_iter().map(moved).collect() {
+            Some(all) => (sure(all), false),
+            None => (read, true),
         }
     }
 }

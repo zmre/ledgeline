@@ -11,7 +11,7 @@ fn aliases() -> String {
 
 /// What is said of each account's balance before `file` is imported, after it, and
 /// when it is read again.
-async fn balances(tree: &Tree, file: &str) -> [Vec<Value>; 3] {
+pub(crate) async fn balances(tree: &Tree, file: &str) -> [Vec<Value>; 3] {
     let of = |answer: &Value| {
         let balances = answer["arrival"]["balances"].as_array();
         balances.expect("a list").clone()

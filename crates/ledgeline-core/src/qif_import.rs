@@ -108,7 +108,10 @@ use crate::qb_journal::{
 };
 use crate::qif::{self, QifError, QifFile, QifRecord, RegisterKind, bracketed, category_and_class};
 use crate::reports::periods::add_days;
+use signs::given_back;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+mod signs;
 
 /// The source name for a record or split with no category.
 pub use crate::qb_import::UNCATEGORIZED;
@@ -245,12 +248,19 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
     let dates = qif::resolve_dates(&raw_dates)?;
     let openings = openings(&records, &dates.iso);
     let names = Names::new(file, &registers);
+    let given_back = given_back(&records, &dates.iso, &names);
 
     let mut built: Vec<Built> = Vec::with_capacity(records.len());
     for (at, ((account, kind, record), date)) in records.iter().zip(dates.iso).enumerate() {
         let read = match date {
-            Some(date) => build(&names, account, *kind, record, date, openings.contains(&at))
-                .map_err(|_| ProblemReason::AmountOverflow),
+            Some(date) => {
+                let is = Said {
+                    opening: openings.contains(&at),
+                    given_back: given_back.contains(&at),
+                };
+                build(&names, account, *kind, record, date, is)
+                    .map_err(|_| ProblemReason::AmountOverflow)
+            }
             None => Err(ProblemReason::DateOrder {
                 value: record.date.clone().unwrap_or_default(),
                 format: dates.guess.format.clone(),
@@ -913,6 +923,8 @@ struct Built {
     register: String,
     /// What an earlier version called the register, when that is in its ids.
     earlier_register: Option<String>,
+    /// The amount an earlier version read, when that is in its ids.
+    known_by: Option<Dec>,
     date: String,
     payee: Option<String>,
     number: Option<String>,
@@ -1091,6 +1103,15 @@ fn posting(account: String, amount: Dec, memo: Option<String>, classes: Vec<Stri
     }
 }
 
+/// What the rest of the file says about a record.
+#[derive(Clone, Copy)]
+struct Said {
+    /// It is what its account began with: see [`openings`].
+    opening: bool,
+    /// See [`given_back`].
+    given_back: bool,
+}
+
 /// # Errors
 ///
 /// When the record's amounts overflow.
@@ -1100,18 +1121,19 @@ fn build(
     kind: RegisterKind,
     record: &QifRecord,
     date: String,
-    opening: bool,
+    is: Said,
 ) -> Result<Built, DecError> {
     let base = Built {
         line: record.line,
         register: register.to_string(),
         earlier_register: None,
+        known_by: None,
         date,
         payee: record.payee.clone(),
         number: record.number.clone(),
         kind: String::new(),
         mark: mark_of(record.status),
-        opening,
+        opening: is.opening,
         postings: Vec::new(),
         transfer_to: None,
         transfer_as: None,
@@ -1119,7 +1141,7 @@ fn build(
         copied: Vec::new(),
     };
     let mut row = if kind == RegisterKind::Investment {
-        investment(names, register, record, base)?
+        investment(names, register, record, base, is.given_back)?
     } else {
         banking(names, register, record, base)?
     };
@@ -1144,7 +1166,7 @@ fn build(
         let Some(earlier) = misread(raw) else {
             continue;
         };
-        let now = names.source(&names.target(Some(raw), register, opening).0);
+        let now = names.source(&names.target(Some(raw), register, is.opening).0);
         for posting in row.postings.iter_mut().filter(|p| p.account == now) {
             posting.misread_as = Some(earlier.to_string());
         }
@@ -1299,6 +1321,14 @@ fn action_of(raw: &str) -> (Action, bool) {
     }
 }
 
+/// What the record says it is worth: its total, or its shares at their price.
+fn worth_of(record: &QifRecord) -> Result<Option<Dec>, DecError> {
+    match (record.amount, record.quantity, record.price) {
+        (None, Some(quantity), Some(price)) => quantity.mul(price).map(Some),
+        (total, ..) => Ok(total.or(record.transfer_amount)),
+    }
+}
+
 /// One investment record as cash movements.
 ///
 /// QbPosting carries a bare amount and no commodity, so shares cannot be
@@ -1307,28 +1337,34 @@ fn action_of(raw: &str) -> (Action, bool) {
 /// out (at the sale proceeds, with no cost basis or gain), income comes from
 /// `Investment Income:…`, and `ShrsIn`/`ShrsOut` move value against
 /// [`OPENING_BALANCES`]. The shares, price and commission are kept in the
-/// first posting's memo. An action that moves no money, or that this importer
-/// does not know, is written as a zero-amount transaction with the action in
-/// its memo, so nothing in the file disappears silently.
+/// first posting's memo.
+///
+/// The action says which way the money goes. A minus on income takes some of it back,
+/// and one on a fee or a withdrawal can ([`given_back`]). A purchase or a sale goes the
+/// way its action says, but for a sale whose commission is more than its shares are
+/// worth, which costs money.
+///
+/// An action that moves no money, or that this importer does not know, is written as a
+/// zero-amount transaction with the action in its memo, so nothing in the file
+/// disappears silently.
 fn investment(
     names: &Names,
     register: &str,
     record: &QifRecord,
     base: Built,
+    given_back: bool,
 ) -> Result<Built, DecError> {
     let raw_action = record.action.clone().unwrap_or_default();
     let (action, via_link) = action_of(&raw_action);
-    let total = match record.amount {
-        Some(total) => Some(total),
-        None => match (record.quantity, record.price) {
-            (Some(quantity), Some(price)) => Some(quantity.mul(price)?),
-            _ => record.transfer_amount,
-        },
-    };
-    // `Cash` keeps its sign; every other action's total is written unsigned.
+    let total = worth_of(record)?.unwrap_or_else(Dec::zero);
+    let commission = record.commission.unwrap_or_else(Dec::zero).abs()?;
+    let is_out = |quantity: Option<Dec>| quantity.is_none_or(|q| q < Dec::zero());
     let amount = match action {
-        Action::Cash => total.unwrap_or_else(Dec::zero),
-        _ => total.unwrap_or_else(Dec::zero).abs()?,
+        Action::Cash | Action::Income(_) | Action::ReturnOfCapital | Action::TransferIn => total,
+        Action::Expense | Action::TransferOut if given_back => total.abs()?.neg()?,
+        Action::Sell if total.add(commission)? >= Dec::zero() => total,
+        Action::Reinvest(_) if is_out(record.quantity) => total,
+        _ => total.abs()?,
     };
 
     let security = record
@@ -1365,7 +1401,18 @@ fn investment(
         reinvested_from,
         class: class.clone(),
     };
-    if let Some(postings) = trade.postings(names, record, action)? {
+    // Earlier versions wrote every total but that of `Cash` without its sign, and an
+    // id never changes.
+    let was = |postings: &[QbPosting]| {
+        let first = postings.first().map(|line| line.amount);
+        let is_turned = amount < Dec::zero() && action != Action::Cash;
+        first.filter(|_| is_turned).map(Dec::neg).transpose()
+    };
+    if let Some(postings) = trade.postings(names, record, action, amount)? {
+        let base = Built {
+            known_by: was(&postings)?,
+            ..base
+        };
         return Ok(base.with(raw_action, postings, None, Some(&holding)));
     }
 
@@ -1428,6 +1475,12 @@ fn investment(
         posting(first.0, first.1, memo, Vec::new()),
         posting(second.0, second.1, None, class),
     ];
+    // A transfer's id is that of its other half, which has the sign.
+    let known_by = match transfer_to {
+        Some(_) => None,
+        None => was(&postings)?,
+    };
+    let base = Built { known_by, ..base };
     Ok(base.with(raw_action, postings, transfer_to, Some(&holding)))
 }
 
@@ -1466,6 +1519,7 @@ impl Trade<'_> {
         names: &Names,
         record: &QifRecord,
         action: Action,
+        amount: Dec,
     ) -> Result<Option<Vec<QbPosting>>, DecError> {
         let moves_shares = matches!(
             action,
@@ -1476,9 +1530,14 @@ impl Trade<'_> {
         else {
             return Ok(None);
         };
-        let quantity = quantity.abs()?;
+        let is_taken_back = matches!(action, Action::Reinvest(_)) && amount < Dec::zero();
+        let quantity = if is_taken_back {
+            quantity.abs()?.neg()?
+        } else {
+            quantity.abs()?
+        };
         let commission = record.commission.unwrap_or_else(Dec::zero).abs()?;
-        let total = record.amount.map(Dec::abs).transpose()?;
+        let total = record.amount.map(|_| amount);
         let at_price = record.price.map(|price| price.mul(quantity)).transpose()?;
         let value = match (action, total) {
             (Action::Buy, Some(total)) => total.sub(commission)?,
@@ -1873,7 +1932,7 @@ fn record_key(date: &str, register: &str, amount: Dec, payee: &str) -> String {
 /// A transfer to an account with a `/` in its name is identified as any other
 /// record is: earlier versions took it for a category, and an id never changes.
 fn key(row: &Built) -> String {
-    let amount = row.amount();
+    let amount = row.known_by.unwrap_or_else(|| row.amount());
     let register = row.earlier_register.as_ref().unwrap_or(&row.register);
     let to = row.transfer_as.as_ref().or(row.transfer_to.as_ref());
     match to.filter(|to| !to.contains('/')) {
@@ -2534,6 +2593,137 @@ mod tests {
              !Account\nNChecking\nTBank\n^\n!Type:Bank\nD1/10/26\nT-500\nL[Brokerage]\n^\n",
         );
         assert_eq!(journal.transactions.len(), 1);
+    }
+
+    /// What the cash of Brokerage comes to after `records`.
+    fn cash_after(records: &str) -> Dec {
+        let journal = import_text(&format!(
+            "!Account\nNBrokerage\nTInvst\n^\n!Type:Invst\n{records}"
+        ));
+        balanced(&journal);
+        held(&journal, "Brokerage")
+    }
+
+    /// What `account` comes to in `journal`.
+    fn held(journal: &QbJournal, account: &str) -> Dec {
+        let lines = journal.transactions.iter().flat_map(|txn| &txn.postings);
+        lines
+            .filter(|line| line.account == account)
+            .try_fold(Dec::zero(), |sum, line| sum.add(line.amount))
+            .expect("sums")
+    }
+
+    #[test]
+    fn income_with_a_minus_takes_money_back() {
+        for action in [
+            "Div", "IntInc", "CGLong", "CGMid", "CGShort", "MiscInc", "RtrnCap", "XIn",
+        ] {
+            let records = format!(
+                "D1/5/26\nN{action}\nYAcme\nU50.00\nT50.00\n^\n\
+                 D1/6/26\nN{action}\nYAcme\nU-10.00\nT-10.00\n^\n"
+            );
+            assert_eq!(cash_after(&records), dec("40"), "{action}");
+        }
+    }
+
+    /// Its commission is more than the shares are worth.
+    #[test]
+    fn a_sale_that_costs_money_takes_it_from_the_cash() {
+        let sale = "D1/5/26\nNSell\nYAcme\nI4.00\nQ1\nO10.00\nT-6.00\n^\n";
+        let journal = import_text(&format!(
+            "!Account\nNBrokerage\nTInvst\n^\n!Type:Invst\n{sale}"
+        ));
+        assert_eq!(
+            legs(&journal.transactions[0]),
+            vec![
+                ("Brokerage".to_string(), dec("-6")),
+                (COMMISSIONS.to_string(), dec("10")),
+                ("Brokerage:Acme".to_string(), dec("-4")),
+            ]
+        );
+        assert_eq!(cash_after(&sale.replace("Q1\n", "")), dec("-6"));
+        // No sale is for less than nothing, so this minus isn't the money's.
+        assert_eq!(
+            cash_after("D1/5/26\nNSell\nYAcme\nI4.00\nQ-1\nT-4.00\n^\n"),
+            dec("4")
+        );
+    }
+
+    /// The other purchases and fees say what a minus is.
+    #[test]
+    fn a_fee_with_a_minus_is_what_the_rest_of_the_file_says() {
+        for action in ["MiscExp", "MargInt"] {
+            let fee = |amount: &str| format!("D1/6/26\nN{action}\nT{amount}\n^\n");
+            let buy = |amount: &str| format!("D1/5/26\nNBuy\nYAcme\nI10.00\nQ10\nT{amount}\n^\n");
+            for (records, cash) in [
+                // Written without a sign, so a minus gives money back.
+                (buy("100.00") + &fee("25.00") + &fee("-5.00"), "-120"),
+                (buy("100.00") + &fee("-5.00"), "-95"),
+                (fee("25.00") + &fee("30.00") + &fee("-5.00"), "-50"),
+                // Written with the sign of the money.
+                (buy("-100.00") + &fee("-25.00"), "-125"),
+                (buy("-100.00") + &fee("-25.00") + &fee("5.00"), "-120"),
+                (fee("-25.00"), "-25"),
+            ] {
+                assert_eq!(cash_after(&records), dec(cash), "{records}");
+            }
+        }
+    }
+
+    /// The other half of a transfer says which way it went.
+    #[test]
+    fn a_minus_is_what_the_other_half_of_the_transfer_says() {
+        let books = |action: &str, amount: &str, bank: &str| {
+            import_text(&format!(
+                "!Account\nNBrokerage\nTInvst\n^\n!Type:Invst\n\
+                 D1/5/26\nN{action}\nYAcme\nT{amount}\nL[Checking]\n$10.00\n^\n\
+                 !Account\nNChecking\nTBank\n^\n!Type:Bank\n\
+                 D1/5/26\nT{bank}\nPAcme\nL[Brokerage]\n^\n"
+            ))
+        };
+        for (action, amount, bank) in [
+            ("DivX", "-10.00", "-10.00"),
+            ("RtrnCapX", "-10.00", "-10.00"),
+            ("XIn", "-10.00", "10.00"),
+            ("MiscExpX", "-10.00", "10.00"),
+            ("MiscExpX", "-10.00", "-10.00"),
+            ("MargIntX", "-10.00", "10.00"),
+            ("XOut", "-10.00", "10.00"),
+            ("XOut", "-10.00", "-10.00"),
+        ] {
+            let journal = books(action, amount, bank);
+            let what = format!("{action} {amount} {bank}: {:#?}", journal.transactions);
+            assert_eq!(journal.transactions.len(), 1, "{what}");
+            assert_eq!(held(&journal, "Checking"), dec(bank), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_reinvestment_taken_back_takes_its_shares_back() {
+        let reinvested = |fields: &str| {
+            let journal = import_text(&format!(
+                "!Account\nNBrokerage\nTInvst\n^\n!Type:Invst\n\
+                 D1/5/26\nNReinvDiv\nYAcme\nI10.00\n{fields}^\n"
+            ));
+            let line = journal.transactions[0].postings[0].clone();
+            (line.amount, line.units.map(|units| units.quantity))
+        };
+        assert_eq!(reinvested("Q-1\nT-10.00\n"), (dec("-10"), Some(dec("-1"))));
+        // Shares come in, so the minus is that of the money that buys them.
+        assert_eq!(reinvested("Q1\nT-10.00\n"), (dec("10"), Some(dec("1"))));
+    }
+
+    /// An import of the same file again finds the entry an earlier version wrote.
+    #[test]
+    fn a_minus_leaves_the_id_as_it_was() {
+        let id = |amount: &str| {
+            let journal = import_text(&format!(
+                "!Account\nNBrokerage\nTInvst\n^\n!Type:Invst\n\
+                 D1/5/26\nNDiv\nYAcme\nT{amount}\nPAcme\n^\n"
+            ));
+            journal.transactions[0].id.clone()
+        };
+        assert_eq!(id("-10.00"), id("10.00"));
     }
 
     #[test]

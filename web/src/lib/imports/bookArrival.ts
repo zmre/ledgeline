@@ -58,12 +58,17 @@ export function offBalances({balances}: Pick<Arrival, "balances">): readonly Arr
     return (balances ?? []).filter(({difference}) => difference !== null);
 }
 
+/** Those that may not: the sign of one of their records can mean two things. */
+export function unsureBalances({balances}: Pick<Arrival, "balances">): readonly ArrivalSum[] {
+    return (balances ?? []).filter(({difference, records}) => difference === null && records.length > 0);
+}
+
 /** One of its records, or of the user's entries: `Line 42` or `Yours`. */
 export const oddPlace = ({line}: ArrivalSum["records"][number]): string => (line === null ? "Yours" : `Line ${line}`);
 
-/** That an account comes to what it does in `app`: null when it doesn't, which `message` says. */
-export function sameBalanceWords({difference, fromStart, inFile}: ArrivalSum, app: string): string | null {
-    if (difference !== null) return null;
+/** That an account comes to what it does in `app`: null when it doesn't or may not, which `message` says. */
+export function sameBalanceWords({difference, fromStart, inFile, records}: ArrivalSum, app: string): string | null {
+    if (difference !== null || records.length > 0) return null;
     return fromStart ? `Its balance is the same as in ${app}: ${groupDigits(inFile)}.` : `The file has the same for these days: ${groupDigits(inFile)}.`;
 }
 
@@ -75,6 +80,10 @@ export function arrivalHeadline(arrival: Arrival, saved: boolean): string {
     if (off > 0) {
         const verb = saved ? (off === 1 ? "doesn't" : "don't") : "won't";
         return `${counted(off, "account")} ${verb} have the balance ${off === 1 ? "it has" : "they have"} in the app the file is from`;
+    }
+    const unsure = unsureBalances(arrival).length;
+    if (unsure > 0) {
+        return `${counted(unsure, "account")} may not have the balance ${unsure === 1 ? "it has" : "they have"} in the app the file is from`;
     }
     const {matched, skipped} = arrival.transactions;
     const apart = [

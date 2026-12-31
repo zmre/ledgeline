@@ -5770,7 +5770,7 @@ function decodeTally(raw: unknown, context: string): ArrivalTally {
     });
 }
 
-const ARRIVAL_WHYS = ["twice", "one-sided", "category", "left-out", "lost", "again", "other"] as const;
+const ARRIVAL_WHYS = ["twice", "one-sided", "category", "left-out", "lost", "again", "other", "unsure"] as const;
 
 function decodeArrivalSum(raw: unknown, at: string): ArrivalSum {
     const sum = qbObject(raw, at);

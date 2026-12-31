@@ -290,7 +290,7 @@
         </div>
     {/if}
     {#if sum !== null}
-        <p class={["pl-7 text-sm", sum.difference === null ? "text-muted" : sum.isKnown ? "" : "font-medium text-warning"]} data-testid="book-sum">
+        <p class={["pl-7 text-sm", sum.message === "" ? "text-muted" : sum.isKnown ? "" : "font-medium text-warning"]} data-testid="book-sum">
             {sameBalanceWords(sum, app) ?? withDigitsGrouped(sum.message)}
         </p>
     {/if}

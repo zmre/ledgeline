@@ -11,6 +11,8 @@ mod common;
 mod balances;
 #[path = "qif_endpoints/pieces.rs"]
 mod pieces;
+#[path = "qif_endpoints/signs.rs"]
+mod signs;
 #[path = "qif_endpoints/typed.rs"]
 mod typed;
 
