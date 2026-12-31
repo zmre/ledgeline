@@ -25,6 +25,7 @@
     import ImportMatches from "#lib/matching/ui/ImportMatches.svelte";
     import {reorderOffer, writtenLines} from "../importModel";
     import {reveal, revealArm} from "#ui/ui/reveal.js";
+    import UnusedByRules from "./UnusedByRules.svelte";
     import type {CommitResult} from "../importTypes";
 
     let {
@@ -61,6 +62,8 @@
                     <li>{line}</li>
                 {/each}
             </ul>
+
+            <UnusedByRules arrival={commit.arrival} saved />
 
             <ImportMatches
                 since={importSince(commit.journalWritten, commit.imported, (sortMoved ?? 0) + commit.ordering.sorted > 0)}
