@@ -34,7 +34,8 @@
     /** Whether the list is of tags, for the block that needs one. */
     let asking = $state(false);
     let query = $state("");
-    let selected = $state(0);
+    /** The row the arrow keys chose, by its id: the lists arrive one after the other, and move the rows. */
+    let chosen = $state<string | null>(null);
     let filter = $state<HTMLInputElement | null>(null);
 
     const add = (body: string) => () => void editor.addBody(body);
@@ -53,6 +54,10 @@
     const offered = $derived(asking ? tags : blocks);
     const found = $derived(matching(offered, query, (row) => `${row.label} ${row.note}`));
     const rows = $derived(asking ? found : [blank, ...found]);
+    // Until the arrow keys choose, typing means one of those listed: the first match is picked.
+    const first = $derived(!asking && query.trim() !== "" && found.length > 0 ? 1 : 0);
+    const at = $derived(rows.findIndex((row) => row.id === chosen));
+    const selected = $derived(at === -1 ? first : at);
 
     onMount(() => {
         fetchTrackerBlocks(app.path)
@@ -68,14 +73,17 @@
     function ask(forTag: boolean): void {
         asking = forTag;
         query = "";
-        selected = 0;
+        chosen = null;
         filter?.focus();
     }
 
     function onFilter(event: Event): void {
         query = (event.currentTarget as HTMLInputElement).value;
-        // Typing means one of those listed: the first match is picked.
-        selected = !asking && query.trim() !== "" && found.length > 0 ? 1 : 0;
+        chosen = null;
+    }
+
+    function move(by: 1 | -1): void {
+        chosen = rows[moveSelection(selected, by, rows.length)]?.id ?? null;
     }
 
     function onkeydown(event: KeyboardEvent): void {
@@ -83,10 +91,10 @@
         const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
         if (event.key === "ArrowDown" || (ctrl && event.key === "n")) {
             event.preventDefault();
-            selected = moveSelection(selected, 1, rows.length);
+            move(1);
         } else if (event.key === "ArrowUp" || (ctrl && event.key === "p")) {
             event.preventDefault();
-            selected = moveSelection(selected, -1, rows.length);
+            move(-1);
         } else if (event.key === "Enter") {
             event.preventDefault();
             rows[selected]?.pick();

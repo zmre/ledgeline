@@ -51,6 +51,38 @@ describe("add a block", () => {
         expect(addBody).toHaveBeenCalledExactlyOnceWith("PAYEES");
     });
 
+    describe("while the ready-made blocks are on their way", () => {
+        let arrive: (blocks: ReadyBlocks) => void = () => undefined;
+        beforeEach(() => {
+            const {promise, resolve} = Promise.withResolvers<ReadyBlocks>();
+            arrive = resolve;
+            vi.mocked(api.fetchReadyBlocks).mockReturnValue(promise);
+        });
+        const arrived = async (): Promise<void> => {
+            arrive(READY);
+            await vi.waitFor(() => screen.getByTestId("add-ready-top-payees"));
+        };
+
+        it("adds the block that was highlighted, wherever it is in the list by then", async () => {
+            const field = await open();
+            await press(field, "ArrowDown");
+            await arrived();
+            const picked = screen.getByRole("option", {selected: true});
+            expect(picked.textContent).toContain("fitness:run");
+            expect(field.getAttribute("aria-activedescendant")).toBe(picked.id);
+            await press(field, "Enter");
+            expect(addBody).toHaveBeenCalledExactlyOnceWith("RUN");
+        });
+
+        it("picks the first match among them for what was typed before", async () => {
+            const field = await open();
+            await type(field, "payees");
+            await arrived();
+            await press(field, "Enter");
+            expect(addBody).toHaveBeenCalledExactlyOnceWith("PAYEES");
+        });
+    });
+
     it("filters all of them at once", async () => {
         const field = await open();
         await type(field, "run");
