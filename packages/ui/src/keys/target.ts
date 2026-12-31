@@ -48,6 +48,33 @@ export function isTypingTarget(target: TargetLike | null | undefined): boolean {
     return target.closest(`[${TYPING_ATTRIBUTE}]`) !== null;
 }
 
+/** What a focused control does with a key on its own, for the controls that are not fields. */
+const OWN_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
+    radio: new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "]),
+    range: new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"]),
+};
+
+export interface KeyLike {
+    key: string;
+    altKey: boolean;
+    ctrlKey: boolean;
+    metaKey: boolean;
+}
+
+/**
+ * Does the focused control answer this key itself? A radio group moves its
+ * choice with the arrows and a slider its thumb, so a list behind them that
+ * also uses the arrows must not take those keys. Letters still reach the app,
+ * and so does an arrow held with Alt, Ctrl or Cmd, which moves neither.
+ *
+ * A menu, list box or tab strip of our own is not here: those handle the key
+ * first and prevent it.
+ */
+export function ownsKey(target: TargetLike | null | undefined, event: KeyLike): boolean {
+    if (target?.tagName !== "INPUT" || event.altKey || event.ctrlKey || event.metaKey) return false;
+    return OWN_KEYS[target.type ?? ""]?.has(event.key) === true;
+}
+
 /** Everything that can hold focus, for the focus trap in `dismissible.ts`. */
 export const FOCUSABLE = [
     "a[href]",
