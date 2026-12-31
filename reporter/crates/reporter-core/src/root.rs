@@ -1214,5 +1214,8 @@ impl ArgsResolver for VaultArgs<'_> {
     }
 }
 
+mod find;
 #[cfg(test)]
 mod tests;
+
+pub use find::find_root;
