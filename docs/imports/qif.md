@@ -266,7 +266,7 @@ Transactions you have reconciled in the source app since then are recorded as [r
 
 A transfer's id ignores which side it was read from, so importing one account's file and then the other account's file doesn't write the transfer twice.
 
-If you change a transaction's date, amount or payee in the source app and export again, it gets a new id and is written again as a new transaction. When only one of the three changed, the page usually lists it under [Probably the same](#probably-the-same) and doesn't add it. Otherwise, delete the old copy by hand.
+If you change a transaction's date, amount or payee in the source app and export again, it gets a new id and is written again as a new transaction. Delete the old copy by hand.
 
 ### Fill in missing details
 
@@ -286,11 +286,20 @@ The second time there is nothing left to fill in. It works for every whole-book 
 
 ### Probably the same
 
-If you typed some entries by hand, or downloaded them from the bank, before you import the file, they have no id in common with it. The page lists the new entries that look like one of those under **Probably the same**, with yours beside each. Two look the same when they move the same account and share two of three things: the payee, the date and the amount. When the payee and the amount agree, the dates may be up to five days apart, because a bank dates a check when it is paid.
+If you typed some entries by hand, or downloaded them from the bank, before you import the file, they have no id in common with it. The page lists the new entries that look like one of those under **Probably the same**, with yours beside each. Two look the same when they move the same amount in the same account, on the same day, or for the same payee up to five days apart, because a bank dates a check when it is paid. Each entry of yours stands for one of the file's at most.
 
-They aren't added. Yours stay as they are and get the file's id, so the next import knows them. Tick any that is a different transaction to add it. An entry you change in the [review](#where-everything-goes) is always added.
+Those in the list aren't added. Yours stay as they are and get the file's id, so the next import knows them. Tick any that is a different transaction to add it. An entry you change in the [review](#where-everything-goes) is always added. **Import** waits until you have the whole list in front of you.
 
-The command line adds them, and says how many there are.
+Leaving out a transaction you really made is worse than having one twice, so everything else is added:
+
+- Entries that look like ones an earlier file from the same app brought in. They have ids of their own, so a coffee on 1 February isn't last month's coffee from the same place.
+- Entries with another amount, even on the same day with the same payee.
+- Entries that look like ones in a file Ledgeline doesn't change, such as one outside your books' folder. It couldn't give yours an id.
+- Entries that look like ones dated before or after everything in the file.
+
+After the import, the page lists each one it left out beside yours, and the count of what arrived has them as "left out, matched to yours". To add one after all, delete the `id:` tag shown under it from your own entry, import the file again, and tick it in the list.
+
+The command line adds them all, and says how many there are.
 
 ## What QIF can't carry
 

@@ -15,6 +15,7 @@
     import {filesNeedingSort, qbIdMatchesSummary, qbReorderOffer} from "../qbJournalModel";
     import {qbJournalStore} from "../qbJournalStore.svelte";
     import ArrivalCount from "./ArrivalCount.svelte";
+    import SamePair from "./SamePair.svelte";
 
     let {
         result,
@@ -87,7 +88,27 @@
             {#each result.filled === null ? [] : leftWords(result.filled) as words (words)}<p class="text-muted">{words}</p>{/each}
         </div>
     {/if}
-    {#if sameResult(result.same) !== null}<p class="text-sm" data-testid="qb-same">{sameResult(result.same)}</p>{/if}
+    {#if sameResult(result.same) !== null}
+        <section class="flex flex-col gap-2 rounded-box border border-base-content/10 p-3 text-sm" aria-label="Matched to yours" data-testid="qb-same">
+            <p>{sameResult(result.same)}</p>
+            {#if result.leftOut.length > 0}
+                <details open={result.leftOut.length <= 10}>
+                    <summary class="cursor-pointer">Show what was left out</summary>
+                    <ul class="mt-2 max-h-96 divide-y divide-base-content/10 overflow-auto" data-testid="same-left-out">
+                        {#each result.leftOut as entry (entry.id)}
+                            <li class="flex flex-col gap-1 py-2">
+                                <SamePair {entry} muted />
+                                <span class="font-mono text-xs [overflow-wrap:anywhere] text-muted">id:{entry.id}</span>
+                            </li>
+                        {/each}
+                    </ul>
+                </details>
+                <p class="text-muted">
+                    To add one after all, delete the <code>id:</code> tag shown under it from your own entry, import the file again, and tick it in the list.
+                </p>
+            {/if}
+        </section>
+    {/if}
     {#if result.arrival !== null}
         <ArrivalCount arrival={result.arrival} saved />
     {:else if result.arrivalFailed !== null}

@@ -41,7 +41,7 @@ import {
 import {problemRows, withListed, type ProblemRow} from "./bookProblems";
 import {headerFilename, isInFlight} from "./importModel";
 import {canFill} from "./bookFill";
-import type {BookFix, FoundPage, QbCommitResult, QbNameMode, QbPreview, QbProblem, SimilarPage, SourceExample} from "./importTypes";
+import type {BookFix, FoundPage, QbCommitResult, QbNameMode, QbPreview, QbProblem, SimilarEntry, SourceExample} from "./importTypes";
 import type {Transaction} from "#lib/domain/types.js";
 import type {ReplayReport, StagedOverride, StagedRef, StagedSink, StagedTxn} from "./reviewTypes";
 import {createStagedEdits} from "./stagedEdits.svelte";
@@ -182,11 +182,13 @@ let found = $state.raw<{built: QbPreview; added: FoundPage | "failed" | null; ke
 let foundReading: {built: QbPreview; kept: boolean} | null = null;
 
 /** The new entries that look like ones held already, for the preview they were read against. */
-let similar = $state.raw<{built: QbPreview; page: SimilarPage | "failed"} | null>(null);
+let similar = $state.raw<{built: QbPreview; entries: readonly SimilarEntry[] | "failed"} | null>(null);
 /** The preview they are being read for: never twice at once. */
-let similarReading: QbPreview | null = null;
+let similarReading: {built: QbPreview; done: Promise<void>} | null = null;
 /** The ones the user says are other transactions, by id: they are added. */
 let addedAnyway = $state.raw<ReadonlySet<string>>(new Set());
+/** Import was pressed, and stopped: the list has an entry that wasn't in it then. */
+let sameMoved = $state(false);
 
 /** How many entries one page of a list holds. */
 const FOUND_PAGE = 100;
@@ -367,6 +369,33 @@ function resetForNewStage(): void {
     found = null;
     similar = null;
     addedAnyway = new Set();
+    sameMoved = false;
+}
+
+/** Every new entry of `built` that looks like one held already. */
+async function readSimilar(serverUrl: string, built: QbPreview): Promise<readonly SimilarEntry[]> {
+    const api = new LedgelineApi(serverUrl);
+    const read: SimilarEntry[] = [];
+    for (;;) {
+        const body = {mode: built.mode, ...answered(mappingFor(built)), offset: read.length, limit: ENTRIES_PAGE};
+        const page = decodeSimilarPage(await api.qbJournalSimilar(built.stageId, body));
+        read.push(...page.entries);
+        if (read.length >= page.total) return read;
+        if (page.entries.length === 0) throw new Error("The list ended early.");
+    }
+}
+
+/** What makes one line of the list the same line in a later one. */
+const pairKey = ({id, existing}: SimilarEntry): string => JSON.stringify([id, existing.date, existing.description, existing.amount]);
+
+/** Whether the user has seen, in `shown`, every entry that Import would leave out now. */
+async function hasSeenSame(serverUrl: string, shown: readonly SimilarEntry[] | "failed" | null): Promise<boolean> {
+    if ((preview.value?.similar ?? 0) === 0) return true;
+    await qbJournalStore.loadSimilar(serverUrl);
+    const now = qbJournalStore.similar;
+    if (now === null || now === "failed" || shown === null || shown === "failed") return false;
+    const seen = new Set(shown.map(pairKey));
+    return now.every((entry) => seen.has(pairKey(entry)));
 }
 
 /** Write what the preview on screen shows, with everything the user decided about it. */
@@ -379,6 +408,7 @@ async function writeStage(serverUrl: string, stageId: string): Promise<void> {
     const overrides = edits.qbOverrides();
     const journalEdits = edits.journalEdits;
     const chosen = [...updateIds];
+    const same = qbJournalStore.leftOutAsSame.map(({id, existing}) => ({id, index: existing.index}));
     const body: QbJournalCommitBody = {
         stageId,
         // The mode the preview on screen was built in, so the write names accounts the way the preview showed.
@@ -389,7 +419,7 @@ async function writeStage(serverUrl: string, stageId: string): Promise<void> {
         ...(overrides.length === 0 ? {} : {overrides}),
         ...(journalEdits.length === 0 ? {} : {journalEdits: [...journalEdits]}),
         ...(qbJournalStore.filling ? {fillDetails: true} : {}),
-        ...(built === null || built.similar === 0 ? {} : {same: {count: built.similar, except: [...addedAnyway]}}),
+        ...(same.length === 0 ? {} : {same}),
     };
     const {generation} = followed ?? {};
     await commit.load(serverUrl, body);
@@ -521,7 +551,7 @@ export const qbJournalStore = {
         const built = preview.value;
         if (built === null || (sample?.built === built && sample.entries !== "failed")) return;
         if (sample?.entries === "failed") sample = null;
-        const body: QbEntriesBody = {mode: built.mode, ...answered(mappingFor(built)), show: "all", offset: 0, limit: SAMPLE_ENTRIES};
+        const body: QbEntriesBody = {mode: built.mode, ...answered(mappingFor(built)), show: "added", offset: 0, limit: SAMPLE_ENTRIES};
         const entries = await new LedgelineApi(serverUrl)
             .qbJournalEntries(built.stageId, body)
             .then((page) => decodeQbEntries(page).entries)
@@ -861,36 +891,51 @@ export const qbJournalStore = {
     },
 
     // --- new entries that are probably held already ------------------------------
-    /** How many new entries Import leaves out for it. */
-    get sameCount(): number {
-        return Math.max(0, (this.preview?.similar ?? 0) - addedAnyway.size);
+    /** The entries and what they look like, once all of them are read. */
+    get similar(): readonly SimilarEntry[] | "failed" | null {
+        return similar !== null && similar.built === preview.value ? similar.entries : null;
     },
-    /** The entries and what they look like, as far as they are read. */
-    get similar(): SimilarPage | "failed" | null {
-        return similar !== null && similar.built === preview.value ? similar.page : null;
+    /** The ones Import leaves out. */
+    get leftOutAsSame(): readonly SimilarEntry[] {
+        const list = this.similar;
+        return list === null || list === "failed" ? [] : list.filter(({id}) => !this.isAddedAnyway(id));
+    },
+    /** How many that is; all of them until they are read. */
+    get sameCount(): number {
+        return Array.isArray(this.similar) ? this.leftOutAsSame.length : (this.preview?.similar ?? 0);
+    },
+    /** There are some that the user hasn't been shown, so nothing can be imported yet. */
+    get sameUnread(): boolean {
+        return (this.preview?.similar ?? 0) > 0 && !Array.isArray(this.similar);
+    },
+    /** Import stopped because the list has changed since it was pressed. */
+    get sameMoved(): boolean {
+        return sameMoved;
+    },
+    /** Changed in the review, so the user wants it. */
+    isReviewed(id: string): boolean {
+        return edits.overrideFor({kind: "qb", id}) !== null;
     },
     isAddedAnyway(id: string): boolean {
-        return addedAnyway.has(id);
+        return addedAnyway.has(id) || this.isReviewed(id);
     },
     /** Add `id` after all: it is another transaction. */
     setAddedAnyway(id: string, add: boolean): void {
         addedAnyway = new Set(add ? [...addedAnyway, id] : [...addedAnyway].filter((held) => held !== id));
     },
-    /** Read the next page of them. */
+    /** Read them for the preview on screen, unless they have been. */
     async loadSimilar(serverUrl: string): Promise<void> {
         const built = preview.value;
-        if (built === null || similarReading === built) return;
-        similarReading = built;
-        const held = this.similar;
-        const before = held === "failed" || held === null ? [] : held.entries;
-        const body = {mode: built.mode, ...answered(mappingFor(built)), offset: before.length, limit: FOUND_PAGE};
-        const page = await new LedgelineApi(serverUrl)
-            .qbJournalSimilar(built.stageId, body)
-            .then(decodeSimilarPage)
-            .then((next) => ({...next, entries: [...before, ...next.entries]}))
-            .catch(() => "failed" as const);
-        if (similarReading === built) similarReading = null;
-        if (preview.value === built) similar = {built, page};
+        if (built === null || Array.isArray(this.similar)) return;
+        if (similarReading?.built === built) return similarReading.done;
+        const read = async (): Promise<void> => {
+            const entries = await readSimilar(serverUrl, built).catch(() => "failed" as const);
+            if (similarReading?.built === built) similarReading = null;
+            if (preview.value === built) similar = {built, entries};
+        };
+        const done = read();
+        similarReading = {built, done};
+        return done;
     },
 
     // --- commit ---------------------------------------------------------------
@@ -946,12 +991,18 @@ export const qbJournalStore = {
      * account. A second press before the first is done is none.
      */
     async commitStage(serverUrl: string, stageId: string): Promise<void> {
-        if (this.committing) return;
+        if (this.committing || this.sameUnread) return;
         starting = true;
+        sameMoved = false;
+        const shown = this.similar;
         try {
             // The last check may only have failed to get through.
             if (answerError !== null) this.check(serverUrl, stageId);
             await this.settled();
+            if (!(await hasSeenSame(serverUrl, shown))) {
+                sameMoved = true;
+                return;
+            }
         } finally {
             starting = false;
         }

@@ -61,7 +61,7 @@ describe("COMPONENT ResultPanel — automatic date order", () => {
 
 describe("COMPONENT ResultPanel — what the rules file left out", () => {
     it("says which details of the file the journal doesn't have", () => {
-        const none = {inFile: 0, inBooks: 0, joined: 0, skipped: 0, missing: 0};
+        const none = {inFile: 0, inBooks: 0, joined: 0, matched: 0, skipped: 0, missing: 0};
         show({
             ...commit({inOrder: true, moves: [], sorted: 0} as unknown as CommitResult["ordering"]),
             arrival: {

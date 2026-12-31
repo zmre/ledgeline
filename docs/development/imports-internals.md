@@ -1133,7 +1133,7 @@ Both previews have these among their fields. Two of the four `sources` are shown
 }
 ```
 
-- `show` is `all` (the default) or `unknown`, for the entries whose category is unknown. `ids` narrows it to those entries. `limit` is 200 unless given, and at most 1,000.
+- `show` is `all` (the default), `unknown`, for the entries whose category is unknown, or `added`, for those the import adds: not held already, nor probably the same as one that is. `ids` narrows it to those entries. `limit` is 200 unless given, and at most 1,000.
 - `total` counts every page. `index` is the entry's place among all of them, counted from 1, whatever page or `show` it came from.
 - Each entry is a whole review row, as `/api/review/queue` has it; the example leaves out its postings and tags. Its `id` and `fingerprint` go in the commit's `overrides`.
 
@@ -1179,7 +1179,9 @@ Filling in also marks lines reconciled that an ordinary import leaves alone. `pl
 }
 ```
 
-A commit adds them all unless it says otherwise. `"same": {"count": 1, "except": []}` leaves out every one but those in `except`, and gives the journal's entries their ids. `count` is how many the user was shown. When the journal has another number by then the commit is a `409` and writes nothing. `import/lookalikes.rs` finds the pairs, each entry in one pair at most, the most alike first.
+A commit leaves out only what it names: `"same": [{"id": "qif-2f03a57c7b60d46d", "index": 1}]`, with the `index` of the journal's entry from the list. That entry gets the id. Any other entry is added, so a screen that didn't show the list can't leave anything out. When a named pair isn't one the server finds by then, the commit is a `409` and writes nothing. The answer has each pair it left out in `leftOut`, shaped as above, and their number in `same`. In `arrival`, `matched` counts them apart from `inBooks`.
+
+`import/lookalikes.rs` finds the pairs: the amount and the account have to be equal, and each entry is in one pair at most, the most alike first. `import_similar.rs` says which of the journal's entries it may look at. One with an id that the same source could have made (`ImportSource::can_have_made`) is never one of them, nor is one that can't be edited.
 
 **Problems.** `GET …/problems?offset=200&limit=200` has the next ones after the preview's, in the same two fields, `problemCount` and `problems`. The limits are the same as for entries.
 

@@ -8,7 +8,7 @@ import type {SimilarEntry} from "./importTypes";
 /** What it means, over the list. */
 export function sameOffer(count: number): string {
     return count === 1
-        ? "One new entry looks like one you have already, so it isn't added. Yours stays, and the next import will know it. Tick it to add it, if it is a different transaction."
+        ? "One new entry looks like one you have already, so it isn't added. Yours stays, and the next import will know it. If it is a different transaction, tick it to add it."
         : `${counted(count, "new entry", "new entries")} look like ones you have already, so they aren't added. Yours stay, and the next import will know them. Tick any that is a different transaction to add it.`;
 }
 

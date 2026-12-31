@@ -96,6 +96,20 @@ impl ImportSource {
         matches!(self, Self::Qif | Self::GnuCash | Self::Ynab)
     }
 
+    /// Whether `id` can be one of this source's: an entry with it is one that
+    /// an earlier import wrote. A journal printed as CSV has the ids of the
+    /// journal it was, and those can be any.
+    #[must_use]
+    pub fn can_have_made(self, id: &str) -> bool {
+        match self {
+            Self::QuickBooks => id.bytes().all(|byte| byte.is_ascii_digit()),
+            Self::HledgerCsv => true,
+            _ => id
+                .strip_prefix(crate::grouped_csv::prefix_of(self))
+                .is_some_and(|rest| rest.starts_with('-')),
+        }
+    }
+
     /// The app or format name a person recognises, for labels and messages.
     #[must_use]
     pub fn label(self) -> &'static str {
@@ -134,6 +148,24 @@ mod tests {
 
     fn not_quickbooks(_: &[u8]) -> Option<Result<QbJournal, QbJournalError>> {
         None
+    }
+
+    #[test]
+    fn an_id_says_which_source_can_have_made_it() {
+        use ImportSource::{GnuCash, HledgerCsv, Qif, QuickBooks, Ynab};
+        let made_by = |id: &str| -> Vec<ImportSource> {
+            [QuickBooks, Qif, GnuCash, Ynab]
+                .into_iter()
+                .filter(|source| source.can_have_made(id))
+                .collect()
+        };
+        assert_eq!(made_by("612"), [QuickBooks]);
+        assert_eq!(made_by("qif-36df0b8a146cb0a4"), [Qif]);
+        assert_eq!(made_by("gnucash-ab12"), [GnuCash]);
+        assert_eq!(made_by("ynab-0011-0"), [Ynab]);
+        assert_eq!(made_by("TRN-20260105"), []);
+        assert_eq!(made_by("qifty"), []);
+        assert!(HledgerCsv.can_have_made("anything"));
     }
 
     #[test]

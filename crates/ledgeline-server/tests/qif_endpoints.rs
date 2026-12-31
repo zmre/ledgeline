@@ -1959,6 +1959,16 @@ async fn ynab_and_gnucash_marks_are_recorded_the_same_way() {
     hledger_accepts(&tree);
 }
 
+/// Every pair of the list, as a commit takes them.
+async fn same_as(tree: &Tree, stage_id: &str) -> Value {
+    let uri = format!("/api/import/qb-journal/{stage_id}/similar");
+    let (_, list) = with_json(tree, "POST", &uri, json!({})).await;
+    let pairs = list["entries"].as_array().expect("a list").iter();
+    pairs
+        .map(|pair| json!({"id": pair["id"], "index": pair["existing"]["index"]}))
+        .collect()
+}
+
 /// Books kept by hand before the export: groceries typed with a payee of the
 /// person's own, a check the bank dated two days later, and one that only
 /// happened once.
@@ -1992,19 +2002,46 @@ async fn entries_typed_before_the_export_are_listed_and_get_its_ids() {
         garden["existing"],
         json!({"index": 2, "date": "2025-02-12", "description": "Garden Shop", "amount": "$-30.00"})
     );
-    let garden_id = garden["id"].as_str().expect("an id").to_string();
+    // What is left out is counted as that, not as being in the books.
+    let transactions = &shown["arrival"]["transactions"];
+    assert_eq!(
+        [&transactions["inBooks"], &transactions["matched"]],
+        [1, 2],
+        "{shown}"
+    );
+    // What will be written is only what is added.
+    let uri = format!("/api/import/qb-journal/{stage_id}/entries");
+    let (_, added) = with_json(&tree, "POST", &uri, json!({"show": "added"})).await;
+    assert_eq!(added["total"], 1, "{added}");
 
-    // A list of another length was made for other books.
+    // Another pair was made for other books.
     let send = |body: Value| with_json(&tree, "POST", "/api/import/qb-journal/commit", body);
-    let stale = send(json!({"stageId": stage_id, "same": {"count": 3}})).await;
-    assert_eq!(stale.0, StatusCode::CONFLICT, "{}", stale.1);
+    let grocer_id = &list["entries"][0]["id"];
+    for wrong in [
+        json!({"id": grocer_id, "index": 2}),
+        json!({"id": "qif-0000000000000000", "index": 1}),
+    ] {
+        let stale = send(json!({"stageId": stage_id, "same": [wrong]})).await;
+        assert_eq!(stale.0, StatusCode::CONFLICT, "{}", stale.1);
+    }
 
-    // The groceries are the same; the garden shop was a second visit.
-    let same = json!({"count": 2, "except": [garden_id]});
+    // The groceries are the same; the garden shop, which isn't named, was a
+    // second visit.
+    let same = json!([{"id": grocer_id, "index": 1}]);
     let (status, result) =
         send(json!({"stageId": stage_id, "same": same, "fillDetails": true})).await;
     assert_eq!(status, StatusCode::OK, "{result}");
     assert_eq!([&result["imported"], &result["same"]], [2, 1], "{result}");
+    let left_out = &result["leftOut"][0];
+    assert_eq!(left_out["description"], "MARKET 0042", "{result}");
+    assert_eq!(left_out["existing"]["description"], "Corner Market");
+    let transactions = &result["arrival"]["transactions"];
+    assert_eq!(
+        [&transactions["inBooks"], &transactions["matched"]],
+        [2, 1],
+        "{result}"
+    );
+    assert_eq!(result["arrival"]["missingTotal"], 0, "{result}");
     let written = tree.journal_text();
     assert!(
         written.contains("2025-02-07 Corner Market  ; milk, id:qif-"),
@@ -2030,7 +2067,8 @@ async fn an_entry_that_is_the_same_gets_the_files_note_beside_its_id() {
     let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{TYPED}"));
     let shop = "D2/12'25\nT-30.00\nN88\nPGarden Shop\nMSeeds, and a rake\nLFood\n^\n";
     let stage_id = stage_text(&tree, &registers(&[("Checking", shop)])).await;
-    let request = json!({"stageId": stage_id, "same": {"count": 1}, "fillDetails": true});
+    let same = same_as(&tree, &stage_id).await;
+    let request = json!({"stageId": stage_id, "same": same, "fillDetails": true});
     let (status, result) = with_json(&tree, "POST", "/api/import/qb-journal/commit", request).await;
     assert_eq!(status, StatusCode::OK, "{result}");
     let text = tree.journal_text();
@@ -2073,7 +2111,7 @@ async fn an_entry_that_looks_the_same_and_was_reviewed_is_added() {
     let payee = json!([{"op": "setDescription", "description": "Corner Market, again"}]);
     let request = json!({
         "stageId": stage_id,
-        "same": {"count": 1},
+        "same": same_as(&tree, &stage_id).await,
         "overrides": [{
             "id": entry["id"],
             "fingerprint": entry["fingerprint"],
@@ -2096,4 +2134,96 @@ async fn entries_that_look_the_same_are_added_unless_it_is_said_that_they_are() 
     let stage_id = stage_text(&tree, &text).await;
     let result = commit(&tree, &stage_id).await;
     assert_eq!([&result["imported"], &result["same"]], [1, 0], "{result}");
+}
+
+/// What the bank's own file wrote has the bank's id.
+#[tokio::test]
+async fn an_entry_from_the_bank_is_the_same_and_keeps_its_own_id() {
+    let bank = TYPED.replace("Garden Shop\n", "POS GARDEN 42  ; id:FIT-881\n");
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{bank}"));
+    let records = [record("2/12'25", "-30.00", "", "Garden Shop", "Food")];
+    assert_eq!(alike(&tree, &records).await, (json!(1), json!(1)));
+    let stage_id = stage_text(&tree, &registers(&[("Checking", &records.concat())])).await;
+    let request = json!({"stageId": stage_id, "same": same_as(&tree, &stage_id).await});
+    let (_, result) = with_json(&tree, "POST", "/api/import/qb-journal/commit", request).await;
+    assert_eq!([&result["imported"], &result["same"]], [0, 1], "{result}");
+    let text = tree.journal_text();
+    assert!(text.contains("; id:FIT-881, id:qif-"), "{text}");
+}
+
+/// The same import can change the entry it knows another by.
+#[tokio::test]
+async fn an_entry_changed_in_the_review_still_gets_the_id() {
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{TYPED}"));
+    let records = [record("2/12'25", "-30.00", "", "Garden Shop", "Food")];
+    let stage_id = stage_text(&tree, &registers(&[("Checking", &records.concat())])).await;
+    let (_, item) = get(&tree, "/api/review/item/2?today=2025-03-01").await;
+    let fingerprint = item["item"]["fingerprint"].clone();
+    let request = json!({
+        "stageId": stage_id,
+        "same": same_as(&tree, &stage_id).await,
+        "journalEdits": [{
+            "index": 2,
+            "fingerprint": fingerprint,
+            "ops": [{"op": "setDescription", "description": "Garden Shop, seeds"}],
+        }],
+    });
+    let (status, result) = with_json(&tree, "POST", "/api/import/qb-journal/commit", request).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    let text = tree.journal_text();
+    assert!(text.contains("Garden Shop, seeds  ; id:qif-"), "{text}");
+}
+
+/// How many of `records` look like an entry of `tree`, and how many are new.
+async fn alike(tree: &Tree, records: &[String]) -> (Value, Value) {
+    let stage_id = stage_text(tree, &registers(&[("Checking", &records.concat())])).await;
+    let shown = preview(tree, &stage_id).await;
+    (shown["similar"].clone(), shown["idMatches"]["new"].clone())
+}
+
+/// Someone who exports each month: what January's file wrote is no copy of
+/// what February's holds, however alike the two are.
+#[tokio::test]
+async fn what_an_earlier_file_of_the_same_app_wrote_is_never_the_same() {
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    let coffee = |date: String| record(&date, "-4.50", "", "Coffee Hut", "Food");
+    let mut january: Vec<String> = (27..=31).map(|day| coffee(format!("1/{day}'25"))).collect();
+    january.push(record("1/30'25", "-60.00", "", "City Water", "Food"));
+    assert_eq!(alike(&tree, &january).await, (json!(0), json!(6)));
+    let stage_id = stage_text(&tree, &registers(&[("Checking", &january.concat())])).await;
+    commit(&tree, &stage_id).await;
+    let once = tree.journal_text();
+
+    let mut february: Vec<String> = (1..=5).map(|day| coffee(format!("2/{day}'25"))).collect();
+    february.push(record("2/1'25", "-60.00", "", "City Water", "Food"));
+    assert_eq!(alike(&tree, &february).await, (json!(0), json!(6)));
+    let stage_id = stage_text(&tree, &registers(&[("Checking", &february.concat())])).await;
+    let result = commit(&tree, &stage_id).await;
+    assert_eq!(result["imported"], 6, "{result}");
+    assert!(tree.journal_text().starts_with(once.trim_end()));
+}
+
+#[tokio::test]
+async fn one_typed_entry_is_one_purchase_and_only_of_its_own_amount() {
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{TYPED}"));
+    let shop = |date: &str, amount: &str| record(date, amount, "", "Garden Shop", "Food");
+    // Two of the same on one day, and one of them typed.
+    let twice = [shop("2/12'25", "-30.00"), shop("2/12'25", "-30.00")];
+    assert_eq!(alike(&tree, &twice).await, (json!(1), json!(2)));
+    // Another amount is another purchase, or a mistake to look at.
+    let dearer = [shop("2/12'25", "-300.00")];
+    assert_eq!(alike(&tree, &dearer).await, (json!(0), json!(1)));
+    // The file begins after what was typed, so that isn't in it.
+    let later = [shop("2/14'25", "-30.00"), shop("3/14'25", "-30.00")];
+    assert_eq!(alike(&tree, &later).await, (json!(0), json!(2)));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_entry_in_a_file_that_is_not_changed_is_never_the_same() {
+    let main = format!("{RECONCILE_ALIASES}\ninclude shared.journal\n");
+    let (tree, outside) = tree_with_a_shared_file(&main, TYPED);
+    let records = [record("2/12'25", "-30.00", "", "Garden Shop", "Food")];
+    assert_eq!(alike(&tree, &records).await, (json!(0), json!(1)));
+    drop(outside);
 }

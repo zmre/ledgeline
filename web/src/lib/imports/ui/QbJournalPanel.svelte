@@ -53,6 +53,7 @@
     import QbNameModeSwitch from "./QbNameModeSwitch.svelte";
     import {appWords, bookSummary, compareWords, counted, heldAlready, importNote} from "../bookMapping";
     import {canFill, importLabel} from "../bookFill";
+    import {withMatched} from "../bookArrival";
     import type {QbCommitResult, QbNameMode} from "../importTypes";
     import StagedEditsNote from "./StagedEditsNote.svelte";
     import StagedReviewButtons from "./StagedReviewButtons.svelte";
@@ -248,7 +249,11 @@
                         {/if}
                     </section>
 
-                    {#if preview.arrival !== null}<ArrivalCount arrival={preview.arrival} saved={false} fillable={canFill(preview.fill)} />{/if}
+                    {#if preview.arrival !== null}<ArrivalCount
+                            arrival={withMatched(preview.arrival, qbJournalStore.sameCount)}
+                            saved={false}
+                            fillable={canFill(preview.fill)}
+                        />{/if}
                     {#key stageId}
                         <FillDetails
                             fill={preview.fill}
@@ -331,6 +336,10 @@
                             <p class="text-sm text-error-text" role="alert" data-testid="qb-commit-error">
                                 Nothing was imported. {qbJournalStore.commitError.message} Your answers are still here.
                             </p>
+                        {:else if qbJournalStore.sameMoved}
+                            <p class="text-sm text-error-text" role="alert" data-testid="qb-same-moved">
+                                Nothing was imported. The list under "Probably the same" has changed since you pressed {button}. Look at it again first.
+                            </p>
                         {:else if qbJournalStore.answerError !== null}
                             <p class="text-sm text-error-text" role="alert" data-testid="qb-answer-error">{qbJournalStore.answerError}</p>
                         {/if}
@@ -338,7 +347,7 @@
                             <button
                                 type="button"
                                 class="btn btn-primary"
-                                disabled={blocked || qbJournalStore.committing || qbJournalStore.rereading}
+                                disabled={blocked || qbJournalStore.sameUnread || qbJournalStore.committing || qbJournalStore.rereading}
                                 title={hint(button, "⌘/Ctrl Enter")}
                                 onclick={commit}
                                 data-testid="qb-commit"
@@ -353,6 +362,10 @@
                                     Writing {counted(adding, "transaction")}, then checking that everything arrived.
                                 {:else if blocked && preview.keep !== null}
                                     {commitBlockedHint(preview.mode)}
+                                {:else if qbJournalStore.similar === "failed"}
+                                    First read the entries that are probably the same as yours: press Try again above.
+                                {:else if qbJournalStore.sameUnread}
+                                    Reading the entries that are probably the same as yours.
                                 {:else if guesses !== null}
                                     {guesses}
                                 {:else}

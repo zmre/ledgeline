@@ -976,7 +976,9 @@ export interface ArrivalTally {
     readonly inBooks: number;
     /** The other half of a transfer that another record has already. */
     readonly joined: number;
-    /** In a record that is left out. */
+    /** In a record left out because the journal had an entry of its own for it. */
+    readonly matched: number;
+    /** In a record that is left out because it can't be read. */
     readonly skipped: number;
     readonly missing: number;
 }
@@ -1095,4 +1097,6 @@ export interface QbCommitResult {
     readonly filled: BookFill | null;
     /** How many new entries weren't added, because the journal had them from somewhere else. */
     readonly same: number;
+    /** Each of those, beside the journal's own. */
+    readonly leftOut: readonly SimilarEntry[];
 }

@@ -5,7 +5,7 @@
 //! words, the same ones for the preview, the commit and the command line.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ledgeline_core::edit::{EditOp, render_amount};
 use ledgeline_core::edit_wire::infer_style;
@@ -438,7 +438,8 @@ pub(crate) fn carried_flags(
 /// its id. Each account in `refused` gets no balance check.
 ///
 /// # Errors
-/// `500` when a total overflows.
+/// `409` when the entry that a new one is isn't there any more, or can't be
+/// given the id; `500` when a total overflows.
 #[expect(
     clippy::too_many_arguments,
     reason = "each is a different thing to know"
@@ -457,8 +458,8 @@ pub(crate) fn plan(
     let mut replacements: Vec<(Replacement, &Classified)> = Vec::new();
     let mut held: Vec<(usize, &Classified)> = Vec::new();
     for row in rows {
-        if let Some(index) = row.same {
-            held.extend(position_of(journal, index).map(|position| (position, row)));
+        if let Some(same) = &row.same {
+            held.push((same.position_in(journal)?, row));
             continue;
         }
         if row.classification == RowClassification::New {
@@ -489,9 +490,10 @@ pub(crate) fn plan(
     }
     for &(position, row) in held.iter().filter(|(_, row)| row.same.is_some()) {
         let entry = &journal.transactions[position];
-        if editable(entry) {
-            add_id(tags.entry(entry.index.0).or_default(), &row.id);
+        if !editable(entry) {
+            return Err(crate::import_similar::changed());
         }
+        add_id(tags.entry(entry.index.0).or_default(), &row.id);
     }
     for (replacement, row) in &replacements {
         let written = &replacement.transaction;
@@ -630,16 +632,22 @@ pub(crate) fn editable_in(editor: &JournalEditor) -> impl Fn(&Transaction) -> bo
 
 /// [`editable_in`], for a preview, which has no editor.
 pub(crate) fn editable_from(snapshot: &Snapshot) -> impl Fn(&Transaction) -> bool + '_ {
+    let in_folder = in_folder(snapshot);
+    by_file(move |txn| in_folder(&txn.source_file) && !snapshot.raw.is_from_csv(txn))
+}
+
+/// Whether a file of the journal is in its folder, so that an import may write
+/// to it.
+pub(crate) fn in_folder(snapshot: &Snapshot) -> impl Fn(&Path) -> bool + '_ {
     let storage = snapshot.storage();
-    by_file(move |txn| {
-        let in_folder = storage.as_ref().is_none_or(|location| {
-            location.path_of(&txn.source_file).is_some_and(|file| {
+    move |source_file| {
+        storage.as_ref().is_none_or(|location| {
+            location.path_of(source_file).is_some_and(|file| {
                 file.starts_with(&location.root_dir())
                     && !matches!(location.vault().follow_link_out(&file), Ok(Some(_)))
             })
-        });
-        in_folder && !snapshot.raw.is_from_csv(txn)
-    })
+        })
+    }
 }
 
 /// `test`, asked once per file: the answer is the same for all its entries.

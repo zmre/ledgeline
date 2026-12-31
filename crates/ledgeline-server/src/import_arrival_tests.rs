@@ -108,7 +108,7 @@ fn everything_arrives() {
     assert_eq!(before, after);
     assert_eq!(
         after["transactions"],
-        json!({ "inFile": 3, "inBooks": 2, "joined": 1, "skipped": 0, "missing": 0 })
+        json!({ "inFile": 3, "inBooks": 2, "joined": 1, "skipped": 0, "matched": 0, "missing": 0 })
     );
     assert_eq!(after["notes"]["inFile"], 9, "{after}");
     assert_eq!(after["notes"]["inBooks"], 9, "{after}");

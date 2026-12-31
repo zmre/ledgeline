@@ -422,6 +422,39 @@ fn an_entry_from_an_earlier_import_is_said_to_be_one() {
 }
 
 #[test]
+fn a_record_left_out_for_an_entry_of_the_books_own_is_counted_as_that() {
+    let parsed = parse_and_import("x.qif", EVERYTHING.as_bytes()).expect("imports");
+    let id = parsed.transactions[0].id.clone();
+    let all = written(&parsed);
+    let typed = crate::parse_journal(
+        "2026-01-04 grocer  ; second note\n    a  $-42.50\n    b\n",
+        "journal",
+    )
+    .expect("it reads");
+    let mut entries = Entries::new(&all[1..]);
+    entries.know_as(&id, &typed.transactions[0]);
+    let known = Known {
+        matched: HashSet::from([id.as_str()]),
+        ..Known::default()
+    };
+    let found = check(&parsed, &entries, &known).expect("counted");
+    assert_eq!(missing(&found), []);
+    let transactions = Tally {
+        matched: 1,
+        ..tally(2, 1, 0)
+    };
+    assert_eq!(found.transactions, transactions);
+    // One of its notes is there, and nothing says that the others are.
+    assert_eq!(found.notes.missing, 0);
+    assert!(found.notes.matched > 0, "{:?}", found.notes);
+    assert!(
+        found.report(false)[0].ends_with("1 to go in the books, 1 left out, matched to yours"),
+        "{:?}",
+        found.report(false)
+    );
+}
+
+#[test]
 fn a_byte_order_mark_read_as_windows_text_hides_nothing() {
     // `é` in Windows-1252 makes the whole file that, the mark included.
     let mut bytes = b"!Type:Bank\nD1/5/26\nT-9\nPCaf\xe9\n".to_vec();

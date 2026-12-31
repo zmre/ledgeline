@@ -1,8 +1,16 @@
 import {describe, expect, it} from "vitest";
-import {arrivalHeadline, arrivalRows, earlierNote, leftOutWords, missingWords, newlyMissing, unusedByRules, unusedHeadline} from "./bookArrival";
+import {arrivalHeadline, arrivalRows, earlierNote, leftOutWords, missingWords, newlyMissing, unusedByRules, unusedHeadline, withMatched} from "./bookArrival";
 import type {Arrival, ArrivalTally} from "./importTypes";
 
-const tally = (inFile: number, over: Partial<ArrivalTally> = {}): ArrivalTally => ({inFile, inBooks: inFile, joined: 0, skipped: 0, missing: 0, ...over});
+const tally = (inFile: number, over: Partial<ArrivalTally> = {}): ArrivalTally => ({
+    inFile,
+    inBooks: inFile,
+    joined: 0,
+    matched: 0,
+    skipped: 0,
+    missing: 0,
+    ...over,
+});
 const arrival = (over: Partial<Arrival> = {}): Arrival => ({
     transactions: tally(12),
     notes: tally(5),
@@ -20,6 +28,18 @@ describe("UNIT bookArrival", () => {
         const rows = arrivalRows(arrival({transactions: tally(12, {inBooks: 9, joined: 2, skipped: 1})}));
         expect(rows.map((row) => row.label)).toEqual(["Transactions", "Notes"]);
         expect(rows[0].rest).toEqual(["2 joined with the other half of a transfer", "1 in records left out"]);
+    });
+
+    it("counts what was left out for an entry of the user's own as that, not as arrived", () => {
+        const some = arrival({transactions: tally(12, {inBooks: 8, matched: 3, skipped: 1})});
+        expect(arrivalRows(some)[0].rest).toEqual(["3 left out, matched to yours", "1 in records left out"]);
+        expect(arrivalHeadline(some, true)).toBe("Everything arrived, apart from 3 matched to yours and 1 record that can't be read");
+        expect(arrivalHeadline(arrival({transactions: tally(12, {matched: 1})}), false)).toBe(
+            "Everything in the file will arrive, apart from 1 matched to yours"
+        );
+        // One of the three is ticked, to be added after all.
+        expect(withMatched(some, 2).transactions).toMatchObject({inBooks: 9, matched: 2});
+        expect(withMatched(some, 3)).toBe(some);
     });
 
     it("says it in one sentence, before and after", () => {

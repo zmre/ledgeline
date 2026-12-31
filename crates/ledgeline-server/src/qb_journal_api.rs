@@ -102,7 +102,7 @@ use crate::import_details::WireFill;
 use crate::import_fixes::{ProblemIds, WireFix, WireProblems};
 use crate::import_marks::{self, Marks, PlannedMarks, WireMarks};
 use crate::import_review::{StagedEdit, StagedText, WireQbOverride};
-use crate::import_similar::{self, WireSame};
+use crate::import_similar::{self, SameAs, WireSame, WireSimilar};
 use crate::qb_accounts_api::{DeclareBatch, WireQbDeclared};
 use crate::redact::Redactor;
 use crate::review_api::BatchEditIn;
@@ -159,6 +159,9 @@ pub(crate) struct QbStage {
 struct Arrival {
     parsed: Arc<QbJournal>,
     journal: axum::http::HeaderValue,
+    /// What was left out as the same as an entry of the journal's own: that
+    /// depends on what the names were said to be.
+    matched: Vec<String>,
     check: Option<Check>,
 }
 
@@ -244,18 +247,23 @@ impl QbStage {
         snapshot: &crate::Snapshot,
         built: &[Classified],
     ) -> Result<Option<Check>, AppError> {
+        let left_out = built.iter().filter(|row| row.same.is_some());
+        let matched: Vec<String> = left_out.map(|row| row.id.clone()).collect();
         let mut held = self.arrival.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(known) = held.as_ref()
             && Arc::ptr_eq(&known.parsed, parsed)
             && known.journal == snapshot.etag
+            && known.matched == matched
         {
             return Ok(known.check.clone());
         }
         let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
-        let check = import_arrival::before(parsed, &index, built, |_| false, |_| false)?;
+        let check =
+            import_arrival::before(parsed, &snapshot.raw, &index, built, |_| false, |_| false)?;
         *held = Some(Arrival {
             parsed: Arc::clone(parsed),
             journal: snapshot.etag.clone(),
+            matched,
             check: check.clone(),
         });
         Ok(check)
@@ -511,6 +519,8 @@ pub(crate) struct WireQbCommit {
     /// How many new entries were ones the journal had already, so that nothing
     /// was added for them.
     same: usize,
+    /// Each of those, beside the journal's own.
+    left_out: Vec<WireSimilar>,
     /// Everything the file holds, looked for in the journal's files as they
     /// were saved. `null` when the format's lines aren't counted.
     pub(crate) arrival: Option<Check>,
@@ -587,10 +597,10 @@ pub(crate) struct WireQbCommitRequest {
     /// are missing of what the file says. Absent means `false`.
     #[serde(default)]
     fill_details: bool,
-    /// Don't add the entries that `similar` lists, apart from some: the
-    /// journal's own get their ids. Absent means that each is added.
+    /// Don't add these entries of the ones that `similar` lists: the journal's
+    /// own get their ids. Any other is added.
     #[serde(default)]
-    same: Option<WireSame>,
+    same: Vec<WireSame>,
 }
 
 /// What the user says one of the export's names is.
@@ -769,19 +779,31 @@ impl<'a> Naming<'a> {
                 .map_or_else(|_| Vec::new(), |tags| tags.changes);
         }
         if self.fill {
-            plan.changes.extend(self.missing(journal, parsed, mode));
+            // One in a file that isn't to be changed is left alone when it is
+            // its turn.
+            plan.changes
+                .extend(self.missing(journal, parsed, mode, &|_| true));
         }
         (batch.with_names(plan), left)
     }
 
     /// What `journal`'s accounts are missing of what the export says of them.
+    /// `writable` says whether an import may change a file of the journal.
     pub(crate) fn missing(
         &self,
         journal: &Journal,
         parsed: &QbJournal,
         mode: NameMode,
+        writable: &dyn Fn(&std::path::Path) -> bool,
     ) -> Vec<AccountChange> {
-        source_names::missing_details(journal, parsed, self.list, mode)
+        let mut missing = source_names::missing_details(journal, parsed, self.list, mode);
+        missing.retain(|change| {
+            let mut declared = journal.accounts.iter();
+            let declared = declared.find(|decl| decl.name.0 == change.account);
+            let first = declared.and_then(|decl| decl.directives().next());
+            first.is_none_or(|directive| writable(&directive.source_file))
+        });
+        missing
     }
 }
 
@@ -880,7 +902,7 @@ pub(crate) struct QbReview<'a> {
     pub(crate) overrides: &'a [WireQbOverride],
     pub(crate) journal_edits: &'a [BatchEditIn],
     /// Which new entries are ones the journal has already.
-    pub(crate) same: Option<&'a WireSame>,
+    pub(crate) same: &'a [WireSame],
 }
 
 // ===========================================================================
@@ -1134,9 +1156,13 @@ fn preview_of(
 
     let (id_matches, review, marks, fill, similar, arrival) = if unmapped.is_empty() {
         let (declaring, _) = naming.declarations(journal, original, mode);
-        let built = build_and_classify(journal, &index, &names, parsed, &declaring.declare)?;
+        let mut built = build_and_classify(journal, &index, &names, parsed, &declaring.declare)?;
+        let similar = import_similar::find(&snapshot, original.source, &built);
+        import_similar::mark_all(journal, &mut built, &similar);
+        let built = built;
         let marks = Some(Marks::of(original, parsed, |name| names.resolve(name)));
-        let accounts = naming.missing(journal, original, mode);
+        let writable = import_marks::in_folder(&snapshot);
+        let accounts = naming.missing(journal, original, mode, &writable);
         let (fill, _) = preview_fill(
             &snapshot,
             &index,
@@ -1168,7 +1194,7 @@ fn preview_of(
             Some(review),
             marks,
             Some(fill),
-            Some(import_similar::find(journal, &classes, &built).len()),
+            Some(similar.len()),
             arrival.map(|check| import_arrival::wire(check, &redactor)),
         )
     } else {
@@ -1453,7 +1479,7 @@ pub(crate) struct Classified {
     pub(crate) noted: Option<usize>,
     /// The journal's entry that this new one is, as the user said: it is known
     /// by this id from then on, and nothing is added.
-    pub(crate) same: Option<Tindex>,
+    pub(crate) same: Option<SameAs>,
 }
 
 impl Classified {
@@ -2137,7 +2163,7 @@ pub(crate) fn run_commit(
         &QbReview {
             overrides: &request.overrides,
             journal_edits: &request.journal_edits,
-            same: request.same.as_ref(),
+            same: &request.same,
         },
     )
 }
@@ -2194,10 +2220,24 @@ fn commit_scoped(
     let problems = WireProblems::of(parsed, ids, &redactor);
     let edited: HashSet<&str> = review.overrides.iter().map(|o| o.id.as_str()).collect();
     // The list was of the entries as the file has them.
-    let same = match review.same {
-        Some(same) => same.mark(&snapshot.raw, &snapshot.classes(), &mut built, &edited)?,
-        None => 0,
-    };
+    let left_out = import_similar::mark(
+        review.same,
+        &snapshot,
+        parsed.source,
+        &mut built,
+        &edited,
+        review.journal_edits,
+    )?;
+    let left_out: Vec<WireSimilar> = left_out
+        .iter()
+        .map(|pair| import_similar::wire(&snapshot.raw, &built, pair, &redactor))
+        .collect();
+    let matched: Vec<String> = built
+        .iter()
+        .filter(|row| row.same.is_some())
+        .map(|row| row.id.clone())
+        .collect();
+    let matched: HashSet<&str> = matched.iter().map(String::as_str).collect();
     apply_overrides(
         &snapshot.raw,
         &mut built,
@@ -2247,12 +2287,13 @@ fn commit_scoped(
         let names = naming.names(&snapshot.raw, parsed, mode);
         let balances =
             import_arrival::balances(&snapshot.raw, parsed, |name| names.resolve(name), &redactor)?;
-        let (arrival, failed) = match import_arrival::after(state, parsed, written, &edited) {
-            Ok(check) => (check, None),
-            // The import is saved. Not being able to check it is no reason to
-            // say that it isn't.
-            Err(error) => (None, Some(redactor.apply(&error.to_string()))),
-        };
+        let (arrival, failed) =
+            match import_arrival::after(state, parsed, written, &edited, &matched) {
+                Ok(check) => (check, None),
+                // The import is saved. Not being able to check it is no reason to
+                // say that it isn't.
+                Err(error) => (None, Some(redactor.apply(&error.to_string()))),
+            };
         let arrival = arrival.map(|check| import_arrival::wire(check, &redactor));
         Ok::<_, AppError>((balances, arrival, failed))
     };
@@ -2277,7 +2318,8 @@ fn commit_scoped(
             problems,
             marks: report(&snapshot.raw, &planned),
             filled: filled(&planned, &[]),
-            same,
+            same: left_out.len(),
+            left_out,
         });
     }
 
@@ -2304,7 +2346,9 @@ fn commit_scoped(
             let (declarations, left) = naming.declarations(editor.journal(), parsed, mode);
             not_remembered = left;
             if naming.fill {
-                accounts = naming.missing(editor.journal(), parsed, mode);
+                accounts = naming.missing(editor.journal(), parsed, mode, &|file| {
+                    crate::qb_accounts_api::inside(editor, file).is_some()
+                });
             }
             Ok(edit_api::ImportWrite {
                 declarations,
@@ -2347,7 +2391,8 @@ fn commit_scoped(
         problems,
         marks: report(&snapshot.raw, &planned),
         filled: filled(&planned, &accounts),
-        same,
+        same: left_out.len(),
+        left_out,
     })
 }
 
@@ -2523,7 +2568,8 @@ pub(crate) fn classify_report(
     let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
     let matches = wire_id_matches(&index, &built, &Redactor::default());
     let (fill, filled) = if naming.fill {
-        let accounts = naming.missing(&snapshot.raw, parsed, mode);
+        let writable = import_marks::in_folder(&snapshot);
+        let accounts = naming.missing(&snapshot.raw, parsed, mode, &writable);
         let (fill, filled) =
             preview_fill(&snapshot, &index, &built, scope, marks.as_ref(), &accounts)?;
         (Some(fill), filled)
@@ -2540,12 +2586,13 @@ pub(crate) fn classify_report(
     )?;
     let arrival = import_arrival::before(
         parsed,
+        &snapshot.raw,
         &index,
         &built,
         |row| scope.writes(row),
         |row| filled.contains(&row.id),
     )?;
-    let similar = import_similar::find(&snapshot.raw, &snapshot.classes(), &built).len();
+    let similar = import_similar::find(&snapshot, parsed.source, &built).len();
     let updatable = built
         .iter()
         .filter(|row| matches!(row.classification, RowClassification::Conflicting { .. }))
@@ -3368,9 +3415,10 @@ mod tests {
         );
         assert_eq!(kept[0].status, Status::Unmarked);
 
-        // A line with another amount keeps no claim about a statement.
+        // No statement had a line at its new amount. It has to say so, or it
+        // would count as on the first one after its date.
         let kept = with_marks_of(&existing, &[line(-800, None), line(-900, None)]);
-        assert_eq!(says(&kept), [None, Some(reconcile::OUTSTANDING)]);
+        assert_eq!(says(&kept), [Some(reconcile::OUTSTANDING); 2]);
     }
 
     #[test]

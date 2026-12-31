@@ -1,7 +1,7 @@
 // Did everything in the file arrive? The engine counts the file's own lines
 // and looks for each thing in the journal (`Arrival`); this says what it found.
 
-import {counted} from "./bookMapping";
+import {counted, groupDigits} from "./bookMapping";
 import type {Arrival, ArrivalMissing, ArrivalPart, ArrivalTally} from "./importTypes";
 
 /** One line of the table: what the file has, how many are in the journal, and where the rest went. */
@@ -23,6 +23,7 @@ export function arrivalRows(arrival: Arrival): readonly ArrivalRow[] {
         inBooks: tally.inBooks,
         rest: [
             tally.joined > 0 ? `${counted(tally.joined, "joined", "joined")} with the other half of a transfer` : null,
+            tally.matched > 0 ? `${groupDigits(String(tally.matched))} left out, matched to yours` : null,
             tally.skipped > 0 ? `${tally.skipped} in records left out` : null,
         ].filter((part) => part !== null),
         missing: tally.missing,
@@ -35,6 +36,13 @@ export function arrivalRows(arrival: Arrival): readonly ArrivalRow[] {
     ].filter(({part, inFile}) => part === "transaction" || inFile > 0);
 }
 
+/** `arrival`, when `matched` of the entries that look like the user's own are left out and the rest are added. */
+export function withMatched(arrival: Arrival, matched: number): Arrival {
+    const {transactions} = arrival;
+    if (transactions.matched === matched) return arrival;
+    return {...arrival, transactions: {...transactions, matched, inBooks: transactions.inBooks + transactions.matched - matched}};
+}
+
 /** Missing from what this import writes, rather than from entries the journal had already. */
 export function newlyMissing(arrival: Arrival): number {
     return arrival.missingTotal - arrival.missingEarlier;
@@ -44,8 +52,12 @@ export function newlyMissing(arrival: Arrival): number {
 export function arrivalHeadline(arrival: Arrival, saved: boolean): string {
     const missing = newlyMissing(arrival);
     if (missing > 0) return saved ? `${counted(missing, "thing")} didn't arrive` : `${counted(missing, "thing")} in the file won't arrive`;
-    const left = arrival.transactions.skipped;
-    const but = left > 0 ? `, apart from ${counted(left, "record")} that can't be read` : "";
+    const {matched, skipped} = arrival.transactions;
+    const apart = [
+        matched > 0 ? `${groupDigits(String(matched))} matched to yours` : null,
+        skipped > 0 ? `${counted(skipped, "record")} that can't be read` : null,
+    ].filter((part) => part !== null);
+    const but = apart.length > 0 ? `, apart from ${apart.join(" and ")}` : "";
     return saved ? `Everything arrived${but}` : `Everything in the file will arrive${but}`;
 }
 
