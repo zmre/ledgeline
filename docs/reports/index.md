@@ -1,13 +1,13 @@
 ---
 title: Reports
-description: "The Reports page: its seven tabs, the shared controls, commodities and valuation, links you can share, and XLSX export."
+description: "The Reports page: its eight tabs, the shared controls, commodities and valuation, links you can share, and XLSX export."
 order: 30
 tags: [reports, export]
 ---
 
 # Reports
 
-Reports holds seven tabs. Ledgeline computes every figure in its Rust engine with exact decimal math, so the totals match what hledger prints for the same journal.
+Reports holds eight tabs. Ledgeline computes every figure in its Rust engine with exact decimal math, so the totals match what hledger prints for the same journal.
 
 | Tab | Shortcut | What it answers | Page |
 | --- | --- | --- | --- |
@@ -19,6 +19,7 @@ Reports holds seven tabs. Ledgeline computes every figure in its Rust engine wit
 | Net Worth | <kbd>5</kbd> | How have assets and liabilities moved over time? | [Net worth](net-worth.md) |
 | Accounts | <kbd>6</kbd> | What did every account hold, and what moved through it, period by period? | [Accounts](accounts.md) |
 | Subscriptions | <kbd>7</kbd> | Which charges recur every month or year? | [Subscriptions](subscriptions.md) |
+| Custom | <kbd>8</kbd> | What does this chart from one of my own Reporter reports say? | [Custom](custom.md) |
 
 Insights is the tab that opens first. The digit shortcuts work only while the Reports page is showing, and <kbd>?</kbd> lists them with the rest of the page's keys. See [Keyboard shortcuts](../journal/keyboard.md).
 
@@ -41,7 +42,7 @@ The grey bar under the tabs shows only the controls the current tab uses. Settin
 
 The defaults come from today's date. The Balance Sheet starts at today. The P&L covers the current calendar year at Interval Total. Cash Flow runs monthly from the 1st of the month 11 months back to today, which is 12 columns. Net Worth shows the last 5 years.
 
-Insights and Subscriptions don't use this bar. Insights has its own comparison picker, and Subscriptions always scans the last 24 months.
+Insights, Subscriptions and Custom don't use this bar. Insights has its own comparison picker, Subscriptions always scans the last 24 months, and a report on Custom sets its own dates.
 
 The Balance Sheet has no depth control, and the P&L's starts at all depths whatever `hledger.conf` says. Both group accounts into lines, and you expand a line to see the accounts inside it. Their pages explain how the grouping works.
 
@@ -49,7 +50,7 @@ The Balance Sheet has no depth control, and the P&L's starts at all depths whate
 
 The last end date you set on any tab becomes the end date of the next tab you open, so you can line reports up without picking the date on each one. Set the Balance Sheet's As of to 2026-09-30, open the P&L, and it covers 2026-01-01 to 2026-09-30. Open Cash Flow and it ends on 2026-09-30 too.
 
-The end date is As of on the Balance Sheet, To on the P&L and Cash Flow, End on Net Worth, and End in the Insights comparison picker. Subscriptions has no date, so it neither sets nor takes one.
+The end date is As of on the Balance Sheet, To on the P&L and Cash Flow, End on Net Worth, and End in the Insights comparison picker. Subscriptions and Custom have no date, so they neither set nor take one.
 
 Start dates aren't shared. When a tab's end moves, its start is set like this:
 
@@ -105,9 +106,9 @@ An old bookmark that points at the Budget tab, which used to live here, forwards
 
 ## Exporting to Excel
 
-The **Export .xlsx** button sits to the right of the tabs on the Balance Sheet, P&L, Cash Flow, Net Worth and Accounts tabs. Insights has it only when the journal has recurring revenue, and then it exports the [startup metrics](startup-metrics.md#export). Subscriptions has no export.
+The **Export .xlsx** button sits to the right of the tabs on the Balance Sheet, P&L, Cash Flow, Net Worth and Accounts tabs. Insights has it only when the journal has recurring revenue, and then it exports the [startup metrics](startup-metrics.md#export). Custom exports [the figures behind its block](custom.md#reading-it). Subscriptions has no export.
 
-On those five tabs, the workbook holds the report you are looking at, with a title and a line stating the parameters:
+On the first five of those, the workbook holds the report you are looking at, with a title and a line stating the parameters:
 
 | Tab | Parameters line | File name |
 | --- | --- | --- |

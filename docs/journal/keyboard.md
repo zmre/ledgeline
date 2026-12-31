@@ -251,7 +251,7 @@ In the balance sheet, income statement and cash flow statement, <kbd>j</kbd>, <k
 
 | Keys                         | Action                                                            |
 | ---------------------------- | ----------------------------------------------------------------- |
-| <kbd>1</kbd> to <kbd>6</kbd> | Insights, Balance Sheet, P&L, Cash Flow, Net Worth, Subscriptions |
+| <kbd>1</kbd> to <kbd>8</kbd> | Insights, Balance Sheet, P&L, Cash Flow, Net Worth, Accounts, Subscriptions, Custom |
 | <kbd>j</kbd> or <kbd>↓</kbd> | Next row                                                          |
 | <kbd>k</kbd> or <kbd>↑</kbd> | Previous row                                                      |
 | <kbd>g</kbd> <kbd>g</kbd>    | First row                                                         |

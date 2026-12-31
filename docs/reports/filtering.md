@@ -43,6 +43,7 @@ A filter can't hold a `date:` term, because each report has date controls of its
 | Cash Flow | Counts what the filter picks, with the same two lines when there is something to put on them. |
 | [Holdings](../holdings/index.md) | Follows a filter on accounts and stocks, such as `retirement` or `apple` ([below](#stocks-on-holdings)). A filter on payees, amounts or transaction tags picks single transactions, and a holding needs all of its own, so the page shows no figures then, and says why. |
 | [Budget](../budget.md) | Follows a filter on accounts. A goal is for a whole account, so for any other filter the page shows no figures, and says why. |
+| [Custom](custom.md) | Ignores the filter and says so. A report made in Ledgeline Reporter picks its own accounts and dates. |
 | [Projections](../projections/index.md) | Ignores the filter and says so. A projection is made from all your books. |
 
 The two extra lines are:
