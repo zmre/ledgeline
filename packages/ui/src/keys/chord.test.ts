@@ -32,6 +32,13 @@ describe("UNIT chordToken", () => {
         expect(chordToken(press("Tab", {shiftKey: true}))).toBe("shift+Tab");
     });
 
+    it("tells the space bar with Shift from the space bar alone", () => {
+        expect(chordToken(press(" "))).toBe(" ");
+        expect(chordToken(press(" ", {shiftKey: true}))).toBe("shift+Space");
+        expect(canonical("shift+Space")).toBe("shift+Space");
+        expect(formatKeys("shift+Space", false)[0].text).toBe("Shift+Space");
+    });
+
     it("emits modifiers in canonical order", () => {
         expect(chordToken(press("d", {ctrlKey: true}))).toBe("ctrl+d");
         expect(chordToken(press("k", {ctrlKey: true, metaKey: true}))).toBe("ctrl+meta+k");
