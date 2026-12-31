@@ -233,6 +233,10 @@ pub struct QbPosting {
     /// no Customer column value for it.
     #[serde(default)]
     pub name: Option<String>,
+    /// The day the account has it, when that isn't the entry's: the other half of a
+    /// transfer that took a few days.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
     /// Units of a commodity other than the journal's currency, when the
     /// source records them: shares of a security in a QIF investment record.
     /// [`QbPosting::amount`] stays the value in the journal's
@@ -284,6 +288,7 @@ impl QbPosting {
             vendor: None,
             name: None,
             units: None,
+            date: None,
             more_notes: Vec::new(),
             notes_on_entry: false,
             more_classes: Vec::new(),

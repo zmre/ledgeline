@@ -31,6 +31,9 @@ use crate::qb_journal_api::Classified;
 pub(crate) struct Fit {
     /// Where the person's entry has a line of the new one.
     placed: Vec<(usize, Line)>,
+    /// The ids that the registers of those lines' accounts have the transfers under,
+    /// so that a file of one finds them, whatever the person called the entry.
+    pub(crate) ids: Vec<String>,
     /// Lines of the new one that are in another entry of the person's.
     pub(crate) elsewhere: Vec<Elsewhere>,
     /// Lines that are in none.
@@ -169,8 +172,10 @@ impl Fit {
             .map(|&at| of(&row.transaction.postings[at]));
         let mut missing = missing.collect::<Option<Vec<Dec>>>()?.into_iter();
         let left = missing.try_fold(of(line)?, |left, amount| left.sub(amount).ok())?;
-        // A line that comes to nothing would be replaced by the others.
-        (!left.is_zero()).then_some(left)
+        // One that comes to nothing would be replaced by the others, and one that
+        // turns round is something else than what the person wrote.
+        let is_out = |amount: Dec| amount < Dec::zero();
+        (!left.is_zero() && is_out(left) == is_out(of(line)?)).then_some(left)
     }
 }
 
@@ -250,6 +255,10 @@ impl Books<'_> {
         let mut fit = Fit::default();
         let mut used: HashSet<usize> = HashSet::new();
         let mut in_the_way = None;
+        let id_of = |line: usize, entry: &Transaction| {
+            let id = self.known.there.get(&(at, line))?.id.clone()?;
+            (!ids_of(entry).contains(&id.as_str())).then_some(id)
+        };
         for line in own_lines(around) {
             let wanted = &row.transaction.postings[line];
             if let Some(places) = self.place(held, wanted, &used) {
@@ -257,6 +266,7 @@ impl Books<'_> {
                     fit.placed.push((line, Line::of(held, *only)));
                 }
                 used.extend(places);
+                fit.ids.extend(id_of(line, held));
                 continue;
             }
             let in_books = self.known.there.get(&(at, line));
@@ -277,9 +287,7 @@ impl Books<'_> {
                     line,
                     index: entry.index,
                     place: Line::of(entry, there.line),
-                    id: in_books
-                        .and_then(|in_books| in_books.id.clone())
-                        .filter(|id| there.is_editable() && !ids_of(entry).contains(&id.as_str())),
+                    id: id_of(line, entry).filter(|_| there.is_editable()),
                 });
                 continue;
             }
@@ -420,6 +428,9 @@ pub(crate) fn as_typed(row: &Classified, typed: &Transaction, fit: &Fit) -> Opti
             .replacen(id, &format!("{}, {ID_TAG}: {id}", row.id), 1),
         None => with_id(&entry.comment, &row.id),
     };
+    for id in &fit.ids {
+        entry.comment = with_id(&entry.comment, id);
+    }
     let mut flags = vec![None; entry.postings.len()];
     for (line, at) in &places {
         flags[*at] = row.flags.get(*line).copied().flatten();

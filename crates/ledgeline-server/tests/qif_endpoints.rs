@@ -4005,6 +4005,15 @@ const RANDOM_ACCOUNTS: [(&str, &str); 7] = [
 
 const RANDOM_PAYEES: [&str; 5] = ["Moved", "Moved", "Acme Payroll", "Shop", ""];
 
+/// `date`, or some days after it when that `can_be`.
+fn later(random: &mut Random, date: &str, can_be: bool) -> String {
+    if !can_be || random.one_in(2) {
+        return date.to_string();
+    }
+    let day: Option<usize> = date.split('/').nth(1).and_then(|day| day.parse().ok());
+    format!("1/{}/26", day.expect("a day") + 1 + random.below(9))
+}
+
 /// Books of three accounts, as each one's register has them.
 struct RandomBooks {
     accounts: [(&'static str, &'static str); 3],
@@ -4012,6 +4021,8 @@ struct RandomBooks {
     /// A person dates lines as they go. Otherwise there are balance checks, and
     /// those can't stand for it.
     dates: bool,
+    /// Money can take some days, so the two sides of a transfer have other dates.
+    late: bool,
     /// Every transfer has both its sides.
     whole: bool,
     /// What each account comes to.
@@ -4020,13 +4031,14 @@ struct RandomBooks {
 
 impl RandomBooks {
     /// Few days, amounts and payees, so that much of it is alike.
-    fn new(random: &mut Random) -> Self {
+    fn of(random: &mut Random, whole: Option<bool>) -> Self {
         let mut left = RANDOM_ACCOUNTS.to_vec();
         let mut books = Self {
             accounts: std::array::from_fn(|_| left.remove(random.below(left.len()))),
             records: Default::default(),
             dates: random.one_in(2),
-            whole: !random.one_in(3),
+            late: random.one_in(3),
+            whole: whole.unwrap_or_else(|| !random.one_in(3)),
             totals: [0; 3],
         };
         let noted = random.one_in(2);
@@ -4144,6 +4156,7 @@ impl RandomBooks {
         may_split: bool,
     ) {
         self.totals[to] += amount;
+        let date = &later(random, date, self.late);
         if self.whole || !random.one_in(4) {
             self.write_plain(random, to, from, date, amount, may_split);
         }
@@ -4190,6 +4203,14 @@ impl RandomBooks {
                 name => registers(&[(name, &self.records[at])]),
             })
             .collect()
+    }
+
+    /// What each account comes to. Two that are one in the journal have one total.
+    fn all_totals(&self) -> [i64; 3] {
+        self.accounts.map(|(_, account)| {
+            let same = (0..3).filter(|at| self.accounts[*at].1 == account);
+            same.map(|at| self.totals[at]).sum()
+        })
     }
 
     fn held_in(&self, tree: &Tree) -> [i64; 3] {
@@ -4285,18 +4306,138 @@ fn is_explained(books: &RandomBooks, extra: [i64; 3], listed: &[[(String, i64); 
     })
 }
 
-/// Import the books of `seed` in every order.
-async fn books_from_every_order(seed: u64) {
+/// What `tree` has in `account` and `account:part`, in the entries with a line there
+/// from the `first` day to the `last`.
+fn held_between(tree: &Tree, account: &str, first: &str, last: &str) -> f64 {
+    let journal = sound(tree);
+    let part = format!("{account}:part");
+    let entries = journal.transactions.iter().map(|txn| {
+        let lines = txn.postings.iter();
+        let lines = lines.filter(|line| line.account.0 == account || line.account.0 == part);
+        let lines: Vec<_> = lines.collect();
+        let is_then = lines.iter().any(|line| {
+            let date = line.date.as_deref().unwrap_or(&txn.date);
+            (first..=last).contains(&date)
+        });
+        let amounts = lines.iter().flat_map(|line| &line.amounts);
+        let amounts = amounts.filter(|_| is_then);
+        amounts.map(|a| a.quantity.floating_point()).sum::<f64>()
+    });
+    entries.sum()
+}
+
+/// Where an account of `tree` doesn't have what the lines of its register in `file`,
+/// which was imported, add up to, the import says so. What is dated before those or
+/// after them is of a time the file says nothing about.
+async fn assert_differences_are_said(tree: &Tree, file: &str) {
+    let shown = preview(tree, &stage_text(tree, file).await).await;
+    for sum in shown["arrival"]["balances"].as_array().expect("sums") {
+        let names = sum["names"].as_array().expect("names");
+        let registers = file.split("!Account\nN").filter(|register| {
+            let name = register.lines().next();
+            names.iter().any(|known| known.as_str() == name)
+        });
+        let lines: Vec<&str> = registers.flat_map(str::lines).collect();
+        let days = lines.iter().filter_map(|line| line.strip_prefix('D'));
+        let days: Vec<String> = days
+            .map(|day| {
+                let mut parts = day
+                    .split('/')
+                    .map(|part| part.parse::<u32>().expect("a day"));
+                let [month, day, year] = std::array::from_fn(|_| parts.next().expect("a part"));
+                format!("{}-{month:02}-{day:02}", 2000 + year % 100)
+            })
+            .collect();
+        let (first, last) = (days.iter().min(), days.iter().max());
+        let (first, last) = first.zip(last).expect("a record");
+        let totals = lines
+            .iter()
+            .filter_map(|line| line.strip_prefix('T')?.parse::<f64>().ok());
+        let total = format!("{:.2}", totals.sum::<f64>());
+        let account = sum["account"].as_str().expect("an account");
+        let held = |account: &str| held_in(tree, account).parse::<f64>().expect("dollars");
+        let held = held(account) + held(&format!("{account}:part"));
+        let then = held_between(tree, account, first, last);
+        assert!(
+            [held, then]
+                .map(|held| format!("{held:.2}"))
+                .contains(&total)
+                || sum["difference"] != Value::Null,
+            "{held} and {total}, but {sum}\n{file}\n{}",
+            tree.journal_text()
+        );
+    }
+}
+
+/// Import one file of random books, whose transfers have both sides, on any days.
+/// Each account comes to what its registers add up to, and the import says so.
+async fn books_in_one_file(seed: u64) {
     let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let books = RandomBooks::new(&mut random);
+    let books = RandomBooks::of(&mut random, Some(true));
+    let tree = Tree::with_journal(&journal_for(&books));
+    let file = books.file(&[0, 1, 2]);
+    let result = commit(&tree, &stage_text(&tree, &file).await).await;
+    let said = || format!("seed {seed}\n{file}\n{}", tree.journal_text());
+    assert_eq!(books.held_in(&tree), books.all_totals(), "{}", said());
+    let sums = result["arrival"]["balances"].as_array().expect("sums");
+    for sum in sums {
+        assert_eq!(sum["difference"], Value::Null, "{sum}\n{}", said());
+    }
+    assert_all_there(&tree, &[&file]).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+async fn one_file_comes_to_what_its_registers_do() {
+    for_seeds("LEDGELINE_FILE", FILE_RUNS, books_in_one_file).await;
+}
+
+/// Set `LEDGELINE_FILE_RUNS` for more: 3000 take a minute.
+const FILE_RUNS: u64 = 60;
+
+/// Run `one` for as many seeds as the variable `{name}_RUNS` says, or `usual`, from
+/// the one that `{name}_FIRST` says on.
+async fn for_seeds<F: Future<Output = ()> + Send + 'static>(
+    name: &str,
+    usual: u64,
+    one: impl Fn(u64) -> F,
+) {
+    let number = |name: String, usual: u64| {
+        let number = std::env::var(name).ok();
+        number.map_or(usual, |number| number.parse().expect("a number"))
+    };
+    let first = number(format!("{name}_FIRST"), 1);
+    let mut seeds = first..first + number(format!("{name}_RUNS"), usual);
+    let mut running = tokio::task::JoinSet::new();
+    loop {
+        while running.len() < 6
+            && let Some(seed) = seeds.next()
+        {
+            running.spawn(one(seed));
+        }
+        let Some(done) = running.join_next().await else {
+            break;
+        };
+        done.expect("one run");
+    }
+}
+
+/// A journal with a name for each of `books`' accounts.
+fn journal_for(books: &RandomBooks) -> String {
     let names = books.accounts;
     let names = names.map(|(name, account)| format!("alias {name} = {account}\n"));
-    let journal = format!(
+    format!(
         "commodity $1000.00\nalias Salary = income:salary\nalias Food = expenses:food\n\
          alias Investment Income = income:investments\nalias Elsewhere = assets:elsewhere\n\
          alias Equity:Opening Balances = equity:opening\n{}\n",
         names.concat()
-    );
+    )
+}
+
+/// Import the books of `seed` in every order.
+async fn books_from_every_order(seed: u64) {
+    let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let books = RandomBooks::of(&mut random, None);
+    let journal = journal_for(&books);
     let whole = books.file(&[0, 1, 2]);
     let once = Tree::with_journal(&journal);
     import_all(&once, &[&whole]).await;
@@ -4306,11 +4447,9 @@ async fn books_from_every_order(seed: u64) {
         |at: usize| (0..3).filter(move |&other| books.accounts[other].1 == books.accounts[at].1);
     let is_shared = (0..3).any(|at| is_one(at).count() > 1);
     if books.whole {
-        let totals: [i64; 3] =
-            std::array::from_fn(|at| is_one(at).map(|other| books.totals[other]).sum());
         assert_eq!(
             wanted,
-            totals,
+            books.all_totals(),
             "seed {seed}\n{whole}\n{}",
             once.journal_text()
         );
@@ -4354,13 +4493,23 @@ async fn books_from_every_order(seed: u64) {
         // Where nobody changed anything, every account is one in the journal and no
         // side is missing, each transfer is known for what it is.
         assert!(
-            books.dates || is_shared || !books.whole || listed.is_empty(),
+            books.dates || books.late || is_shared || !books.whole || listed.is_empty(),
             "seed {seed} {order:?}: {listed:?}"
         );
         let held = books.held_in(&tree);
         let extra = std::array::from_fn(|at| held[at] - wanted[at]);
+        // Two halves of other days, in two files, can each go with something else than
+        // the other. Then the accounts themselves say so. A person who gives a line
+        // another day can put it outside those of the file, and an account that is two
+        // of the export's has more than one register says.
+        for at in (0..3).filter(|_| !books.dates && !is_shared) {
+            let has_register = !books.records[at].is_empty();
+            if books.whole && has_register && books.accounts[at].0 != "Broker" {
+                assert_differences_are_said(&tree, &books.file(&[at])).await;
+            }
+        }
         assert!(
-            is_explained(&books, extra, &listed),
+            books.late || is_explained(&books, extra, &listed),
             "seed {seed} {order:?}: {extra:?} too much, and {listed:?} listed\n{files:#?}\n{}\n{}",
             once.journal_text(),
             tree.journal_text()
@@ -4387,24 +4536,7 @@ async fn books_from_every_order(seed: u64) {
 /// it doesn't, the person was shown the transfers that are there twice.
 #[tokio::test(flavor = "multi_thread", worker_threads = 6)]
 async fn a_file_per_account_comes_to_what_one_file_does() {
-    let number = |name: &str, usual: u64| {
-        let number = std::env::var(name).ok();
-        number.map_or(usual, |number| number.parse().expect("a number"))
-    };
-    let first = number("LEDGELINE_JOIN_FIRST", 1);
-    let mut seeds = first..first + number("LEDGELINE_JOIN_RUNS", JOIN_RUNS);
-    let mut running = tokio::task::JoinSet::new();
-    loop {
-        while running.len() < 6
-            && let Some(seed) = seeds.next()
-        {
-            running.spawn(books_from_every_order(seed));
-        }
-        let Some(done) = running.join_next().await else {
-            break;
-        };
-        done.expect("one run");
-    }
+    for_seeds("LEDGELINE_JOIN", JOIN_RUNS, books_from_every_order).await;
 }
 
 /// Set `LEDGELINE_JOIN_RUNS` for more: 3000 take six minutes. They start with the

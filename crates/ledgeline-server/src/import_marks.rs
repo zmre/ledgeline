@@ -12,7 +12,8 @@ use ledgeline_core::accrual::tag_value;
 use ledgeline_core::assertions::effective_date;
 use ledgeline_core::edit::{EditOp, format_transaction, render_amount};
 use ledgeline_core::edit_wire::infer_style;
-use ledgeline_core::import::details::{Found, pair_postings, with_side};
+use ledgeline_core::import::details::{Found, both, pair_postings, with_side};
+use ledgeline_core::journal_text;
 use ledgeline_core::model::{Amount, Commodity, Journal, Posting, Tindex, Transaction};
 use ledgeline_core::qb_journal::{ImportSource, QbJournal, SourceRole};
 use ledgeline_core::reconcile::checkpoint::names_its_statement;
@@ -521,7 +522,10 @@ pub(crate) fn plan(
             let elsewhere = same.fit.elsewhere.iter();
             named.extend(elsewhere.filter_map(|there| Some((there.index, there.id.as_deref()?))));
             match as_typed(row, typed, &same.fit).ok_or_else(crate::import_similar::changed)? {
-                Typed::Named => held.push((position, row)),
+                Typed::Named => {
+                    held.push((position, row));
+                    named.extend(same.fit.ids.iter().map(|id| (typed.index, id.as_str())));
+                }
                 Typed::Written(row) => {
                     let (replacement, others) = joined(journal, &row)?;
                     replacements.push((replacement, Cow::Owned(*row)));
@@ -670,7 +674,9 @@ pub(crate) fn plan(
         }
         let known_at: Vec<usize> = flags.keys().copied().collect();
         let known = flags.into_iter().map(|(position, flags)| {
-            let transaction = &journal.transactions[position];
+            // Its lines are on the days they are about to be on.
+            let transaction = told.get(&position);
+            let transaction = transaction.unwrap_or(&journal.transactions[position]);
             FlaggedEntry {
                 transaction,
                 flags,
@@ -775,6 +781,14 @@ pub(crate) fn told(
     held: &[(usize, &Classified)],
 ) -> BTreeMap<usize, Transaction> {
     let mut told: BTreeMap<usize, Transaction> = BTreeMap::new();
+    let joined = held.iter().filter(|(_, row)| row.join == Some(Join::Into));
+    let is_other_day = |(position, row): &(usize, &Classified)| {
+        journal.transactions[*position].date != row.transaction.date
+    };
+    let checked = joined
+        .clone()
+        .any(is_other_day)
+        .then(|| checked_days(journal));
     for &(position, row) in held {
         if let (Some(Join::Into), Some(part)) = (&row.join, &row.part_of)
             && let Some(line) = part.line.place_in(&journal.transactions[position])
@@ -783,9 +797,46 @@ pub(crate) fn told(
                 .entry(position)
                 .or_insert_with(|| journal.transactions[position].clone());
             entry.postings[line].comment = with_side(entry, line, &row.transaction);
+            if let Some(checked) = &checked {
+                give_day(entry, line, &row.transaction.date, checked);
+            }
         }
     }
     told
+}
+
+/// The days on which something is said of what each account comes to.
+fn checked_days(journal: &Journal) -> HashMap<&str, BTreeSet<&str>> {
+    let mut days: HashMap<&str, BTreeSet<&str>> = HashMap::new();
+    for txn in &journal.transactions {
+        let checks = txn.postings.iter();
+        for line in checks.filter(|line| line.balance_assertion.is_some()) {
+            let of = days.entry(&line.account.0).or_default();
+            of.insert(effective_date(txn, line));
+        }
+    }
+    days
+}
+
+/// Give `line` of `entry` the day that its account's own register has, unless it has
+/// one, or a balance check between the two would be wrong then.
+fn give_day(
+    entry: &mut Transaction,
+    line: usize,
+    date: &str,
+    checked: &HashMap<&str, BTreeSet<&str>>,
+) {
+    let posting = &entry.postings[line];
+    let between = (entry.date.as_str().min(date))..=(entry.date.as_str().max(date));
+    let days = checked.get(posting.account.0.as_str());
+    let is_checked = days.is_some_and(|days| days.iter().any(|day| between.contains(day)));
+    if posting.date.is_some() || entry.date == date || is_checked {
+        return;
+    }
+    let day = format!("date:{date}");
+    let posting = &mut entry.postings[line];
+    posting.comment = both(&posting.comment, &day);
+    (posting.date, posting.date2) = journal_text::posting_dates(&posting.comment, &entry.date);
 }
 
 /// Where the journal's entry for `row` is.

@@ -192,7 +192,7 @@ pub fn compare(
     let mut loose: Vec<Loose<'_>> = Vec::new();
     for entry in books.entries.values() {
         for (&account, sum) in &mut in_books {
-            let there = entry.lines_in(account);
+            let there = entry.lines_in(account, known);
             let own = entry.records.iter().copied();
             let own: Vec<usize> = own.filter(|&at| records[at].account == account).collect();
             if there.is_empty() && own.is_empty() {
@@ -232,7 +232,7 @@ pub fn compare(
         }
     }
     pair(&mut loose);
-    for other in books.others(parsed, entries, &records, commodity) {
+    for other in books.others(parsed, entries, &records, known, commodity) {
         let sum = in_books.entry(other.account).or_insert_with(Dec::zero);
         *sum = sum.add(other.amount)?;
         loose.push(other);
@@ -412,7 +412,7 @@ impl<'a> Books<'a> {
                 .collect();
             // More than one can have an id. It is the one that says so.
             let says_so = |at: &&usize| {
-                let there = found[*at].lines_in(record.account);
+                let there = found[*at].lines_in(record.account, known);
                 record.amount.is_some_and(|amount| there.contains(&amount))
             };
             if let Some(holder) = holders.iter().find(says_so).or(holders.first()) {
@@ -435,14 +435,22 @@ impl<'a> Books<'a> {
         parsed: &QbJournal,
         entries: &Entries<'b>,
         records: &[Record<'b>],
+        known: &Known<'_>,
         commodity: &Commodity,
     ) -> Vec<Loose<'b>> {
         let read = parsed.transactions.iter();
-        let dates: HashMap<&str, &str> = read.map(|txn| (&*txn.id, &*txn.date)).collect();
+        let read: HashMap<&str, &QbTransaction> = read.map(|txn| (&*txn.id, txn)).collect();
         let mut days: BTreeMap<&'b str, (&str, &str)> = BTreeMap::new();
         for record in records {
-            let date = record.place.and_then(|place| dates.get(&*place.id));
-            let Some(&date) = date else { continue };
+            let Some(txn) = record.place.and_then(|place| read.get(&*place.id)) else {
+                continue;
+            };
+            let mut own = txn
+                .postings
+                .iter()
+                .filter(|line| line.account == record.name);
+            let date = own.find_map(|line| line.date.as_deref());
+            let date = date.unwrap_or(&txn.date);
             let (first, last) = days.entry(record.account).or_insert((date, date));
             (*first, *last) = ((*first).min(date), (*last).max(date));
         }
@@ -450,10 +458,11 @@ impl<'a> Books<'a> {
         let mut open: HashMap<(&str, (i128, u32)), Vec<&str>> = HashMap::new();
         for entry in self.entries.values().map(|entry| entry.entry) {
             for line in &entry.postings {
-                let amount = only_quantity(line).filter(|_| days.contains_key(&*line.account.0));
+                let amount =
+                    only_quantity(line).filter(|_| days.contains_key(known.whole(&line.account.0)));
                 if let Some(amount) = amount {
                     let date = line.date.as_deref().unwrap_or(&entry.date);
-                    open.entry((&line.account.0, digits(amount)))
+                    open.entry((known.whole(&line.account.0), digits(amount)))
                         .or_default()
                         .push(date);
                 }
@@ -464,15 +473,23 @@ impl<'a> Books<'a> {
             .values()
             .map(|entry| std::ptr::from_ref(entry.entry))
             .collect();
-        let others = entries.others().filter(|entry| {
-            // An entry that is about to be written again has an id of the file's.
-            let mut ids = crate::reimport::ids_of(entry, "id").into_iter();
-            !of_file.contains(&std::ptr::from_ref(*entry)) && !ids.any(|id| dates.contains_key(id))
-        });
+        let others = entries.others();
+        let others = others.filter(|entry| !of_file.contains(&std::ptr::from_ref(*entry)));
+        // An earlier version wrote each half of a transfer that this one reads as one.
+        let origins = parsed.registers.origins.values();
+        let halves: HashSet<&str> = origins
+            .flat_map(|origin| &origin.copies)
+            .map(|(_, id)| id.as_str())
+            .collect();
         let mut found = Vec::new();
         for entry in others {
+            let is_half = crate::reimport::ids_of(entry, "id")
+                .into_iter()
+                .any(|id| halves.contains(id));
             for line in &entry.postings {
-                let Some((&account, (first, last))) = days.get_key_value(&*line.account.0) else {
+                let Some((&account, (first, last))) =
+                    days.get_key_value(known.whole(&line.account.0))
+                else {
                     continue;
                 };
                 let date = line.date.as_deref().unwrap_or(&entry.date);
@@ -497,7 +514,7 @@ impl<'a> Books<'a> {
                     from: account,
                     at: At::Journal(entry),
                     amount,
-                    why: if nearest.is_some() {
+                    why: if is_half || nearest.is_some() {
                         Why::Again
                     } else {
                         Why::Other
@@ -516,10 +533,10 @@ fn digits(amount: Dec) -> (i128, u32) {
 }
 
 impl<'a> Entry<'a> {
-    /// What each of its lines for `account` moves.
-    fn lines_in(&self, account: &str) -> Vec<Dec> {
+    /// What each of its lines for `account`, or a part of it, moves.
+    fn lines_in(&self, account: &str, known: &Known<'_>) -> Vec<Dec> {
         let lines = self.entry.postings.iter();
-        let lines = lines.filter(|line| line.account.0 == account);
+        let lines = lines.filter(|line| known.whole(&line.account.0) == account);
         lines.filter_map(only_quantity).collect()
     }
 

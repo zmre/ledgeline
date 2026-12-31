@@ -41,7 +41,10 @@ test.beforeEach(async ({page}) => {
 test("asks about a few names, and shows, finds and answers the other 150 without a wait", async ({page}) => {
     await open(page, onDisk("Family.qif", quickenBook()));
 
-    await expect(page.getByTestId("arrival-headline")).toContainText("Everything in the file will arrive, apart from 2 records that can't be read");
+    // Checking has two records that can't be read, so it comes to something else.
+    await expect(page.getByTestId("arrival-headline")).toContainText("1 account won't have the balance it has in the app the file is from");
+    await expect(page.getByTestId("arrival-balance")).toContainText("1 of its records can't be read and is left out");
+    await expect(page.getByTestId("arrival-balance")).toContainText("Lantern Books");
     await expect(page.getByTestId("book-accounts").getByTestId("book-row")).toHaveCount(3);
     await expect(page.getByTestId("qb-problems").getByTestId("qb-problem")).toHaveCount(2);
     await expect(page.getByTestId("book-sure").getByTestId("book-row")).toHaveCount(0);
@@ -128,7 +131,8 @@ test("moves eleven years in from the keyboard, and shows that everything arrived
     await page.keyboard.press("ControlOrMeta+Enter");
 
     await expect(page.getByTestId("qb-imported")).toBeVisible({timeout: 30_000});
-    await expect(page.getByTestId("arrival-headline")).toContainText("Everything arrived, apart from 1 record that can't be read");
+    await expect(page.getByTestId("arrival-headline")).toContainText("1 account doesn't have the balance it has in the app the file is from");
+    await expect(page.getByTestId("arrival-balance")).toContainText("Lantern Books");
     await expect(page.getByTestId("book-balance")).toHaveCount(3);
 
     // Importing the same file again adds nothing.

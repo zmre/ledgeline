@@ -1653,6 +1653,7 @@ fn build_and_classify(
                 reconciled,
                 noted,
             } = build(qb_txn, transfers)?;
+            let transaction = with_other_ids(transaction, qb_txn, origin);
             let mut classification = classify(index, &qb_txn.id, &transaction, parsed.source);
             // Lines of one account are kept apart by marks and notes that
             // earlier versions didn't read, and for each transfer to have its
@@ -1717,6 +1718,21 @@ fn classify(
     }
 }
 
+/// `built`, made of `qb_txn`, with the id of each copy that has another date: nothing
+/// else would show that the entry is that one too.
+fn with_other_ids(
+    built: Transaction,
+    qb_txn: &QbTransaction,
+    origin: Option<&ledgeline_core::qb_journal::Origin>,
+) -> Transaction {
+    let copies = origin.map_or(&[][..], |origin| &origin.copies).iter();
+    let dated = copies.filter(|(leg, _)| qb_txn.postings[*leg].date.is_some());
+    let comment = dated.fold(built.comment.clone(), |comment, (_, id)| {
+        import_transfers::with_id(&comment, id)
+    });
+    Transaction { comment, ..built }
+}
+
 /// `qb_txn` with only what earlier versions read of it, or `None` when that
 /// is all there is.
 fn as_earlier_versions_read(qb_txn: &QbTransaction) -> Option<QbTransaction> {
@@ -1726,6 +1742,7 @@ fn as_earlier_versions_read(qb_txn: &QbTransaction) -> Option<QbTransaction> {
             || posting.notes_on_entry
             || !posting.more_notes.is_empty()
             || !posting.more_classes.is_empty()
+            || posting.date.is_some()
     };
     qb_txn.postings.iter().any(read_more).then(|| {
         let postings = qb_txn.postings.iter().cloned();
@@ -1742,6 +1759,7 @@ fn as_earlier_versions_read(qb_txn: &QbTransaction) -> Option<QbTransaction> {
                         notes_on_entry: false,
                         status: None,
                         reconciled: false,
+                        date: None,
                         ..posting
                     }
                 })
@@ -2295,7 +2313,8 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
 /// hledger ends one at a comma (`customer: Acme, Inc.` reads as `Acme`).
 ///
 /// Notes about the whole entry ([`QbPosting::notes_on_entry`]) are not here:
-/// see [`header_comment`]. A line with several classes gets a `class:` tag for
+/// see [`header_comment`]. A line with a day of its own gets hledger's `date:`. One
+/// with several classes gets a `class:` tag for
 /// each.
 ///
 /// `name_is_customer` (see [`CustomerLines`]): the line posts to a revenue,
@@ -2316,9 +2335,13 @@ fn posting_comment(posting: &QbPosting, source: ImportSource, name_is_customer: 
         .chain([
             ("customer", customer),
             ("vendor", posting.vendor.as_deref()),
+            ("date", posting.date.as_deref()),
         ])
         .filter_map(|(name, value)| {
-            value.map(|value| format!("{name}: {}", journal_text::tag_value(value)))
+            value.map(|value| match name {
+                "date" => format!("{name}:{value}"),
+                _ => format!("{name}: {}", journal_text::tag_value(value)),
+            })
         });
     let segments: Vec<String> = memo.into_iter().chain(tags).collect();
     if segments.is_empty() {

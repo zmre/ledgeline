@@ -439,6 +439,17 @@ pub struct Known<'a> {
     pub accounts: HashMap<&'a str, String>,
     /// That for each name of the file's, a category's too.
     pub names: HashMap<&'a str, String>,
+    /// The accounts that a person keeps a part of one of `accounts` in, and which
+    /// that is: `assets:savings:car`, which is no account of the file's app.
+    pub parts: HashMap<&'a str, String>,
+}
+
+impl Known<'_> {
+    /// `account`, or the one of the file's that it is a part of.
+    #[must_use]
+    pub fn whole<'b>(&'b self, account: &'b str) -> &'b str {
+        self.parts.get(account).map_or(account, String::as_str)
+    }
 }
 
 /// The records, by their first lines, that have an entry and no line in it: the
@@ -928,7 +939,14 @@ impl Written {
                 .collect(),
             codes: entries.iter().map(|txn| squeeze(&txn.code)).collect(),
             classes,
-            dates: entries.iter().filter_map(|txn| day_of(&txn.date)).collect(),
+            dates: entries
+                .iter()
+                .flat_map(|txn| {
+                    let lines = txn.postings.iter().filter_map(|line| line.date.as_ref());
+                    lines.chain([&txn.date])
+                })
+                .filter_map(|date| day_of(date))
+                .collect(),
             amounts: entries
                 .iter()
                 .flat_map(|txn| &txn.postings)
