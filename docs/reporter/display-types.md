@@ -165,6 +165,17 @@ Top
 | `by` | `total`, `last` | Rank by the total (default) or by the latest period. |
 | `others` | `yes`, `no` | Add an "(other)" bar for the rest. |
 
+On a `register` or an `aregister`, Top ranks the transactions. The bars are then your biggest expenses, or biggest anything else you list, each named by its date and description:
+
+```text
+reg expenses -b "this year"
+
+Top
+  title="Biggest transactions" count=10
+```
+
+A transaction with several matching postings is one bar, their sum.
+
 ## Bar
 
 Periods across, a bar per row in each.

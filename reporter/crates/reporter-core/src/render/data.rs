@@ -17,7 +17,7 @@ use super::scale::decimals_for;
 use super::theme;
 use crate::Warning;
 use crate::table::number_format;
-use crate::table::{Conversion, DataTable, Quantity, Row, TableKind};
+use crate::table::{Conversion, DataTable, Detail, Quantity, Row, TableKind};
 use crate::text::shell_quote;
 
 /// The label of the folded tail (Ledgeline's `OTHER_LABEL`).
@@ -361,6 +361,65 @@ impl Frame {
             s.values.truncate(keep);
             s.goals.truncate(keep);
         }
+    }
+
+    /// A `register`'s or `aregister`'s transactions as series, each adding up
+    /// its rows: what ranking such a report ranks, where [`Self::series`] has
+    /// the running total by day. `None` for any other table.
+    #[must_use]
+    pub fn transactions(&self, table: &DataTable, common: &Common) -> Option<Vec<Series>> {
+        if !matches!(table.kind, TableKind::Register | TableKind::Aregister) {
+            return None;
+        }
+        let mut found: Vec<(&Detail, Dec)> = Vec::new();
+        for row in &table.rows {
+            let Some(detail) = &row.detail else { continue };
+            // The first column is the row's own amount, the last the running one.
+            let Some(amount) = row.cell(0).map(|c| &c.value) else {
+                continue;
+            };
+            if !amount.quantities().is_empty() && !amount.commodities().any(|c| c == self.commodity)
+            {
+                continue;
+            }
+            let value = amount.get(&self.commodity);
+            match found.last_mut() {
+                Some((last, sum)) if last.transaction == detail.transaction => {
+                    *sum = add(*sum, value);
+                }
+                _ => found.push((detail, value)),
+            }
+        }
+        let year = |detail: &Detail| Day::parse(&detail.date).map(|day| day.ymd().0);
+        let one_year = found.windows(2).all(|w| year(w[0].0) == year(w[1].0));
+        let series = found.into_iter().map(|(detail, sum)| {
+            let day = Day::parse(&detail.date).map_or_else(
+                || detail.date.clone(),
+                |day| {
+                    let (y, m, d) = day.ymd();
+                    let mon = month_name(m);
+                    if one_year {
+                        format!("{mon} {d}")
+                    } else {
+                        format!("{mon} {d}, {y}")
+                    }
+                },
+            );
+            let total = if common.invert { neg(sum) } else { sum };
+            Series {
+                name: format!("{} {}", detail.date, detail.description)
+                    .trim_end()
+                    .to_string(),
+                label: format!("{day} {}", detail.description)
+                    .trim_end()
+                    .to_string(),
+                values: vec![total],
+                goals: vec![None],
+                total,
+                color: String::new(),
+            }
+        });
+        Some(series.collect())
     }
 
     /// The first day and the day after the last, as far as they are known.

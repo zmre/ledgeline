@@ -1749,6 +1749,50 @@ fn register(lines: &[(&str, &str, &str, i128, i128)]) -> DataTable {
 }
 
 #[test]
+fn a_registers_top_ranks_its_transactions() {
+    let mut t = register(&[
+        ("2026-11-02", "Shop: corner", "expenses:food", 2_000, 2_000),
+        ("2026-11-02", "", "expenses:household", 2_500, 4_500),
+        ("2026-11-05", "Rent", "expenses:rent", 4_000, 8_500),
+        ("2026-11-09", "Refund", "expenses:food", -3_000, 5_500),
+        ("2026-12-01", "Bean Bar", "expenses:coffee", 400, 5_900),
+    ]);
+    // The first two are one transaction, split between two accounts.
+    let whole = t.rows[0].detail.clone();
+    t.rows[1].detail = whole;
+    let r = render_text("Top count=3", &t);
+    assert_ok(&r, "Top");
+    assert_eq!(
+        r.alt_text,
+        "Top 3 by total: Nov 2 Shop: corner, Nov 5 Rent and Nov 9 Refund; largest Nov 2 Shop: corner at $45.00."
+    );
+    let rest = render_text("Top count=3 others=yes", &t).svg.unwrap();
+    assert!(
+        rest.contains(&svg::escape("(other)")) && rest.contains("$4.00"),
+        "{rest}"
+    );
+    let turned = render_text("Top count=1 invert", &t);
+    assert!(turned.alt_text.contains("$-45.00"), "{}", turned.alt_text);
+
+    // The year is said when there is more than one, and a transaction with
+    // nothing in the commodity shown isn't in the chart.
+    let mut t = register(&[
+        ("2025-12-31", "Party", "expenses:fun", 9_000, 9_000),
+        ("2026-01-02", "", "expenses:food", 1_000, 10_000),
+        ("2026-01-03", "Museum", "expenses:fun", 0, 10_000),
+    ]);
+    t.rows[2].cells[0] = cell(&[("EUR", 1_200, 2)]);
+    let r = render_text("Top", &t);
+    assert_eq!(
+        r.alt_text,
+        "Top 2 by total: Dec 31, 2025 Party and Jan 2, 2026; largest Dec 31, 2025 Party at $90.00."
+    );
+    // An empty register says so, as any chart does.
+    let none = render_text("Top", &register(&[]));
+    assert!(none.alt_text.contains("No rows"), "{}", none.alt_text);
+}
+
+#[test]
 fn table_group_sections_detail_rows_with_subtotals() {
     let t = register(&[
         (
