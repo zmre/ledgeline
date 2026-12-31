@@ -15,8 +15,13 @@
 //!   password.
 //! - `isencrypted` succeeds for any file at all, so its answer counts and not its
 //!   exit code. Only an encrypted image has a `uuid`.
+//! - It fails with "Resource temporarily unavailable" for an image of any kind that
+//!   is attached, or that another program has locked. An ordinary read still
+//!   works then, and finds the same `uuid` at the start of the image.
 //! - `info` keeps listing an image under the name it was attached by, even once
-//!   the file is renamed.
+//!   the file is renamed. The process serving it has the file open under its new
+//!   one, which `lsof` sees unless that process is another user's, as it is for
+//!   ASIF.
 //! - After a `detach` that succeeds the image is no longer listed, and can be
 //!   attached again at once. While one is under way, another for the same disk
 //!   may fail straight away with "Bad file descriptor", or succeed too early. The
@@ -27,19 +32,21 @@
 //! - Messages can be in the user's language. The numbers `-verbose` prints
 //!   aren't, so those are read first.
 
+use std::fs::File;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::{Duration, Instant};
 
-use super::diskutil::{Diskutil, is_encrypted, is_plain_asif};
+use super::diskutil::{Diskutil, ENCRYPTED, is_encrypted, is_plain_asif};
 use super::plist::Value;
 use super::tool::{
-    LONGEST_PASSWORD, attached_disks, command, device, last_message, not_started, property_list,
-    refused, repeats, run_with_password,
+    LONGEST_PASSWORD, attached_disks, command, device, is_in_use, last_message, not_started,
+    property_list, refused, repeats, run_with_password,
 };
 use super::{
     Holder, Identity, LockError, Password, Process, ToolError, UnlockError, Unlocked, Unlocker,
-    canonical, containing, has_extension,
+    canonical, containing, has_extension, has_protected_name,
 };
 
 const NAME: &str = "hdiutil";
@@ -170,6 +177,23 @@ impl Hdiutil {
         }
     }
 
+    /// Where the file of `image` is now, when it was renamed or moved since it was
+    /// attached: the process serving it still has it open.
+    fn moved_to(&self, image: &Unlocked) -> Option<PathBuf> {
+        let served_by = served_by(image)?;
+        let output = command(&self.lsof)
+            .args(["-p", served_by, "-w", "-F0n"])
+            .output()
+            .ok()?;
+        open_files(&String::from_utf8_lossy(&output.stdout))
+            .iter()
+            .flat_map(|process| &process.paths)
+            // Of a `.sparsebundle` it has the files in it open.
+            .filter_map(|path| path.ancestors().find(|path| has_protected_name(path)))
+            .find(|path| path.exists())
+            .map(Path::to_path_buf)
+    }
+
     /// `hdiutil detach`.
     fn detach(&self, disk: &str) -> Result<(), LockError> {
         let output = self.run(&["detach", disk], None)?;
@@ -189,7 +213,10 @@ impl Unlocker for Hdiutil {
         if !file.exists() {
             return Err(UnlockError::Missing);
         }
-        let output = self.run(&["isencrypted", "-plist"], Some(file))?;
+        let output = self.run(&["isencrypted", "-plist", "-verbose"], Some(file))?;
+        if is_in_use(&output) {
+            return Err(UnlockError::InUse);
+        }
         let answer = property_list(NAME, &output)?;
         Ok(Identity {
             id: answer
@@ -203,12 +230,19 @@ impl Unlocker for Hdiutil {
         })
     }
 
+    fn id_in(&self, file: &Path) -> Option<String> {
+        id_in_header(file)
+    }
+
     fn unlocked(&self) -> Result<Vec<Unlocked>, ToolError> {
         let output = self.run(&["info", "-plist"], None)?;
-        Ok(attached_images(
-            &property_list(NAME, &output)?,
-            self.is_there,
-        ))
+        let mut images = attached_images(&property_list(NAME, &output)?, self.is_there);
+        for image in images.iter_mut().filter(|image| !image.file.exists()) {
+            if let Some(now) = self.moved_to(image) {
+                image.file = now;
+            }
+        }
+        Ok(images)
     }
 
     fn unlock(&self, file: &Path, password: Option<&Password>) -> Result<Unlocked, UnlockError> {
@@ -286,6 +320,46 @@ fn disk_of(image: &Unlocked) -> &str {
         .unwrap_or_default()
 }
 
+/// The process that serves `image`, by its number. Images macOS attached itself
+/// have none.
+fn served_by(image: &Unlocked) -> Option<&str> {
+    image
+        .instance
+        .split(INSTANCE_SEPARATOR)
+        .nth(1)
+        .filter(|process| !process.is_empty())
+}
+
+/// The id of the encrypted image `file`, from its first bytes: [`ENCRYPTED`], the
+/// version (2) in four bytes, and from byte 36 the id. `hdiutil isencrypted`
+/// answers with the same one. A `.sparsebundle` keeps them in a file of their
+/// own. The version before this has them at its end, and hasn't been made for
+/// many years.
+fn id_in_header(file: &Path) -> Option<String> {
+    const VERSION: [u8; 4] = [0, 0, 0, 2];
+    let header = if file.is_dir() {
+        file.join("token")
+    } else {
+        file.to_path_buf()
+    };
+    let mut start = [0_u8; 52];
+    File::open(header).ok()?.read_exact(&mut start).ok()?;
+    let id = u128::from_be_bytes(start[36..].try_into().ok()?);
+    // All zeros: a file that hasn't been copied whole.
+    if !start.starts_with(ENCRYPTED) || start[8..12] != VERSION || id == 0 {
+        return None;
+    }
+    let id = format!("{id:032X}");
+    Some(format!(
+        "{}-{}-{}-{}-{}",
+        &id[..8],
+        &id[8..12],
+        &id[12..16],
+        &id[16..20],
+        &id[20..]
+    ))
+}
+
 /// Whether macOS serves `image` the way it does ASIF.
 fn is_newer(image: &Unlocked) -> bool {
     image.instance.rsplit(INSTANCE_SEPARATOR).next() == Some(NEWER)
@@ -294,12 +368,6 @@ fn is_newer(image: &Unlocked) -> bool {
 /// Whether `image` is the unlocking `books` names. While it is being ejected its
 /// disks leave the list one by one, so the process serving it is what counts.
 fn is_same(image: &Unlocked, books: &Unlocked) -> bool {
-    let served_by = |of: &Unlocked| {
-        of.instance
-            .split_once(INSTANCE_SEPARATOR)
-            .map(|(_, process)| process.to_string())
-            .filter(|process| !process.is_empty())
-    };
     image.instance == books.instance
         || (image.file == books.file
             && served_by(books).is_some_and(|process| served_by(image) == Some(process)))
@@ -329,7 +397,6 @@ fn attached_images(info: &Value, is_there: fn(&str) -> bool) -> Vec<Unlocked> {
             if !disk.is_empty() && !entities.iter().filter_map(device).any(is_there) {
                 return None;
             }
-            // The process serving it. Images macOS attached itself have none.
             let served_by = image
                 .get("hdid-pid")
                 .and_then(Value::text)
@@ -348,6 +415,7 @@ fn attached_images(info: &Value, is_there: fn(&str) -> bool) -> Vec<Unlocked> {
                     .map(PathBuf::from)
                     .collect(),
                 writable: image.get("writeable").and_then(Value::bool) == Some(true),
+                needs_password: image.get("image-encrypted").and_then(Value::bool) == Some(true),
             })
         })
         .collect();
@@ -367,6 +435,9 @@ fn attached_images(info: &Value, is_there: fn(&str) -> bool) -> Vec<Unlocked> {
 fn attach_error(output: &Output, password: Option<&Password>) -> UnlockError {
     let message = last_message(NAME, output);
     let says = |text: &str| message.contains(text);
+    if is_in_use(output) {
+        return UnlockError::InUse;
+    }
     match error_number(output) {
         Some(80) => refused(password),
         Some(111) => UnlockError::NotRecognized,
@@ -452,8 +523,10 @@ mod tests {
                 instance: "/dev/disk8#44048".into(),
                 folders: vec!["/Volumes/Our Books".into()],
                 writable: true,
+                needs_password: true,
             }
         );
+        assert!(!images[1].needs_password);
         assert_eq!(images[1].instance, "/dev/disk12#51854");
         assert!(!images[1].writable);
         assert_eq!(images[1].folders, [PathBuf::from("/Volumes/Our Books 1")]);
@@ -489,8 +562,10 @@ mod tests {
     /// The rest run stand-ins for the two programs: shell scripts.
     #[cfg(unix)]
     mod with_a_stand_in {
+        use super::super::super::LockedBooks;
         use super::*;
         use std::os::unix::fs::PermissionsExt;
+        use std::sync::Arc;
         use tempfile::TempDir;
 
         const PASSWORD: &str = "four-unrelated-words";
@@ -498,6 +573,19 @@ mod tests {
             <dict><key>dev-entry</key><string>/dev/disk8s1</string></dict>\
             <dict><key>dev-entry</key><string>/dev/disk8</string></dict>\
             </array></dict></plist>";
+
+        /// `info` answers with what is attached, and `isencrypted` refuses one of
+        /// those as macOS does.
+        const AS_THE_REAL_ONES: &str = r#"case "$1" in
+            info) cat info.plist; exit 0;;
+            isencrypted)
+                for file; do :; done
+                if grep -qF "<string>$file</string>" info.plist; then
+                    echo 'hdiutil: isencrypted: result: 35' >&2
+                    echo 'hdiutil: isencrypted failed - Resource temporarily unavailable' >&2
+                    exit 1
+                fi;;
+            esac"#;
 
         /// A tool that notes its arguments, environment and stdin in the
         /// folder, then does as `script` says.
@@ -521,8 +609,8 @@ mod tests {
             std::fs::write(
                 &program,
                 format!(
-                    "#!/bin/sh\ncd '{at}'\necho \"$@\" >> args\necho {name} \"$1\" >> ran\nexport -p >> env\nPATH='{path}'\n\
-                     case \"$1\" in info) cat info.plist; exit 0;; esac\n{script}\n",
+                    "#!/bin/sh\ncd '{at}'\n[ \"$1\" = -p ] && {{ /bin/cat \"served-by-$2\" 2>/dev/null; exit 0; }}\necho \"$@\" >> args\necho {name} \"$1\" >> ran\nexport -p >> env\nPATH='{path}'\n\
+                     {AS_THE_REAL_ONES}\n{script}\n",
                     // It is started with none, and `cat` isn't in one place
                     // everywhere.
                     path = std::env::var("PATH").unwrap_or_default(),
@@ -741,6 +829,114 @@ mod tests {
                 tool.identify(Path::new("/nowhere/b.dmg")),
                 Err(UnlockError::Missing)
             );
+        }
+
+        /// The start of an encrypted image with this id.
+        fn encrypted(id: u128) -> Vec<u8> {
+            let mut bytes = b"encrcdsa\0\0\0\x02".to_vec();
+            bytes.resize(36, 7);
+            bytes.extend(id.to_be_bytes());
+            bytes
+        }
+
+        const ID: u128 = 0xD768_5D27_3AA3_43AD_9ADB_23BE_5104_5755;
+
+        #[test]
+        fn the_id_is_read_without_asking_macos() {
+            let dir = tempfile::tempdir().expect("a scratch folder");
+            let id_of = |name: &str, bytes: &[u8]| {
+                let file = dir.path().join(name);
+                std::fs::write(&file, bytes).expect("written");
+                id_in_header(&file)
+            };
+            let id = Some("D7685D27-3AA3-43AD-9ADB-23BE51045755".to_string());
+            assert_eq!(id_of("a.asif", &encrypted(ID)), id);
+            let bundle = dir.path().join("b.sparsebundle");
+            std::fs::create_dir(&bundle).expect("a folder");
+            assert_eq!(id_in_header(&bundle), None);
+            std::fs::write(bundle.join("token"), encrypted(ID)).expect("written");
+            assert_eq!(id_in_header(&bundle), id);
+
+            // Never half of one, or one that is something else.
+            let whole = encrypted(ID);
+            assert_eq!(id_of("a.asif", &whole[..51]), None);
+            assert_eq!(id_of("a.asif", &encrypted(0)), None);
+            assert_eq!(id_of("a.asif", &[b"shdw", &whole[4..]].concat()), None);
+            let newer = [&whole[..11], &[3], &whole[12..]].concat();
+            assert_eq!(id_of("a.asif", &newer), None);
+            assert_eq!(id_in_header(&dir.path().join("gone.asif")), None);
+        }
+
+        /// macOS lists the ASIF image of [`ASIF_INFO`] as attached, with its file in
+        /// the scratch folder.
+        fn attached_asif() -> (TempDir, Hdiutil, PathBuf) {
+            let (dir, tool) = stand_in("exit 1");
+            let file = canonical(dir.path()).join("Our Books.asif");
+            std::fs::write(&file, encrypted(ID)).expect("written");
+            let info = ASIF_INFO.replace(
+                "/Users/ann/Documents/Our Books.asif",
+                file.to_str().expect("a plain path"),
+            );
+            std::fs::write(dir.path().join("info.plist"), info).expect("written");
+            (dir, tool, file)
+        }
+
+        /// The app that has it open, and then a second one.
+        #[test]
+        fn an_attached_image_is_joined_without_asking_about_it() {
+            let (dir, tool, file) = attached_asif();
+            assert_eq!(tool.identify(&file), Err(UnlockError::InUse));
+            let books = LockedBooks::new(dir.path().join("state"), Arc::new(tool), "One", |_| {
+                Err(std::io::Error::other("no helper in this test"))
+            });
+            std::fs::remove_file(dir.path().join("args")).expect("forgotten");
+            let open = [books.open(&file, None), books.open(&file, None)];
+            for open in open {
+                let open = open.expect("joined");
+                assert_eq!(
+                    *open.identity(),
+                    Identity {
+                        id: Some("D7685D27-3AA3-43AD-9ADB-23BE51045755".into()),
+                        needs_password: true,
+                    }
+                );
+                assert_eq!(open.folders(), [PathBuf::from("/Volumes/Our Books")]);
+            }
+            assert_eq!(read(&dir, "args"), "info -plist\ninfo -plist\n");
+        }
+
+        #[test]
+        fn a_file_renamed_while_it_is_attached_is_listed_where_it_is() {
+            let (dir, tool, file) = attached_asif();
+            let renamed = file.with_file_name("Renamed.asif");
+            std::fs::rename(&file, &renamed).expect("renamed");
+            assert_eq!(tool.unlocked().expect("listed")[0].file, file, "unseen");
+            let open = format!(
+                "p46476\0\nf1\0n/usr/lib/x.loctable\0\nf4\0n{}\0\n",
+                renamed.display()
+            );
+            std::fs::write(dir.path().join("served-by-46476"), open).expect("written");
+            assert_eq!(tool.unlocked().expect("listed")[0].file, renamed);
+        }
+
+        #[test]
+        fn a_file_another_program_has_open_is_in_use_and_not_broken() {
+            let file = tempfile::Builder::new()
+                .suffix(".dmg")
+                .tempfile()
+                .expect("a file");
+            for said in [
+                "hdiutil: x failed - Resource temporarily unavailable",
+                "DIHLDiskImageAttach() returned 35",
+                "hdiutil: isencrypted: result: 35",
+            ] {
+                let (_dir, tool) = stand_in(&format!("echo '{said}' >&2; exit 1"));
+                assert_eq!(tool.identify(file.path()), Err(UnlockError::InUse));
+                assert_eq!(
+                    tool.unlock(file.path(), Some(&password())),
+                    Err(UnlockError::InUse)
+                );
+            }
         }
 
         /// [`stand_in`] with one for `diskutil` too, on a Mac where the ASIF image

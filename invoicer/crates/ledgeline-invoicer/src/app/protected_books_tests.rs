@@ -29,6 +29,11 @@ struct App {
 }
 
 fn app(settings: &str) -> App {
+    start(settings, false)
+}
+
+/// [`app`], with the file `open_elsewhere` already or not.
+fn start(settings: &str, open_elsewhere: bool) -> App {
     let scratch = tempfile::tempdir().expect("a scratch folder");
     let world = FakeWorld::new(scratch.path());
     let dirs = AppDirs::under(world.root().join("app"));
@@ -46,8 +51,16 @@ fn app(settings: &str) -> App {
         tokio::runtime::Handle::current(),
         false,
     );
+    if open_elsewhere {
+        world.open_elsewhere(&file);
+    }
     let page = state.protected().begin(&state, &Launch::Protected(file));
-    assert_eq!(page, Ok(Page::Unlock));
+    let expected = if open_elsewhere {
+        Page::Books
+    } else {
+        Page::Unlock
+    };
+    assert_eq!(page, Ok(expected));
     let token = AccessToken::parse(TOKEN).expect("a token");
     App {
         router: router(
@@ -98,6 +111,17 @@ async fn unlocking_opens_the_books_and_locking_closes_them() {
     assert_eq!(locked["status"]["state"], "locked");
     assert!(app.state.books().is_none());
     assert_ne!(app.status_of("/api/books").await, StatusCode::OK);
+}
+
+/// Ledgeline has the books open, or Finder, and the Invoicer is started.
+#[tokio::test(flavor = "multi_thread")]
+async fn books_that_are_open_elsewhere_open_with_no_question() {
+    let app = start("", true);
+    assert_eq!(app.status_of("/api/books").await, StatusCode::OK);
+    assert!(app.state.protected().can_lock());
+    let locked = app.post("lock", json!({})).await;
+    assert_eq!(locked["result"], "ok", "{locked}");
+    assert_eq!(locked["status"]["state"], "locked");
 }
 
 /// They are unlocked all the same, for the Settings page to say what is wrong,

@@ -23,8 +23,8 @@ use std::time::Duration;
 
 use super::plist::{self, Value};
 use super::tool::{
-    attached_disks, command, last_message, property_list, refused, repeats, run_with_password,
-    starts_with,
+    attached_disks, command, is_in_use, last_message, property_list, refused, repeats,
+    run_with_password, starts_with,
 };
 use super::{Holder, LockError, Password, Process, UnlockError, Unlocked};
 
@@ -33,7 +33,7 @@ const NAME: &str = "diskutil";
 /// every encrypted image does.
 const PLAIN_ASIF: &[u8] = b"shdw";
 /// How any encrypted image that is one file starts.
-const ENCRYPTED: &[u8] = b"encrcdsa";
+pub(super) const ENCRYPTED: &[u8] = b"encrcdsa";
 /// The first macOS with ASIF images.
 const FIRST_WITH_ASIF: u32 = 26;
 /// Far longer than it takes, even on a slow drive.
@@ -76,6 +76,9 @@ impl Diskutil {
         )?;
         if output.status.success() {
             return Ok(attached_disks(&property_list(NAME, &output)?));
+        }
+        if is_in_use(&output) {
+            return Err(UnlockError::InUse);
         }
         Err(self.attach_error(file, &last_message(NAME, &output), password))
     }
@@ -395,6 +398,13 @@ mod tests {
         }
 
         #[test]
+        fn a_file_another_program_has_open_says_so() {
+            let said =
+                "Error: The operation couldn’t be completed. Resource temporarily unavailable";
+            assert_eq!(failing(said, Some(&password())), UnlockError::InUse);
+        }
+
+        #[test]
         fn files_that_are_not_images_or_not_there_say_so() {
             let mut stand = stand_in("echo 'Error: The disk image is corrupted' >&2; exit 1");
             std::fs::write(&stand.file, "just text").expect("written");
@@ -444,6 +454,7 @@ mod tests {
                 instance: "/dev/disk8#1".into(),
                 folders: folders.iter().map(PathBuf::from).collect(),
                 writable: true,
+                needs_password: true,
             };
             let stand = stand_in("");
             let open = books(&["/Volumes/Our Books"]);

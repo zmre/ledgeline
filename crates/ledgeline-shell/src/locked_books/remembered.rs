@@ -74,7 +74,17 @@ pub(super) fn main_of(store: &Path, file: &Path, id: Option<&str>) -> Option<Mai
     })
 }
 
-/// Remember `main` for `file`. Failing costs a question next time, so it is
+/// The id the file at `file` had last time.
+pub(super) fn id_at(store: &Path, file: &Path) -> Option<String> {
+    read(store)
+        .books
+        .into_iter()
+        .find(|entry| entry.image == file)
+        .and_then(|entry| entry.id)
+}
+
+/// Remember `main` for `file`. `id` is `None` for a file without a password, and
+/// for no other. Failing costs a question next time, so it is
 /// only logged.
 pub(super) fn remember(store: &Path, file: &Path, id: Option<&str>, main: &MainJournal) {
     let mut remembered = read(store);
@@ -175,6 +185,17 @@ mod tests {
             main_of(&mac.store(), &copy, Some("61A9")),
             Some(main("y.journal"))
         );
+    }
+
+    #[test]
+    fn the_id_a_file_had_is_known_by_its_place() {
+        let mac = Computer::new();
+        let (one, plain) = (mac.file("a.dmg"), mac.file("plain.dmg"));
+        remember(&mac.store(), &one, Some("61A9"), &main("x.journal"));
+        remember(&mac.store(), &plain, None, &main("x.journal"));
+        assert_eq!(id_at(&mac.store(), &one).as_deref(), Some("61A9"));
+        assert_eq!(id_at(&mac.store(), &plain), None);
+        assert_eq!(id_at(&mac.store(), Path::new("/x/other.dmg")), None);
     }
 
     #[test]

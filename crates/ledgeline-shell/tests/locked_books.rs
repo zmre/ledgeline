@@ -66,11 +66,19 @@ impl FakeTool {
 }
 
 impl Unlocker for FakeTool {
-    fn identify(&self, _file: &Path) -> Result<Identity, UnlockError> {
+    fn identify(&self, file: &Path) -> Result<Identity, UnlockError> {
+        // As the real one.
+        if self.is("in-use") || self.note(file).exists() {
+            return Err(UnlockError::InUse);
+        }
         Ok(Identity {
             id: Some("61A98545".into()),
             needs_password: !self.is("no-password"),
         })
+    }
+
+    fn id_in(&self, _file: &Path) -> Option<String> {
+        Some("61A98545".into())
     }
 
     fn unlocked(&self) -> Result<Vec<Unlocked>, ToolError> {
@@ -97,6 +105,7 @@ impl Unlocker for FakeTool {
                         vec![self.at.join("inside")]
                     },
                     writable: true,
+                    needs_password: !self.is("no-password"),
                 }
             })
             .collect())
@@ -339,9 +348,30 @@ fn what_somebody_else_unlocked_is_joined_and_left_alone() {
         .open(&mac.file, Some(&Password::new("nope".into())))
         .expect("joined");
     assert!(!open.password_proven(), "nothing checked it");
+    assert!(open.identity().needs_password && open.identity().id.is_some());
     drop(open);
     assert!(eventually(|| mac.is_tidy()), "the helper has finished");
     assert!(mac.is_unlocked());
+}
+
+#[test]
+fn a_file_another_program_is_using_is_tried_for_a_while() {
+    let mac = Mac::new();
+    mac.tool.set("in-use");
+    let open = |given: &Password| mac.books("Ledgeline").open(&mac.file, Some(given));
+    assert_eq!(
+        open(&mac.password()).map(|_| ()),
+        Err(UnlockError::InUse),
+        "it says so, and doesn't call the password wrong"
+    );
+    assert!(!mac.is_unlocked() && eventually(|| mac.is_tidy()));
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(400));
+            mac.tool.unset("in-use");
+        });
+        assert!(open(&mac.password()).expect("opened").password_proven());
+    });
 }
 
 /// Ejected in Finder while the app had it, then opened there again.

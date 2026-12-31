@@ -24,12 +24,13 @@ use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use ledgeline_shell::AppDirs;
 use ledgeline_shell::locked_books::{
-    Hdiutil, LockError, LockedBooks, OpenBooks, Password, UnlockError, Unlocked, Unlocker,
-    finish_when_left,
+    BooksHost, Hdiutil, Identity, LockError, LockedBooks, OpenBooks, Outcome, Page, Password,
+    ProtectedBooks, StateName, UnlockError, Unlocked, Unlocker, finish_when_left,
 };
 use support::apps::{App, eventually, helper_command, stays};
 
@@ -177,6 +178,57 @@ impl Images {
     }
 }
 
+/// One of our apps, as far as opening books goes.
+struct AnApp {
+    protected: ProtectedBooks,
+    has_books: Mutex<bool>,
+}
+
+impl BooksHost for AnApp {
+    fn protected(&self) -> &ProtectedBooks {
+        &self.protected
+    }
+
+    fn open_books(&self, main: &Path) -> Result<(), String> {
+        std::fs::read_to_string(main).map_err(|error| error.to_string())?;
+        *self.has_books.lock().expect("fine") = true;
+        Ok(())
+    }
+
+    fn close_books(&self) -> Result<(), String> {
+        *self.has_books.lock().expect("fine") = false;
+        Ok(())
+    }
+
+    fn has_books(&self) -> bool {
+        *self.has_books.lock().expect("fine")
+    }
+}
+
+impl AnApp {
+    fn new(images: &Images, name: &'static str) -> Self {
+        let dirs = AppDirs::under(images.root.join("app"));
+        Self {
+            protected: ProtectedBooks::new(Some(books_of(&images.root, name)), &dirs),
+            has_books: Mutex::default(),
+        }
+    }
+
+    /// Open `file`, which is open already, and see that nothing is asked and the
+    /// padlock is there.
+    fn joins(&self, file: &Path) {
+        assert_eq!(self.protected.ask_for(self, file), Ok(Page::Books));
+        assert!(self.has_books());
+        assert!(self.protected.can_lock(), "it has its padlock");
+        assert_eq!(self.protected.status(self).state, StateName::Open);
+    }
+}
+
+/// What `file` says about itself. It has to be locked.
+fn says_locked(images: &Images, file: &Path) -> Identity {
+    images.tool.identify(file).expect("identified")
+}
+
 /// Open `books`, write in them, lock them, and see that they are gone.
 fn use_and_lock(images: &Images, open: &OpenBooks) {
     assert!(open.writable());
@@ -194,9 +246,9 @@ fn makes_them(images: &Images) {
 }
 
 fn says_if_there_is_a_password(images: &Images) {
-    let locked = images.books().identify(&images.file).expect("identified");
+    let locked = says_locked(images, &images.file);
     assert!(locked.needs_password && locked.id.is_some(), "{locked:?}");
-    let plain = images.books().identify(&images.plain).expect("identified");
+    let plain = says_locked(images, &images.plain);
     assert!(!plain.needs_password, "{plain:?}");
 }
 
@@ -248,6 +300,87 @@ fn already_open(images: &Images) {
     assert!(stays(|| images.is_unlocked()), "it was left as it was");
     assert_eq!(images.open(&images.file, None).lock(), Ok(()));
     assert!(!images.is_unlocked());
+}
+
+fn known_while_open(images: &Images) {
+    for (file, given) in [(&images.file, Some(password())), (&images.plain, None)] {
+        let locked = says_locked(images, file);
+        assert_eq!(images.tool.id_in(file), locked.id, "while it is locked");
+        let open = images.open(file, given.as_ref());
+        println!(
+            "NOTE    hdiutil isencrypted, while it is open: {:?}",
+            images.tool.identify(file)
+        );
+        assert_eq!(images.tool.id_in(file), locked.id, "while it is open");
+        assert_eq!(*open.identity(), locked);
+        assert_eq!(*images.open(file, None).identity(), locked, "joined");
+        use_and_lock(images, &open);
+    }
+}
+
+/// Ledgeline has the books open, and Reporter or the Invoicer is started.
+fn a_second_app(images: &Images) {
+    let first = App::start("child_app", ROOT_ENV, &images.root);
+    let folder = images.attached()[0].folders[0].clone();
+    std::fs::write(folder.join("main.journal"), "; books\n").expect("saved");
+    let second = AnApp::new(images, "Ledgeline Reporter");
+    second.joins(&images.file);
+    let locking = second.protected.lock(&second);
+    assert!(matches!(locking, Outcome::Busy { .. }), "{locking:?}");
+    first.quit();
+    assert!(stays(|| images.is_unlocked()), "the second has it open");
+    assert_eq!(second.protected.lock(&second), Outcome::Ok);
+    assert!(!images.is_unlocked());
+}
+
+/// Finder has it open, and one of our apps is started.
+fn opened_outside_our_apps(images: &Images) {
+    let theirs = images
+        .tool
+        .unlock(&images.file, Some(&password()))
+        .expect("opened by hand");
+    std::fs::write(theirs.folders[0].join("main.journal"), "; books\n").expect("saved");
+    let app = AnApp::new(images, "Ledgeline");
+    app.joins(&images.file);
+    drop(app);
+    assert!(stays(|| images.is_unlocked()), "it was left as it was");
+
+    // Handed a journal in it, as one of our apps hands over to another.
+    let app = AnApp::new(images, "Ledgeline Invoicer");
+    let main = theirs.folders[0].join("main.journal");
+    app.protected
+        .open_journal(&main, |at| app.open_books(at))
+        .expect("opened");
+    assert!(app.protected.can_lock());
+    assert_eq!(app.protected.recent(&main), images.file);
+    assert_eq!(app.protected.lock(&app), Outcome::Ok);
+    assert!(!images.is_unlocked());
+}
+
+/// Two things to know for later. Neither can fail the check.
+fn renamed_or_held_by_others(images: &Images) {
+    images
+        .tool
+        .unlock(&images.file, Some(&password()))
+        .expect("opened by hand");
+    let new = images.root.join("Renamed.asif");
+    std::fs::rename(&images.file, &new).expect("renamed");
+    let answer = images.books().open(&new, None).map(|_| "joined");
+    std::fs::rename(&new, &images.file).expect("renamed back");
+    println!("NOTE    renamed while it was open outside our apps: {answer:?}");
+    assert!(images.eject_all());
+
+    let theirs = std::fs::File::open(&images.file).expect("open");
+    theirs.lock().expect("locked");
+    let answer = images.books().open(&images.file, Some(&password()));
+    println!(
+        "NOTE    locked by another program: {:?}, and by itself {:?}",
+        answer.map(|_| "opened"),
+        images
+            .tool
+            .unlock(&images.file, Some(&password()))
+            .map(|_| "opened")
+    );
 }
 
 fn in_use(images: &Images) {
@@ -369,7 +502,7 @@ fn whether_hdiutil_ejects_it(images: &Images) {
 
 type Step = (&'static str, fn(&Images));
 
-const STEPS: [Step; 12] = [
+const STEPS: [Step; 16] = [
     ("two images are made", makes_them),
     (
         "each says if it needs a password",
@@ -382,6 +515,19 @@ const STEPS: [Step; 12] = [
     ),
     ("one without a password just opens", no_password),
     ("one that is already open is left open", already_open),
+    (
+        "it says the same about itself while it is open",
+        known_while_open,
+    ),
+    ("a second app joins it, with nothing asked", a_second_app),
+    (
+        "one opened outside our apps is joined too",
+        opened_outside_our_apps,
+    ),
+    (
+        "renaming it then, and a lock on it, are tried",
+        renamed_or_held_by_others,
+    ),
     ("one in use names the program, and stays open", in_use),
     (
         "it opens again right after it was locked",

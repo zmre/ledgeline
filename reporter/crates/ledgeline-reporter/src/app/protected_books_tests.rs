@@ -94,6 +94,20 @@ async fn a_protected_file_is_opened_through_the_unlock_page() {
     assert!(app.state.folder().is_none());
 }
 
+/// Ledgeline has the books open, or Finder, and they are opened here too.
+#[tokio::test(flavor = "multi_thread")]
+async fn books_that_are_open_elsewhere_open_with_no_question() {
+    let app = app();
+    app.world.open_elsewhere(&app.file);
+    let opened = app.post("/api/open", json!({ "path": app.file })).await;
+    assert_eq!(opened["unlock"], Value::Null, "{opened}");
+    assert_eq!(app.folder().await["name"], "Books");
+    assert!(app.state.protected().can_lock());
+    let locked = app.post("/api/locked-books/lock", json!({})).await;
+    assert_eq!(locked["result"], "ok", "{locked}");
+    assert_eq!(app.folder().await["open"], false);
+}
+
 /// Opening a folder in books that are unlocked already is the same as having
 /// unlocked them here.
 #[tokio::test(flavor = "multi_thread")]

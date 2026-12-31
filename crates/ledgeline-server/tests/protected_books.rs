@@ -110,6 +110,29 @@ async fn unlocking_shows_the_books_and_locking_forgets_them() {
     assert!(app.state.location().is_none());
 }
 
+/// Reporter has the books open, or Finder, and Ledgeline is started on the last
+/// ones it had.
+#[tokio::test]
+async fn books_that_are_open_elsewhere_open_with_no_question() {
+    let app = App::new();
+    let file = app.world.our_books(JOURNAL);
+    ledgeline::recents::record(app.state.app_dirs(), &file);
+    app.world.open_elsewhere(&file);
+    let launch = Launch::new(None, app.state.app_dirs());
+    assert_eq!(launch, Launch::Protected(file));
+    let page = app.state.protected_books().begin(&app.state, &launch);
+    assert_eq!(page, Ok(Page::Books));
+
+    let status = app.get("/api/locked-books").await;
+    assert_eq!(status["state"], "open", "{status}");
+    assert_eq!(status["hasPassword"], true);
+    let entries = app.get("/transactions").await;
+    assert_eq!(entries.as_array().map(Vec::len), Some(1));
+    let locked = app.post("lock", json!({})).await;
+    assert_eq!(locked["result"], "ok", "{locked}");
+    assert_eq!(locked["status"]["state"], "locked");
+}
+
 /// The browser would keep an answer that may be kept in its cache on disk.
 #[tokio::test]
 async fn no_answer_about_protected_books_may_be_kept() {

@@ -56,7 +56,9 @@ pub use fake::FakeUnlocker;
 pub use hdiutil::Hdiutil;
 pub use helper::{HELPER_ARG, finish_when_left, run_helper_if_requested};
 pub use routes::{routes, unless_left, while_protected};
-pub use service::{BooksEvent, BooksHost, Launch, Outcome, Page, ProtectedBooks, Status};
+pub use service::{
+    BooksEvent, BooksHost, Launch, Outcome, Page, ProtectedBooks, StateName, Status,
+};
 pub use session::{LockedBooks, OpenBooks};
 pub use writes::wait_for_writes;
 
@@ -93,12 +95,13 @@ impl fmt::Display for Password {
     }
 }
 
-/// What a protected file says about itself while it is still locked.
+/// What a protected file says about itself. The same whether it is locked or not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
     /// An id the file carries, the same wherever it is moved. A copy of the
     /// file has the same one, so it says which password fits, not which file
-    /// this is. `None` for a file with no password, which carries none.
+    /// this is. `None` for a file with no password, which carries none, and for
+    /// one that couldn't be read while it was open.
     pub id: Option<String>,
     /// Whether it needs a password. A file can be of the right kind and have
     /// none.
@@ -108,7 +111,7 @@ pub struct Identity {
 /// A protected file that is unlocked now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unlocked {
-    /// The protected file, where it was when it was unlocked. The tool keeps
+    /// The protected file, where it was when it was unlocked. The tool may keep
     /// saying this after the file is renamed.
     pub file: PathBuf,
     /// Names this unlocking to the tool that did it, and changes when the file
@@ -121,6 +124,8 @@ pub struct Unlocked {
     pub folders: Vec<PathBuf>,
     /// Whether anything can be saved in them.
     pub writable: bool,
+    /// Whether the file has a password.
+    pub needs_password: bool,
 }
 
 /// A program that keeps books from being locked.
@@ -170,6 +175,10 @@ pub enum UnlockError {
     /// this version of the system.
     #[error("this kind of protected file can't be opened here")]
     Unsupported,
+    /// Another program has the file open, and it isn't unlocked: a sync tool
+    /// that is copying it, say. It may work in a moment.
+    #[error("another program is using this file")]
+    InUse,
     /// The tool refused, in words that aren't understood. Perhaps for the
     /// password.
     #[error("the books couldn't be unlocked. The password may be wrong. macOS said: {0}")]
@@ -209,14 +218,22 @@ impl From<ToolError> for LockError {
 /// working on one file at once; an implementation only has to allow for other
 /// programs.
 pub trait Unlocker: fmt::Debug + Send + Sync {
-    /// What `file` says about itself, without a password. A file of the wrong
-    /// sort may pass for one with no password: only [`unlock`](Self::unlock)
-    /// tells.
+    /// What `file` says about itself while it is locked, without a password. A
+    /// file of the wrong sort may pass for one with no password: only
+    /// [`unlock`](Self::unlock) tells.
+    ///
+    /// **Not for a file that is unlocked**: the system may keep that one to
+    /// itself, and then this is [`UnlockError::InUse`]. [`Unlocked`] and
+    /// [`id_in`](Self::id_in) say the same about it.
     ///
     /// # Errors
-    /// [`UnlockError::Missing`], [`UnlockError::Unsupported`] or
-    /// [`UnlockError::Failed`].
+    /// [`UnlockError::Missing`], [`UnlockError::Unsupported`],
+    /// [`UnlockError::InUse`] or [`UnlockError::Failed`].
     fn identify(&self, file: &Path) -> Result<Identity, UnlockError>;
+
+    /// The [`Identity::id`] of `file`, read in a way that also works while it is
+    /// unlocked. `None` if it has none, or it can't be read.
+    fn id_in(&self, file: &Path) -> Option<String>;
 
     /// Every protected file unlocked now, whoever unlocked it.
     ///

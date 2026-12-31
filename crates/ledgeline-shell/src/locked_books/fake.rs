@@ -37,6 +37,8 @@ struct Facts {
     /// `unsupported = yes`: of a kind that can't be opened here. With a password,
     /// that only shows once it is given.
     unsupported: bool,
+    /// `in-use = yes`: another program has it open, so it can't be unlocked.
+    in_use: bool,
     /// `left = 8000000`: the bytes that still fit.
     left: Option<u64>,
 }
@@ -73,6 +75,7 @@ impl FakeUnlocker {
                     "id" => facts.id = Some(value.to_string()),
                     "read-only" => facts.read_only = value == "yes",
                     "unsupported" => facts.unsupported = value == "yes",
+                    "in-use" => facts.in_use = value == "yes",
                     "busy" => {
                         facts.busy = value
                             .split_once('|')
@@ -111,6 +114,7 @@ impl FakeUnlocker {
                 .filter(|folder| folder.is_dir())
                 .collect(),
             writable: Self::facts(file).is_ok_and(|facts| !facts.read_only),
+            needs_password: Self::facts(file).is_ok_and(|facts| facts.password.is_some()),
         })
     }
 
@@ -135,36 +139,9 @@ impl FakeUnlocker {
             })
             .collect()
     }
-}
 
-impl Unlocker for FakeUnlocker {
-    fn identify(&self, file: &Path) -> Result<Identity, UnlockError> {
-        let facts = Self::facts(file)?;
-        Ok(Identity {
-            needs_password: facts.password.is_some(),
-            id: facts.id,
-        })
-    }
-
-    fn unlocked(&self) -> Result<Vec<Unlocked>, ToolError> {
-        Ok(self
-            .files()
-            .iter()
-            .filter_map(|file| self.listed(file))
-            .collect())
-    }
-
-    fn unlock(&self, file: &Path, password: Option<&Password>) -> Result<Unlocked, UnlockError> {
-        if let Some(books) = self.listed(file) {
-            return Ok(books);
-        }
-        let facts = Self::facts(file)?;
-        if facts.password.is_some() && facts.password.as_deref() != password.map(Password::expose) {
-            return Err(UnlockError::WrongPassword);
-        }
-        if facts.unsupported {
-            return Err(UnlockError::Unsupported);
-        }
+    /// Unlock `file`, whatever it says about itself.
+    pub(super) fn open(&self, file: &Path) -> Result<Unlocked, UnlockError> {
         let failed = |error: std::io::Error| UnlockError::Failed(error.to_string());
         let stem = Self::stem(file);
         let notes = self.world.join(".unlocked");
@@ -182,6 +159,49 @@ impl Unlocker for FakeUnlocker {
         std::fs::write(notes.join(&stem), format!("{now}\n{}", names.join("\n")))
             .map_err(failed)?;
         self.listed(file).ok_or(UnlockError::Missing)
+    }
+}
+
+impl Unlocker for FakeUnlocker {
+    fn identify(&self, file: &Path) -> Result<Identity, UnlockError> {
+        let facts = Self::facts(file)?;
+        // As `hdiutil isencrypted`: macOS keeps a file it has open to itself.
+        if facts.in_use || self.listed(file).is_some() {
+            return Err(UnlockError::InUse);
+        }
+        Ok(Identity {
+            needs_password: facts.password.is_some(),
+            id: facts.id,
+        })
+    }
+
+    fn id_in(&self, file: &Path) -> Option<String> {
+        Self::facts(file).ok()?.id
+    }
+
+    fn unlocked(&self) -> Result<Vec<Unlocked>, ToolError> {
+        Ok(self
+            .files()
+            .iter()
+            .filter_map(|file| self.listed(file))
+            .collect())
+    }
+
+    fn unlock(&self, file: &Path, password: Option<&Password>) -> Result<Unlocked, UnlockError> {
+        if let Some(books) = self.listed(file) {
+            return Ok(books);
+        }
+        let facts = Self::facts(file)?;
+        if facts.in_use {
+            return Err(UnlockError::InUse);
+        }
+        if facts.password.is_some() && facts.password.as_deref() != password.map(Password::expose) {
+            return Err(UnlockError::WrongPassword);
+        }
+        if facts.unsupported {
+            return Err(UnlockError::Unsupported);
+        }
+        self.open(file)
     }
 
     fn lock(&self, books: &Unlocked) -> Result<(), LockError> {

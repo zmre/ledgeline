@@ -72,6 +72,11 @@ impl FakeWorld {
         )
     }
 
+    /// Unlock `file` as Finder would, behind the apps' backs.
+    pub fn open_elsewhere(&self, file: &Path) {
+        FakeUnlocker::new(&self.root).open(file).expect("unlocked");
+    }
+
     /// Protected books of this world, for an app called `app`.
     #[must_use]
     pub fn protected(&self, app: &'static str, dirs: &AppDirs) -> ProtectedBooks {

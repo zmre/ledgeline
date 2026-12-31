@@ -207,13 +207,19 @@ fn every_kind_of_image_opens_and_locks() {
     let books = images.books("Ledgeline");
     for (file, encrypted, writable) in cases {
         let shown = file.display();
-        let identity = books.identify(&file).expect("identified");
+        let tool = Hdiutil::without_diskutil();
+        let identity = tool.identify(&file).expect("identified");
+        assert_eq!(tool.id_in(&file), identity.id, "{shown}");
         assert_eq!(identity.needs_password, encrypted, "{shown}");
         assert_eq!(identity.id.is_some(), encrypted, "{shown}");
         let given = encrypted.then(password);
         let open = books.open(&file, given.as_ref()).expect("opened");
         assert_eq!(open.writable(), writable, "{shown}");
         assert_eq!(open.password_proven(), encrypted, "{shown}");
+        let joined = books.open(&file, None).expect("joined");
+        assert_eq!(*joined.identity(), identity, "{shown}, while it is open");
+        assert_eq!(joined.writable(), writable, "{shown}, while it is open");
+        drop(joined);
         let [folder] = open.folders() else {
             panic!("{shown}: {:?}", open.folders())
         };
@@ -280,6 +286,60 @@ fn what_finder_unlocked_is_joined_and_left_alone() {
     assert!(!open.password_proven());
     drop(open);
     assert!(stays(|| images.attached().len() == 2));
+}
+
+/// Attached by hand, then renamed, and named in more than one way.
+#[test]
+fn a_file_open_elsewhere_is_joined_whatever_it_is_called_now() {
+    let Some(images) = Images::new() else { return };
+    let tool = Hdiutil::without_diskutil();
+    let books = images.books("Ledgeline");
+    for (kind, from, to) in [
+        ("UDIF", "b.dmg", "Renamed.dmg"),
+        ("SPARSEBUNDLE", "c.sparsebundle", "Renamed.sparsebundle"),
+    ] {
+        let file = images.make(from, true, &["-fs", "APFS", "-type", kind]);
+        let identity = tool.identify(&file).expect("identified");
+        let theirs = tool.unlock(&file, Some(&password())).expect("attached");
+        assert_eq!(tool.identify(&file), Err(UnlockError::InUse), "{from}");
+        let joins = |name: &Path| {
+            let open = books.open(name, None).expect("joined");
+            assert_eq!(open.folders(), theirs.folders, "{}", name.display());
+            assert_eq!(*open.identity(), identity, "{}", name.display());
+        };
+        joins(&file);
+        joins(&images.root().join(from.to_uppercase()));
+        let link = images.root().join(format!("link-{from}"));
+        std::os::unix::fs::symlink(&file, &link).expect("linked");
+        joins(&link);
+        let renamed = images.root().join(to);
+        std::fs::rename(&file, &renamed).expect("renamed");
+        joins(&renamed);
+        assert_eq!(
+            books.file_holding(&theirs.folders[0]).expect("asked"),
+            Some(renamed)
+        );
+        assert!(images.is_unlocked(), "it was left as it was");
+    }
+}
+
+/// As a sync tool that is writing it does.
+#[test]
+fn a_file_another_program_has_locked_is_in_use() {
+    let Some(images) = Images::new() else { return };
+    let file = images.make("b.dmg", true, &["-fs", "APFS"]);
+    let books = images.books("Ledgeline");
+    let answer = |given: Option<&Password>| books.open(&file, given).map(|_| ());
+    let theirs = std::fs::File::open(&file).expect("open");
+    theirs.lock().expect("locked");
+    assert_eq!(answer(Some(&password())), Err(UnlockError::InUse));
+    assert_eq!(
+        Hdiutil::without_diskutil().unlock(&file, Some(&password())),
+        Err(UnlockError::InUse)
+    );
+    drop(theirs);
+    assert_eq!(answer(None), Err(UnlockError::NeedsPassword));
+    assert_eq!(answer(Some(&password())), Ok(()));
 }
 
 /// Quitting and opening again at once, and locking and unlocking at once: the

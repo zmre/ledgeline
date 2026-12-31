@@ -20,6 +20,7 @@
 //! has them open. Only [`OpenBooks::lock`], for a user who asked, does it in this
 //! process, because its answer is something to show.
 
+use std::cell::OnceCell;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -46,6 +47,9 @@ const GATE_ATTEMPTS: usize = 100;
 /// How long a file somebody is ejecting may take to go.
 const LEAVING: Duration = Duration::from_secs(3);
 const BETWEEN_LOOKS: Duration = Duration::from_millis(50);
+/// How long to try again to open a file another program is using.
+const IN_USE: Duration = Duration::from_secs(2);
+const BETWEEN_TRIES: Duration = Duration::from_millis(100);
 /// What to call an app whose name can't be read.
 const SOME_APP: &str = "another Ledgeline app";
 
@@ -94,12 +98,15 @@ impl LockedBooks {
         }
     }
 
-    /// Whether `file` needs a password, and its id.
-    ///
-    /// # Errors
-    /// See [`Unlocker::identify`].
-    pub fn identify(&self, file: &Path) -> Result<Identity, UnlockError> {
-        self.unlocker.identify(file)
+    /// Whether `file` is unlocked now, by an app of ours or anybody else.
+    #[must_use]
+    pub fn is_unlocked(&self, file: &Path) -> bool {
+        let file = canonical(file);
+        self.unlocker.unlocked().is_ok_and(|unlocked| {
+            unlocked
+                .iter()
+                .any(|books| is_file(books, &file) && !books.folders.is_empty())
+        })
     }
 
     /// The protected file `path` is in, if it is in one that is unlocked now.
@@ -125,19 +132,49 @@ impl LockedBooks {
             _ => UnlockError::Failed(error.to_string()),
         })?;
         let folder = self.state.join(folder_name(&file));
-        let untracked = |error: io::Error| {
-            UnlockError::Failed(format!(
-                "can't keep track of which app has them open: {error}"
-            ))
-        };
         // Declared first, so it is let go of last: nobody sees the lease of an
         // open that then fails.
         let _gate = Gate::enter(&folder).map_err(untracked)?;
         let lease = Lease::take(&folder, self.app).map_err(untracked)?;
+        let helper = OnceCell::new();
+        // A file that is in use may be one somebody is unlocking or ejecting at
+        // this moment: Finder doesn't wait at the gate. So each try looks again
+        // whether it is unlocked.
+        let give_up = Instant::now() + IN_USE;
+        let (books, identity, password_proven) = loop {
+            let start_helper = || {
+                helper.get_or_init(|| self.start_helper(&lease));
+            };
+            match self.join_or_unlock(&file, &folder, password, start_helper) {
+                Err(UnlockError::InUse) if Instant::now() < give_up => {
+                    std::thread::sleep(BETWEEN_TRIES);
+                }
+                answer => break answer?,
+            }
+        };
+        Ok(OpenBooks {
+            file,
+            folders: books.folders,
+            writable: books.writable,
+            identity,
+            password_proven,
+            lease,
+            unlocker: Arc::clone(&self.unlocker),
+        })
+    }
 
-        let marker = Marker::read(&folder);
+    /// One try of [`Self::open`], inside the gate of `folder`. Answers too with
+    /// whether the password was proven right.
+    fn join_or_unlock(
+        &self,
+        file: &Path,
+        folder: &Path,
+        password: Option<&Password>,
+        start_helper: impl FnOnce(),
+    ) -> Result<(Unlocked, Identity, bool), UnlockError> {
+        let marker = Marker::read(folder);
         let is_it = |books: &&Unlocked| {
-            is_file(books, &file) || marker.as_ref().is_some_and(|m| m.names(books))
+            is_file(books, file) || marker.as_ref().is_some_and(|m| m.names(books))
         };
         let before = self.settled(is_it)?;
         let already = before.iter().find(is_it);
@@ -147,29 +184,35 @@ impl LockedBooks {
         };
         if marker.is_some() && !ours {
             // It speaks of an unlocking that is over.
-            Marker::remove(&folder);
+            Marker::remove(folder);
         }
 
+        // While it is unlocked the system may not let anything ask about it.
+        let identity = match already {
+            Some(books) => Identity {
+                id: self.unlocker.id_in(file),
+                needs_password: books.needs_password,
+            },
+            None => self.unlocker.identify(file)?,
+        };
         let joining = already.filter(|books| !books.folders.is_empty());
-        let mut needs_password = false;
         if joining.is_none() {
-            needs_password = self.unlocker.identify(&file)?.needs_password;
-            if needs_password && password.is_none() {
+            if identity.needs_password && password.is_none() {
                 return Err(UnlockError::NeedsPassword);
             }
             if already.is_none() {
                 // Before, not after: if this process dies in between, what finds
                 // the books unlocked has to know it was us.
-                Marker::begun(&file).write(&folder).map_err(untracked)?;
+                Marker::begun(file).write(folder).map_err(untracked)?;
             }
         }
-        self.start_helper(&lease);
+        start_helper();
         let is_new = |books: &Unlocked| before.iter().all(|old| old.instance != books.instance);
         let books = match joining {
             Some(books) => books.clone(),
             None => self
                 .unlocker
-                .unlock(&file, password)
+                .unlock(file, password)
                 .and_then(|books| {
                     if books.folders.is_empty() {
                         if is_new(&books) {
@@ -185,26 +228,19 @@ impl LockedBooks {
                     // Any other failure says why the file is still locked. This
                     // one may have come too late, so the helper has a look.
                     if already.is_none() && !matches!(error, UnlockError::Failed(_)) {
-                        Marker::remove(&folder);
+                        Marker::remove(folder);
                     }
                 })?,
         };
         if ours || is_new(&books) {
-            Marker::done(&file, &books)
-                .write(&folder)
+            Marker::done(file, &books)
+                .write(folder)
                 .map_err(untracked)?;
         } else {
-            Marker::remove(&folder);
+            Marker::remove(folder);
         }
-        let password_proven = needs_password && is_new(&books);
-        Ok(OpenBooks {
-            file,
-            folders: books.folders,
-            writable: books.writable,
-            password_proven,
-            lease,
-            unlocker: Arc::clone(&self.unlocker),
-        })
+        let password_proven = joining.is_none() && identity.needs_password && is_new(&books);
+        Ok((books, identity, password_proven))
     }
 
     /// Everything unlocked now, once the one `is_it` picks isn't on its way out.
@@ -262,6 +298,7 @@ pub struct OpenBooks {
     file: PathBuf,
     folders: Vec<PathBuf>,
     writable: bool,
+    identity: Identity,
     password_proven: bool,
     lease: Lease,
     unlocker: Arc<dyn Unlocker>,
@@ -284,6 +321,13 @@ impl OpenBooks {
     #[must_use]
     pub fn writable(&self) -> bool {
         self.writable
+    }
+
+    /// Whether the file has a password, and its id. Its id may be missing when
+    /// somebody else had unlocked it.
+    #[must_use]
+    pub fn identity(&self) -> &Identity {
+        &self.identity
     }
 
     /// Whether the password given is known to be the right one. Not when the
@@ -348,6 +392,12 @@ impl OpenBooks {
         Marker::remove(folder);
         Ok(())
     }
+}
+
+fn untracked(error: io::Error) -> UnlockError {
+    UnlockError::Failed(format!(
+        "can't keep track of which app has them open: {error}"
+    ))
 }
 
 /// What came of trying to lock books an app has left.

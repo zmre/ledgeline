@@ -24,7 +24,7 @@ use tokio::sync::watch;
 use super::book_dirs::{self, BookDirs};
 use super::remembered::{self, MainJournal};
 use super::{
-    Holder, Identity, LockError, LockedBooks, OpenBooks, Password, UnlockError, canonical,
+    Holder, LockError, LockedBooks, OpenBooks, Password, UnlockError, canonical,
     has_protected_name, is_protected_file, space,
 };
 use crate::recents::{self, Recent};
@@ -132,6 +132,8 @@ pub enum Outcome {
     /// The file is still in the cloud. It is on its way.
     Downloading,
     Unsupported,
+    /// Another program is using the file. It may work in a moment.
+    InUse,
     /// The file or folder isn't there.
     Missing,
     /// They can't be locked. An empty list: nobody can be named.
@@ -140,6 +142,9 @@ pub enum Outcome {
     },
     Failed {
         message: String,
+        /// What a program said about it, which may not be in plain words.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
     },
 }
 
@@ -155,6 +160,7 @@ impl Outcome {
     fn failed(message: impl Into<String>) -> Self {
         Self::Failed {
             message: message.into(),
+            detail: None,
         }
     }
 
@@ -180,19 +186,34 @@ impl Outcome {
 
 impl From<UnlockError> for Outcome {
     fn from(error: UnlockError) -> Self {
+        let because = |message: &str, detail: String| Self::Failed {
+            message: message.into(),
+            detail: Some(detail),
+        };
         match error {
             UnlockError::NeedsPassword => Self::NeedsPassword,
             UnlockError::WrongPassword => Self::WrongPassword,
             UnlockError::Missing => Self::Missing,
             UnlockError::Unsupported => Self::Unsupported,
+            UnlockError::InUse => Self::InUse,
             UnlockError::NotRecognized => Self::failed("There are no books in this file."),
-            UnlockError::Unclear(message) => Self::failed(format!(
-                "These books couldn't be unlocked. The password may be wrong. macOS said: {message}"
-            )),
-            UnlockError::Failed(message) => {
-                Self::failed(format!("These books couldn't be unlocked: {message}"))
-            }
+            UnlockError::Unclear(said) => because(
+                "These books couldn't be unlocked. The password may be wrong.",
+                format!("macOS said: {said}"),
+            ),
+            UnlockError::Failed(why) => because(
+                "These books couldn't be unlocked.",
+                format!("Details: {why}"),
+            ),
         }
+    }
+}
+
+/// A message and its detail, where there is one place for both.
+fn in_full(message: String, detail: Option<String>) -> String {
+    match detail {
+        Some(detail) => format!("{message}\n\n{detail}"),
+        None => message,
     }
 }
 
@@ -219,6 +240,9 @@ pub struct Status {
     pub cloud: Option<&'static str>,
     /// Whether the file is still on its way from there.
     pub downloading: bool,
+    /// The page asks for a file that has been unlocked since, in Finder or by
+    /// another of our apps: trying again opens it, with no password.
+    pub open_elsewhere: bool,
     /// Nothing can be saved in them.
     pub read_only: bool,
     /// How many bytes still fit, when that is few.
@@ -237,6 +261,7 @@ pub enum StateName {
     ChooseMain,
     Empty,
     Unsupported,
+    InUse,
     Away,
 }
 
@@ -244,7 +269,6 @@ pub enum StateName {
 #[derive(Debug, Clone)]
 struct Open {
     books: Arc<OpenBooks>,
-    identity: Identity,
     main: PathBuf,
     /// The size of the largest journal in them.
     largest: u64,
@@ -254,6 +278,10 @@ impl Open {
     fn folder(&self) -> &Path {
         folder_of(self.books.folders(), &self.main)
     }
+
+    fn has_password(&self) -> bool {
+        self.books.identity().needs_password
+    }
 }
 
 /// What the unlock page asks.
@@ -261,13 +289,13 @@ impl Open {
 enum Question {
     Password {
         file: PathBuf,
-        identity: Identity,
+        /// Whether there is one: a file without a password can go away too.
+        has_password: bool,
         gone: bool,
         just_locked: bool,
     },
     Main {
         books: Arc<OpenBooks>,
-        identity: Identity,
         candidates: Vec<Candidate>,
     },
     Empty {
@@ -276,9 +304,36 @@ enum Question {
     Unsupported {
         file: PathBuf,
     },
+    /// Another program is using the file.
+    InUse {
+        file: PathBuf,
+    },
     Away {
         path: PathBuf,
     },
+}
+
+impl Question {
+    /// The password of `file`.
+    fn locked(file: PathBuf) -> Self {
+        Self::Password {
+            file,
+            has_password: true,
+            gone: false,
+            just_locked: false,
+        }
+    }
+
+    /// What to ask after `error`, if there is anything.
+    fn about(file: &Path, error: &UnlockError) -> Option<Self> {
+        let file = file.to_path_buf();
+        match error {
+            UnlockError::NeedsPassword => Some(Self::locked(file)),
+            UnlockError::Unsupported => Some(Self::Unsupported { file }),
+            UnlockError::InUse => Some(Self::InUse { file }),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -414,7 +469,7 @@ impl ProtectedBooks {
         lock(&self.inner.state)
             .open
             .as_ref()
-            .is_some_and(|open| open.identity.needs_password)
+            .is_some_and(Open::has_password)
     }
 
     /// What Open Recent remembers for the books at `main`: the protected file
@@ -536,10 +591,13 @@ impl ProtectedBooks {
         lock(&self.inner.state).open.is_some()
     }
 
-    /// What the page shows. Also where a disk that was pulled out is noticed.
+    /// What the page shows. Also where a disk that was pulled out is noticed, and
+    /// a file that was unlocked elsewhere: that runs a program, so this is for a
+    /// blocking thread too.
     #[must_use]
     pub fn status(&self, host: &dyn BooksHost) -> Status {
         self.notice_gone();
+        let open_elsewhere = self.is_open_elsewhere();
         let can_go_back = host.has_books();
         let state = lock(&self.inner.state);
         let base = Status {
@@ -552,7 +610,7 @@ impl ProtectedBooks {
                 Status {
                     state: StateName::Open,
                     name: name_of(open.books.file()),
-                    has_password: open.identity.needs_password,
+                    has_password: open.has_password(),
                     read_only: !writable,
                     left: open
                         .books
@@ -565,6 +623,7 @@ impl ProtectedBooks {
         let base = Status {
             can_go_back,
             has_password: true,
+            open_elsewhere,
             ..base
         };
         match question {
@@ -572,11 +631,11 @@ impl ProtectedBooks {
                 file,
                 gone,
                 just_locked,
-                identity,
+                has_password,
             } => Status {
                 state: StateName::Locked,
                 name: name_of(file),
-                has_password: identity.needs_password,
+                has_password: *has_password,
                 // They are gone, and what was typed is still on the page.
                 can_go_back: can_go_back && !gone,
                 gone: *gone,
@@ -603,12 +662,27 @@ impl ProtectedBooks {
                 name: name_of(file),
                 ..base
             },
+            Question::InUse { file } => Status {
+                state: StateName::InUse,
+                name: name_of(file),
+                ..base
+            },
             Question::Away { path } => Status {
                 state: StateName::Away,
                 name: name_of(path),
                 ..base
             },
         }
+    }
+
+    /// See [`Status::open_elsewhere`].
+    fn is_open_elsewhere(&self) -> bool {
+        let asked = match &lock(&self.inner.state).question {
+            Some(Question::Password { file, .. } | Question::InUse { file }) => file.clone(),
+            _ => return false,
+        };
+        let locked = self.inner.locked.as_ref();
+        locked.is_some_and(|locked| locked.is_unlocked(&asked))
     }
 
     /// If the folder of the open books is gone, ask for them again. The app
@@ -624,7 +698,7 @@ impl ProtectedBooks {
             if let Some(open) = &gone {
                 state.question = Some(Question::Password {
                     file: open.books.file().to_path_buf(),
-                    identity: open.identity.clone(),
+                    has_password: open.has_password(),
                     gone: true,
                     just_locked: false,
                 });
@@ -681,117 +755,84 @@ impl ProtectedBooks {
             lock(&self.inner.state).question = None;
             return Ok(Page::Books);
         }
-        let ask = |question: Question| {
-            lock(&self.inner.state).question = Some(question);
-            Ok(Page::Unlock)
-        };
-        let unknown = Identity {
-            id: None,
-            needs_password: true,
-        };
         if cloud::is_only_in_the_cloud(&file) {
             fetch(&file);
-            return ask(Question::Password {
-                file,
-                identity: unknown,
-                gone: false,
-                just_locked: false,
-            });
+            lock(&self.inner.state).question = Some(Question::locked(file));
+            return Ok(Page::Unlock);
         }
-        let identity = match locked.identify(&file) {
-            Ok(identity) => identity,
-            Err(UnlockError::Unsupported) => return ask(Question::Unsupported { file }),
-            Err(error) => return Err(error.to_string()),
-        };
         match locked.open(&file, None) {
-            Ok(books) => match self.settle(host, books, identity) {
+            Ok(books) => match self.settle(host, books) {
                 Outcome::Ok => Ok(Page::Books),
-                Outcome::Failed { message } => Err(message),
+                Outcome::Failed { message, detail } => Err(in_full(message, detail)),
                 _ => Ok(Page::Unlock),
             },
-            Err(UnlockError::NeedsPassword) => ask(Question::Password {
-                file,
-                identity,
-                gone: false,
-                just_locked: false,
-            }),
-            Err(UnlockError::Unsupported) => ask(Question::Unsupported { file }),
-            Err(error) => Err(error.to_string()),
+            Err(error) => {
+                if let Some(question) = Question::about(&file, &error) {
+                    lock(&self.inner.state).question = Some(question);
+                    return Ok(Page::Unlock);
+                }
+                Err(match error.into() {
+                    Outcome::Failed { message, detail } => in_full(message, detail),
+                    _ => "This file isn't there any more.".into(),
+                })
+            }
         }
     }
 
     /// Answer the page's question with a password, or try again without one.
     pub fn unlock(&self, host: &dyn BooksHost, password: Option<Password>) -> Outcome {
         let _work = lock(&self.inner.work);
-        let asked = match &lock(&self.inner.state).question {
-            Some(Question::Password { file, identity, .. }) => {
-                Some((file.clone(), Some(identity.clone())))
+        let (file, may_be_a_journal) = match &lock(&self.inner.state).question {
+            Some(Question::Password { file, .. } | Question::InUse { file }) => {
+                (file.clone(), false)
             }
-            Some(Question::Away { path }) => Some((path.clone(), None)),
-            _ => None,
-        };
-        let Some((file, identity)) = asked else {
-            return Outcome::failed("There is nothing to unlock.");
+            Some(Question::Away { path }) => (path.clone(), true),
+            _ => return Outcome::failed("There is nothing to unlock."),
         };
         if !file.exists() {
             return Outcome::Missing;
         }
-        let Some(identity) = identity else {
+        if may_be_a_journal && !has_protected_name(&file) {
             return self.back_again(host, &file);
-        };
+        }
         let Some(locked) = &self.inner.locked else {
             return Outcome::Unsupported;
         };
         if cloud::is_only_in_the_cloud(&file) {
             fetch(&file);
+            // The page that says it is on its way.
+            self.ask_about(&file, &UnlockError::NeedsPassword);
             return Outcome::Downloading;
         }
-        // It may have been unknown while the file was in the cloud.
-        let identity = if identity.id.is_none() {
-            match locked.identify(&file) {
-                Ok(identity) => identity,
-                Err(error) => return self.refused(file, error),
-            }
-        } else {
-            identity
-        };
         let opened = locked.open(&file, password.as_ref());
         drop(password);
         match opened {
-            Ok(books) => self.settle(host, books, identity),
-            Err(error) => self.refused(file, error),
+            Ok(books) => self.settle(host, books),
+            Err(error) => {
+                self.ask_about(&file, &error);
+                error.into()
+            }
         }
     }
 
-    /// `file` wasn't unlocked. That it can't be here is a page of its own.
-    fn refused(&self, file: PathBuf, error: UnlockError) -> Outcome {
-        if error == UnlockError::Unsupported {
-            lock(&self.inner.state).question = Some(Question::Unsupported { file });
+    /// `file` wasn't unlocked, and `error` may be a page of its own. The one that
+    /// asks for its password stays for as long as that is what would help.
+    fn ask_about(&self, file: &Path, error: &UnlockError) {
+        let mut state = lock(&self.inner.state);
+        let asks_already = matches!(
+            &state.question,
+            Some(Question::Password { file: asked, .. }) if asked == file
+        );
+        if asks_already && *error != UnlockError::Unsupported {
+            return;
         }
-        error.into()
+        if let Some(question) = Question::about(file, error) {
+            state.question = Some(question);
+        }
     }
 
-    /// The drive that wasn't there at the start is.
+    /// The drive that wasn't there at the start is, with a journal on it.
     fn back_again(&self, host: &dyn BooksHost, path: &Path) -> Outcome {
-        if has_protected_name(path) {
-            let Some(locked) = &self.inner.locked else {
-                return Outcome::Unsupported;
-            };
-            let identity = match locked.identify(path) {
-                Ok(identity) => identity,
-                Err(error) => return self.refused(path.to_path_buf(), error),
-            };
-            lock(&self.inner.state).question = Some(Question::Password {
-                file: path.to_path_buf(),
-                identity: identity.clone(),
-                gone: false,
-                just_locked: false,
-            });
-            return match locked.open(path, None) {
-                Ok(books) => self.settle(host, books, identity),
-                Err(error) => self.refused(path.to_path_buf(), error),
-            };
-        }
         let held = self.hold(path);
         match self.moving_in(held.as_ref(), path, || host.open_books(path)) {
             Ok(()) => {
@@ -799,19 +840,21 @@ impl ProtectedBooks {
                 self.tell(BooksEvent::Opened(path.to_path_buf()));
                 Outcome::Ok
             }
-            Err(message) => Outcome::Failed { message },
+            Err(message) => Outcome::failed(message),
         }
     }
 
     /// The books are unlocked: open their main journal, or ask which it is.
-    fn settle(&self, host: &dyn BooksHost, books: OpenBooks, identity: Identity) -> Outcome {
+    fn settle(&self, host: &dyn BooksHost, books: OpenBooks) -> Outcome {
         let books = Arc::new(books);
         let candidates = candidates(books.folders());
         let remembered = self
             .inner
             .store
             .as_deref()
-            .and_then(|store| remembered::main_of(store, books.file(), identity.id.as_deref()))
+            .and_then(|store| {
+                remembered::main_of(store, books.file(), id_of(&books, store).as_deref())
+            })
             .and_then(|main| find(&main, books.folders()));
         let main = remembered.or_else(|| match candidates.as_slice() {
             [only] => Some(only.path.clone()),
@@ -821,36 +864,19 @@ impl ProtectedBooks {
             _ => None,
         });
         if let Some(main) = main {
-            return self.install(host, books, identity, &main);
+            return self.install(host, books, &main);
         }
         let (question, outcome) = if candidates.is_empty() {
             (Question::Empty { books }, Outcome::Empty)
         } else {
-            (
-                Question::Main {
-                    books,
-                    identity,
-                    candidates,
-                },
-                Outcome::ChooseMain,
-            )
+            (Question::Main { books, candidates }, Outcome::ChooseMain)
         };
         lock(&self.inner.state).question = Some(question);
         outcome
     }
 
-    fn install(
-        &self,
-        host: &dyn BooksHost,
-        books: Arc<OpenBooks>,
-        identity: Identity,
-        main: &Path,
-    ) -> Outcome {
-        let held = Held {
-            books,
-            identity,
-            asked: true,
-        };
+    fn install(&self, host: &dyn BooksHost, books: Arc<OpenBooks>, main: &Path) -> Outcome {
+        let held = Held { books, asked: true };
         if let Err(message) = self.moving_in(Some(&held), main, || host.open_books(main)) {
             return Outcome::failed(format!(
                 "These books are unlocked, but {} couldn't be opened: {message}",
@@ -866,17 +892,13 @@ impl ProtectedBooks {
     pub fn choose_main(&self, host: &dyn BooksHost, choice: usize) -> Outcome {
         let _work = lock(&self.inner.work);
         let chosen = match &lock(&self.inner.state).question {
-            Some(Question::Main {
-                books,
-                identity,
-                candidates,
-            }) => candidates
+            Some(Question::Main { books, candidates }) => candidates
                 .get(choice)
-                .map(|one| (Arc::clone(books), identity.clone(), one.path.clone())),
+                .map(|one| (Arc::clone(books), one.path.clone())),
             _ => None,
         };
         match chosen {
-            Some((books, identity, main)) => self.install(host, books, identity, &main),
+            Some((books, main)) => self.install(host, books, &main),
             None => Outcome::failed("That journal isn't in the list any more."),
         }
     }
@@ -923,20 +945,14 @@ impl ProtectedBooks {
         if let Some(open) = ours {
             return Some(Held {
                 books: open.books,
-                identity: open.identity,
                 asked: false,
             });
         }
         let locked = self.inner.locked.as_ref()?;
         let file = locked.file_holding(&path).ok()??;
         let books = locked.open(&file, None).ok()?;
-        let identity = locked.identify(books.file()).unwrap_or(Identity {
-            id: None,
-            needs_password: false,
-        });
         Some(Held {
             books: Arc::new(books),
-            identity,
             asked: false,
         })
     }
@@ -949,12 +965,16 @@ impl ProtectedBooks {
                 && let Some(store) = &self.inner.store
                 && let Some(name) = name_in(&main, held.books.folders())
             {
-                remembered::remember(store, held.books.file(), held.identity.id.as_deref(), &name);
+                let id = id_of(&held.books, store);
+                // Without its id it would be taken for another file next time, and
+                // what is remembered about it would be lost.
+                if id.is_some() || !held.books.identity().needs_password {
+                    remembered::remember(store, held.books.file(), id.as_deref(), &name);
+                }
             }
             Open {
                 largest: largest_journal(held.books.folders()),
                 books: held.books,
-                identity: held.identity,
                 main,
             }
         });
@@ -1003,7 +1023,7 @@ impl ProtectedBooks {
             };
         }
         if let Err(message) = host.close_books() {
-            return Outcome::Failed { message };
+            return Outcome::failed(message);
         }
         self.let_go();
         self.tell(BooksEvent::Closed);
@@ -1012,7 +1032,7 @@ impl ProtectedBooks {
                 let mut state = lock(&self.inner.state);
                 state.question = Some(Question::Password {
                     file: open.books.file().to_path_buf(),
-                    identity: open.identity.clone(),
+                    has_password: open.has_password(),
                     gone: false,
                     just_locked: true,
                 });
@@ -1040,9 +1060,20 @@ impl ProtectedBooks {
 /// A protected file held while the books in it are opened.
 struct Held {
     books: Arc<OpenBooks>,
-    identity: Identity,
     /// The user or the file itself said which journal is the main one.
     asked: bool,
+}
+
+/// The id `books` are remembered by in `store`. One that couldn't be read while
+/// they were open is the one their file had last time.
+fn id_of(books: &OpenBooks, store: &Path) -> Option<String> {
+    let identity = books.identity();
+    identity.id.clone().or_else(|| {
+        identity
+            .needs_password
+            .then(|| remembered::id_at(store, books.file()))
+            .flatten()
+    })
 }
 
 /// Lock `books`, waiting for the programs this app started and then stopping

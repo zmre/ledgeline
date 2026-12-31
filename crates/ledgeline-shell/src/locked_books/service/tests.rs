@@ -270,14 +270,12 @@ fn a_kind_that_is_found_out_after_the_password_says_so_too() {
 
 #[test]
 fn words_nobody_understands_are_passed_on_with_care() {
-    let Outcome::Failed { message } = UnlockError::Unclear("Falsches Kennwort".into()).into()
-    else {
-        panic!("it failed")
-    };
     assert_eq!(
-        message,
-        "These books couldn't be unlocked. The password may be wrong. macOS said: \
-         Falsches Kennwort"
+        Outcome::from(UnlockError::Unclear("Falsches Kennwort".into())),
+        Outcome::Failed {
+            message: "These books couldn't be unlocked. The password may be wrong.".into(),
+            detail: Some("macOS said: Falsches Kennwort".into()),
+        }
     );
 }
 
@@ -327,12 +325,7 @@ fn locking_closes_the_books_first() {
 fn a_save_under_way_is_not_cut_short() {
     let (app, _) = App::with_books_open();
     *lock(&app.saving) = true;
-    assert_eq!(
-        app.protected.lock(&app),
-        Outcome::Failed {
-            message: "still saving".into()
-        }
-    );
+    assert_eq!(app.protected.lock(&app), Outcome::failed("still saving"));
     assert!(app.is_open("Books/main.journal"));
     assert_eq!(app.state(), StateName::Open);
     assert_eq!(app.heard(), []);
@@ -381,6 +374,176 @@ fn books_another_of_our_apps_has_open_are_never_closed() {
     assert_eq!(app.heard(), [], "nothing was closed");
     drop(other);
     assert_eq!(app.protected.lock(&app), Outcome::Ok);
+}
+
+/// Finder has the file open, or another of our apps does.
+#[test]
+fn books_that_are_open_elsewhere_are_joined_without_a_question() {
+    let app = App::new();
+    let file = app.our_books();
+    app.world.open_elsewhere(&file);
+    assert_eq!(app.ask(&file), Ok(Page::Books));
+    assert!(app.is_open("Books/main.journal"));
+    assert!(app.protected.can_lock(), "it has a password all the same");
+    assert!(app.status().has_password);
+    assert_eq!(app.protected.lock(&app), Outcome::Ok);
+    assert_eq!(app.state(), StateName::Locked);
+}
+
+/// Which journal is the main one was asked for while the file was locked. It
+/// isn't asked again when it is open, nor the other way round.
+#[test]
+fn a_file_is_known_again_whether_it_is_open_or_not() {
+    for first_open in [false, true] {
+        let app = App::new();
+        let file = app.file(
+            "Our Books",
+            &format!("password = {PASSWORD}\nid = one"),
+            &[("Books/shop.journal", ""), ("Books/home.journal", "")],
+        );
+        let open = |elsewhere: bool| {
+            if elsewhere {
+                app.world.open_elsewhere(&file);
+                app.ask(&file).map(|_| ()).expect("joined");
+            } else {
+                assert_eq!(app.ask(&file), Ok(Page::Unlock));
+                app.unlock(PASSWORD);
+            }
+        };
+        open(first_open);
+        assert_eq!(app.state(), StateName::ChooseMain);
+        assert_eq!(app.protected.choose_main(&app, 1), Outcome::Ok);
+        assert_eq!(app.protected.lock(&app), Outcome::Ok);
+        open(!first_open);
+        assert_eq!(app.state(), StateName::Open, "nothing is asked");
+        assert!(app.is_open("Books/shop.journal"));
+        let kept = std::fs::read_to_string(app.dirs.config_file(STORE_FILE).expect("a place"))
+            .expect("remembered");
+        assert_eq!(kept.matches("[[books]]").count(), 1, "{kept}");
+        assert!(kept.contains("id = \"one\""), "{kept}");
+    }
+}
+
+/// Another app hands over a journal in books it has open.
+#[test]
+fn a_journal_in_open_books_has_its_padlock_and_its_id() {
+    let app = App::new();
+    let file = app.our_books();
+    app.world.open_elsewhere(&file);
+    let main = app.volumes().join("Books/main.journal");
+    app.protected
+        .open_journal(&main, |at| app.open_books(at))
+        .expect("open");
+    assert!(app.protected.can_lock());
+    assert_eq!(app.protected.recent(&main), file);
+    let kept = std::fs::read_to_string(app.dirs.config_file(STORE_FILE).expect("a place"))
+        .expect("remembered");
+    assert!(kept.contains("id = \"one\""), "{kept}");
+}
+
+/// The id can't always be read then. It is still the same file.
+#[test]
+fn an_id_that_cannot_be_read_never_replaces_the_one_that_is_known() {
+    let app = App::new();
+    let journals = [("Books/shop.journal", ""), ("Books/home.journal", "")];
+    let known = format!("password = {PASSWORD}\nid = one");
+    let file = app.file("Our Books", &known, &journals);
+    let kept = || {
+        std::fs::read_to_string(app.dirs.config_file(STORE_FILE).expect("a place"))
+            .unwrap_or_default()
+    };
+    // Never seen before: there is nothing to know it by yet.
+    std::fs::write(&file, format!("password = {PASSWORD}")).expect("changed");
+    app.world.open_elsewhere(&file);
+    assert_eq!(app.ask(&file), Ok(Page::Unlock));
+    assert_eq!(app.protected.choose_main(&app, 1), Outcome::Ok);
+    assert_eq!(kept(), "");
+    assert_eq!(app.protected.lock(&app), Outcome::Ok);
+
+    std::fs::write(&file, &known).expect("changed");
+    assert_eq!(app.unlock(PASSWORD), Outcome::ChooseMain);
+    assert_eq!(app.protected.choose_main(&app, 1), Outcome::Ok);
+    let remembered = kept();
+    assert!(remembered.contains("id = \"one\""), "{remembered}");
+    assert_eq!(app.protected.lock(&app), Outcome::Ok);
+
+    std::fs::write(&file, format!("password = {PASSWORD}")).expect("changed");
+    app.world.open_elsewhere(&file);
+    assert_eq!(app.ask(&file), Ok(Page::Books), "it isn't asked again");
+    assert!(app.is_open("Books/shop.journal"));
+    assert_eq!(kept(), remembered);
+}
+
+/// The page is up when the file is unlocked in Finder or by another app.
+#[test]
+fn the_page_hears_that_the_file_was_unlocked_elsewhere() {
+    let app = App::new();
+    let file = app.our_books();
+    assert_eq!(app.ask(&file), Ok(Page::Unlock));
+    assert!(!app.status().open_elsewhere);
+    app.world.open_elsewhere(&file);
+    let status = app.status();
+    assert!(status.open_elsewhere && status.state == StateName::Locked);
+    assert_eq!(app.protected.unlock(&app, None), Outcome::Ok);
+    assert!(app.is_open("Books/main.journal"));
+    assert!(app.protected.can_lock());
+    assert!(!app.status().open_elsewhere);
+}
+
+/// A sync tool is copying it, say.
+#[test]
+fn a_file_another_program_is_using_can_be_tried_again() {
+    let app = App::new();
+    let facts = format!("password = {PASSWORD}\nid = one");
+    let file = app.file("Our Books", &facts, &[("Books/main.journal", "")]);
+    let set = |more: &str| std::fs::write(&file, format!("{facts}\n{more}")).expect("changed");
+    set("in-use = yes");
+    assert_eq!(app.ask(&file), Ok(Page::Unlock));
+    assert_eq!(app.state(), StateName::InUse);
+    assert_eq!(app.status().name, "Our Books");
+    assert_eq!(app.protected.unlock(&app, None), Outcome::InUse);
+    assert_eq!(app.state(), StateName::InUse);
+
+    set("");
+    assert_eq!(app.protected.unlock(&app, None), Outcome::NeedsPassword);
+    assert_eq!(app.state(), StateName::Locked);
+    // Again, with the password already typed: the page that has it stays.
+    set("in-use = yes");
+    assert_eq!(app.unlock(PASSWORD), Outcome::InUse);
+    assert_eq!(app.state(), StateName::Locked);
+    set("");
+    assert_eq!(app.unlock(PASSWORD), Outcome::Ok);
+}
+
+/// Whoever has it open lets go a moment later, or turns out to be unlocking it.
+#[test]
+fn a_file_in_use_for_a_moment_is_waited_for() {
+    let app = App::new();
+    let file = app.our_books();
+    let facts = std::fs::read_to_string(&file).expect("its facts");
+    std::fs::write(&file, format!("{facts}\nin-use = yes")).expect("changed");
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(400));
+            app.world.open_elsewhere(&file);
+        });
+        assert_eq!(app.ask(&file), Ok(Page::Books), "it was joined");
+    });
+}
+
+/// What a program said is never the main thing, on the page or in a dialog.
+#[test]
+fn the_words_of_a_program_come_last() {
+    let outcome = Outcome::from(UnlockError::Failed("attach failed - no space".into()));
+    let json = serde_json::to_value(&outcome).expect("json");
+    assert_eq!(json["message"], "These books couldn't be unlocked.");
+    assert_eq!(json["detail"], "Details: attach failed - no space");
+    let app = App::new();
+    let gone = app.world.root().join("gone.dmg");
+    assert_eq!(
+        app.ask(&gone),
+        Err("This file isn't there any more.".into())
+    );
 }
 
 #[test]

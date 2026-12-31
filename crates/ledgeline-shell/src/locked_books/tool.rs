@@ -117,6 +117,21 @@ pub(super) fn property_list(tool: &str, output: &Output) -> Result<Value, ToolEr
         .ok_or_else(|| ToolError(format!("{tool}'s answer couldn't be read")))
 }
 
+/// Whether a tool failed because another program has the file open. macOS lets
+/// only one at a time open an image it may write to, and an image that is
+/// attached counts. `EAGAIN` is 35: `-verbose` says the number, in any language.
+pub(super) fn is_in_use(output: &Output) -> bool {
+    !output.status.success()
+        && String::from_utf8_lossy(&output.stderr)
+            .lines()
+            .map(str::trim)
+            .any(|line| {
+                line.contains("Resource temporarily unavailable")
+                    || line.ends_with("() returned 35")
+                    || line.ends_with("result: 35")
+            })
+}
+
 /// The last thing `tool` said, without its name or a deprecation warning.
 pub(super) fn last_message(tool: &str, output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr)
