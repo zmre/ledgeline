@@ -79,6 +79,7 @@ impl BooksHost for AppState {
         }
         self.editor.clear_poison();
         self.set_reload_problem(None);
+        self.leave_the_wizard();
         #[cfg(feature = "ai")]
         self.ai.close_all();
         Ok(())

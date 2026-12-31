@@ -136,10 +136,17 @@ struct GuiHost {
 
 impl DesktopHost for GuiHost {
     fn pick_folder(&self) -> Option<PathBuf> {
-        rfd::FileDialog::new()
+        let dialog = rfd::FileDialog::new().set_can_create_directories(true);
+        #[cfg(target_os = "macos")]
+        let picked = dialog
+            .set_title("Choose an empty folder or a protected file for the new ledger")
+            .add_filter("Protected files", shell::PROTECTED_FILE_ENDINGS)
+            .pick_file_or_folder();
+        #[cfg(not(target_os = "macos"))]
+        let picked = dialog
             .set_title("Choose an empty folder for the new ledger")
-            .set_can_create_directories(true)
-            .pick_folder()
+            .pick_folder();
+        picked
     }
 
     fn journal_opened(&self, main: &Path) {

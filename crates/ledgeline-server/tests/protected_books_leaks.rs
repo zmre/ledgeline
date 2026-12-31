@@ -19,7 +19,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt as _;
-use ledgeline::{AppDirs, AppState, MemoryStore, router_with_state};
+use ledgeline::{AppDirs, AppState, DesktopHost, MemoryStore, router_with_state};
 use ledgeline_shell::locked_books::testing::{FakeWorld, PASSWORD};
 use ledgeline_shell::locked_books::{Launch, PRIVATE_DIR, Page};
 use serde_json::{Value, json};
@@ -166,6 +166,25 @@ fn the_search_finds_what_ordinary_books_leave() {
     }
 }
 
+/// A desktop shell whose user picks this file.
+struct Picks(PathBuf);
+
+impl DesktopHost for Picks {
+    fn pick_folder(&self) -> Option<PathBuf> {
+        Some(self.0.clone())
+    }
+
+    fn journal_opened(&self, _main: &Path) {}
+
+    fn can_open_invoicer(&self) -> bool {
+        false
+    }
+
+    fn open_invoicer(&self, _journal: &Path) -> Result<(), String> {
+        Err("not in these tests".to_string())
+    }
+}
+
 struct App(AppState);
 
 impl App {
@@ -295,6 +314,22 @@ impl App {
         self.send("GET", "/api/import/original-names", None).await;
     }
 
+    /// New books in a protected file, from what another program exported.
+    async fn start_new_books(&self) {
+        self.send("POST", "/api/new-ledger/folder", None).await;
+        let password = json!({ "password": PASSWORD });
+        let unlocked = self
+            .send("POST", "/api/new-ledger/unlock", Some(password))
+            .await;
+        let new = json!({"folderId": unlocked["folder"]["id"], "title": PAYEE, "accounts": [],
+            "inside": PAYEE, "importing": QIF.len(),
+            "currency": {"commodity": "$", "side": "left", "spaced": false,
+                "decimals": 2, "decimalMark": "period"}});
+        self.send("POST", "/api/new-ledger", Some(new)).await;
+        assert!(self.0.protected_books().can_lock());
+        self.look_at_another_programs_books().await;
+    }
+
     /// Everything that writes about the books outside of them.
     async fn use_everything(&self) {
         for page in ["/transactions", "/accountnames", "/api/edit/undo"] {
@@ -393,7 +428,8 @@ async fn a_session() {
             .with_protected_books(world.protected("Ledgeline", &dirs))
             .with_secret_store(Arc::new(MemoryStore::new()))
             .with_fetcher_store(Arc::new(ledgeline_sync::auth::MemoryStore::new()))
-            .with_scripted_ai(&script))
+            .with_scripted_ai(&script)
+            .with_desktop(Arc::new(Picks(world.root().join("New Books.dmg")))))
     };
     let recipe = format!(
         "--url=http://{bank}/list\n--records=items\n--date=date\n--since=all\n\
@@ -464,4 +500,10 @@ async fn a_session() {
     assert_eq!(locked["result"], "ok", "{locked}");
     let undo = app.send("GET", "/api/ai/changesets", None).await;
     assert_ne!(undo["changesets"].as_array().map(Vec::len), Some(1));
+
+    let facts = format!("password = {PASSWORD}");
+    world.file("New Books", &facts, &[("New Books/.fseventsd/log", "")]);
+    app.start_new_books().await;
+    let locked = app.send("POST", "/api/locked-books/lock", None).await;
+    assert_eq!(locked["result"], "ok", "{locked}");
 }

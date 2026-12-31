@@ -1033,6 +1033,7 @@ fn run_server_blocking(cli: &Cli, app_dirs: AppDirs) -> Result<(), AppError> {
     let state = state
         .with_feed_fake_from_env()
         .with_ai_fake_from_env()
+        .with_picks_fake_from_env()
         .with_update_checker(ledgeline::UpdateChecker::for_this_install(env!(
             "CARGO_PKG_VERSION"
         )));

@@ -155,7 +155,9 @@ use ledgeline_shell::{app_dirs, http_client, security, spa};
 
 pub use app_dirs::{AppDirs, CONFIG_DIR_ENV, HLEDGER_ENV, IGNORE_USER_CONF_ENV};
 pub use location::JournalLocation;
-pub use new_ledger_api::{DesktopHost, SAMPLE_JOURNAL, SAMPLE_PROJECTION, SAMPLE_PROJECTION_FILE};
+pub use new_ledger_api::{
+    DesktopHost, PICKS_FAKE_ENV, SAMPLE_JOURNAL, SAMPLE_PROJECTION, SAMPLE_PROJECTION_FILE,
+};
 // The switch the e2e and live-contract harnesses set so a headless server
 // leaves UI preferences to the browser (see `ui_prefs`).
 pub use security::{AccessToken, ProcessToken, Security, SecurityError};
@@ -929,6 +931,7 @@ impl AppState {
     pub fn rebind_editor(&self, path: impl AsRef<Path>) -> Result<(), EditError> {
         // Open first so a failure leaves the current editor + snapshot untouched.
         self.bind_editor(JournalEditor::open(path.as_ref())?);
+        self.leave_the_wizard();
         Ok(())
     }
 
@@ -1303,6 +1306,13 @@ impl AppState {
     pub fn with_desktop(mut self, host: Arc<dyn DesktopHost>) -> Self {
         self.desktop = Some(Arc::new(new_ledger_api::Desktop::new(host)));
         self
+    }
+
+    /// Books were opened or locked, so the New ledger wizard is over.
+    pub(crate) fn leave_the_wizard(&self) {
+        if let Some(desktop) = self.desktop() {
+            desktop.let_go();
+        }
     }
 
     /// The Custom tab's session state. See the field's docs.
@@ -2363,6 +2373,13 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         )
         .route("/api/new-ledger/template", get(new_ledger_api::template))
         .route("/api/new-ledger/folder", post(new_ledger_api::pick_folder))
+        .route(
+            "/api/new-ledger/unlock",
+            get(new_ledger_api::locked)
+                .post(new_ledger_api::unlock)
+                .layer(ledgeline_shell::locked_books::unlock_body_limit()),
+        )
+        .route("/api/new-ledger/leave", post(new_ledger_api::leave))
         .route("/api/new-ledger/sample", post(new_ledger_api::sample))
         // The Invoices page's "Open Ledgeline Invoicer": whether this host can,
         // and (the desktop) starting it on the open books. Token-gated like
