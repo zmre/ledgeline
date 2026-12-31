@@ -24,8 +24,8 @@
 //! using when nothing else in the folder names them.
 //!
 //! Report creation ([`create`]): presets, the bundled gallery, starters from
-//! the books, one-click tracker blocks, duplicates. The structured source
-//! builder is [`source`].
+//! the books, one-click tracker blocks, duplicates. Blocks ready to add, from
+//! the books' spending: [`ready`]. The structured source builder is [`source`].
 //!
 //! [`Revision`]: ledgeline_core::vault::Revision
 
@@ -33,6 +33,7 @@ mod blocks;
 pub mod create;
 pub mod frontmatter;
 pub mod journal;
+pub mod ready;
 pub mod rebase;
 pub mod relocate;
 mod sections;

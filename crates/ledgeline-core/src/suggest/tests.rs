@@ -45,6 +45,26 @@ fn books() -> (Journal, Vocabulary) {
     (journal, vocabulary)
 }
 
+#[test]
+fn the_tags_to_group_spending_by_are_a_persons() {
+    let journal = parse_journal(
+        "commodity $1.00  ; purse: joint\n\
+         account expenses        ; type: X, class: home\n\
+         account expenses:trips  ; original: Travel\n\n\
+         2026-01-01 Inn  ; trip: coast, reconciled: 2026-01-31, statement: 90.00\n    \
+             expenses:trips  $10.00  ; todo:\n    \
+             expenses:food   $10.00  ; trip: hills\n    \
+             assets:bank    $-20.00  ; outstanding:, only-tagged:, cheque: 12\n\n\
+         2026-01-02 Shop\n    expenses:food  $10.00\n    assets:bank\n",
+        "books.journal",
+    )
+    .expect("parses");
+    let tags = tags_to_group_by(&journal, |account| account.starts_with("expenses"));
+    let named: Vec<(&str, usize)> = tags.iter().map(|(n, uses)| (n.as_str(), *uses)).collect();
+    assert_eq!(named, [("class", 3), ("purse", 3), ("trip", 2)]);
+    assert!(tags_to_group_by(&journal, |_| false).is_empty());
+}
+
 /// The whole field once each suggestion is chosen, with what it says of itself.
 fn chosen(vocabulary: &Vocabulary, before: &str, after: &str, place: Place) -> Vec<String> {
     vocabulary

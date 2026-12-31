@@ -1,0 +1,261 @@
+//! Ready-made blocks: what people most often ask of their spending, each a
+//! plain hledger command with its display already chosen, for "Add a block".
+//!
+//! They count every expense account by its type (`type:X`), so a name like
+//! `liabilities:expenses-due` stays out. Only spending by tag asks a
+//! question: which tag. It offers the tags the books' spending has
+//! ([`tags_to_group_by`]) and leaves out the money without the one chosen.
+
+use std::collections::BTreeMap;
+
+use ledgeline_core::model::Journal;
+use ledgeline_core::reports::{AccountType, AccountTypes, account_decls};
+use ledgeline_core::suggest::tags_to_group_by;
+use serde::Serialize;
+
+use crate::text::shell_quote;
+
+/// What the ready-made blocks need to know of the books' spending.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Spending {
+    /// How deep the categories are: a segment past the shallowest expense
+    /// account (`expenses` → 2). `None` when nothing is posted to one.
+    depth: Option<usize>,
+    /// The tags on it, with how many postings have each.
+    tags: BTreeMap<String, usize>,
+}
+
+impl Spending {
+    /// Read a journal's.
+    #[must_use]
+    pub fn read(journal: &Journal) -> Self {
+        let types = AccountTypes::new(&account_decls(journal));
+        let is_expense = |name: &str| types.resolve(name) == Some(AccountType::Expense);
+        let depth = journal
+            .transactions
+            .iter()
+            .flat_map(|txn| &txn.postings)
+            .map(|posting| posting.account.0.as_str())
+            .filter(|name| is_expense(name))
+            .map(|name| {
+                let top = name
+                    .match_indices(':')
+                    .map(|(end, _)| &name[..end])
+                    .find(|ancestor| is_expense(ancestor))
+                    .unwrap_or(name);
+                top.split(':').count() + 1
+            })
+            .min();
+        Self {
+            depth,
+            tags: tags_to_group_by(journal, is_expense).into_iter().collect(),
+        }
+    }
+
+    /// Several journals' together.
+    #[must_use]
+    pub fn join(mut self, other: Self) -> Self {
+        self.depth = self.depth.into_iter().chain(other.depth).min();
+        for (name, uses) in other.tags {
+            *self.tags.entry(name).or_default() += uses;
+        }
+        self
+    }
+}
+
+/// A block to add in one go.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReadyBlock {
+    /// Its id (`top-payees`).
+    pub id: &'static str,
+    /// Its name in the menu.
+    pub label: &'static str,
+    /// What it shows.
+    pub note: &'static str,
+    /// The block body; `None` for the one that needs a tag first
+    /// ([`Ready::tags`] has its bodies).
+    pub body: Option<String>,
+}
+
+/// Spending by one tag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TagBlock {
+    /// The tag.
+    pub name: String,
+    /// The block body.
+    pub body: String,
+}
+
+/// The ready-made blocks the books support.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Ready {
+    /// In menu order; none when the books have no spending.
+    pub blocks: Vec<ReadyBlock>,
+    /// What "Spending by tag" can group by, the most used first.
+    pub tags: Vec<TagBlock>,
+}
+
+/// The ready-made blocks for books with this spending.
+#[must_use]
+pub fn ready_blocks(spending: &Spending) -> Ready {
+    let Some(depth) = spending.depth else {
+        return Ready::default();
+    };
+    let block = |id, label, note, body| ReadyBlock {
+        id,
+        label,
+        note,
+        body,
+    };
+    let mut tags: Vec<(&String, &usize)> = spending.tags.iter().collect();
+    tags.sort_by(|a, b| b.1.cmp(a.1));
+    Ready {
+        blocks: vec![
+            block(
+                "top-payees",
+                "Top payees",
+                "who the money went to",
+                Some(top("bal type:X", " --pivot payee", "Top payees")),
+            ),
+            block(
+                "top-categories",
+                "Top categories",
+                "what it went on",
+                Some(top(
+                    "bal type:X",
+                    &format!(" --depth={depth}"),
+                    "Top categories",
+                )),
+            ),
+            block(
+                "biggest-transactions",
+                "Biggest transactions",
+                "the ten largest expenses",
+                Some(top("reg type:X", "", "Biggest transactions")),
+            ),
+            block(
+                "spending-by-tag",
+                "Spending by tag…",
+                "asks which tag",
+                None,
+            ),
+        ],
+        tags: tags
+            .into_iter()
+            .map(|(name, _)| TagBlock {
+                name: name.clone(),
+                body: by_tag(name),
+            })
+            .collect(),
+    }
+}
+
+/// This year's spending by the tag `name`, of the money that has it.
+fn by_tag(name: &str) -> String {
+    let term = format!("tag:^{}$", regex_escaped(name));
+    top(
+        &format!("bal type:X {}", shell_quote(&term, true)),
+        &format!(" --pivot {}", shell_quote(name, true)),
+        &format!("Spending by {name}"),
+    )
+}
+
+/// `source`'s ten largest rows this year.
+fn top(source: &str, flags: &str, title: &str) -> String {
+    let title = format!("{title} this year");
+    format!(
+        "{source} -b \"this year\"{flags}\n\nTop\n  title={} count=10\n",
+        shell_quote(&title, false)
+    )
+}
+
+/// `text` as a regular expression that matches it as it is.
+fn regex_escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if r"\.+*?()|[]{}^$".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grammar::{BlockBody, NoArgsFiles};
+
+    fn spending(journal: &str) -> Spending {
+        Spending::read(&ledgeline_core::parse_journal(journal, "x.journal").expect("parses"))
+    }
+
+    fn body<'a>(ready: &'a Ready, id: &str) -> &'a str {
+        let block = ready.blocks.iter().find(|b| b.id == id).expect("a block");
+        block.body.as_deref().expect("a body")
+    }
+
+    #[test]
+    fn each_block_is_a_plain_command_with_its_display() {
+        let ready = ready_blocks(&spending(
+            "2026-01-01 Inn  ; trip: coast\n    expenses:fun  $5\n    assets:cash\n",
+        ));
+        assert_eq!(
+            body(&ready, "top-payees"),
+            "bal type:X -b \"this year\" --pivot payee\n\nTop\n  title=\"Top payees this year\" count=10\n"
+        );
+        assert_eq!(
+            body(&ready, "top-categories"),
+            "bal type:X -b \"this year\" --depth=2\n\nTop\n  title=\"Top categories this year\" count=10\n"
+        );
+        assert_eq!(
+            body(&ready, "biggest-transactions"),
+            "reg type:X -b \"this year\"\n\nTop\n  title=\"Biggest transactions this year\" count=10\n"
+        );
+        assert_eq!(ready.blocks[3].body, None);
+        assert_eq!(
+            ready.tags,
+            [TagBlock {
+                name: "trip".into(),
+                body: "bal type:X tag:^trip$ -b \"this year\" --pivot trip\n\nTop\n  title=\"Spending by trip this year\" count=10\n".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_tags_name_is_written_so_that_it_reads_back() {
+        for name in ["c++", "o'brien", "say\"so\"", "a|b", "$x", "#1", "=x", "é"] {
+            let body = BlockBody::parse(&by_tag(name));
+            assert!(body.warnings.is_empty(), "{name}: {:?}", body.warnings);
+            body.data_spec(&NoArgsFiles)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+    }
+
+    #[test]
+    fn categories_start_below_where_the_expenses_do() {
+        let depth = |journal: &str| spending(journal).depth;
+        let nested = "account home:costs  ; type: X\n\n\
+                      2026-01-01 a\n    home:costs:food:snacks  $5\n    home:bank\n";
+        assert_eq!(depth(nested), Some(3));
+        assert_eq!(
+            depth("2026-01-01 a\n    expenses:food:snacks  $5\n    assets:bank\n"),
+            Some(2)
+        );
+        assert_eq!(
+            depth("2026-01-01 a\n    income:pay  $-5\n    assets:bank\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn books_with_no_spending_offer_none_and_two_journals_add_up() {
+        let money = spending("2026-01-01 a  ; trip:x\n    expenses:food  $5\n    assets:bank\n");
+        let runs = spending("2026-01-01 run  ; route:hill\n    (fit:run)  3 mi\n");
+        assert_eq!(ready_blocks(&runs), Ready::default());
+        for joined in [money.clone().join(runs.clone()), runs.join(money.clone())] {
+            assert_eq!(joined, money);
+        }
+        assert_eq!(money.clone().join(money).tags["trip"], 2);
+    }
+}

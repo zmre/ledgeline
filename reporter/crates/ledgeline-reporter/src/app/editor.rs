@@ -20,6 +20,7 @@
 //! | `POST /api/editor/new` | `{kind: preset\|gallery\|starter, id, title?, folder?, path?}`: a new report |
 //! | `POST /api/editor/duplicate` | `{path}`: a copy beside it |
 //! | `GET /api/editor/trackers?path=` | one-click blocks, one per tracker |
+//! | `GET /api/editor/ready?path=` | `{blocks, tags}`: ready-made blocks of the books' spending, and the tags to group it by |
 //! | `GET /api/editor/pivots?path=` | `--pivot` choices: hledger's fields and the books' tags |
 //! | `POST /api/editor/snapshots` | `{path}`: run every block and embed its snapshot (`R`) |
 //! | `POST /api/editor/args/delete` | `{path}`: delete an args file a save reported `unused` (checked again) |
@@ -36,6 +37,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use ledgeline_core::suggest::is_app_tag;
 use ledgeline_core::vault::{Revision, VaultPath};
 use ledgeline_shell::security::no_store_json;
 use reporter_core::blocks::{KINDS, KindId};
@@ -44,6 +46,7 @@ use reporter_core::edit::create::{
     tracker_blocks,
 };
 use reporter_core::edit::frontmatter::relative_entry;
+use reporter_core::edit::ready::{Spending, ready_blocks};
 use reporter_core::edit::source::{self, SourceForm};
 use reporter_core::edit::store::{self, Opened, Outside, Saved, StoreError};
 use reporter_core::edit::{self, Direction, EditError, Edited, Placement};
@@ -78,6 +81,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/editor/new", get(new_options).post(new_report))
         .route("/api/editor/duplicate", post(duplicate))
         .route("/api/editor/trackers", get(trackers))
+        .route("/api/editor/ready", get(ready))
         .route("/api/editor/pivots", get(pivots))
         .route("/api/editor/snapshots", post(refresh_snapshots))
         .route("/api/editor/args/delete", post(delete_args))
@@ -916,14 +920,10 @@ const PIVOT_FIELDS: &[&str] = &[
     "cur",
 ];
 
-/// [`books`], and the tag names the books use (most used first), for the
-/// builder's pivot field ("pivot from the tag index").
-pub(super) fn books_and_tags(
-    folder: &OpenFolder,
-    context: Option<&VaultPath>,
-) -> (Found, Option<VaultPath>, Vec<String>) {
+/// The journals a new report (or the report at `context`) reads.
+fn journals(folder: &OpenFolder, context: Option<&VaultPath>) -> Vec<VaultPath> {
     let root = folder.report_root();
-    let journals = context
+    context
         .and_then(|path| {
             let report = root.load(path).ok()?;
             root.resolve_journals(path, &report.frontmatter).ok()
@@ -942,13 +942,22 @@ pub(super) fn books_and_tags(
                 .ok()
                 .map(|j| j.paths)
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// [`books`], and the tag names the books use (most used first), for the
+/// builder's pivot field ("pivot from the tag index").
+pub(super) fn books_and_tags(
+    folder: &OpenFolder,
+    context: Option<&VaultPath>,
+) -> (Found, Option<VaultPath>, Vec<String>) {
+    let journals = journals(folder, context);
     let parsed = folder.inputs(&journals).ok();
     let found = parsed.as_deref().map(found_in).unwrap_or_default();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for journal in parsed.iter().flat_map(|inputs| inputs.parsed()) {
         for (_, tags) in TagIndex::build(&journal.journal).accounts() {
-            for name in &tags.names {
+            for name in tags.names.iter().filter(|tag| !is_app_tag(&tag.name)) {
                 *counts.entry(name.name.clone()).or_default() += name.count;
             }
         }
@@ -1170,6 +1179,21 @@ async fn trackers(State(state): State<AppState>, Query(query): Query<PathQuery>)
     blocking(move || {
         let (found, _) = books(&folder, context.as_ref());
         Ok(no_store_json(json!(tracker_blocks(&found))))
+    })
+    .await
+}
+
+async fn ready(State(state): State<AppState>, Query(query): Query<PathQuery>) -> ApiResult {
+    let folder = open_folder(&state)?;
+    let context = query.path.as_deref().map(blocks::report_path).transpose()?;
+    blocking(move || {
+        let inputs = folder.inputs(&journals(&folder, context.as_ref())).ok();
+        let spending = inputs
+            .iter()
+            .flat_map(|inputs| inputs.parsed())
+            .map(|parsed| Spending::read(&parsed.journal))
+            .fold(Spending::default(), Spending::join);
+        Ok(no_store_json(json!(ready_blocks(&spending))))
     })
     .await
 }

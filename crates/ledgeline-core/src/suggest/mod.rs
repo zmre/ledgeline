@@ -35,7 +35,7 @@ use crate::reports::insights::payee_key;
 use crate::review::similarity_key;
 use crate::scope::{Filter, FilterError};
 use crate::view::filter::is_query;
-use crate::wire::{inherited_tag_maps, posting_tags};
+use crate::wire::{inherited_tag_maps, inherited_tags, posting_tags};
 use term::{Term, any_of, escaped, loose, split_tag, strict};
 
 /// The most accounts, the most payees, and the most holdings, suggested at once.
@@ -50,14 +50,19 @@ const SHORTEST: usize = 3;
 /// The most values of a tag a page is told of.
 const TAG_VALUES: usize = 200;
 
-/// Tags the app and hledger keep their own notes in. Filtering by one answers
-/// no question about money. `tax` and `tax-line` are a person's.
-const BOOKKEEPING_TAGS: &[&str] = &[
+/// Tags the app writes for itself, about imports and statements: a person's in
+/// no books, whatever they keep in them.
+const APP_TAGS: &[&str] = &[
     "original",
     "outstanding",
     "reconciled",
     "statement",
     "only-tagged",
+];
+
+/// More tags the app and hledger keep their own notes in. Filtering by one answers
+/// no question about money. `tax` and `tax-line` are a person's.
+const BOOKKEEPING_TAGS: &[&str] = &[
     "reviewed",
     "problems",
     "assert",
@@ -89,11 +94,54 @@ const BOOKKEEPING_TAGS: &[&str] = &[
     "note",
 ];
 
+/// Whether `name` is one of the tags the app writes for itself.
+#[must_use]
+pub fn is_app_tag(name: &str) -> bool {
+    APP_TAGS.contains(&name.to_lowercase().as_str())
+}
+
 /// Whether `name` is a tag the app or hledger keeps notes in, not a person's.
 pub(crate) fn is_bookkeeping(name: &str) -> bool {
     name.is_empty()
         || name.starts_with('_')
+        || is_app_tag(name)
         || BOOKKEEPING_TAGS.contains(&name.to_lowercase().as_str())
+}
+
+/// The tags a person could group `journal`'s postings to the accounts `counts`
+/// picks by, each with how many of those postings have it, the most first.
+///
+/// A posting has its own tags, its transaction's, and its account's and
+/// commodities'. A tag needs a value on one of them at least, and is never one
+/// the app or hledger keeps notes in.
+#[must_use]
+pub fn tags_to_group_by(journal: &Journal, counts: impl Fn(&str) -> bool) -> Vec<(String, usize)> {
+    let (account_tags, commodity_tags) = inherited_tag_maps(journal);
+    let mut found: BTreeMap<&str, (usize, bool)> = BTreeMap::new();
+    for txn in &journal.transactions {
+        for posting in txn.postings.iter().filter(|p| counts(&p.account.0)) {
+            let mut seen: BTreeSet<&str> = BTreeSet::new();
+            for (name, value) in posting.tags.iter().chain(&txn.tags).chain(inherited_tags(
+                posting,
+                &account_tags,
+                &commodity_tags,
+            )) {
+                if is_bookkeeping(name) {
+                    continue;
+                }
+                let tag = found.entry(name).or_default();
+                tag.0 += usize::from(seen.insert(name));
+                tag.1 |= !value.trim().is_empty();
+            }
+        }
+    }
+    let mut tags: Vec<(String, usize)> = found
+        .into_iter()
+        .filter(|(_, (_, valued))| *valued)
+        .map(|(name, (uses, _))| (name.to_string(), uses))
+        .collect();
+    by_use(&mut tags, |(name, uses)| (*uses, name));
+    tags
 }
 
 /// The account types, by the letter `type:` takes.
