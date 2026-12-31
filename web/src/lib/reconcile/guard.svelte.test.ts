@@ -41,6 +41,7 @@ async function connect(checked: Record<string, unknown> | number, everReconciled
         if (url.pathname === "/api/journal") return json(journalInfoBody({generation: `g-${everReconciled}`, reconciled: everReconciled}));
         if (url.pathname === "/api/diagnostics") return json({count: 0, maxSeverity: null, diagnostics: []});
         if (url.pathname === "/api/review/item/5") return json({generation: "fake-1", item: {...queueItemWire(TXN), reconciled: true}});
+        if (url.pathname.startsWith("/api/review/item/")) return Promise.resolve(new Response("there is no transaction 6", {status: 404}));
         if (url.pathname === "/api/reconcile/check")
             return typeof checked === "number" ? Promise.resolve(new Response("it broke", {status: checked})) : json(checked);
         if (url.pathname === "/api/reconcile/absorb") return json({generation: "fake-2", index: 5, edited: [reviewTxnWire(TXN)], undo: null});
@@ -195,6 +196,15 @@ describe("COMPONENT the guard on a reconciled period", () => {
     it("writes nothing when another entry has the row's number by now", async () => {
         await connect(clear);
         const row = {...TXN, description: "Opening balance"};
+        expect(await editing.remove(row)).toMatchObject({ok: false, failure: {kind: "conflict"}});
+        expect(await editing.setStatus(row, "cleared", "pending", false)).toMatchObject({ok: false, failure: {kind: "conflict"}});
+        expect(sent).toEqual([]);
+        editing.clearConflict();
+    });
+
+    it("says the books changed when the row is gone, and goes on editing", async () => {
+        await connect(clear);
+        const row = {...TXN, index: 6};
         expect(await editing.remove(row)).toMatchObject({ok: false, failure: {kind: "conflict"}});
         expect(await editing.setStatus(row, "cleared", "pending", false)).toMatchObject({ok: false, failure: {kind: "conflict"}});
         expect(sent).toEqual([]);
