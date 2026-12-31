@@ -448,8 +448,8 @@ async fn the_choice_is_kept_for_these_books_in_the_settings_file() {
     assert!(
         settings.contains(
             "customReport = { file = \"reports/spending.md\", block = \"lr-top-payees\", \
-             index = 1, of = 5, title = \"Top payees\" }"
-        ),
+             index = 1, others = [\""
+        ) && settings.contains("\"], title = \"Top payees\", ownTitle = true }"),
         "{settings}"
     );
     assert!(

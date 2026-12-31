@@ -3,7 +3,7 @@
 //!
 //! ```toml
 //! [ledgers."/Users/me/books/main.journal"]
-//! customReport = { file = "reports/spending.md", block = "lr-top-payees", index = 2, of = 5, title = "Top payees" }
+//! customReport = { file = "reports/spending.md", block = "lr-top-payees", index = 2, others = ["lr-1f0c22ab"], title = "Top payees", ownTitle = true }
 //! ```
 //!
 //! Not one of the settings the page can save (`PATCH /api/ui-prefs` doesn't
@@ -14,7 +14,9 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
-use toml_edit::{DocumentMut, InlineTable, Item, Table, TableLike, Value};
+use reporter_core::Report;
+use reporter_core::report::Block;
+use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
 use crate::AppState;
 use crate::error::AppError;
@@ -22,6 +24,8 @@ use crate::ui_prefs;
 
 const LEDGERS: &str = "ledgers";
 const KEY: &str = "customReport";
+/// Written only when it is.
+const OWN_TITLE: &str = "ownTitle";
 /// Written only when it is on.
 const INCLUDE_CHART: &str = "includeChart";
 
@@ -35,28 +39,64 @@ pub(super) struct Choice {
     pub block: String,
     /// Its place in the report, from 0.
     pub index: usize,
-    /// How many blocks the report had.
-    pub of: usize,
+    /// The ids of the report's other blocks: what it is not.
+    pub others: Vec<String>,
     pub title: String,
+    /// Whether the title is written in the block and in no other, so that it
+    /// still says which one it is after both the block and others changed.
+    pub own_title: bool,
     /// Whether the export to Excel includes the chart. Kept when another
     /// block is chosen.
     pub include_chart: bool,
 }
 
 impl Choice {
+    /// Block `index` of the `report` at `file`, whose blocks have these
+    /// `titles`; `None` when it has no such block.
+    pub fn of(
+        file: String,
+        report: &Report,
+        titles: &[String],
+        index: usize,
+        include_chart: bool,
+    ) -> Option<Self> {
+        let block = report.blocks.get(index)?;
+        let written = own_title(block);
+        let same = report.blocks.iter().filter(|b| own_title(b) == written);
+        Some(Self {
+            file,
+            block: block.id.clone(),
+            index,
+            others: report
+                .blocks
+                .iter()
+                .filter(|other| other.id != block.id)
+                .map(|other| other.id.clone())
+                .collect(),
+            title: titles.get(index).cloned().unwrap_or_default(),
+            own_title: written.is_some() && same.count() == 1,
+            include_chart,
+        })
+    }
+
     fn from_toml(table: &dyn TableLike) -> Option<Self> {
         let text = |key: &str| Some(table.get(key)?.as_str()?.to_string());
         let number = |key: &str| usize::try_from(table.get(key)?.as_integer()?).ok();
+        let flag = |key: &str| table.get(key).and_then(Item::as_bool).unwrap_or(false);
         Some(Self {
             file: text("file")?,
             block: text("block")?,
             index: number("index").unwrap_or(0),
-            of: number("of").unwrap_or(0),
+            others: table
+                .get("others")
+                .and_then(Item::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|id| Some(id.as_str()?.to_string()))
+                .collect(),
             title: text("title").unwrap_or_default(),
-            include_chart: table
-                .get(INCLUDE_CHART)
-                .and_then(Item::as_bool)
-                .unwrap_or(false),
+            own_title: flag(OWN_TITLE),
+            include_chart: flag(INCLUDE_CHART),
         })
     }
 
@@ -66,14 +106,26 @@ impl Choice {
             ("file", Value::from(self.file.as_str())),
             ("block", self.block.as_str().into()),
             ("index", number(self.index).into()),
-            ("of", number(self.of).into()),
+            ("others", Array::from_iter(&self.others).into()),
             ("title", self.title.as_str().into()),
         ]);
-        if self.include_chart {
-            table.insert(INCLUDE_CHART, true.into());
+        for (key, on) in [
+            (OWN_TITLE, self.own_title),
+            (INCLUDE_CHART, self.include_chart),
+        ] {
+            if on {
+                table.insert(key, true.into());
+            }
         }
         table
     }
+}
+
+/// The title written in `block`, its spaces tidied.
+pub(super) fn own_title(block: &Block) -> Option<String> {
+    let title = block.body.displays.iter().find_map(|d| d.option("title"))?;
+    let words: Vec<&str> = title.split_whitespace().collect();
+    (!words.is_empty()).then(|| words.join(" "))
 }
 
 /// `ledger`'s choice in a `ui-prefs.toml`; `None` for none, or one that can't
@@ -163,8 +215,9 @@ mod tests {
             file: "reports/spending.md".to_string(),
             block: "top-payees".to_string(),
             index: 2,
-            of: 5,
+            others: vec!["lr-1f0c22ab".to_string(), "lr-rent".to_string()],
             title: "Top \"payees\"".to_string(),
+            own_title: true,
             include_chart: false,
         }
     }

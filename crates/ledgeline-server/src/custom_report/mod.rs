@@ -425,15 +425,40 @@ fn wire_block(block: BlockResult, needs_reporter: bool, hints: &[String]) -> Wir
     }
 }
 
-/// Where the block chosen is in `report` now: by its id, else (its text was
-/// edited) by its title, else at its place when the report still has as many
-/// blocks as it had. `None` when it can't be told from the others.
+/// Where the block chosen is in `report` now, or `None` when it can't be told
+/// from the others. It is never one of the blocks that were others when it was
+/// chosen: a title and a place pass to the next block once one is deleted.
+///
+/// - Its id is there: that one.
+/// - Its text was edited, and one new block has the title written in it.
+/// - Its text was edited and nothing else was: the only new block, by its
+///   title or its place.
 fn find_block(report: &Report, titles: &[String], choice: &Choice) -> Option<usize> {
-    let by_id = report.blocks.iter().position(|b| b.id == choice.block);
-    let by_title = || titles.iter().position(|title| *title == choice.title);
-    let in_place =
-        || (report.blocks.len() == choice.of && choice.index < choice.of).then_some(choice.index);
-    by_id.or_else(by_title).or_else(in_place)
+    let position = |id: &str| report.blocks.iter().position(|b| b.id == id);
+    let titled = |at: usize| titles.get(at) == Some(&choice.title);
+    // An id written in two blocks is the first one's: the other's once that
+    // one is gone.
+    let shared = choice.others.iter().any(|other| {
+        other
+            .strip_prefix(&choice.block)
+            .is_some_and(|rest| rest.starts_with('-'))
+    });
+    if let Some(at) = position(&choice.block).filter(|&at| !shared || titled(at)) {
+        return Some(at);
+    }
+    let new: Vec<usize> = (0..report.blocks.len())
+        .filter(|&at| !choice.others.contains(&report.blocks[at].id))
+        .collect();
+    let mut same_title = new.iter().copied().filter(|&at| {
+        choice.own_title && choice::own_title(&report.blocks[at]).is_some() && titled(at)
+    });
+    if let Some(at) = same_title.next() {
+        return same_title.next().is_none().then_some(at);
+    }
+    let [only] = new[..] else { return None };
+    let others_stay = choice.others.iter().all(|id| position(id).is_some());
+    let in_place = only == choice.index && report.blocks.len() == choice.others.len() + 1;
+    (others_stay && (titled(only) || in_place)).then_some(only)
 }
 
 /// The journals `report` reads when the open books aren't what it reads: its
@@ -792,26 +817,18 @@ pub(crate) async fn choose(
     let Json(answer) = compute(move || {
         let (place, _, report) = offered(&state, &body.report)?;
         let titles = reporter_core::report::block_titles(&report);
-        let block = report
-            .blocks
-            .get(body.index)
-            .ok_or_else(|| AppError::NotFound("That chart isn't in the report.".to_string()))?;
-        let choice = Choice {
-            file: match &place {
-                Place::Books(path) => path.to_string(),
-                Place::Elsewhere(file) => file
-                    .to_str()
-                    .ok_or_else(|| {
-                        AppError::BadRequest("that file's path isn't plain text".to_string())
-                    })?
-                    .to_string(),
-            },
-            block: block.id.clone(),
-            index: body.index,
-            of: report.blocks.len(),
-            title: titles.get(body.index).cloned().unwrap_or_default(),
-            include_chart: choice::current(&state).is_some_and(|before| before.include_chart),
+        let file = match &place {
+            Place::Books(path) => path.to_string(),
+            Place::Elsewhere(file) => file
+                .to_str()
+                .ok_or_else(|| {
+                    AppError::BadRequest("that file's path isn't plain text".to_string())
+                })?
+                .to_string(),
         };
+        let include_chart = choice::current(&state).is_some_and(|before| before.include_chart);
+        let choice = Choice::of(file, &report, &titles, body.index, include_chart)
+            .ok_or_else(|| AppError::NotFound("That chart isn't in the report.".to_string()))?;
         Ok(WireChosen {
             kept: choice::save(&state, &choice)?,
         })
@@ -851,9 +868,10 @@ fn needs_desktop(what: &str) -> AppError {
 mod tests {
     use super::*;
 
+    /// A report of `blocks` under one heading.
     fn report(blocks: &[&str]) -> Report {
         Report::parse(&format!(
-            "---\ntype: report\n---\n{}",
+            "---\ntype: report\n---\n\n# Spending\n{}",
             blocks
                 .iter()
                 .map(|body| format!("\n```ledgeline-report\n{body}\n```\n"))
@@ -861,38 +879,64 @@ mod tests {
         ))
     }
 
-    fn found(now: &[&str], choice: &Choice) -> Option<usize> {
-        let report = report(now);
-        find_block(
-            &report,
-            &reporter_core::report::block_titles(&report),
-            choice,
-        )
+    const RENT: &str = "bal rent -M\n\nLine title=\"Rent\"";
+    const FOOD: &str = "bal food -M\n\nLine title=\"Food\"";
+
+    /// Which of the blocks `now` is block `index` of the blocks `before`.
+    fn followed(before: &[&str], index: usize, now: &[&str]) -> Option<usize> {
+        let titles = reporter_core::report::block_titles;
+        let before = report(before);
+        let choice = Choice::of("r.md".to_string(), &before, &titles(&before), index, false)
+            .expect("a block");
+        let now = report(now);
+        find_block(&now, &titles(&now), &choice)
     }
 
     #[test]
     fn an_edited_block_is_found_again_and_another_never_stands_in() {
-        const RENT: &str = "bal rent -M\n\nLine title=\"Rent\"";
-        const FOOD: &str = "bal food -M\n\nLine title=\"Food\"";
-        let chosen = report(&[RENT, FOOD]);
-        let choice = Choice {
-            file: "r.md".to_string(),
-            block: chosen.blocks[1].id.clone(),
-            index: 1,
-            of: 2,
-            title: "Food".to_string(),
-            include_chart: false,
-        };
         // Moved, its text the same: by its id.
-        assert_eq!(found(&[FOOD, RENT], &choice), Some(0));
-        // Edited and moved: by its title.
+        assert_eq!(followed(&[RENT, FOOD], 1, &[FOOD, RENT]), Some(0));
+        // Edited and moved: by its title, whatever became of the others.
         let edited = "bal food -W\n\nLine title=\"Food\"";
-        assert_eq!(found(&[RENT, RENT, edited], &choice), Some(2));
+        assert_eq!(followed(&[RENT, FOOD], 1, &[RENT, RENT, edited]), Some(2));
+        let rent = "bal rent -W\n\nLine title=\"Rent\"";
+        assert_eq!(followed(&[RENT, FOOD], 1, &[edited, rent]), Some(0));
         // Edited and renamed where it stood: by its place.
         let renamed = "bal food -W\n\nLine title=\"Groceries\"";
-        assert_eq!(found(&[RENT, renamed], &choice), Some(1));
+        assert_eq!(followed(&[RENT, FOOD], 1, &[RENT, renamed]), Some(1));
         // Gone: its neighbours are not it.
-        assert_eq!(found(&[RENT], &choice), None);
-        assert_eq!(found(&[RENT, RENT, renamed], &choice), None);
+        assert_eq!(followed(&[RENT, FOOD], 1, &[RENT]), None);
+        assert_eq!(followed(&[RENT, FOOD], 1, &[RENT, RENT, renamed]), None);
+    }
+
+    /// A block with no title has the heading's above it, and so does the next:
+    /// once the first is deleted, the second is titled what the first was.
+    #[test]
+    fn a_title_that_goes_by_position_finds_no_other_block() {
+        const OUT: &str = "bal expenses -M\n\nLine";
+        const IN: &str = "bal income -M\n\nLine";
+        // Deleted, the other as it was or edited too.
+        assert_eq!(followed(&[OUT, IN], 0, &[IN]), None);
+        assert_eq!(followed(&[OUT, IN], 0, &["bal income -W\n\nLine"]), None);
+        // As many blocks as before, one of them new.
+        assert_eq!(
+            followed(&[OUT, IN], 0, &[IN, "bal assets -M\n\nLine"]),
+            None
+        );
+        // Edited alone, it is still the one.
+        assert_eq!(
+            followed(&[OUT, IN], 0, &["bal expenses -W\n\nLine", IN]),
+            Some(0)
+        );
+        // Two of one title: what is left may be either.
+        let other = "bal fun -M\n\nLine title=\"Food\"";
+        let edited = "bal fun -W\n\nLine title=\"Food\"";
+        assert_eq!(followed(&[FOOD, other], 0, &[edited]), None);
+        // An id written twice belongs to whichever is first.
+        let (first, second) = (
+            "bal food\n\nBar id=x title=\"A\"",
+            "bal rent\n\nBar id=x title=\"B\"",
+        );
+        assert_eq!(followed(&[first, second], 0, &[second]), None);
     }
 }
