@@ -7,6 +7,8 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt as _;
 use ledgeline::{AppDirs, AppState, router_with_state};
+#[cfg(unix)]
+use ledgeline_shell::locked_books::testing::editor_that_notes_its_folder;
 use ledgeline_shell::locked_books::testing::{
     FakeWorld, PASSWORD, assert_no_password, log_of_an_unlock,
 };
@@ -194,6 +196,44 @@ async fn locking_forgets_what_could_be_undone() {
     app.post("lock", json!({})).await;
     app.post("unlock", json!({ "password": PASSWORD })).await;
     assert_eq!(changes().await, Some(0));
+}
+
+/// They are still open, and so is what was changed in them.
+#[tokio::test]
+async fn a_change_can_still_be_undone_when_locking_fails() {
+    let app = App::unlocked().await;
+    let patch = json!({ "description": "Rent for January" });
+    let (status, answer) = app.send("PATCH", "/api/transactions/1", Some(patch)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let broken = app.world.root().join(".broken");
+    std::fs::write(&broken, "").expect("broken");
+    let answer = app.post("lock", json!({})).await;
+    assert_eq!(answer["result"], "failed", "{answer}");
+    std::fs::remove_file(&broken).expect("mended");
+
+    let undo = app.get("/api/edit/undo").await;
+    let id = undo["changes"][0]["id"].clone();
+    let (status, answer) = app
+        .send("POST", "/api/edit/undo", Some(json!({ "id": id })))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer} {undo}");
+    let main = app.world.volumes().join("Books/main.journal");
+    assert_eq!(std::fs::read_to_string(main).expect("read"), JOURNAL);
+}
+
+/// A program keeps a disk from being ejected by its working folder alone, long
+/// after it has closed the file.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_editor_works_outside_protected_books() {
+    let app = App::unlocked().await;
+    let editors_folder = editor_that_notes_its_folder(app.state.app_dirs());
+    let open = json!({ "transaction": 1 });
+    let (status, answer) = app
+        .send("POST", "/api/external-editor/open", Some(open))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(editors_folder(), "/");
 }
 
 /// A file staged for import, and what was read from it, belongs to the books.

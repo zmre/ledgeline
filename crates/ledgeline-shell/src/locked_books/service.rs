@@ -181,7 +181,7 @@ impl Outcome {
         Self::Busy {
             holders: holders
                 .iter()
-                .filter(|holder| !holder.is_ours())
+                .filter(|holder| holder.is_others())
                 .map(|holder| WireHolder {
                     program: holder.program.clone(),
                     files: holder
@@ -373,6 +373,8 @@ struct Listener {
     can_open_other: bool,
 }
 
+type Hook = Box<dyn Fn() + Send>;
+
 struct Inner {
     /// `None` where only ordinary books can be opened.
     locked: Option<LockedBooks>,
@@ -383,7 +385,9 @@ struct Inner {
     state: Mutex<State>,
     listener: Mutex<Option<Listener>>,
     /// See [`ProtectedBooks::on_leaving`].
-    let_go: Mutex<Vec<Box<dyn Fn() + Send>>>,
+    let_go: Mutex<Vec<Hook>>,
+    /// See [`ProtectedBooks::on_left`].
+    forget: Mutex<Vec<Hook>>,
     /// Changes when [`Self::let_go`] runs.
     left: watch::Sender<()>,
 }
@@ -431,6 +435,7 @@ impl ProtectedBooks {
                 state: Mutex::default(),
                 listener: Mutex::default(),
                 let_go: Mutex::default(),
+                forget: Mutex::default(),
                 left: watch::Sender::new(()),
             }),
         }
@@ -485,6 +490,15 @@ impl ProtectedBooks {
             .is_some_and(Open::has_password)
     }
 
+    /// Whether `path` is in the protected books that are open.
+    #[must_use]
+    pub fn holds(&self, path: &Path) -> bool {
+        lock(&self.inner.state)
+            .open
+            .as_ref()
+            .is_some_and(|open| is_in(&canonical(path), open.books.folders()))
+    }
+
     /// What Open Recent remembers for the books at `main`: the protected file
     /// they are in, or the journal itself.
     #[must_use]
@@ -528,9 +542,16 @@ impl ProtectedBooks {
 
     /// `let_go` puts away what the app keeps open in [`Self::book_dirs`]. It
     /// runs when protected books are locked, and when they or the ones opened in
-    /// their place are left for others: they can't be locked before.
+    /// their place are left for others: they can't be locked before. Locking can
+    /// still fail then, and the books stay open.
     pub fn on_leaving(&self, let_go: impl Fn() + Send + 'static) {
         lock(&self.inner.let_go).push(Box::new(let_go));
+    }
+
+    /// `forget` drops what the app remembers of the books. It runs once they are
+    /// locked, or others are open in their place.
+    pub fn on_left(&self, forget: impl Fn() + Send + 'static) {
+        lock(&self.inner.forget).push(Box::new(forget));
     }
 
     /// `work`, or `None` if the books are left (as [`Self::on_leaving`] says)
@@ -547,6 +568,10 @@ impl ProtectedBooks {
     fn let_go(&self) {
         self.inner.left.send_replace(());
         lock(&self.inner.let_go).iter().for_each(|let_go| let_go());
+    }
+
+    fn forget(&self) {
+        lock(&self.inner.forget).iter().for_each(|forget| forget());
     }
 
     /// The books in `held` are about to be opened with `open`: what the app
@@ -1056,6 +1081,7 @@ impl ProtectedBooks {
         };
         if !stayed {
             self.let_go();
+            self.forget();
         }
         // Last: dropping them may lock them.
         drop(before);
@@ -1087,6 +1113,7 @@ impl ProtectedBooks {
         self.tell(BooksEvent::Closed);
         match self.leave_and_lock(&open.books) {
             Ok(()) => {
+                self.forget();
                 let mut state = lock(&self.inner.state);
                 state.question = Some(Question::Password {
                     file: open.books.file().to_path_buf(),

@@ -208,3 +208,22 @@ async fn a_pdf_is_looked_at() {
     app.post("unlock", password).await;
     assert!(make().is_file());
 }
+
+/// A program keeps a disk from being ejected by its working folder alone.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_editor_works_outside_protected_books() {
+    use ledgeline_shell::locked_books::testing::editor_that_notes_its_folder;
+    let app = app("");
+    app.post("unlock", json!({ "password": PASSWORD })).await;
+    let editors_folder = editor_that_notes_its_folder(app.state.app_dirs());
+    let request = Request::post("/api/external-editor/open")
+        .header(header::HOST, HOST)
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({ "path": "main.journal" }).to_string()))
+        .expect("a request");
+    let (status, _, answer) = send(&app.router, request).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(editors_folder(), "/");
+}

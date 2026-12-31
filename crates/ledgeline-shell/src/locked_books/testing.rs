@@ -9,7 +9,7 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::fake::FAKE_ENV;
 use super::{BookDirs, FakeUnlocker, LockedBooks, ProtectedBooks, canonical};
@@ -21,6 +21,38 @@ const WRONG_PASSWORD: &str = "a mistyped sentence";
 const TOKEN: &str = "a-token-for-the-tests";
 /// How long a server may take to come up or answer, on a busy computer.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// Set up an external editor in `dirs` that does nothing but note its working
+/// folder. Answers with how to read that, once the app has started it.
+#[cfg(unix)]
+pub fn editor_that_notes_its_folder(dirs: &AppDirs) -> impl Fn() -> String + use<> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let prefs = dirs.config_file("ui-prefs.toml").expect("a config folder");
+    let beside = |name: &str| prefs.with_file_name(name);
+    let (editor, noted) = (beside("editor"), beside("editor-folder"));
+    let script = format!(
+        "#!/bin/sh\npwd > '{0}.new'\nmv '{0}.new' '{0}'\n",
+        noted.display()
+    );
+    std::fs::write(&editor, script).expect("written");
+    std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755))
+        .expect("made executable");
+    let settings = format!(
+        "externalEditor = true\nexternalEditorCommand = \"'{}'\"\n",
+        editor.display()
+    );
+    std::fs::write(&prefs, settings).expect("written");
+    move || {
+        let give_up = Instant::now() + PATIENCE;
+        loop {
+            if let Ok(folder) = std::fs::read_to_string(&noted) {
+                return folder.trim_end().to_string();
+            }
+            assert!(Instant::now() < give_up, "it never ran");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
 
 /// A folder of made-up protected files: see `fake.rs` for what is in it.
 #[derive(Debug, Clone)]

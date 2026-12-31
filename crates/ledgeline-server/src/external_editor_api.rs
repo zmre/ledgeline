@@ -154,7 +154,10 @@ fn open_blocking(state: &AppState, target: Target) -> Result<Opened, AppError> {
     let launcher = external_editor::launcher(&prefs, in_browser, &Environment::current())
         .map_err(open_error)?;
     let (file, root, line) = resolve(state, target)?;
-    launcher.launch(&file, line).map_err(open_error)?;
+    launcher
+        .outside_the_books(state.protected_books().holds(&file))
+        .launch(&file, line)
+        .map_err(open_error)?;
     Ok(Opened {
         file: relative_to(&file, root.as_deref()),
         line,

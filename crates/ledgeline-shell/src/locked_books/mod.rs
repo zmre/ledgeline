@@ -157,10 +157,31 @@ impl Holder {
         })
     }
 
+    /// Whether it is somebody else's, and still running. A tool of ours may have
+    /// finished since it was listed, and then nothing says any more that it was
+    /// ours. That is asked first: it stops being ours only once it has ended.
+    fn is_others(&self) -> bool {
+        !self.is_ours() && !self.has_ended()
+    }
+
+    fn has_ended(&self) -> bool {
+        #[cfg(unix)]
+        {
+            self.process
+                .and_then(|process| i32::try_from(process.id).ok())
+                .and_then(rustix::process::Pid::from_raw)
+                .is_some_and(|id| {
+                    rustix::process::test_kill_process(id) == Err(rustix::io::Errno::SRCH)
+                })
+        }
+        #[cfg(not(unix))]
+        false
+    }
+
     /// Whether it is somebody else's program with something of the books open.
     /// One that is only named, with nothing open, may be letting go.
     fn is_in_the_way(&self) -> bool {
-        !self.is_ours() && !self.paths.is_empty()
+        !self.paths.is_empty() && self.is_others()
     }
 }
 

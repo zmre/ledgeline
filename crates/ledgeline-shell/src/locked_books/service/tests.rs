@@ -903,3 +903,50 @@ fn books_with_no_password_open_even_when_they_cannot_be_kept_track_of() {
     assert_eq!(app.state(), StateName::None);
     assert_eq!(app.book_dirs(), BookDirs::of_app(&app.dirs));
 }
+
+/// `lsof` lists it, and then it ends before anybody looks at the list.
+#[cfg(unix)]
+#[test]
+fn a_tool_that_has_just_finished_is_not_in_the_way() {
+    let (app, file) = App::with_books_open();
+    let facts = std::fs::read_to_string(&file).expect("its facts");
+    let mut hledger = program_in_the_way(&file, "hledger");
+    hledger.kill().expect("stopped");
+    hledger.wait().expect("ended");
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            std::fs::write(&file, facts).expect("changed");
+        });
+        assert_eq!(app.protected.lock(&app), Outcome::Ok);
+    });
+    // Nor is it named when they stay open for a reason nobody knows.
+    assert_eq!(app.unlock(PASSWORD), Outcome::Ok);
+    let mut hledger = program_in_the_way(&file, "hledger");
+    hledger.kill().expect("stopped");
+    hledger.wait().expect("ended");
+    let holders = Vec::new();
+    assert_eq!(app.protected.lock(&app), Outcome::Busy { holders });
+}
+
+#[test]
+fn what_is_remembered_of_the_books_goes_only_once_they_are_left() {
+    let (app, _) = App::with_books_open();
+    let forgot = Arc::new(Mutex::new(0));
+    let counted = Arc::clone(&forgot);
+    app.protected.on_left(move || *lock(&counted) += 1);
+    let left = app.count_leaving();
+
+    let broken = app.world.root().join(".broken");
+    std::fs::write(&broken, "").expect("broken");
+    assert!(matches!(app.protected.lock(&app), Outcome::Failed { .. }));
+    assert_eq!((left(), *lock(&forgot)), (1, 0));
+    std::fs::remove_file(&broken).expect("mended");
+
+    assert_eq!(app.protected.lock(&app), Outcome::Ok);
+    assert_eq!(*lock(&forgot), 1);
+    assert_eq!(app.unlock(PASSWORD), Outcome::Ok);
+    let before = *lock(&forgot);
+    app.open_plain();
+    assert_eq!(*lock(&forgot), before + 1);
+}

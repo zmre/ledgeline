@@ -29,6 +29,7 @@ struct App {
     router: Router,
     world: FakeWorld,
     file: PathBuf,
+    dirs: AppDirs,
     _scratch: tempfile::TempDir,
 }
 
@@ -39,7 +40,7 @@ fn app() -> App {
     dirs.create_all().expect("its folders");
     let file = world.our_books(JOURNAL);
     let books = world.protected("Ledgeline Reporter", &dirs);
-    let state = AppState::with_ui_prefs(dirs, None, false, UiPrefsSession::default())
+    let state = AppState::with_ui_prefs(dirs.clone(), None, false, UiPrefsSession::default())
         .with_protected_books(books, tokio::runtime::Handle::current());
     let token = AccessToken::parse(TOKEN).expect("a token");
     App {
@@ -53,6 +54,7 @@ fn app() -> App {
         state,
         world,
         file,
+        dirs,
         _scratch: scratch,
     }
 }
@@ -199,4 +201,20 @@ async fn what_reporter_keeps_for_itself_stays_in_the_books() {
         BookDirs::of_app(app.state.app_dirs())
     );
     assert_eq!(sync.cache_dir(), None);
+}
+
+/// A program keeps a disk from being ejected by its working folder alone.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_editor_works_outside_protected_books() {
+    use ledgeline_shell::locked_books::testing::editor_that_notes_its_folder;
+    let app = app();
+    let inside = app.world.root().join(".locked/Our Books/Books");
+    std::fs::write(inside.join("rent.md"), "---\ntype: report\n---\n# Rent\n").expect("a file");
+    app.post("/api/open", json!({ "path": app.file })).await;
+    app.unlock(PASSWORD).await;
+    let editors_folder = editor_that_notes_its_folder(&app.dirs);
+    app.post("/api/external-editor/open", json!({ "path": "rent.md" }))
+        .await;
+    assert_eq!(editors_folder(), "/");
 }
