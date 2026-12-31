@@ -757,7 +757,7 @@ jobs:
   # `.#cargoArtifactsReporter` on that), so one job fetches them, or on a cold
   # Cargo.lock bump builds them, once; and the browser download and `bun
   # install` happen once. The suites use disjoint ports (Ledgeline 5092–5099
-  # and 4173, the invoicer 5197–5199 and 4273, Reporter 5181–5189).
+  # and 4173, the invoicer 5197–5199 and 4273, Reporter 5181–5190).
   #
   # The timeout covers a cold release deps layer (45+ minutes on these
   # runners, see `tests`) plus the suites; a warm run is far inside it.
@@ -916,7 +916,7 @@ jobs:
           bun run test:e2e
 
       # Reporter's suite: what `just reporter-e2e` runs, against the Nix
-      # binary. Its playwright.config.ts starts its servers itself (5181–5189),
+      # binary. Its playwright.config.ts starts its servers itself (5181–5190),
       # each over a fresh scratch copy of a fixture under target/.
       # REQUIRE_SCRIPTED_MODEL=1 makes the assistant's specs fail on a binary
       # without the test fakes instead of skipping. No Xvfb: Reporter then

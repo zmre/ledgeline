@@ -167,6 +167,28 @@ export default defineConfig({
             url: "http://127.0.0.1:5089/",
             reuseExistingServer: false,
         },
+        // Books in a protected file (e2e/lockedBooks.e2e.ts): sample.journal in a
+        // made-up world (target/e2e-locked/, gitignored; its config, which
+        // remembers opened files, is in there too), staged fresh on every run.
+        // The fake needs a `--features test-fakes` build, and a binary without
+        // it can't start on the made-up file, so there is no such server for
+        // CI's Nix binary ($LEDGELINE_BIN), and the spec skips.
+        ...(process.env.LEDGELINE_BIN === undefined
+            ? [
+                  {
+                      command:
+                          "../scripts/stage-locked-books.sh ../target/e2e-locked ../fixtures/sample.journal && exec ../target/debug/ledgeline --server '../target/e2e-locked/Our Books.dmg' --port 5088 --allow-origin http://localhost:4173",
+                      env: {
+                          ...ENGINE_ENV,
+                          LEDGELINE_LOCKED_BOOKS_FAKE: "../target/e2e-locked",
+                          LEDGELINE_CONFIG_DIR: "../target/e2e-locked/config",
+                          LEDGELINE_FEED_FAKE: "../fixtures/feeds/fake-bridge",
+                      },
+                      url: "http://127.0.0.1:5088/",
+                      reuseExistingServer: false,
+                  },
+              ]
+            : []),
         {command: "bun run build && bun run preview", port: 4173},
     ],
     // With multiple webServers playwright does not infer baseURL from `port`.
