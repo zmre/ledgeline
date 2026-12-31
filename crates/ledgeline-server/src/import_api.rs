@@ -2639,9 +2639,12 @@ fn cli_import_csv(
         // A file with nothing to count, or whose rows were all there already,
         // is as complete as it can be.
         incomplete: (args.strict && arrival.is_some())
-            .then(|| incomplete(&commit.arrival))
+            .then(|| incomplete(commit.arrival.as_ref(), commit.arrival_failed.as_deref()))
             .flatten(),
-        arrival: told(commit.arrival.as_ref(), true),
+        arrival: match &commit.arrival_failed {
+            Some(why) => vec![unread_again(why)],
+            None => told(commit.arrival.as_ref(), true),
+        },
         filled: filled(commit.id_matches.as_ref(), true),
         written: Some(CliImportWritten {
             csv: commit.csv_written,
@@ -2926,10 +2929,13 @@ fn cli_import_qb_journal(
             .into_iter()
             .map(|skip| (skip.account, skip.reason))
             .collect(),
-        incomplete: args.strict.then(|| incomplete(&commit.arrival)).flatten(),
+        incomplete: args
+            .strict
+            .then(|| incomplete(commit.arrival.as_ref(), commit.arrival_failed.as_deref()))
+            .flatten(),
         arrival: match (commit.arrival, commit.arrival_failed) {
             (Some(check), _) => check.report(true),
-            (None, Some(why)) => vec![format!("the journal couldn't be read again: {why}")],
+            (None, Some(why)) => vec![unread_again(&why)],
             (None, None) => Vec::new(),
         },
         written: Some(CliQbWritten {
@@ -2942,9 +2948,23 @@ fn cli_import_qb_journal(
     })
 }
 
-/// Why a `--strict` run that wrote has failed, or `None`.
-fn incomplete(arrival: &Option<ledgeline_core::import::audit::Check>) -> Option<String> {
-    let complete = arrival.as_ref().is_some_and(|check| check.is_complete());
+fn unread_again(why: &str) -> String {
+    format!("couldn't be checked afterwards: {why}")
+}
+
+/// Why a `--strict` run that wrote has failed, or `None`. `failed` is why the
+/// journal couldn't be looked in: then nothing is known to be missing.
+fn incomplete(
+    arrival: Option<&ledgeline_core::import::audit::Check>,
+    failed: Option<&str>,
+) -> Option<String> {
+    if let Some(why) = failed {
+        return Some(format!(
+            "the import was written, but whether everything in the file is in the journal \
+             couldn't be checked afterwards (--strict): {why}"
+        ));
+    }
+    let complete = arrival.is_none_or(ledgeline_core::import::audit::Check::is_complete);
     (!complete).then(|| {
         "the import was written, but not everything in the file could be found in the journal \
          afterwards (--strict)"
