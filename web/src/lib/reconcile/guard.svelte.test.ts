@@ -151,6 +151,7 @@ describe("COMPONENT the guard on a reconciled period", () => {
         expect(box.textContent).toContain("Without this, the entries you ticked no longer add up to the statement.");
         expect(box.textContent).not.toContain("nothing was written");
         expect([...box.querySelectorAll("[data-choice]")].map((choice) => choice.getAttribute("data-choice"))).toEqual(["reopen"]);
+        expect(screen.getByTestId("guard-cancel").textContent).toContain("Don't delete");
         await press("Escape");
         await deleting;
     });

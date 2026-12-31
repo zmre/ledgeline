@@ -63,6 +63,14 @@
     const choices = $derived(choicesOf(question));
     const has = (wanted: GuardAnswer): boolean => choices.some((choice) => choice.answer === wanted);
 
+    /** What backing out is called: the change it stops. */
+    function wayOut(asked: GuardQuestion): string {
+        if (asked.kind === "status") return "Leave it";
+        if (asked.kind === "import") return "Don't import";
+        return asked.change === "delete" ? "Don't delete" : "Don't save";
+    }
+    const cancel = $derived(wayOut(question));
+
     /** "Checking through March 31, off by $9.00". */
     function reach(period: Affected): string {
         const off = isZero(period.statementOff) ? period.bookOff : period.statementOff;
@@ -89,7 +97,7 @@
                 enabled: () => has("save"),
                 run: () => answer("save"),
             },
-            {keys: "Escape", label: "Don't save", group: "Reconcile", run: () => answer("cancel")},
+            {keys: "Escape", label: cancel, group: "Reconcile", run: () => answer("cancel")},
         ],
     });
 
@@ -164,10 +172,10 @@
         </div>
         <div class="flex justify-end">
             <button type="button" class="btn btn-ghost btn-sm" data-testid="guard-cancel" onclick={() => answer("cancel")}>
-                {question.kind === "status" ? "Leave it" : question.kind === "import" ? "Don't import" : "Don't save"}
+                {cancel}
                 <kbd class="font-sans text-xs opacity-60" aria-hidden="true">esc</kbd>
             </button>
         </div>
     </div>
-    <button type="button" class="modal-backdrop" onclick={() => answer("cancel")} aria-label="Don't save" tabindex="-1"></button>
+    <button type="button" class="modal-backdrop" onclick={() => answer("cancel")} aria-label={cancel} tabindex="-1"></button>
 </div>

@@ -96,7 +96,7 @@ If you change its amount, date or account, delete it, or add an entry to a perio
 - **No, it wasn't on that statement** saves the change and corrects the record. The entry waits for the next statement. It's offered when the statement still adds up that way, such as for an entry you're adding.
 - **Yes, check March again** saves the change and opens that statement so you can go through it again.
 - **Save it anyway** appears when neither of those can be done, for example when a later statement was reconciled too. The statement stops matching, hledger may refuse the journal, and [Problems](problems.md#reconciled-period-changed) lists it until you put it right.
-- **Don't save** leaves everything as it was.
+- **Don't save**, or **Don't delete**, leaves everything as it was.
 
 An import that would add to a reconciled period asks as well. From a terminal, [`ledgeline import`](../cli/ledgeline.md#import) refuses unless you give `--into-reconciled`.
 
