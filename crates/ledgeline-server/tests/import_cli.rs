@@ -753,7 +753,15 @@ fn entries_for_a_reconciled_period_go_in_and_its_balance_is_corrected() {
     let text = std::fs::read_to_string(&target).expect("target");
     assert_eq!(text.matches("outstanding:2026-12-31").count(), 2, "{text}");
     assert!(text.contains("statement:5668.05\n"), "{text}");
-    assert!(text.contains("= $7277.55\n"), "{text}");
+    assert!(text.contains("= $7,277.55\n"), "{text}");
+    assert!(
+        stdout(&done).contains(
+            "assets:bank:checking: this adds entries from before Dec 31, 2026, when you last \
+             reconciled this account."
+        ),
+        "{}",
+        stdout(&done)
+    );
     hledger_checks(&tree.path("main.journal"));
 }
 

@@ -11,7 +11,7 @@ use super::checkpoint::{
 };
 use super::session::{Ask, Group, Locked, ReconcileError, Row, Session, apart, iso, named};
 use super::{OUTSTANDING, RECONCILED, words};
-use crate::assertions::{check_balance_assertions, effective_date};
+use crate::assertions::{AssertionFailure, check_balance_assertions, effective_date};
 use crate::decimal::Dec;
 use crate::edit::{EditError, EditOp, JournalEditor};
 use crate::model::{AccountName, Commodity, Journal, Status, Tindex, Transaction};
@@ -442,16 +442,24 @@ fn remove_in(
                     checkpoints.first_from(&posting.account.0, &amount.commodity, day)
                 })
                 .min_by_key(|first| &first.date);
+            // An earlier statement that would have the line, were it not
+            // tagged.
+            let left_off = checkpoints
+                .first_from(&posting.account.0, commodity, day)
+                .filter(|first| first.position != checkpoint.position && !first.only_tagged);
             let ops = match OwnTag::of(posting) {
                 OwnTag::Outstanding
                     if own_date(posting, OUTSTANDING).as_deref() == Some(date.as_str()) =>
                 {
-                    match other {
-                        Some(other) if other.date == date => continue,
-                        other => {
-                            vec![set(OUTSTANDING, other.map(|other| other.date.as_str()))]
-                        }
+                    let still = left_off
+                        .into_iter()
+                        .chain(other)
+                        .map(|first| first.date.as_str())
+                        .min();
+                    if still == Some(date.as_str()) {
+                        continue;
                     }
+                    vec![set(OUTSTANDING, still)]
                 }
                 OwnTag::Reconciled(tagged)
                     if tagged == date
@@ -459,10 +467,6 @@ fn remove_in(
                         && since.is_none_or(|since| tagged.as_str() > since) =>
                 {
                     // Left off the statement before, it is again.
-                    let left_off = checkpoints
-                        .first_from(&posting.account.0, commodity, day)
-                        .filter(|first| first.position != checkpoint.position)
-                        .filter(|first| !first.only_tagged);
                     let mut ops = vec![set(RECONCILED, None)];
                     if let Some(first) = left_off {
                         ops.push(set(OUTSTANDING, Some(&first.date)));
@@ -575,32 +579,28 @@ pub(super) fn still_pass(
     books: Books,
 ) -> Result<(), ReconcileError> {
     let failed = failures(&processed(before, books.auto))?;
-    for ((account, date, commodity), count) in failures(&processed(after, books.auto))? {
-        let name = words::name(&account).to_string();
-        let day = words::date(&date);
-        if count
-            > failed
-                .get(&(account, date, commodity))
-                .copied()
-                .unwrap_or(0)
-        {
-            // With the rules off it passes, so it is what they add.
-            let rules =
-                books.auto && failures(after)?.len() < failures(&processed(after, true))?.len();
-            return Err(ReconcileError::Refused(if rules {
-                format!(
-                    "your automatic posting rules add to {name}, so its balance on {day} would \
-                     be one thing with them on and another with them off"
-                )
-            } else {
-                format!(
-                    "the balance your journal gives for {name} on {day} would no longer be \
-                     right, and hledger would refuse to open it"
-                )
-            }));
-        }
+    let failing = check_balance_assertions(&processed(after, books.auto))?;
+    let now = counted(&failing);
+    let more = now
+        .iter()
+        .find(|(key, count)| **count > failed.get(*key).copied().unwrap_or(0));
+    let Some((key, _)) = more else {
+        return Ok(());
+    };
+    // With the rules off it passes, so it is what they add.
+    if books.auto && failures(after)?.len() < now.len() {
+        let (account, date, _) = key;
+        return Err(ReconcileError::Refused(format!(
+            "your automatic posting rules add to {}, so its balance on {} would be one thing with \
+             them on and another with them off",
+            words::name(account),
+            words::date(date)
+        )));
     }
-    Ok(())
+    match failing.iter().find(|failure| which(failure) == *key) {
+        Some(failure) => Err(ReconcileError::Balance(Box::new(failure.clone()))),
+        None => Ok(()),
+    }
 }
 
 /// Which statement: its account, commodity, date and whether it takes in
@@ -634,15 +634,20 @@ fn key(checkpoint: &Checkpoint) -> Key {
 fn failures(
     journal: &Journal,
 ) -> Result<BTreeMap<(String, String, String), usize>, ReconcileError> {
-    let mut failures = BTreeMap::new();
-    for failure in check_balance_assertions(journal)? {
-        *failures
-            .entry((
-                failure.account.0,
-                failure.transaction_date,
-                failure.commodity.0,
-            ))
-            .or_insert(0) += 1;
-    }
-    Ok(failures)
+    Ok(counted(&check_balance_assertions(journal)?))
+}
+
+fn counted(failures: &[AssertionFailure]) -> BTreeMap<(String, String, String), usize> {
+    failures.iter().fold(BTreeMap::new(), |mut counted, one| {
+        *counted.entry(which(one)).or_insert(0) += 1;
+        counted
+    })
+}
+
+fn which(failure: &AssertionFailure) -> (String, String, String) {
+    (
+        failure.account.0.clone(),
+        failure.transaction_date.clone(),
+        failure.commodity.0.clone(),
+    )
 }

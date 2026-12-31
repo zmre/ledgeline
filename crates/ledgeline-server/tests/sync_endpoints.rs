@@ -1449,25 +1449,32 @@ impl Tree {
 #[tokio::test]
 async fn a_late_row_before_a_balance_written_by_hand_still_goes_in() {
     require_hledger!();
-    let tree = Tree::new();
-    let id = tree.connect().await;
-    tree.first_sync_at_now(&id).await;
-    let mut journal = tree.read("sample.journal");
-    journal.push_str("\n2026-07-15 Payday\n    assets:bank:checking  $0.00  = $31,668.23\n");
-    std::fs::write(tree.path("sample.journal"), journal).expect("write");
-    tree.a_late_bakery_row();
-    let run = tree.state.run_sync_now(NOW + DAY).await;
-    let journal = tree.read("sample.journal");
-    assert!(journal.contains("Corner Bakery"), "{run}");
-    assert!(journal.contains("$0.00  = $31,668.23\n"), "{journal}");
-    let (_, after) = tree
-        .call("GET", "/api/diagnostics?today=2026-07-17", None)
-        .await;
-    let found = after["diagnostics"].as_array().expect("a list");
-    assert!(
-        found.iter().any(|finding| finding["rule"] == "assertion"),
-        "{after}"
-    );
+    // One with no amount no longer adds up.
+    for (balance, wrong) in [
+        ("$0.00  = $31,668.23\n", "assertion"),
+        ("  = $31,668.23\n", "unbalanced"),
+    ] {
+        let tree = Tree::new();
+        let id = tree.connect().await;
+        tree.first_sync_at_now(&id).await;
+        let mut journal = tree.read("sample.journal");
+        journal.push_str("\n2026-07-15 Payday\n    assets:bank:checking  ");
+        journal.push_str(balance);
+        std::fs::write(tree.path("sample.journal"), journal).expect("write");
+        tree.a_late_bakery_row();
+        let run = tree.state.run_sync_now(NOW + DAY).await;
+        let journal = tree.read("sample.journal");
+        assert!(journal.contains("Corner Bakery"), "{run}");
+        assert!(journal.contains(balance), "{journal}");
+        let (_, after) = tree
+            .call("GET", "/api/diagnostics?today=2026-07-17", None)
+            .await;
+        let found = after["diagnostics"].as_array().expect("a list");
+        assert!(
+            found.iter().any(|finding| finding["rule"] == wrong),
+            "{after}"
+        );
+    }
 }
 
 /// A sync runs with nobody to ask. An entry it adds to a reconciled month wasn't
@@ -1519,7 +1526,7 @@ async fn a_late_row_in_a_reconciled_month_waits_for_the_next_statement() {
         "{journal}"
     );
     assert!(
-        journal.contains("statement:31668.23\n    assets:bank:checking  $0.00  = $31660.98"),
+        journal.contains("statement:31668.23\n    assets:bank:checking  $0.00  = $31,660.98"),
         "{journal}"
     );
     // Later syncs still work on the books it left.

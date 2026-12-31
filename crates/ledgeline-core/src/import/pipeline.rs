@@ -62,7 +62,7 @@ use super::headless::{
 use super::host::{EditorGuard, ImportHost, SPREADSHEETS_UNSUPPORTED, bound, set_statuses};
 use super::review::{self, StagedPlace, StagedText, WireOverride, WireRecords, WireStagedTxn};
 use super::stage::{self, RUN_BARE, RUN_WITH_LATEST, Stage, StageId};
-use super::statement::{self, Landed, WireBalance};
+use super::statement::{self, Checked, Landed, WireBalance, WireCorrected};
 
 /// Longest accepted statement balance / account string. Both are echoed into
 /// error messages and one of them is written into a journal, so both are bounded
@@ -205,6 +205,9 @@ pub struct WireProposal {
     /// It goes over every row the rules read, those the journal has already
     /// among them.
     pub arrival: Option<Check>,
+    /// The reconciled periods new rows come before, whose balance checks a
+    /// commit corrects: the first of each account.
+    pub corrected: Vec<WireCorrected>,
 }
 
 /// The account rewrites the forwarded aliases performed on this import.
@@ -469,6 +472,8 @@ pub struct WireCommit {
     /// the file has nothing to look for. What was imported is written all the
     /// same.
     pub arrival_failed: Option<String>,
+    /// As [`WireProposal::corrected`], of those that were.
+    pub corrected: Vec<WireCorrected>,
 }
 
 /// Whether the journal is still in date order after the import, and what a
@@ -1647,6 +1652,13 @@ impl Plan {
         })
     }
 
+    /// Whether the rules may write a balance on a new entry, from a bank's
+    /// running-balance column. They may when that can't be told.
+    pub(super) fn can_give_balances(&self) -> bool {
+        let rules = self.rules_doc.text().to_lowercase();
+        rules.contains("balance") || rules.contains("include")
+    }
+
     /// The destination's directory in the vault — where `.latest.NAME` lives —
     /// with the vault to read it through.
     pub fn latest_dir(&self) -> (&dyn Vault, VaultPath) {
@@ -2170,9 +2182,8 @@ pub fn run_dry_run(
     let count = reviewed.count;
 
     let rows = bare.as_ref().map_or(&proposal, |bare| &bare.entries);
-    let balance = statement::asked(&plan, request, rows)?
-        .map(|asked| statement::check(state, &plan, &asked, entries))
-        .transpose()?;
+    let asked = statement::asked(&plan, request, rows)?;
+    let Checked { balance, corrected } = statement::check(state, &plan, asked.as_ref(), entries)?;
 
     let arrival = arrival(
         &plan,
@@ -2235,6 +2246,7 @@ pub fn run_dry_run(
         cli_note: cli_note(cli.reviewed_edits),
         rules_revision,
         arrival,
+        corrected,
     })))
 }
 
@@ -3136,8 +3148,10 @@ pub fn run_commit(
     // A statement balance that does not match refuses the whole commit here
     // too, against that same proposal.
     // New rows can come before a balance the journal gives. The ones that close
-    // a statement are put right; any other refuses the import.
-    let fits = !request.unattended && has_assertions(&state.books().raw);
+    // a statement are put right; any other refuses the import. So does a
+    // balance of the bank's on a new row, when the books come to another.
+    let fits =
+        !request.unattended && (plan.can_give_balances() || has_assertions(&state.books().raw));
     let records = request.write_assertion && request.plan.balance.is_some();
     let mut balance = None;
     let mut rows = None;
@@ -3319,7 +3333,7 @@ pub fn run_commit(
         eprintln!("ledgeline: the journal could not be re-read after an import: {error}");
     }
 
-    statement::land(
+    let corrected = statement::land(
         state,
         &plan,
         &Landed {
@@ -3411,6 +3425,7 @@ pub fn run_commit(
         journal_edited,
         arrival,
         arrival_failed,
+        corrected,
     })
 }
 

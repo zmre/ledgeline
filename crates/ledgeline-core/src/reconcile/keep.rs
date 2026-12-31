@@ -15,13 +15,15 @@
 //! that makes any other balance check fail is refused.
 
 use super::checkpoint::{Checkpoint, Checkpoints};
-use super::{STATEMENT, words};
+use super::{Corrected, STATEMENT, words};
+use crate::accrual::tag_value;
 use crate::assertions::{AssertionFailure, check_balance_assertions};
 use crate::decimal::{Dec, DecError};
-use crate::edit::{EditError, EditOp, JournalEditor, render_amount, render_dec, upsert_tag};
-use crate::model::{Amount, AmountStyle, Commodity, Journal, Transaction};
-use std::collections::BTreeMap;
-use std::path::Path;
+use crate::edit::{EditError, EditOp, JournalEditor, render_amount, render_dec};
+use crate::model::{AccountName, Amount, AmountStyle, BalanceAssertion, Commodity, Journal};
+use crate::parse::{UnbalancedTransaction, check_transaction_balances};
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Why an import can't go in without making the books wrong.
@@ -49,6 +51,29 @@ pub enum KeepError {
         file: String,
         line: u32,
     },
+    /// A bank's running balance, on a row it is about to add.
+    #[error(
+        "The bank's file says {account} holds {asserted} on {date}, and your journal would hold \
+         {calculated}, so nothing was imported. Entries the bank hasn't seen yet, such as a check \
+         that hasn't cleared, can explain the difference. So can an opening balance your journal \
+         doesn't have. To import without comparing the two, take the `balance` field out of the \
+         rules file."
+    )]
+    BankBalance {
+        account: String,
+        date: String,
+        asserted: String,
+        calculated: String,
+    },
+    #[error(
+        "“{description}” on {date} in {file} would no longer add up to zero, and hledger would \
+         refuse to read your journal, so nothing was imported. Correct that entry first."
+    )]
+    Unbalanced {
+        description: String,
+        date: String,
+        file: String,
+    },
     #[error(transparent)]
     Edit(#[from] EditError),
 }
@@ -64,6 +89,58 @@ impl From<DecError> for KeepError {
 pub struct Standing {
     periods: Vec<Period>,
     passes: bool,
+    /// Every entry adds up to zero.
+    balances: bool,
+    /// Every balance the journal gives, in its order.
+    given: Vec<Given>,
+}
+
+/// A balance the journal gives, and where: a person who is told of it looks for
+/// it in the file as it was.
+#[derive(Debug, Clone)]
+struct Given {
+    file: PathBuf,
+    account: AccountName,
+    commodity: Commodity,
+    /// Its entry's.
+    date: String,
+    asserted: Dec,
+    line: u32,
+}
+
+impl Given {
+    fn all(journal: &Journal) -> impl DoubleEndedIterator<Item = Self> {
+        journal.transactions.iter().flat_map(|txn| {
+            txn.postings.iter().filter_map(|posting| {
+                let given = posting.balance_assertion.as_ref()?;
+                Some(Self {
+                    file: txn.source_file.clone(),
+                    account: posting.account.clone(),
+                    commodity: given.amount.commodity.clone(),
+                    date: txn.date.clone(),
+                    asserted: given.amount.quantity,
+                    line: given.position.line,
+                })
+            })
+        })
+    }
+
+    /// Whether it is this one, wherever its line is now.
+    fn is(&self, other: &Self) -> bool {
+        (
+            &self.file,
+            &self.account,
+            &self.commodity,
+            &self.date,
+            self.asserted,
+        ) == (
+            &other.file,
+            &other.account,
+            &other.commodity,
+            &other.date,
+            other.asserted,
+        )
+    }
 }
 
 /// One closed period.
@@ -116,7 +193,35 @@ impl Standing {
         Ok(Self {
             periods,
             passes: failures.is_empty(),
+            balances: check_transaction_balances(journal).is_ok_and(|off| off.is_empty()),
+            given: Given::all(journal).collect(),
         })
+    }
+
+    /// The first statement of each account whose balance check says another
+    /// figure in `after`.
+    #[must_use]
+    pub fn corrected(&self, after: &Self) -> Vec<(AccountName, Corrected)> {
+        let mut found: Vec<(AccountName, Corrected)> = Vec::new();
+        for (old, new) in self.periods.iter().zip(&after.periods) {
+            let checkpoint = &old.checkpoint;
+            if !old.is(new)
+                || old.asserted == new.asserted
+                || found
+                    .iter()
+                    .any(|(account, _)| *account == checkpoint.account)
+            {
+                continue;
+            }
+            found.push((
+                checkpoint.account.clone(),
+                Corrected {
+                    date: checkpoint.date.clone(),
+                    computed: checkpoint.computed,
+                },
+            ));
+        }
+        found
     }
 
     /// `editor` holds what an import adds, unsaved. Correct the balances that
@@ -131,7 +236,7 @@ impl Standing {
         }
         let journal = Arc::clone(editor.journal());
         let now = Self::of(&journal)?;
-        let mut changed: BTreeMap<usize, Transaction> = BTreeMap::new();
+        let mut changed: BTreeMap<usize, Vec<EditOp>> = BTreeMap::new();
         for (old, new) in self.periods.iter().zip(&now.periods) {
             let checkpoint = &new.checkpoint;
             if !old.is(new) {
@@ -155,31 +260,32 @@ impl Standing {
                     file: file_name(&entry.source_file),
                 });
             }
-            let entry = changed
-                .entry(checkpoint.position)
-                .or_insert_with(|| entry.clone());
+            let ops = changed.entry(checkpoint.position).or_default();
             if let Some(total) = restated {
-                entry.comment = with_statement(&entry.comment, total);
-                entry.tags = entry
-                    .comment
-                    .lines()
-                    .flat_map(crate::parse::parse_tags)
-                    .collect();
+                let old = tag_value(&entry.tags, STATEMENT).unwrap_or_default();
+                ops.push(EditOp::SetTxnTag {
+                    name: STATEMENT.to_string(),
+                    value: Some(as_exact(total, old)),
+                });
             }
-            if off && let Some(assertion) = &mut entry.postings[new.posting].balance_assertion {
-                let amount = &mut assertion.amount;
-                amount.quantity = to_places(new.held, amount.style.precision)?;
+            if off {
+                ops.push(EditOp::SetAssertedQuantity {
+                    posting: new.posting,
+                    quantity: new.held,
+                });
             }
         }
-        let indices: Vec<_> = changed.values().map(|entry| entry.index).collect();
+        let indices: Vec<_> = changed
+            .keys()
+            .map(|&position| journal.transactions[position].index)
+            .collect();
         let edits = editor
             .transaction_fingerprints(&indices)
             .into_iter()
-            .zip(changed.into_values())
-            .map(|(fingerprint, entry)| {
-                let index = entry.index;
+            .zip(indices.iter().zip(changed.into_values()))
+            .map(|(fingerprint, (&index, ops))| {
                 let fingerprint = fingerprint.ok_or(EditError::TransactionNotFound(index.0))?;
-                Ok((index, fingerprint, vec![EditOp::Replace(Box::new(entry))]))
+                Ok((index, fingerprint, ops))
             })
             .collect::<Result<Vec<_>, EditError>>()?;
         if !edits.is_empty() {
@@ -189,18 +295,129 @@ impl Standing {
     }
 
     /// Refuse `after` when its balance checks passed before and one doesn't
-    /// now: hledger would not read it.
+    /// now, or an entry no longer adds up to zero: hledger would not read it.
     ///
     /// # Errors
-    /// [`KeepError::Balance`] about the first check that fails.
+    /// [`KeepError`] about the first that is wrong.
     pub fn still_passes(&self, after: &Journal) -> Result<(), KeepError> {
-        if !self.passes {
-            return Ok(());
+        self.still_passes_with(after, &HashSet::new())
+    }
+
+    /// [`still_passes`](Self::still_passes), where the entries at `added` are
+    /// from a bank's file.
+    ///
+    /// # Errors
+    /// As [`still_passes`](Self::still_passes).
+    pub fn still_passes_with(
+        &self,
+        after: &Journal,
+        added: &HashSet<usize>,
+    ) -> Result<(), KeepError> {
+        if self.passes
+            && let Some(failure) = check_balance_assertions(after)?.first()
+        {
+            return Err(self.broken(failure, after, added));
         }
-        match check_balance_assertions(after)?.first() {
-            Some(failure) => Err(broken(failure)),
-            None => Ok(()),
+        if self.balances
+            && let Some(off) = check_transaction_balances(after)
+                .unwrap_or_default()
+                .first()
+        {
+            return Err(self.unbalanced(off, after));
         }
+        Ok(())
+    }
+
+    /// What to say of `failure`, a balance that `after` makes wrong.
+    pub(crate) fn broken(
+        &self,
+        failure: &AssertionFailure,
+        after: &Journal,
+        added: &HashSet<usize>,
+    ) -> KeepError {
+        let money = |quantity| written(&failure.commodity, &failure.style, quantity);
+        let account = failure.account.0.clone();
+        let date = words::date(&failure.transaction_date);
+        let (asserted, calculated) = (money(failure.asserted), money(failure.calculated));
+        if added.contains(&failure.transaction_index) {
+            return KeepError::BankBalance {
+                account,
+                date,
+                asserted,
+                calculated,
+            };
+        }
+        KeepError::Balance {
+            account,
+            date,
+            asserted,
+            calculated,
+            file: file_name(&failure.source_file),
+            line: self.line_before(
+                &failure.source_file,
+                &failure.account,
+                failure.position.line,
+                after,
+            ),
+        }
+    }
+
+    /// What to say of an entry that no longer adds up to zero. A posting with a
+    /// balance and no amount gets what makes the balance true, so an entry from
+    /// before it changes it.
+    fn unbalanced(&self, off: &UnbalancedTransaction, after: &Journal) -> KeepError {
+        let entry = &after.transactions[off.transaction_index];
+        let assigned = off.residual.iter().find_map(|residual| {
+            let mut given = entry.postings.iter().filter(|posting| posting.elided);
+            given.find_map(|posting| {
+                let assertion = posting.balance_assertion.as_ref()?;
+                (assertion.amount.commodity == residual.commodity)
+                    .then_some((posting, assertion, residual))
+            })
+        });
+        let date = words::date(&entry.date);
+        let file = file_name(&entry.source_file);
+        let would_hold = |(_, assertion, residual): &(_, &BalanceAssertion, &Amount)| {
+            assertion.amount.quantity.sub(residual.quantity).ok()
+        };
+        let Some((assigned, held)) = assigned.and_then(|it| Some((it, would_hold(&it)?))) else {
+            return KeepError::Unbalanced {
+                description: entry.description.clone(),
+                date,
+                file,
+            };
+        };
+        let (posting, assertion, residual) = assigned;
+        let money = |quantity| written(&residual.commodity, &residual.style, quantity);
+        KeepError::Balance {
+            account: posting.account.0.clone(),
+            date,
+            asserted: money(assertion.amount.quantity),
+            calculated: money(held),
+            file,
+            line: self.line_before(
+                &entry.source_file,
+                &posting.account,
+                assertion.position.line,
+                after,
+            ),
+        }
+    }
+
+    /// The line the balance of `account` on line `now` of `file` was on before
+    /// the entries of `after` that aren't kept.
+    fn line_before(&self, file: &Path, account: &AccountName, now: u32, after: &Journal) -> u32 {
+        let given: Vec<Given> = Given::all(after).collect();
+        let at = given
+            .iter()
+            .position(|given| given.line == now && given.file == file && given.account == *account);
+        at.and_then(|at| {
+            // The same balance can be given twice in a day.
+            let nth = given[..at].iter().filter(|it| it.is(&given[at])).count();
+            let mut same = self.given.iter().filter(|it| it.is(&given[at]));
+            same.nth(nth)
+        })
+        .map_or(now, |before| before.line)
     }
 }
 
@@ -209,18 +426,6 @@ impl Period {
         let (a, b) = (&self.checkpoint, &other.checkpoint);
         (&a.account, &a.commodity, &a.date, a.inclusive)
             == (&b.account, &b.commodity, &b.date, b.inclusive)
-    }
-}
-
-fn broken(failure: &AssertionFailure) -> KeepError {
-    let money = |quantity| written(&failure.commodity, &failure.style, quantity);
-    KeepError::Balance {
-        account: failure.account.0.clone(),
-        date: words::date(&failure.transaction_date),
-        asserted: money(failure.asserted),
-        calculated: money(failure.calculated),
-        file: file_name(&failure.source_file),
-        line: failure.position.line,
     }
 }
 
@@ -246,24 +451,11 @@ fn file_name(file: &Path) -> String {
     name.unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// `comment` with `total` as its [`STATEMENT`] figure, on the line it is on.
-fn with_statement(comment: &str, total: Dec) -> String {
-    let value = |old: &str| {
-        let places = old
-            .split_once('.')
-            .map_or(0, |(_, decimals)| decimals.len());
-        let places = u32::try_from(places).unwrap_or(0);
-        render_dec(to_places(total, places).unwrap_or(total), '.')
-    };
-    comment
-        .split('\n')
-        .map(|line| {
-            let tags = crate::parse::parse_tags(line);
-            match crate::accrual::tag_value(&tags, STATEMENT) {
-                Some(old) => upsert_tag(line, STATEMENT, Some(&value(old))),
-                None => line.to_string(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+/// `total` as a [`STATEMENT`] figure, with as many decimals as `old` has.
+fn as_exact(total: Dec, old: &str) -> String {
+    let places = old
+        .split_once('.')
+        .map_or(0, |(_, decimals)| decimals.len());
+    let places = u32::try_from(places).unwrap_or(0);
+    render_dec(to_places(total, places).unwrap_or(total), '.')
 }

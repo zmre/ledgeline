@@ -96,12 +96,14 @@ impl Closed {
         Ok(all)
     }
 
-    /// Whether it says what its statement said, and hledger's check of it
-    /// passes.
-    fn holds(&self) -> bool {
+    /// Whether hledger's check of it passes.
+    fn passes(&self) -> bool {
         self.held == self.asserted
-            && self.total.is_some()
-            && self.total == self.checkpoint.statement
+    }
+
+    /// Whether it says what its statement said, too.
+    fn holds(&self) -> bool {
+        self.passes() && self.total.is_some() && self.total == self.checkpoint.statement
     }
 
     fn is(&self, other: &Self) -> bool {
@@ -197,12 +199,21 @@ pub fn affected_by_import(
     changed_from(&was, after)
 }
 
-/// Whether `after` a change a period no longer matches that did `before`.
+/// Whether `after` a change a period no longer matches that did `before`, or
+/// hledger's check of one fails that passed.
 ///
 /// # Errors
 /// As [`affected`].
 pub fn breaks(before: &Journal, after: &Journal) -> Result<bool, ReconcileError> {
     let mut was = Closed::all(before)?;
+    was.retain(Closed::passes);
+    if was.is_empty() {
+        return Ok(false);
+    }
+    let fails = |new: &Closed| !new.passes() && was.iter().any(|old| old.is(new));
+    if Closed::all(after)?.iter().any(fails) {
+        return Ok(true);
+    }
     was.retain(Closed::holds);
     Ok(!changed_from(&was, after)?.is_empty())
 }
@@ -306,7 +317,7 @@ pub fn settle(
         };
         let moved = new.held.sub(old.held)?;
         if new.asserted == old.asserted && !moved.is_zero() {
-            assert_instead(&journal, &new, new.asserted.add(moved)?, &mut edits)?;
+            assert_instead(&journal, &new, new.asserted.add(moved)?, &mut edits);
         }
     }
     let edits = unlocked(&scratch, edits)?;
@@ -464,7 +475,7 @@ pub fn set_aside(
         }
         let moved = moved_before(&before, &closed.checkpoint, &aside)?;
         if !moved.is_zero() {
-            assert_instead(&before, &closed, closed.asserted.add(moved)?, &mut edits)?;
+            assert_instead(&before, &closed, closed.asserted.add(moved)?, &mut edits);
         }
     }
     let edits = unlocked(&scratch, edits)?;
@@ -557,28 +568,15 @@ fn moved_before(
 }
 
 /// The edit that makes `closed` assert `quantity`.
-fn assert_instead(
-    journal: &Journal,
-    closed: &Closed,
-    quantity: Dec,
-    edits: &mut Edits,
-) -> Result<(), ReconcileError> {
-    let mut txn: Transaction = journal.transactions[closed.checkpoint.position].clone();
-    let index = txn.index.0;
-    if let Some(assertion) = &mut txn.postings[closed.posting].balance_assertion {
-        let places = assertion.amount.style.precision;
-        assertion.amount.quantity = quantity.rounded(places.max(quantity.normalized().places))?;
-    }
-    // One entry can close several statements; each is set on the last text.
-    let ops = edits.entry(index).or_default();
-    if let Some(EditOp::Replace(earlier)) = ops.first_mut() {
-        earlier.postings[closed.posting]
-            .balance_assertion
-            .clone_from(&txn.postings[closed.posting].balance_assertion);
-    } else {
-        ops.insert(0, EditOp::Replace(Box::new(txn)));
-    }
-    Ok(())
+fn assert_instead(journal: &Journal, closed: &Closed, quantity: Dec, edits: &mut Edits) {
+    let index = journal.transactions[closed.checkpoint.position].index.0;
+    edits
+        .entry(index)
+        .or_default()
+        .push(EditOp::SetAssertedQuantity {
+            posting: closed.posting,
+            quantity,
+        });
 }
 
 /// `edits`, unless one is to an entry that can't be edited here.

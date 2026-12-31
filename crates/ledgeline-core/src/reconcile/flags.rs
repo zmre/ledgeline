@@ -9,7 +9,7 @@
 //! [`Checkpoints::on_statement`], both give exactly the source's marks.
 
 use super::checkpoint::{CheckpointSpec, Checkpoints, OwnTag, is_checkpoint, is_on, quantity_in};
-use super::{OUTSTANDING, RECONCILED};
+use super::{OUTSTANDING, RECONCILED, words};
 use crate::assertions::effective_date;
 use crate::decimal::{Dec, DecError};
 use crate::edit::{EditOp, upsert_tag};
@@ -158,6 +158,43 @@ pub struct Corrected {
     pub date: String,
     /// See [`super::Checkpoint::computed`].
     pub computed: bool,
+}
+
+impl Corrected {
+    /// What an import does to it, from another app that says what is
+    /// reconciled. `about` starts the sentence: `This`, or `Checking: this`.
+    #[must_use]
+    pub fn message(&self, about: &str) -> String {
+        if self.computed {
+            format!(
+                "{about} adds entries from before {}, so the balance an earlier import wrote for \
+                 that day is corrected to include them.",
+                words::date(&self.date)
+            )
+        } else {
+            self.waiting(about)
+        }
+    }
+
+    /// What an import of a bank's file does to it. None of its rows were on the
+    /// statement, whoever recorded it.
+    #[must_use]
+    pub fn waiting(&self, about: &str) -> String {
+        let date = words::date(&self.date);
+        if self.computed {
+            format!(
+                "{about} adds entries from before {date}, which an earlier import recorded as \
+                 reconciled. They are marked as not on that statement, and the balance check of \
+                 that day is corrected."
+            )
+        } else {
+            format!(
+                "{about} adds entries from before {date}, when you last reconciled this account. \
+                 They are marked as not on that statement. Its balance stays as you entered it, \
+                 and the balance check of that day is corrected."
+            )
+        }
+    }
 }
 
 /// What [`plan_flags`] works out.
@@ -467,7 +504,11 @@ impl<'a> Group<'a> {
                     continue;
                 }
                 let date = if late(line) {
-                    last.or(previous)
+                    // The first statement it wasn't on, as a person's own
+                    // finishing would tag it.
+                    checkpoints
+                        .first_from(account, self.commodity, line.date)
+                        .map(|first| first.date.as_str())
                 } else if mode == Mode::Usual && in_period(&line) {
                     closes
                 } else {

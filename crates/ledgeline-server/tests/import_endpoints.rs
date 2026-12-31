@@ -3200,6 +3200,165 @@ async fn a_statement_before_a_balance_written_by_hand_is_refused() {
     assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
 }
 
+/// One with no amount changes with what comes before it, and as the entry's only
+/// line it then doesn't balance: hledger would refuse to read the journal.
+#[tokio::test]
+async fn a_statement_before_a_balance_with_no_amount_is_refused() {
+    require_hledger!();
+    let alone = "\n2026-06-30 Half year\n    assets:bank:checking    = $1000.00\n";
+    for before in [String::new(), closed("2026-02-28", "1000.00", "")] {
+        let tree = tree_of(&format!("{OPENING}{alone}{before}"));
+        let refused = refused_unchanged(&tree, STATEMENT).await;
+        assert!(
+            refused.contains(
+                "Your journal says assets:bank:checking holds $1000.00 on Jun 30, 2026, and with \
+                 these entries it would hold $2143.55, so nothing was imported."
+            ) && refused.contains("in main.journal, line 6)"),
+            "{refused}"
+        );
+    }
+}
+
+/// The refusal is the same, and as much help, in books with reconciled
+/// statements.
+#[tokio::test]
+async fn a_refusal_in_reconciled_books_says_which_balance_is_in_the_way() {
+    require_hledger!();
+    let tree = tree_of(&format!(
+        "{OPENING}\n2026-06-30 Half year\n    assets:bank:checking  $0.00 = $1000.00\n{}",
+        closed("2026-02-28", "1000.00", "")
+    ));
+    let refused = refused_unchanged(&tree, STATEMENT).await;
+    assert!(
+        refused.contains("Your journal says assets:bank:checking holds $1000.00 on Jun 30, 2026")
+            && refused.contains("so nothing was imported")
+            && refused.contains("in main.journal, line 6)"),
+        "{refused}"
+    );
+}
+
+/// The bank's own running balance leaves out what the bank hasn't seen. It is
+/// in the bank's file, so that is where the refusal points.
+#[tokio::test]
+async fn a_running_balance_the_books_do_not_hold_is_the_banks_not_the_journals() {
+    require_hledger!();
+    let running = "Date,Description,Withdrawal,Deposit,Balance\n\
+                   01/15/2026,ACME PAYROLL,,3000.00,4000.00\n\
+                   01/16/2026,STARBUCKS,6.45,,3993.55\n";
+    let with_running = |journal: &str| {
+        let tree = tree_of(journal);
+        let rules = std::fs::read_to_string(tree.path("import/bank.csv.rules")).expect("rules");
+        let rules = rules.replace("amount-out, amount-in", "amount-out, amount-in, balance");
+        std::fs::write(tree.path("import/bank.csv.rules"), rules).expect("write");
+        tree
+    };
+    let check = "\n2026-01-10 Check\n    assets:bank:checking  $-50.00{tag}\n    expenses:gifts\n";
+    let statement = "\n2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, \
+                     statement:1000.00\n    assets:bank:checking  $0.00 = $950.00\n";
+    for journal in [
+        format!("{OPENING}{}", check.replace("{tag}", "")),
+        format!(
+            "{OPENING}{}{statement}",
+            check.replace("{tag}", "  ; outstanding:2026-01-12")
+        ),
+    ] {
+        let refused = refused_unchanged(&with_running(&journal), running).await;
+        assert!(
+            refused.contains(
+                "The bank's file says assets:bank:checking holds $4000.00 on Jan 15, 2026, and \
+                 your journal would hold $3950.00, so nothing was imported."
+            ) && refused.contains("the bank hasn't seen")
+                && refused.contains("`balance`"),
+            "{refused}"
+        );
+    }
+    // One that is right goes in.
+    let tree = with_running(OPENING);
+    let done = committed(&tree, running).await;
+    assert_eq!(done["imported"], json!(2), "{done}");
+    sound(&tree);
+}
+
+/// A statement that doesn't match is for a person to look at, and no reason to
+/// refuse what the bank says.
+#[tokio::test]
+async fn a_statement_goes_in_before_one_that_does_not_match() {
+    require_hledger!();
+    let off = closed("2026-02-28", "1000.00", "").replace("statement:1000.00", "statement:990.00");
+    let tree = tree_of(&format!("{OPENING}{off}"));
+    let done = committed(&tree, STATEMENT).await;
+    assert_eq!(done["imported"], json!(3), "{done}");
+    let text = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    both_accept(&text, "a statement that is off");
+    assert!(text.contains("statement:990.00\n"), "{text}");
+    assert!(text.contains("= $2143.55\n"), "{text}");
+    assert_eq!(text.matches("outstanding:2026-02-28").count(), 3, "{text}");
+}
+
+/// What an import does to a reconciled period is said before and after.
+#[tokio::test]
+async fn an_import_says_which_reconciled_periods_it_corrects() {
+    require_hledger!();
+    for (more, said) in [
+        (
+            "",
+            "assets:bank:checking: this adds entries from before Jan 17, 2026, when you last \
+             reconciled this account. They are marked as not on that statement. Its balance stays \
+             as you entered it, and the balance check of that day is corrected.",
+        ),
+        (
+            ", from-import:",
+            "assets:bank:checking: this adds entries from before Jan 17, 2026, which an earlier \
+             import recorded as reconciled. They are marked as not on that statement, and the \
+             balance check of that day is corrected.",
+        ),
+    ] {
+        let tree = tree_of(&format!(
+            "{OPENING}{}{}",
+            closed("2026-01-17", "1000.00", more),
+            closed("2026-02-28", "1000.00", more)
+        ));
+        let corrected = json!([{
+            "account": "assets:bank:checking", "date": "2026-01-17", "message": said,
+        }]);
+        let (_, staged) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+        let id = staged["stageId"].as_str().expect("a stageId");
+        let body = dry_run_body(id, "import/bank.csv.rules");
+        let (status, preview) = post(&tree, "/api/import/dry-run", body).await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        assert_eq!(preview["corrected"], corrected, "{preview}");
+        let done = committed(&tree, STATEMENT).await;
+        assert_eq!(done["corrected"], corrected, "{done}");
+    }
+    let tree = tree_of(OPENING);
+    let done = committed(&tree, STATEMENT).await;
+    assert_eq!(done["corrected"], json!([]), "{done}");
+}
+
+/// Import `statement` into `tree`.
+async fn commit(tree: &Tree, statement: &str) -> (StatusCode, Value) {
+    let (_, staged) = upload(tree, "bank.csv", statement.as_bytes().to_vec()).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+    let mut body = dry_run_body(id, "import/bank.csv.rules");
+    body["writeAssertion"] = json!(false);
+    post(tree, "/api/import/commit", body).await
+}
+
+async fn committed(tree: &Tree, statement: &str) -> Value {
+    let (status, done) = commit(tree, statement).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    done
+}
+
+/// Why `statement` is refused, which leaves every file as it was.
+async fn refused_unchanged(tree: &Tree, statement: &str) -> String {
+    let before = tree.snapshot();
+    let (status, refused) = commit(tree, statement).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+    as_text(&refused)
+}
+
 /// With `autoSortJournal` on, the same back-dated import lands in date order
 /// on its own, says how many rows the sort moved, and offers no re-sort.
 #[tokio::test]

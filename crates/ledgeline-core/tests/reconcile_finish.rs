@@ -1764,6 +1764,34 @@ fn a_change_is_settled_when_no_statement_has_to_change() {
     assert!(editor.text().contains("= $690.00"), "{}", editor.text());
 }
 
+/// The figure is what is wrong, so nothing else a person wrote is changed.
+#[test]
+fn correcting_a_balance_changes_only_its_figure() {
+    for (date, wrote, reads) in [
+        ("2026/03/31", "$1,110,945.00", "$1,110,940.00"),
+        ("2026-03-31", "$ 1,110,945", "$ 1,110,940"),
+        ("2026-3-31", "$1110945", "$1110940"),
+    ] {
+        let closing = |figure: &str| {
+            format!(
+                "{date} * Statement balance ; assert:, reconciled:2026-03-31, statement:1110945\n\
+                 \tassets:bank:checking      $0   =  {figure}   ; seen on paper\n"
+            )
+        };
+        let books = Folder::one(&format!(
+            "2026-03-01 Opening\n    assets:bank:checking  $1110945.00\n    equity:opening\n\n{}\n\
+             2026-04-02 Late\n    assets:bank:checking  $-5.00\n    expenses:food\n",
+            closing(wrote)
+        ));
+        let to_march = EditOp::SetDate("2026-03-12".into());
+        let (mut editor, before, touched) = setting(&books, "Late", to_march);
+        settle(&mut editor, &before, &[touched], PLAIN).expect("settles");
+        assert_true(editor.journal());
+        let text = editor.text();
+        assert!(text.contains(&closing(reads)), "{text}");
+    }
+}
+
 #[test]
 fn a_change_to_what_was_on_a_statement_is_not_settled() {
     let books = two_months_and("");

@@ -2167,6 +2167,9 @@ pub struct CliImportReport {
     pub arrival: Vec<String>,
     /// As [`CliQbReport::filled`].
     pub filled: Vec<String>,
+    /// The reconciled periods whose balance checks are corrected, or would be,
+    /// a line each.
+    pub corrected: Vec<String>,
     /// As [`CliQbReport::incomplete`].
     pub incomplete: Option<String>,
     /// `None` on `--dry-run`, where the whole point is that there is nothing to
@@ -2559,7 +2562,11 @@ fn cli_import_csv(
             std::iter::once(added).chain(counts.left()).collect()
         })
     };
-    let (count, status, balance, arrival, ids) = match run_dry_run(state, &request)? {
+    let corrections =
+        |corrected: Vec<ledgeline_core::import::statement::WireCorrected>| -> Vec<String> {
+            corrected.into_iter().map(|one| one.message).collect()
+        };
+    let (count, status, balance, arrival, ids, corrected) = match run_dry_run(state, &request)? {
         WireDryRun::Failed(failed) => {
             return Err(AppError::BadRequest(format!(
                 "the import preview failed and nothing was written:\n{}",
@@ -2610,6 +2617,7 @@ fn cli_import_csv(
                 balance,
                 proposal.arrival,
                 proposal.id_matches,
+                corrections(proposal.corrected),
             )
         }
     };
@@ -2622,6 +2630,7 @@ fn cli_import_csv(
             balance,
             arrival: told(arrival.as_ref(), false),
             filled: filled(ids.as_ref(), false),
+            corrected,
             incomplete: None,
             written: None,
         });
@@ -2674,6 +2683,7 @@ fn cli_import_csv(
             None => told(commit.arrival.as_ref(), true),
         },
         filled: filled(commit.id_matches.as_ref(), true),
+        corrected: corrections(commit.corrected),
         written: Some(CliImportWritten {
             csv: commit.csv_written,
             journal: commit.journal_written,

@@ -213,19 +213,7 @@ impl Marks {
             } else {
                 "This".to_string()
             };
-            let date = readable_date(&corrected.date);
-            said.push(if corrected.computed {
-                format!(
-                    "{about} adds entries from before {date}, so the balance an earlier import \
-                     wrote for that day is corrected to include them."
-                )
-            } else {
-                format!(
-                    "{about} adds entries from before {date}, when you last reconciled this \
-                     account. They are marked as not on that statement. Its balance stays as you \
-                     entered it, and the balance check of that day is corrected."
-                )
-            });
+            said.push(corrected.message(&about));
         }
         said.join(" ")
     }

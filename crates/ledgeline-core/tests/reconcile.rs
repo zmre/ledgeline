@@ -12,8 +12,9 @@ use ledgeline_core::model::{Journal, Status, Transaction};
 use ledgeline_core::parse_journal;
 use ledgeline_core::reconcile::keep::Standing;
 use ledgeline_core::reconcile::{
-    AccountFlags, CheckpointSpec, Checkpoints, Corrected, FlaggedEntry, HeldLines, NoCheckpoint,
-    Place, affected_by_import, into_reconciled, plan_flags_with,
+    AccountFlags, Ask, CheckpointSpec, Checkpoints, Corrected, FlaggedEntry, HeldLines,
+    NoCheckpoint, Place, affected_by_import, finish, into_reconciled, open, plan_flags_with,
+    remove,
 };
 use ledgeline_core::{Dec, model::AccountName, model::Commodity};
 use proptest::prelude::*;
@@ -454,7 +455,7 @@ fn lines_added_to_a_period_an_import_closed_are_counted_in_it() {
     let text = books.text();
     assert!(text.contains("$30.00  ; reconciled:2025-06-01\n"), "{text}");
     assert!(
-        text.contains("$-5.00  ; outstanding:2025-06-01\n"),
+        text.contains("$-5.00  ; outstanding:2026-02-28\n"),
         "{text}"
     );
     assert_eq!(text.matches("Statement balance").count(), 1, "{text}");
@@ -576,6 +577,64 @@ fn lines_added_to_a_period_a_person_closed_are_not_on_its_statement() {
     );
 }
 
+/// The statement a late line was not on is the first one after it, so the
+/// newest can still be taken back.
+#[test]
+fn a_late_line_waits_from_the_statement_that_covers_it() {
+    let closed = |books: &mut JournalEditor| {
+        for date in ["2026-01-31", "2026-02-28"] {
+            books
+                .add_checkpoint(&closing(CHECKING, date, "1000"))
+                .expect("reconciled");
+        }
+    };
+    let mut books = editor(&entry("2026-01-10", "pay", "", "1000.00"));
+    closed(&mut books);
+    import(&mut books, &entry("2026-01-20", "late", "", "-5.00"));
+    assert!(
+        books.text().contains("$-5.00  ; outstanding:2026-01-31\n"),
+        "{}",
+        books.text()
+    );
+    // And as it was written before that was right.
+    let tagged_february = editor(&books.text().replace(
+        "$-5.00  ; outstanding:2026-01-31",
+        "$-5.00  ; outstanding:2026-02-28",
+    ));
+    for books in [books, tagged_february] {
+        let ask = Ask {
+            account: CHECKING.to_string(),
+            commodity: usd(),
+            date: "2026-02-28".to_string(),
+            inclusive: None,
+        };
+        let again = open(&books, &ask, Some("2026-02-28")).expect("reopens");
+        let ticked = again.rows.iter().filter(|row| row.ticked);
+        let ticked = ticked.map(|row| row.id.clone()).collect();
+        assert_eq!(
+            again.difference(dollars("1000"), &ticked).expect("adds up"),
+            Dec::zero()
+        );
+        let mut removed = books.clone();
+        remove(
+            &mut removed,
+            CHECKING,
+            &usd(),
+            "2026-02-28",
+            finish::Books::default(),
+        )
+        .expect("removed");
+        assert!(
+            removed
+                .text()
+                .contains("$-5.00  ; outstanding:2026-01-31\n"),
+            "{}",
+            removed.text()
+        );
+        assert_checks_pass(removed.journal());
+    }
+}
+
 #[test]
 fn a_balance_a_person_wrote_is_never_corrected() {
     let mut books =
@@ -591,7 +650,7 @@ fn a_balance_a_person_wrote_is_never_corrected() {
         refused.to_string(),
         "Your journal says assets:bank:checking holds $0.00 on Jan 31, 2026, and with these \
          entries it would hold $-5.00, so nothing was imported. Correct or remove that balance \
-         (the amount after = in main.journal, line 6), or leave out the entries before it."
+         (the amount after = in main.journal, line 2), or leave out the entries before it."
     );
 }
 
