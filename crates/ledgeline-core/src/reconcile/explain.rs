@@ -36,9 +36,6 @@ const MAX_TRIPLED: usize = 200;
 /// More answers than this and none of them means anything.
 const MAX_ALIKE: usize = 3;
 
-/// The account an adjustment is offered against.
-pub const ADJUSTMENTS: &str = "equity:balance adjustments";
-
 /// Which kind of idea it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(rename_all = "camelCase")]

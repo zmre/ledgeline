@@ -10,8 +10,8 @@ use ledgeline_core::edit::{EditOp, JournalEditor};
 use ledgeline_core::model::{Commodity, Status, Tindex};
 use ledgeline_core::reconcile::periods::{PeriodState, check_periods};
 use ledgeline_core::reconcile::{
-    Ask, Books, Checkpoints, Finish, Finished, Group, Locked, ReconcileError, Session, Touched,
-    affected, finish, open, remove, set_aside, settle,
+    Adjust, Ask, Books, Checkpoints, Finish, Finished, Group, Locked, ReconcileError, Session,
+    Touched, adjust, affected, finish, open, remove, set_aside, settle, usual_account,
 };
 use ledgeline_core::{Dec, Journal};
 use proptest::prelude::*;
@@ -1042,6 +1042,224 @@ fn an_entry_that_moves_money_is_never_deleted_with_the_statement() {
         "{error}"
     );
     assert_eq!(books.editor.text(), text);
+}
+
+// ---------------------------------------------------------------------------
+// Writing off what is left
+// ---------------------------------------------------------------------------
+
+/// Write off what `names` leave between `ask` and `statement`, and save it.
+fn write_off(
+    books: &mut Folder,
+    ask: &Ask,
+    reopen: Option<&str>,
+    statement: &str,
+    names: &[&str],
+    against: &str,
+) -> Result<(), ReconcileError> {
+    let session = open(&books.editor, ask, reopen).expect("a session");
+    let request = Adjust {
+        ask: ask.clone(),
+        reopen: reopen.map(str::to_string),
+        statement: dec(statement),
+        ticked: books.tick(&session, names),
+        revision: session.revision,
+        against: against.to_string(),
+    };
+    let text = books.editor.text();
+    let done = adjust(&mut books.editor, &request, PLAIN);
+    if done.is_err() {
+        assert_eq!(books.editor.text(), text, "a refusal changes nothing");
+    }
+    done?;
+    books.save();
+    Ok(())
+}
+
+const AGAINST: &str = "equity:balance adjustments";
+
+#[test]
+fn a_difference_is_written_off_on_the_statement_s_last_day() {
+    let mut books = Folder::one(MARCH);
+    let march = ask(CHECKING, "2026-03-31");
+    write_off(&mut books, &march, None, "677.66", &ON_MARCH, AGAINST).expect("written");
+    assert!(
+        books.read("books.journal").contains(
+            "2026-03-31 * Balance adjustment\n    assets:bank:checking        $-12.34\n    \
+         equity:balance adjustments  $12.34\n"
+        ),
+        "{}",
+        books.read("books.journal")
+    );
+    let mut names = ON_MARCH.to_vec();
+    names.push("Balance adjustment");
+    books.finish(&march, "677.66", &names).expect("finishes");
+}
+
+#[test]
+fn a_statement_after_another_is_written_off_without_reaching_the_first() {
+    let mut books = march();
+    let before = Arc::clone(books.editor.journal());
+    let april = ask(CHECKING, "2026-04-30");
+    write_off(&mut books, &april, None, "690.00", &["Cafe"], AGAINST).expect("written");
+    let none = affected(&before, books.editor.journal()).expect("adds up");
+    assert_eq!(none, []);
+    books
+        .finish(&april, "690.00", &["Cafe", "Balance adjustment"])
+        .expect("finishes");
+}
+
+#[test]
+fn more_owed_on_a_card_takes_the_books_further_below_zero() {
+    let mut books = march();
+    let visa = ask("liabilities:visa", "2026-03-31");
+    // The card says $-150.00; the books have it $200.00 the other way.
+    write_off(
+        &mut books,
+        &visa,
+        None,
+        "-150",
+        &["Card payment"],
+        "expenses:misc",
+    )
+    .expect("written");
+    let text = books.read("books.journal");
+    assert!(
+        text.contains("    liabilities:visa  $-350.00\n    expenses:misc     $350.00\n"),
+        "{text}"
+    );
+    books
+        .finish(&visa, "-150", &["Card payment", "Balance adjustment"])
+        .expect("finishes");
+}
+
+#[test]
+fn a_statement_done_again_is_written_off_without_breaking_the_one_it_replaces() {
+    let mut books = march();
+    let march = ask(CHECKING, "2026-03-31");
+    // Saving checks that both it and hledger still accept the books.
+    write_off(
+        &mut books,
+        &march,
+        Some("2026-03-31"),
+        "700",
+        &ON_MARCH,
+        AGAINST,
+    )
+    .expect("written");
+    let session = open(&books.editor, &march, Some("2026-03-31")).expect("opens");
+    let mut names = ON_MARCH.to_vec();
+    names.push("Balance adjustment");
+    let request = Finish {
+        ask: march,
+        reopen: Some("2026-03-31".to_string()),
+        statement: dec("700"),
+        ticked: books.tick(&session, &names),
+        revision: session.revision,
+        mark_cleared: true,
+    };
+    finish(&mut books.editor, &request, PLAIN).expect("finishes");
+    books.save();
+    let text = books.read("books.journal");
+    assert_eq!(text.matches("statement:").count(), 1, "{text}");
+    assert!(text.contains("statement:700.00"), "{text}");
+}
+
+#[test]
+fn a_balance_the_journal_gives_is_not_written_over() {
+    let asserting = |date: &str, balance: &str| {
+        format!(
+            "{MARCH}\n{date} Checked by hand\n    {CHECKING}    $0.00 = {balance}\n    \
+             equity:opening\n"
+        )
+    };
+    let march = ask(CHECKING, "2026-03-31");
+    let mut later = Folder::one(&asserting("2026-04-05", "$386.00"));
+    let why = refused(write_off(
+        &mut later, &march, None, "400", &ON_MARCH, AGAINST,
+    ));
+    assert_eq!(
+        why,
+        "nothing was written: the balance your journal gives for checking on Apr 5, 2026 would \
+         no longer be right, and hledger would refuse to open it"
+    );
+    // One of the same day is checked before the adjustment, and still passes.
+    let mut that_day = Folder::one(&asserting("2026-03-31", "$390.00"));
+    write_off(&mut that_day, &march, None, "400", &ON_MARCH, AGAINST).expect("written");
+}
+
+#[test]
+fn an_adjustment_that_makes_no_sense_is_refused() {
+    let mut books = Folder::one(MARCH);
+    let march = ask(CHECKING, "2026-03-31");
+    let mut say = |statement: &str, against: &str| {
+        refused(write_off(
+            &mut books, &march, None, statement, &ON_MARCH, against,
+        ))
+    };
+    assert_eq!(
+        say("690", AGAINST),
+        "nothing was written: everything matches already"
+    );
+    assert_eq!(
+        say("700", CHECKING),
+        "nothing was written: checking is the account you are reconciling, so choose another one"
+    );
+    assert!(say("700", " ").contains("needs an account"));
+    say("700", "two  spaces");
+    say("700", "a\n2026-01-01 b");
+
+    let mut books = Folder::one(MARCH);
+    books
+        .finish(
+            &ask("liabilities:visa", "2026-03-31"),
+            "200",
+            &["Card payment"],
+        )
+        .expect("finishes");
+    assert_eq!(
+        refused(write_off(
+            &mut books,
+            &march,
+            None,
+            "700",
+            &ON_MARCH,
+            "liabilities:visa"
+        )),
+        "nothing was written: visa is already reconciled through Mar 31, 2026, so choose another \
+         account"
+    );
+}
+
+#[test]
+fn the_account_offered_is_the_one_these_books_use() {
+    let offered = |text: &str| usual_account(Folder::one(text).editor.journal());
+    let adjusted = |date: &str, against: &str| {
+        format!("{date} * balance Adjustment\n    {CHECKING}    $1.00\n    {against}\n\n")
+    };
+    assert_eq!(offered(MARCH), AGAINST);
+    // The newest by date, and not the account it adjusted.
+    assert_eq!(
+        offered(&format!(
+            "{}{}",
+            adjusted("2026-05-01", "expenses:misc"),
+            adjusted("2026-02-01", "equity:other")
+        )),
+        "expenses:misc"
+    );
+    // A new one is written as the books write theirs.
+    assert_eq!(
+        offered("account Equity:Balance Adjustments\n"),
+        "Equity:Balance Adjustments"
+    );
+    assert_eq!(
+        offered("account Equity:Opening Balances\n"),
+        "Equity:Balance Adjustments"
+    );
+    assert_eq!(
+        offered("account Equity:Opening Balances\naccount equity:start\n"),
+        AGAINST
+    );
 }
 
 // ---------------------------------------------------------------------------

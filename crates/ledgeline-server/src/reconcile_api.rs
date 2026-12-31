@@ -85,6 +85,7 @@
 //!   "opening": {"mantissa": "96000", "places": 2},
 //!   "statement": null,
 //!   "revision": "9be2…",
+//!   "adjustAgainst": "equity:balance adjustments",
 //!   "rows": [
 //!     {
 //!       "id": "77f0…",
@@ -128,6 +129,8 @@
 //! - `group`: `waiting` (left off an earlier statement), `older` (dated in an
 //!   earlier one's period, never reconciled), `current`, or `after` (dated up to
 //!   a week later; it can't be ticked without changing its date).
+//! - `adjustAgainst`: the account to offer `POST /api/reconcile/adjust`. The one
+//!   the newest adjustment used, else the one these books keep for it.
 //! - `ticked` is where to start when there is no draft. `id` is what a tick is
 //!   kept under, `posting` counts the postings the file writes.
 //! - `locked`: why the entry can't be edited here (`csv`, `outsideFolder`,
@@ -177,11 +180,6 @@
 //!   ],
 //!   "partial": false,
 //!   "exact": {"which": "cleared", "ids": ["77f0…", "02ce…"]},
-//!   "adjustment": {
-//!     "account": "equity:balance adjustments",
-//!     "quantity": {"mantissa": "-700", "places": 2},
-//!     "date": "2026-03-31"
-//!   },
 //!   "revision": "9be2…"
 //! }
 //! ```
@@ -199,8 +197,15 @@
 //! - `exact` is the one ready-made set of ticks that comes to the statement:
 //!   `cleared`, `fromBank`, `clearedOrFromBank` or `all`. Null when none does or
 //!   two do.
-//! - `adjustment` is the last resort: an entry of `quantity` in the account,
-//!   against `account`.
+//!
+//! # `POST /api/reconcile/adjust`
+//!
+//! Writes the difference off: a draft's body with a `statement`, the session's
+//! `revision`, and `against`, the other account. It adds a cleared entry named
+//! "Balance adjustment" on the statement's date, for exactly what the statement
+//! is off by. Answers `{"generation": …, "undo": …}`. A 400 says why it
+//! wouldn't: nothing is off, `against` is reconciled for that day itself, or a
+//! balance the journal gives would no longer be right.
 //!
 //! # `POST /api/reconcile/finish`
 //!
@@ -358,7 +363,7 @@ use ledgeline_core::edit_wire::{
 };
 use ledgeline_core::model::{Commodity, Journal, Tindex, Transaction};
 use ledgeline_core::reconcile::draft::{self, Draft, Drafts, Tick};
-use ledgeline_core::reconcile::explain::{ADJUSTMENTS, TIME_LIMIT};
+use ledgeline_core::reconcile::explain::TIME_LIMIT;
 use ledgeline_core::reconcile::periods::{PeriodState, causes, check_periods};
 use ledgeline_core::reconcile::session::is_owed;
 use ledgeline_core::reconcile::{
@@ -732,6 +737,7 @@ pub(crate) struct SessionBody {
     opening: WireDec,
     statement: Option<WireDec>,
     revision: String,
+    adjust_against: String,
     rows: Vec<RowOut>,
     draft: Option<DraftOut>,
 }
@@ -877,6 +883,7 @@ fn session_body(state: &AppState, query: &SessionQuery) -> Result<SessionBody, A
             .transpose()?,
         opening: session.opening.into(),
         statement: recorded.map(wire).transpose()?,
+        adjust_against: reconcile::usual_account(journal),
         rows,
         draft,
         account: session.account,
@@ -993,7 +1000,6 @@ pub(crate) struct ExplainBody {
     explanations: Vec<IdeaOut>,
     partial: bool,
     exact: Option<ExactOut>,
-    adjustment: Option<AdjustmentOut>,
     revision: String,
 }
 
@@ -1045,13 +1051,6 @@ enum FixOut {
 struct ExactOut {
     which: reconcile::explain::Which,
     ids: Vec<String>,
-}
-
-#[derive(Serialize)]
-struct AdjustmentOut {
-    account: &'static str,
-    quantity: WireDec,
-    date: String,
 }
 
 /// `POST /api/reconcile/explain`.
@@ -1121,18 +1120,55 @@ fn explained(state: &AppState, request: &StatementIn) -> Result<ExplainBody, App
             })
         })
         .collect::<Result<_, AppError>>()?;
-    let off = explained.difference;
     Ok(ExplainBody {
-        difference: off.into(),
+        difference: explained.difference.into(),
         explanations,
         partial: explained.partial,
         exact: explained.exact.map(|(which, ids)| ExactOut { which, ids }),
-        adjustment: (!off.is_zero()).then(|| AdjustmentOut {
-            account: ADJUSTMENTS,
-            quantity: off.into(),
-            date: session.date.clone(),
-        }),
         revision: session.revision,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// POST /api/reconcile/adjust
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+pub(crate) struct AdjustIn {
+    #[serde(flatten)]
+    statement: StatementIn,
+    revision: String,
+    against: String,
+}
+
+/// `POST /api/reconcile/adjust`.
+pub(crate) async fn adjust(
+    State(state): State<AppState>,
+    payload: Result<Json<AdjustIn>, JsonRejection>,
+) -> Result<Json<Written>, AppError> {
+    let request = json_body(payload)?;
+    compute(move || redacted(&state, adjusted(&state, &request))).await
+}
+
+fn adjusted(state: &AppState, request: &AdjustIn) -> Result<Written, AppError> {
+    let mut guard = lock_editor(state)?;
+    let editor = bound(&mut guard)?;
+    let owed = is_owed(editor.journal(), &request.statement.account);
+    let wanted = reconcile::Adjust {
+        ask: request.statement.ask(),
+        reopen: request.statement.reopen.clone(),
+        statement: request.statement.typed(owed)?,
+        ticked: request.statement.ticked(),
+        revision: request.revision.clone(),
+        against: request.against.clone(),
+    };
+    let entry = reconcile::adjust(editor, &wanted, books(state))?;
+    let undo = save_change(state, &mut guard, named("Added", &entry))?;
+    Ok(Written {
+        generation: generation_of(&state.snapshot().etag).to_string(),
+        index: None,
+        edited: None,
+        undo,
     })
 }
 

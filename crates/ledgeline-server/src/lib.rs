@@ -1987,6 +1987,12 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
             )),
         )
         .route(
+            "/api/reconcile/adjust",
+            post(reconcile_api::adjust).route_layer(axum::extract::DefaultBodyLimit::max(
+                reconcile_api::MAX_BODY_BYTES,
+            )),
+        )
+        .route(
             "/api/reconcile/finish",
             post(reconcile_api::finish).route_layer(axum::extract::DefaultBodyLimit::max(
                 reconcile_api::MAX_BODY_BYTES,

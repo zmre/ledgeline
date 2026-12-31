@@ -620,13 +620,6 @@ async fn a_difference_is_explained_with_what_to_press() {
     assert_eq!(idea["fix"]["type"], "tick");
     assert_eq!(idea["entries"][0]["index"], bookshop["index"]);
     assert_eq!(idea["entries"][0]["fingerprint"], bookshop["fingerprint"]);
-    assert_eq!(
-        explained["adjustment"],
-        json!({
-            "account": "equity:balance adjustments", "quantity": cents(-700),
-            "date": "2026-03-31",
-        })
-    );
     assert_eq!(explained["revision"], request["revision"]);
 
     let mut fixed = request;
@@ -638,8 +631,96 @@ async fn a_difference_is_explained_with_what_to_press() {
         .ok("POST", "/api/reconcile/explain", Some(fixed.clone()))
         .await;
     assert_eq!(explained["explanations"], json!([]));
-    assert_eq!(explained["adjustment"], Value::Null);
     books.finish(&fixed).await;
+}
+
+/// `request` with "Balance adjustment" ticked as well, against the books as
+/// they are now.
+async fn with_the_adjustment(books: &Books, request: &Value) -> Value {
+    let account = request["account"].as_str().expect("an account");
+    let session = books.session(account, "2026-03-31", "").await;
+    let ticked = request["ticked"].as_array().expect("ids");
+    let mut again = ticking(&session, 0, |row| {
+        ticked.contains(&row["id"]) || row["description"] == "Balance adjustment"
+    });
+    again["statement"] = request["statement"].clone();
+    again
+}
+
+#[tokio::test]
+async fn a_difference_is_written_off_in_one_step_and_taken_back_in_one() {
+    // What is owed on the card is typed as a positive number.
+    for (account, names, statement, line) in [
+        (
+            CHECKING,
+            &MARCH[..],
+            MARCH_CENTS + 1_234,
+            "assets:bank:checking        $12.34",
+        ),
+        (
+            VISA,
+            &["Bistro", "Tailor"][..],
+            8_512 + 1_234,
+            "liabilities:visa            $-12.34",
+        ),
+    ] {
+        let books = Books::open();
+        let start = books.files();
+        let session = books.session(account, "2026-03-31", "").await;
+        assert_eq!(session["adjustAgainst"], "equity:balance adjustments");
+        let request = books.ticking(account, "2026-03-31", statement, names).await;
+        let body = with(request.clone(), "against", session["adjustAgainst"].clone());
+        let done = books
+            .ok("POST", "/api/reconcile/adjust", Some(body.clone()))
+            .await;
+        books.hledger_accepts();
+        assert_eq!(done["undo"]["what"], "Added Balance adjustment");
+        let text = books.files().concat();
+        assert!(
+            text.contains(&format!("2026-03-31 * Balance adjustment\n    {line}\n")),
+            "{text}"
+        );
+
+        // What it was worked out from is no longer so.
+        let (status, _) = books
+            .refused("POST", "/api/reconcile/adjust", Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        let finished = books
+            .finish(&with_the_adjustment(&books, &request).await)
+            .await;
+        books.undo(&finished["undo"]).await;
+        books.undo(&done["undo"]).await;
+        assert_eq!(books.files(), start);
+    }
+}
+
+#[tokio::test]
+async fn an_adjustment_that_would_break_the_books_says_why() {
+    let checked = "\n2026-04-01 Checked by hand\n    assets:bank:checking    $0.00 = $650.88\n    \
+                   equity:opening\n";
+    let books = Books::with(&format!("{MAIN}{checked}"), &[]);
+    let request = books
+        .ticking(CHECKING, "2026-03-31", MARCH_CENTS + 1_234, &MARCH)
+        .await;
+    let adjust = |against: &str| with(request.clone(), "against", json!(against));
+    let (status, why) = books
+        .refused(
+            "POST",
+            "/api/reconcile/adjust",
+            Some(adjust("equity:balance adjustments")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        why.contains("checking on Apr 1, 2026 would no longer be right"),
+        "{why}"
+    );
+    let (_, why) = books
+        .refused("POST", "/api/reconcile/adjust", Some(adjust(CHECKING)))
+        .await;
+    assert!(why.contains("choose another one"), "{why}");
 }
 
 #[tokio::test]

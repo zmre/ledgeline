@@ -24,12 +24,13 @@
 //! [`overview`](mod@overview) lists the accounts there are
 //! to reconcile. [`session`] is one statement to tick entries against, [`finish`](mod@finish) closes it and takes it back, and [`absorb`]
 //! changes a closed period without making it false. [`explain`](mod@explain)
-//! says what a difference could be, and [`draft`] keeps the ticks of one that
-//! isn't finished.
+//! says what a difference could be, [`adjust`](mod@adjust) writes it off, and
+//! [`draft`] keeps the ticks of one that isn't finished.
 //!
 //! The tags are named here and nowhere else.
 
 pub mod absorb;
+pub mod adjust;
 pub mod checkpoint;
 pub mod draft;
 pub mod entries;
@@ -44,6 +45,7 @@ pub mod words;
 pub use absorb::{
     Affected, Touched, affected, changes_reconciled, into_reconciled, set_aside, settle,
 };
+pub use adjust::{Adjust, adjust, usual_account};
 pub use checkpoint::{Checkpoint, CheckpointSpec, Checkpoints, checkpoint_entry};
 pub use draft::{Draft, Drafts, Tick};
 pub use entries::Reconciled;
