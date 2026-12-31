@@ -139,7 +139,7 @@ test.describe("review before writing", () => {
     test("remember as a rule", async ({page}) => {
         await page.keyboard.press("u");
         const overlay = page.getByTestId("review-overlay");
-        await expect(overlay.getByRole("heading", {name: "Review Unknowns"})).toBeVisible();
+        await expect(overlay.getByRole("heading", {name: "Categorize"})).toBeVisible();
         const card = page.locator('[data-card-index="5"]');
         await expect(card).toBeFocused();
         await expect(card.getByTestId("review-payee")).toContainText("HARDWARE STORE");

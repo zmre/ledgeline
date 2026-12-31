@@ -62,7 +62,7 @@ describe("COMPONENT SyncStatusDot", () => {
 });
 
 describe("COMPONENT SyncNowButton", () => {
-    it("syncs on click and toasts what came in, with Review opening Review Recents", async () => {
+    it("syncs on click and toasts what came in, with Review opening Check new entries", async () => {
         const api = fakeSyncApi();
         stop = await startFakeSync(api);
         render(SyncNowButton);

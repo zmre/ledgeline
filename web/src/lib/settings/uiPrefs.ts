@@ -235,7 +235,7 @@ export interface UiPrefs {
     lastProjectionId: string | null;
     /** Which benchmark lines the Stocks value-over-time chart overlays, by catalog symbol. None by default. */
     benchmarks: string[];
-    /** Review Recents' cap: how many unreviewed transactions one run takes. Default 50. */
+    /** Check new entries' cap: how many unreviewed transactions one run takes. Default 50. */
     reviewRecentLimit: number;
     /** Both review queues' lookback window in days, and the journal's "unreviewed" stripe window. `0` means no limit. */
     reviewMaxDays: number;
@@ -451,7 +451,7 @@ export interface UiPrefsState {
     readonly issues: readonly UiPrefsIssue[];
 }
 
-/** Review Recents' default cap, and the queues' default window. */
+/** Check new entries' default cap, and the queues' default window. */
 export const REVIEW_RECENT_LIMIT = 50;
 export const REVIEW_MAX_DAYS = 365;
 /** Bounds the two review numbers are clamped to: a run of 1–1000, a window of 0 (no limit)–36500 days. */

@@ -166,8 +166,8 @@
     } = $props();
 
     const TITLES: Record<QueueKind | StagedKind | SingleMode, string> = {
-        unknowns: "Review Unknowns",
-        recents: "Review Recents",
+        unknowns: "Categorize",
+        recents: "Check new entries",
         all: "Review All",
         edit: "Edit transaction",
         add: "Add transaction",

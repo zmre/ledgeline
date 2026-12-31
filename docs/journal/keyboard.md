@@ -59,8 +59,8 @@ These need a cursor row. <kbd>j</kbd> or <kbd>k</kbd> puts one on the table, and
 | <kbd>s</kbd>                                         | Cycle status: unmarked, pending, cleared     |
 | <kbd>x</kbd>                                         | Delete. Press <kbd>x</kbd> again to confirm. |
 | <kbd>n</kbd>                                         | Add a transaction                            |
-| <kbd>u</kbd>                                         | Review Unknowns                              |
-| <kbd>r</kbd>                                         | Review Recents                               |
+| <kbd>u</kbd>                                         | Categorize                                   |
+| <kbd>r</kbd>                                         | Check new entries                            |
 | <kbd>m</kbd>                                         | Find Matches                                 |
 | <kbd>Shift</kbd>+<kbd>M</kbd>                        | Find match for the cursor's transaction      |
 | <kbd>a</kbd>                                         | Recognition, on accrual books                |

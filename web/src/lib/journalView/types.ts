@@ -59,7 +59,7 @@ export interface JournalRow {
     /**
      * Review marker: a posting — one an `=` rule generated
      * included — is to an uncategorised account, and the transaction is not
-     * `reviewed:ignore`. Exactly what puts it in Review Unknowns (bar the window).
+     * `reviewed:ignore`. Exactly what puts it in Categorize (bar the window).
      */
     unknown: boolean;
     /** Review marker: it carries a `reviewed` tag of any value (`ignore` included), so Recents skips it. */

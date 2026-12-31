@@ -1,5 +1,5 @@
 <script lang="ts">
-    // "Review before writing": Review Unknowns and Review All
+    // "Review before writing": Categorize and Review All
     // over the transactions an import would write, above its write button.
     //
     // Optional, never a gate: the strip says so, and the write button beside it
@@ -59,7 +59,7 @@
     data-testid="imports-review"
 >
     <div class="flex items-center gap-2">
-        <span class="tooltip tooltip-bottom" data-tip={unknowns === 0 ? "Every transaction here has a category" : hint("Review Unknowns", "u")}>
+        <span class="tooltip tooltip-bottom" data-tip={unknowns === 0 ? "Every transaction here has a category" : hint("Categorize", "u")}>
             <button
                 type="button"
                 class="{REVIEW_BUTTON} gap-1.5"
@@ -67,7 +67,7 @@
                 onclick={() => launch("unknowns")}
                 data-testid="imports-review-unknowns"
             >
-                Review Unknowns
+                Categorize
                 <span class={["badge badge-sm tabular-nums", unknowns > 0 ? "badge-warning" : "badge-ghost"]} data-testid="imports-review-unknowns-count">
                     {unknowns}
                 </span>

@@ -114,7 +114,7 @@ describe("COMPONENT ReviewOverlay — over an import", () => {
 
     it("titles an Unknowns run too", async () => {
         await open("unknowns");
-        expect(screen.getByRole("dialog", {name: "Review Unknowns"})).toBeTruthy();
+        expect(screen.getByRole("dialog", {name: "Categorize"})).toBeTruthy();
     });
 
     it("saves into the import, never to the network", async () => {

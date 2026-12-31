@@ -232,7 +232,7 @@ Ledgeline refuses a transaction that doesn't balance and shows the reason on the
 
 ### Reviewing transactions
 
-**Review Unknowns** and **Review Recents**, next to **Add transaction**, bring up uncategorized and unreviewed transactions one card at a time. You can categorize, rename and mark each one reviewed from the keyboard, and fix similar transactions in the same step. See [Reviewing transactions](review.md).
+**Categorize** and **Check new entries**, next to **Add transaction**, bring up uncategorized and unreviewed transactions one card at a time. You can categorize, rename and mark each one reviewed from the keyboard, and fix similar transactions in the same step. See [Reviewing transactions](review.md).
 
 ### Matching transfers
 

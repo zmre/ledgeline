@@ -86,9 +86,9 @@ Your review edits stay through the dry run's re-run. An edit the new rules now m
 
 Once the dry run is ready, two buttons appear between the proposed transactions and **Write changes**. They open the same card-by-card [review](../journal/review.md) the Journal uses, over the transactions this import would add.
 
-![The dry-run panel's review strip, boxed: Review Unknowns 1 and Review All 5, a note that review is optional, and the Write changes button below it](images/review-before-write.png)
+![The dry-run panel's review strip, boxed: Categorize 1 and Review All 5, a note that review is optional, and the Write changes button below it](images/review-before-write.png)
 
-- **Review Unknowns** brings up the transactions no rule categorized. Its count leaves out any you have already fixed.
+- **Categorize** brings up the transactions no rule categorized. Its count leaves out any you have already fixed.
 - **Review All** brings up every transaction in the import.
 
 Press <kbd>u</kbd> or <kbd>r</kbd> to open them from the keyboard.

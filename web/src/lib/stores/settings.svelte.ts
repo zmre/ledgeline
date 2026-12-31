@@ -626,7 +626,7 @@ export const settings = {
         state.benchmarks = cleanBenchmarks(on ? [...others, symbol] : others);
         save({benchmarks: [...state.benchmarks]});
     },
-    /** Review Recents' cap, 1–1000. */
+    /** Check new entries' cap, 1–1000. */
     get reviewRecentLimit(): number {
         return state.reviewRecentLimit;
     },

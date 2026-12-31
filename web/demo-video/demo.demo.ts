@@ -4,7 +4,7 @@
 //   01 a transaction typed into the plain-text journal and saved
 //   02 …appears in Ledgeline by itself; then `/` search
 //   03 keyboard only: balance sheet, P&L, cash flow, holdings
-//   04 Review Unknowns: skip, take a suggestion, apply one to its similar rows
+//   04 Categorize: skip, take a suggestion, apply one to its similar rows
 //   05 the budget
 //   06 end card
 //

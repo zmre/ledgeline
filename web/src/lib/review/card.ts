@@ -515,7 +515,7 @@ export function minusDays(date: ISODate, days: number): ISODate {
  * A journal row's stripe: amber when unknown, faint when unreviewed — each
  * only inside the review window (`today − maxDays` … `today`, inclusive; 0 =
  * no lower bound), so old history and future-dated rows stay clean and the
- * faint stripe marks exactly what Review Recents would pick up. A reconciled
+ * faint stripe marks exactly what Check new entries would pick up. A reconciled
  * row has been checked against the bank, so only an unknown category marks it.
  */
 export function rowMarker(

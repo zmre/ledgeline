@@ -59,7 +59,7 @@ A mapping on a parent covers its children, by hledger's own alias rule: mapping 
 
 A file exported from a single account, with no account list, takes its account name from its `Opening Balance` line, or failing that from the file name.
 
-**Import** stays disabled until every name is mapped. [Review Unknowns and Review All](quickbooks.md#review-before-importing) work as they do for QuickBooks.
+**Import** stays disabled until every name is mapped. [Categorize and Review All](quickbooks.md#review-before-importing) work as they do for QuickBooks.
 
 ## What gets written
 

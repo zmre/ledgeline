@@ -132,9 +132,9 @@ pub(crate) struct ReviewWindow {
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReviewCounts {
-    /// How many editable transactions Review Unknowns would queue.
+    /// How many editable transactions Categorize would queue.
     unknown: usize,
-    /// How many Review Recents would queue: its total, capped at `limit`.
+    /// How many Check new entries would queue: its total, capped at `limit`.
     unreviewed_recent: usize,
     /// How many more unknowns qualify but live in a file that cannot be
     /// written.

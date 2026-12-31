@@ -721,7 +721,7 @@
 
     /**
      * A card's swipes: right marks it reviewed when it carries the faint
-     * "unreviewed" stripe (the rows Review Recents would pick up), else edits
+     * "unreviewed" stripe (the rows Check new entries would pick up), else edits
      * it; left reveals Edit and Delete. A long press is a shortcut to Edit.
      */
     function swipeFor(shows: JournalRow): {leading: SwipeAction; trailing: SwipeAction[]; onLongPress: () => void} {
@@ -938,12 +938,12 @@
         if (unknownCount > 0)
             actions.push({
                 id: "review-unknowns",
-                label: `Review unknowns (${unknownCount})`,
+                label: `Categorize (${unknownCount})`,
                 icon: "questionmark.circle",
                 run: () => launchReview("unknowns"),
             });
         if (recentCount > 0)
-            actions.push({id: "review-recents", label: `Review recents (${recentCount})`, icon: "checkmark.circle", run: () => launchReview("recents")});
+            actions.push({id: "review-recents", label: `Check new entries (${recentCount})`, icon: "checkmark.circle", run: () => launchReview("recents")});
         if (canOpenMatches)
             actions.push({id: "find-matches", label: matchCount > 0 ? `Find matches (${matchCount})` : "Find matches", icon: "link", run: launchMatches});
         // eslint-disable-next-line svelte/no-navigation-without-resolve -- reconcileHref resolves the route and appends its query
@@ -1061,8 +1061,8 @@
                 {keys: "s", label: "Cycle status", group: "Journal", enabled: canEdit, run: () => void cycleStatus()},
                 {keys: "x", label: "Delete transaction", group: "Journal", enabled: canEdit, run: armOrConfirmDelete},
                 {keys: "n", label: "Add transaction", group: "Journal", enabled: canEdit, run: () => txnModal.openAdd()},
-                {keys: "u", label: "Review unknowns", group: "Journal", enabled: () => canEdit() && unknownCount > 0, run: () => launchReview("unknowns")},
-                {keys: "r", label: "Review recents", group: "Journal", enabled: () => canEdit() && recentCount > 0, run: () => launchReview("recents")},
+                {keys: "u", label: "Categorize", group: "Journal", enabled: () => canEdit() && unknownCount > 0, run: () => launchReview("unknowns")},
+                {keys: "r", label: "Check new entries", group: "Journal", enabled: () => canEdit() && recentCount > 0, run: () => launchReview("recents")},
                 {keys: "m", label: "Find matches", group: "Journal", enabled: () => canEdit() && canOpenMatches, run: launchMatches},
                 // `a` for accruals — only with the helpers on.
                 {keys: "a", label: "Recognition", group: "Journal", enabled: () => canEdit() && accrual.enabled, run: launchRecognition},
@@ -1426,7 +1426,7 @@
                                             onclick={() => launchReview("unknowns")}
                                             data-testid="review-unknowns-button"
                                         >
-                                            Review unknowns
+                                            Categorize
                                             <span
                                                 class={["badge badge-sm tabular-nums", unknownCount > 0 ? "badge-warning" : "badge-ghost"]}
                                                 data-testid="review-unknowns-count"
@@ -1443,7 +1443,7 @@
                                             onclick={() => launchReview("recents")}
                                             data-testid="review-recents-button"
                                         >
-                                            Review recents
+                                            Check new entries
                                             <span class="badge badge-ghost badge-sm tabular-nums" data-testid="review-recents-count">{recentCount}</span>
                                         </button>
                                     </li>
@@ -1522,7 +1522,7 @@
                     <!-- Review: a count badge on each, disabled at zero. -->
                     <span
                         class="tooltip tooltip-bottom"
-                        data-tip={unknownCount === 0 ? "No uncategorised transactions in the review window" : hint("Review Unknowns", "u")}
+                        data-tip={unknownCount === 0 ? "No uncategorised transactions in the review window" : hint("Categorize", "u")}
                     >
                         <button
                             type="button"
@@ -1531,7 +1531,7 @@
                             onclick={() => launchReview("unknowns")}
                             data-testid="review-unknowns-button"
                         >
-                            Review Unknowns
+                            Categorize
                             <span
                                 class={["badge badge-sm tabular-nums", unknownCount > 0 ? "badge-warning" : "badge-ghost"]}
                                 data-testid="review-unknowns-count"
@@ -1543,7 +1543,7 @@
                     <div class="flex">
                         <span
                             class="tooltip tooltip-bottom"
-                            data-tip={recentCount === 0 ? "Nothing unreviewed in the review window" : hint("Review Recents", "r")}
+                            data-tip={recentCount === 0 ? "Nothing unreviewed in the review window" : hint("Check new entries", "r")}
                         >
                             <button
                                 type="button"
@@ -1552,7 +1552,7 @@
                                 onclick={() => launchReview("recents")}
                                 data-testid="review-recents-button"
                             >
-                                Review Recents
+                                Check new entries
                                 <span class="badge badge-ghost badge-sm tabular-nums" data-testid="review-recents-count">{recentCount}</span>
                             </button>
                         </span>
@@ -1577,7 +1577,7 @@
                     <!-- Find Matches: disabled with nothing to propose, and,
                          with no clearing account declared, says how to declare one.
                          Its ▾ holds the window and the lookback, as
-                         Review Recents' holds the review settings. -->
+                         Check new entries' holds the review settings. -->
                     <div class="flex">
                         <span class="tooltip tooltip-bottom before:max-w-72 before:whitespace-normal" data-tip={matchTip}>
                             <button

@@ -1,4 +1,4 @@
-// The dry run's "Review before writing": Review Unknowns and
+// The dry run's "Review before writing": Categorize and
 // Review All above Write changes, with their counts and `u`/`r`; what review
 // has queued beside the write, flagged edits included; and the command line's
 // note that the CLI imports without them.
@@ -69,7 +69,7 @@ const button = (testid: string): HTMLButtonElement => screen.getByTestId(testid)
 afterEach(() => keymap.reset());
 
 describe("COMPONENT DryRunPanel — review before writing", () => {
-    it("offers Review Unknowns and Review All with their counts, above Write changes", () => {
+    it("offers Categorize and Review All with their counts, above Write changes", () => {
         mount(run(), reviewProps({unknowns: 9, all: 112}));
         expect(screen.getByTestId("imports-review-unknowns-count").textContent).toBe("9");
         expect(screen.getByTestId("imports-review-all-count").textContent).toBe("112");
