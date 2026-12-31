@@ -142,6 +142,31 @@ describe("carrying ticks over a change to the books", () => {
         expect(carry(before, after, ticked).ticked.has("n")).toBe(false);
     });
 
+    // Entries that say the same are numbered in order, so with one of them
+    // changed the numbers of the rest move up.
+    const alike = (n: number) =>
+        Array.from({length: n}, (_, at) => rowWire(at === 0 ? "coffee" : `coffee#${at + 1}`, "2026-03-05", "Coffee", -400, {index: 20 + at}));
+    const put = (index: number) => rowWire("put-right", "2026-03-05", "Coffee", -450, {index});
+
+    it("leaves the tick on one of two alike when the other is changed", () => {
+        const after = session([put(20), rowWire("coffee", "2026-03-05", "Coffee", -400, {index: 21})]);
+        for (const change of [{edited: 20}, {}]) {
+            const {ticked: next, lost} = carry(session(alike(2)), after, new Set(["coffee#2"]), change);
+            expect([[...next], lost]).toEqual([["coffee"], []]);
+        }
+    });
+
+    it("takes the tick along with the one of three alike that was put right here", () => {
+        const after = session([put(20), ...alike(2).map((row, at) => ({...row, index: 21 + at}))]);
+        const {ticked: next, lost} = carry(session(alike(3)), after, new Set(["coffee", "coffee#2", "coffee#3"]), {edited: 20});
+        expect([[...next].sort(), lost]).toEqual([["coffee", "coffee#2", "put-right"], []]);
+    });
+
+    it("names one of two alike as gone when both were ticked and only one is left", () => {
+        const {ticked: next, lost} = carry(session(alike(2)), session(alike(1)), new Set(["coffee", "coffee#2"]));
+        expect([[...next], lost.length]).toEqual([["coffee"], 1]);
+    });
+
     it("drops the tick of an entry now dated after the statement", () => {
         const after = session(MARCH.map((row) => (row.id === "a" ? {...row, group: "after"} : row)));
         expect([...carry(before, after, ticked).ticked]).toEqual(["b"]);

@@ -137,13 +137,33 @@ export interface Carried {
     lost: LostTick[];
 }
 
+/** The part of an id that entries saying the same share; after it is which of them one is, in order. */
+const alike = (id: string): string => id.split("#", 1)[0];
+
+/**
+ * `rows` with the ids they would have had without `gone`: those that said the
+ * same as one of `gone` and came after it are one place further up.
+ */
+function renumbered(rows: readonly SessionRow[], gone: ReadonlySet<SessionRow>): [SessionRow, string][] {
+    const counts = new Map<string, number>();
+    return rows
+        .filter((row) => !gone.has(row))
+        .map((row) => {
+            const same = alike(row.id);
+            const n = (counts.get(same) ?? 0) + 1;
+            counts.set(same, n);
+            return [row, n === 1 ? same : `${same}#${n}`];
+        });
+}
+
 /**
  * The ticks of `before` in `after`, the same account read again. A tick stays
- * with its entry wherever that has moved to. One whose entry was changed or
- * deleted is `lost`, unless it is `edited`: the entry the user has just put
- * right here, whose tick follows it. An entry that wasn't there before starts
- * as the engine says, or ticked with `tickNew`: it was added, or dated onto the
- * statement, from this page.
+ * with its entry wherever that has moved to, and with entries that say the same
+ * it is on as many of them as before. One whose entry was changed or deleted is
+ * `lost`, unless it is `edited`: the entry the user has just put right here,
+ * whose tick follows it. An entry that wasn't there before starts as the engine
+ * says, or ticked with `tickNew`: it was added, or dated onto the statement,
+ * from this page.
  */
 export function carry(before: Session, after: Session, ticked: ReadonlySet<string>, {edited = null, tickNew = false}: Expected = {}): Carried {
     const now = new Map(after.rows.map((row) => [row.id, row]));
@@ -151,20 +171,30 @@ export function carry(before: Session, after: Session, ticked: ReadonlySet<strin
     const fresh = after.rows.filter((row) => !then.has(row.id));
     const next = new Set<string>();
     const lost: LostTick[] = [];
-    for (const row of before.rows) {
+    const lose = ({id, date, quantity, description}: SessionRow): void => void lost.push({id, date, quantity, description});
+    const saying = (rows: readonly SessionRow[], row: SessionRow): number => rows.filter((other) => alike(other.id) === alike(row.id)).length;
+    const changed = new Set(before.rows.filter((row) => row.index === edited && saying(after.rows, row) < saying(before.rows, row)));
+    for (const row of changed) {
         if (!ticked.has(row.id)) continue;
-        const same = now.get(row.id);
-        if (same !== undefined) {
-            if (tickable(same)) next.add(row.id);
-            continue;
-        }
         // A new date can move the entry in its file, and then it is the only new one.
-        const changed =
-            row.index === edited
-                ? (fresh.find((other) => other.index === edited && other.posting === row.posting) ?? (fresh.length === 1 ? fresh[0] : undefined))
-                : undefined;
-        if (changed !== undefined && tickable(changed)) next.add(changed.id);
-        else lost.push({id: row.id, date: row.date, quantity: row.quantity, description: row.description});
+        const is = fresh.find((other) => other.index === edited && other.posting === row.posting) ?? (fresh.length === 1 ? fresh[0] : undefined);
+        if (is !== undefined && tickable(is)) next.add(is.id);
+        else lose(row);
+    }
+    const missing: SessionRow[] = [];
+    for (const [row, id] of renumbered(before.rows, changed)) {
+        if (!ticked.has(row.id)) continue;
+        const same = now.get(id);
+        if (same === undefined) missing.push(row);
+        else if (tickable(same)) next.add(id);
+    }
+    const free = new Map<string, string[]>();
+    if (missing.length > 0)
+        for (const {id} of after.rows.filter((row) => tickable(row) && !next.has(row.id))) free.set(alike(id), [...(free.get(alike(id)) ?? []), id]);
+    for (const row of missing) {
+        const twin = free.get(alike(row.id))?.shift();
+        if (twin === undefined) lose(row);
+        else next.add(twin);
     }
     for (const row of fresh) if ((row.ticked || tickNew) && tickable(row)) next.add(row.id);
     return {ticked: next, lost};
