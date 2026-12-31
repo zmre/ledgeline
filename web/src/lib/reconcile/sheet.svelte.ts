@@ -16,6 +16,7 @@ import {isZero, type Dec} from "#lib/domain/money.js";
 import type {ISODate} from "#lib/domain/types.js";
 import {editing} from "#lib/stores/editing.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
+import {accounts} from "./accounts.svelte.js";
 import {carry, differenceOf, exactly, tickable, withTicks, type Expected} from "./tally";
 import type {Explained, Finished, LostTick, Session, Ticking} from "./types";
 import {discardDraft, explain as askWhy, fetchSession, finish as writeStatement, saveDraft, ticking as wireTicking} from "./wire";
@@ -122,9 +123,12 @@ function flush(): Promise<void> {
 }
 
 function changed(): void {
-    kept = "keeping";
-    if (saveTimer !== null) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => void flush(), SAVE_AFTER_MS);
+    // Read-only books have nowhere to keep them.
+    if (accounts.data?.canFinish !== false) {
+        kept = "keeping";
+        if (saveTimer !== null) clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => void flush(), SAVE_AFTER_MS);
+    }
     if (!helpOpen) return;
     if (explainTimer !== null) clearTimeout(explainTimer);
     explainTimer = setTimeout(() => void explain(), EXPLAIN_AFTER_MS);

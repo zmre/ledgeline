@@ -132,7 +132,7 @@
                         {:else if question.change === "delete"}
                             Deleting this changes what was on the statement. Was it really on it?
                         {:else}
-                            This changes what was on the statement. Was it on it?
+                            This changes what was on the statement. Was this entry on it?
                         {/if}
                     </p>
                     <ul class="flex flex-col gap-0.5 text-muted">

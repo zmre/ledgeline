@@ -461,6 +461,9 @@ describe("COMPONENT old entries, read-only books, and what changed", () => {
         expect(ticks()).toEqual(["grocer", "card"]);
         await press("Enter", {ctrlKey: true});
         expect(engine.to("/api/reconcile/finish")).toEqual([]);
+        // Nor is there anywhere to keep the ticks.
+        await new Promise((done) => setTimeout(done, SAVE_AFTER_MS + 100));
+        expect(engine.to("/api/reconcile/draft")).toEqual([]);
     });
 
     const PERIOD = {account: "assets:bank:checking", commodity: "$", date: "2026-02-28", index: 3, statement: cents(100000), off: cents(-500)};
