@@ -1,0 +1,105 @@
+// A stubbed engine with the reconcile routes on it, for the store and the page.
+// Its answers are plain data a test can change between requests, and `sent`
+// holds every write in order.
+
+import {vi} from "vitest";
+import {journal} from "#lib/stores/journal.svelte.js";
+import {connectFakeEngine, journalInfoBody} from "./fakeEngine";
+import {accountsWire, cents, explainedWire} from "./reconcileFixture";
+
+export interface Sent {
+    method: string;
+    path: string;
+    body: Record<string, unknown>;
+}
+
+type Answer = Record<string, unknown>;
+
+export interface ReconcileEngine {
+    generation: string;
+    accounts: Record<string, unknown>;
+    /** What `session` answers, for the query it was asked with. */
+    session: (query: URLSearchParams) => Answer;
+    explain: (body: Record<string, unknown>) => Answer;
+    finish: (body: Record<string, unknown>) => Answer;
+    changed: Record<string, unknown>[];
+    draft: () => Answer;
+    sent: Sent[];
+    /** The writes to one route. */
+    to(path: string): Sent[];
+    /** Another program wrote to the books: the next poll sees it. */
+    moveOn(generation: string): Promise<void>;
+}
+
+const UNDO = {id: 7, what: "Reconciled checking through Mar 31, 2026", index: 3};
+
+export async function connectReconcileEngine(overrides: Partial<ReconcileEngine> = {}): Promise<ReconcileEngine> {
+    const engine: ReconcileEngine = {
+        generation: "fake-1",
+        accounts: accountsWire([]),
+        session: () => ({status: 404, message: "no session"}),
+        explain: () => explainedWire(0),
+        finish: (body) => ({
+            generation: "fake-2",
+            account: body.account,
+            commodity: body.commodity,
+            date: body.date,
+            statement: body.statement ?? cents(0),
+            ticked: (body.ticked as string[]).length,
+            marked: 1,
+            outstanding: 1,
+            index: 3,
+            undo: UNDO,
+        }),
+        changed: [],
+        draft: () => ({}),
+        sent: [],
+        to: (path) => engine.sent.filter((request) => request.path === path),
+        moveOn: async (generation) => {
+            engine.generation = generation;
+            await journal.refresh({force: true});
+        },
+        ...overrides,
+    };
+    await connectFakeEngine();
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        const method = init?.method ?? "GET";
+        const body = (typeof init?.body === "string" ? JSON.parse(init.body) : {}) as Record<string, unknown>;
+        const reply = (answer: Answer) =>
+            Promise.resolve(
+                typeof answer.status === "number" && typeof answer.message === "string"
+                    ? new Response(answer.message, {status: answer.status})
+                    : new Response(JSON.stringify(answer), {status: 200})
+            );
+        if (method !== "GET") engine.sent.push({method, path: url.pathname, body});
+        switch (url.pathname) {
+            case "/api/journal":
+                return reply(journalInfoBody({generation: engine.generation, accounts: {}}));
+            case "/api/diagnostics":
+                return reply({count: 0, maxSeverity: null, diagnostics: []});
+            case "/api/reconcile/accounts":
+                return reply({...engine.accounts, generation: engine.generation});
+            case "/api/reconcile/session":
+                return reply({...engine.session(url.searchParams), generation: engine.generation});
+            case "/api/reconcile/explain":
+                return reply(engine.explain(body));
+            case "/api/reconcile/finish": {
+                const answer = engine.finish(body);
+                if (typeof answer.generation === "string") engine.generation = answer.generation;
+                return reply(answer);
+            }
+            case "/api/reconcile/changed":
+                return reply({generation: engine.generation, periods: engine.changed});
+            case "/api/reconcile/draft":
+                return reply(engine.draft());
+            case "/api/edit/undo":
+                engine.generation = "fake-3";
+                return reply(method === "GET" ? {changes: [UNDO]} : {generation: engine.generation, what: UNDO.what, next: null});
+            default:
+                return Promise.resolve(new Response("no route", {status: 404}));
+        }
+    });
+    await journal.refresh({force: true});
+    return engine;
+}

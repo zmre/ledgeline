@@ -55,6 +55,8 @@
     import RecognitionButton from "#lib/accrual/ui/RecognitionButton.svelte";
     import {problems} from "#lib/stores/problems.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
+    import {goto} from "$app/navigation";
+    import {reconcileHref} from "#lib/reconcile/href.js";
     import {rootPx} from "#ui/theme/scale.js";
     import {lazyListCursor} from "#ui/ui/listCursor.svelte.js";
     import CalendarView from "./CalendarView.svelte";
@@ -944,6 +946,8 @@
             actions.push({id: "review-recents", label: `Review recents (${recentCount})`, icon: "checkmark.circle", run: () => launchReview("recents")});
         if (canOpenMatches)
             actions.push({id: "find-matches", label: matchCount > 0 ? `Find matches (${matchCount})` : "Find matches", icon: "link", run: launchMatches});
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- reconcileHref resolves the route and appends its query
+        actions.push({id: "reconcile", label: "Reconcile", icon: "checkmark.seal", run: () => void goto(reconcileHref())});
         // The Recognition overlay, only with the accrual helpers on.
         if (accrual.enabled)
             actions.push({
@@ -1460,6 +1464,10 @@
                                             </span>
                                         </button>
                                     </li>
+                                    <li>
+                                        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- reconcileHref resolves the route and appends its query -->
+                                        <a href={reconcileHref()} data-testid="reconcile-link">Reconcile</a>
+                                    </li>
                                     {#if accrual.enabled}
                                         <li>
                                             <button type="button" class="justify-between" onclick={launchRecognition} data-testid="recognition-menu-button">
@@ -1619,6 +1627,10 @@
                             How?
                         </a>
                     {/if}
+                    <span class="tooltip tooltip-bottom" data-tip={hint("Check an account against its statement", "g c")}>
+                        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- reconcileHref resolves the route and appends its query -->
+                        <a class={REVIEW_BUTTON} href={reconcileHref()} data-testid="reconcile-link">Reconcile</a>
+                    </span>
                     <!-- Recognition, beside Find Matches. Renders nothing with the helpers off. -->
                     <RecognitionButton onOpen={launchRecognition} />
                 </div>

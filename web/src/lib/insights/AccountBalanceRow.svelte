@@ -39,6 +39,7 @@
         overdrawn,
         dotColor,
         pinned = false,
+        reconcile,
         onOpen,
     }: {
         entry: BalanceRow;
@@ -50,6 +51,8 @@
         dotColor?: string;
         /** This is the pinned account, whose line the chart beside the list draws. */
         pinned?: boolean;
+        /** Where to check this account against its statement. */
+        reconcile: string;
         /** Show this account in the journal with its running balance pinned. */
         onOpen: () => void;
     } = $props();
@@ -92,11 +95,11 @@
     }
 </script>
 
-<li>
+<li class="flex items-center gap-1">
     <button
         type="button"
         class={[
-            "flex w-full cursor-pointer items-baseline justify-between gap-3 rounded px-1 py-1 text-left hover:bg-base-300/60 focus-visible:bg-primary/25 focus-visible:outline-none",
+            "flex min-w-0 flex-1 cursor-pointer items-baseline justify-between gap-3 rounded px-1 py-1 text-left hover:bg-base-300/60 focus-visible:bg-primary/25 focus-visible:outline-none",
             pinned && "bg-primary/15",
         ]}
         title="Show {entry.account} in the journal with its running balance"
@@ -131,4 +134,17 @@
         </span>
         <span class="shrink-0 font-mono text-sm tabular-nums {overdrawn ? 'font-semibold text-error-text' : ''}">{formatted}</span>
     </button>
+    <!-- eslint-disable svelte/no-navigation-without-resolve -- the caller's href is resolved -->
+    <a
+        class="btn btn-square shrink-0 btn-ghost text-muted btn-xs hover:text-base-content pointer-coarse:btn-sm"
+        href={reconcile}
+        aria-label="Reconcile {entry.account}"
+        title="Reconcile with its statement"
+        data-testid="balance-reconcile"
+    >
+        <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" /><path d="m8 12.5 2.7 2.7L16 9.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+    </a>
+    <!-- eslint-enable svelte/no-navigation-without-resolve -->
 </li>

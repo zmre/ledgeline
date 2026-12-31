@@ -33,7 +33,7 @@
     loadJournalWhenReady();
 
     const target = $derived(readTarget(page.url.searchParams));
-    const picking = $derived(target.account === undefined);
+
     /** The address as one value: anything that isn't a new address must not open the statement again. */
     const address = $derived(JSON.stringify([target.account, target.commodity, target.date, target.reopen, target.changed]));
     const ready = $derived(accounts.data !== null);
@@ -91,7 +91,7 @@
 
 <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 pb-16" data-testid="reconcile-page">
     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        {#if picking || target.account === undefined}
+        {#if target.account === undefined}
             <h1 class="text-lg font-semibold">Reconcile</h1>
             <a class="ml-auto link text-xs text-muted link-hover" href={DOCS} target="_blank" rel="noopener noreferrer">How it works</a>
         {:else}
@@ -113,10 +113,10 @@
             <span class="break-words">{journal.error ?? "unknown error"}</span>
             <button type="button" class="btn btn-sm" onclick={() => void journal.refresh({force: true})}>Retry</button>
         </div>
+    {:else if target.changed}
+        <ChangedView account={target.account} commodity={target.account === undefined ? undefined : commodity} {canFinish} onLeave={leave} />
     {:else if target.account === undefined}
         <AccountPicker />
-    {:else if target.changed}
-        <ChangedView account={target.account} {commodity} {canFinish} onLeave={leave} />
     {:else if sheet.finished !== null}
         <FinishedView finished={sheet.finished} onDone={leave} />
     {:else if session !== null && sheet.stage === "tick"}

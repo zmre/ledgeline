@@ -2,13 +2,14 @@
     // A finished statement that no longer matches its entries. It says by how
     // much, shows the entries it could be, newcomers first, and offers three
     // ways to put it right. When none stands out it says that too: there is no
-    // old copy to compare with.
+    // old copy to compare with. With no account named it shows every one's.
     import {tick} from "svelte";
     import {goto} from "$app/navigation";
     import {classify} from "#lib/api/editFailure.js";
     import {LedgelineApi} from "#lib/api/native.js";
     import {shortDay} from "#lib/format/dates.js";
     import {txnModal} from "#lib/journal/edit/modalState.svelte.js";
+    import type {Dec} from "#lib/domain/money.js";
     import {editing} from "#lib/stores/editing.svelte.js";
     import {localToday} from "#lib/stores/filters.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
@@ -23,12 +24,11 @@
     import {accountName, asPrinted, longDay, moneyOf, periodName, size} from "../words";
     import {absorbChange, fetchChanged} from "../wire";
 
-    let {account, commodity, canFinish, onLeave}: {account: string; commodity: string; canFinish: boolean; onLeave: () => void} = $props();
+    let {account, commodity, canFinish, onLeave}: {account?: string; commodity?: string; canFinish: boolean; onLeave: () => void} = $props();
 
     const today = localToday();
-    const money = $derived(moneyOf(commodity, journal.reportStyles));
-    const known = $derived(accounts.find(account, commodity));
-    const owed = $derived(known?.owed ?? false);
+    const known = (period: ChangedPeriod) => accounts.find(period.account, period.commodity);
+    const money = (period: ChangedPeriod, quantity: Dec): string => moneyOf(period.commodity, journal.reportStyles)(quantity);
 
     let periods = $state.raw<ChangedPeriod[] | null>(null);
     let error = $state<string | null>(null);
@@ -61,11 +61,12 @@
         cause: LikelyCause;
     }
     const suspects = $derived((periods ?? []).flatMap((period) => period.likely.map((cause): Suspect => ({period, cause}))));
-    const keyOf = ({period, cause}: Suspect): string => `${period.date} ${cause.index}`;
+    const periodKey = (period: ChangedPeriod): string => `${period.account} ${period.commodity} ${period.date}`;
+    const keyOf = ({period, cause}: Suspect): string => `${periodKey(period)} ${cause.index}`;
     const cursor = listCursor(() => suspects, keyOf);
     const at = $derived(Math.max(0, cursor.index));
     const canEdit = $derived(canFinish && editing.canEdit);
-    const isNewest = (period: ChangedPeriod): boolean => known?.reconciled?.date === period.date;
+    const isNewest = (period: ChangedPeriod): boolean => known(period)?.reconciled?.date === period.date;
 
     function move(delta: number): void {
         if (cursor.index === -1) cursor.to(delta > 0 ? 1 : 0);
@@ -91,7 +92,7 @@
 
     function reopen(period: ChangedPeriod | undefined): void {
         // eslint-disable-next-line svelte/no-navigation-without-resolve -- reconcileHref resolves the route and appends its query
-        if (period !== undefined) void goto(reconcileHref({account, commodity, date: period.date, reopen: true}));
+        if (period !== undefined) void goto(reconcileHref({account: period.account, commodity: period.commodity, date: period.date, reopen: true}));
     }
 
     const newest = $derived(periods?.find(isNewest));
@@ -153,17 +154,19 @@
         <div class="h-32 skeleton rounded-box opacity-40" aria-busy="true" aria-label="Loading what changed"></div>
     {:else if periods.length === 0}
         <div class="flex flex-col items-start gap-3 rounded-box border border-success p-6" data-testid="reconcile-changed-none">
-            <h2 class="font-semibold">Every {accountName(account)} statement matches again.</h2>
+            <h2 class="font-semibold">{account === undefined ? "Every statement matches again." : `Every ${accountName(account)} statement matches again.`}</h2>
             <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- reconcileHref resolves the route and appends its query -->
-            <a class="btn btn-primary btn-sm" href={reconcileHref({account, commodity})}>Go on to the next statement</a>
+            <a class="btn btn-primary btn-sm" href={reconcileHref({account, commodity})}>
+                {account === undefined ? "Pick an account" : "Go on to the next statement"}
+            </a>
         </div>
     {:else}
-        {#each periods as period (period.date)}
+        {#each periods as period (periodKey(period))}
             {@const name = periodName(period.date, today)}
             <section class="flex flex-col gap-3 rounded-box border border-warning p-4 sm:p-6" data-testid="changed-period">
                 <div class="flex flex-col gap-1">
-                    <h2 class="text-lg font-semibold">{longDay(period.date, today)} no longer matches your {accountName(account)} statement.</h2>
-                    <p class="text-sm">It's off by {money(size(period.off))} since you reconciled it.</p>
+                    <h2 class="text-lg font-semibold">{longDay(period.date, today)} no longer matches your {accountName(period.account)} statement.</h2>
+                    <p class="text-sm">It's off by {money(period, size(period.off))} since you reconciled it.</p>
                 </div>
                 {#if period.likely.length > 0}
                     <p class="text-sm text-base-content/80">It could be {period.likely.length === 1 ? "this" : "one of these"}:</p>
@@ -179,7 +182,7 @@
                                 <div class="flex items-baseline gap-3 text-sm">
                                     <span class="w-14 shrink-0 text-muted tabular-nums">{shortDay(cause.date, today)}</span>
                                     <span class="min-w-0 grow break-words">{cause.description || "(no description)"}</span>
-                                    <span class="font-mono tabular-nums">{money(asPrinted(cause.quantity, owed))}</span>
+                                    <span class="font-mono tabular-nums">{money(period, asPrinted(cause.quantity, known(period)?.owed ?? false))}</span>
                                 </div>
                                 {#if why(suspect) !== ""}<p class="text-xs text-muted">{why(suspect)}</p>{/if}
                                 {#if canEdit}
