@@ -7,7 +7,7 @@
 
 import {describe, expect, it} from "vitest";
 import {LedgelineApi, NativeApiUnavailableError} from "#lib/api/native.js";
-import {customWorkbook, decodeChosen, decodeCustomReport, decodeReportBlock, decodeReportBlocks, decodeReportList} from "./customReport";
+import {decodeChosen, decodeCustomReport, decodeReportBlock, decodeReportBlocks, decodeReportList} from "./customReport";
 
 const apiUrl = process.env.LEDGELINE_API_URL;
 
@@ -35,8 +35,18 @@ describe.runIf(apiUrl !== undefined && apiUrl !== "")("INTEGRATION live custom r
         expect(answer.shown).toMatchObject({report: "Spending", title: "Last quarter", problem: null});
         // sample.journal is open; the report reads its own books.
         expect(answer.shown?.journals?.[0]).toContain("custom-report/books.journal");
-        const workbook = answer.shown === null ? null : customWorkbook(answer.shown, new Date());
-        expect(workbook?.sheets[0].rows.at(-1)?.strong).toBe(true);
+        // A table: Excel has no chart to include.
+        expect(answer.shown).toMatchObject({includeChart: false, block: {hasTable: true, inExcel: false}});
+        const workbook = await api().customReportWorkbook(false);
+        expect(workbook.name).toBe("last-quarter.xlsx");
+        expect(new TextDecoder().decode(workbook.bytes.slice(0, 2))).toBe("PK");
+
+        expect(decodeChosen(await api().chooseCustomReport(report, 0))).toBeNull();
+        expect(decodeChosen(await api().includeCustomReportChart(true))).toBeNull();
+        expect(decodeCustomReport(await api().customReport(640)).shown).toMatchObject({includeChart: true, block: {inExcel: true}});
+        const drawn = await api().customReportWorkbook(true);
+        const bare = await api().customReportWorkbook(false);
+        expect(drawn.bytes.byteLength).toBeGreaterThan(bare.bytes.byteLength);
     });
 
     it("refuses a file by name, and has no desktop to browse or open with", async () => {

@@ -33,7 +33,11 @@ The block is drawn again when your journal changes. After you edit the report in
 
 The [filter](filtering.md) above the tabs doesn't apply here, and a line says so while one is on. A report picks its own accounts and dates.
 
-**Export .xlsx** saves the figures behind the block, with a cover sheet that names the report. A text block made from a template has no figures, so it has no export.
+### Exporting it
+
+**Export .xlsx** saves the table behind the block, with a cover sheet that names the report. Amounts are numbers and dates are dates.
+
+Tick **Include the chart**, beside the button, to have the chart on the sheet as well. It is a chart Excel draws from the figures in the workbook, so you can edit it. The box is off until you tick it, and is there only for a block Excel has a chart for: bars, lines, pies and rankings. Ledgeline remembers it for each ledger, along with the block you chose. Reporter's own [Excel export](../reporter/export.md#excel) always has the charts.
 
 ## What it can't show
 

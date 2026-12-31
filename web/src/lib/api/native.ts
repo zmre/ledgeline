@@ -28,6 +28,7 @@ import type {
     WireSourceCreate,
     WireSourcePatch,
 } from "#lib/sync/types.js";
+import {servedFile, type ServedFile} from "#ui/export/download.js";
 import {ConflictError, NativeApiUnavailableError, NotFoundError, ValidationError} from "#ui/api/client.js";
 import {ApiUnreachableError, authHeaders, REQUEST_TIMEOUT_MS, withDeadline} from "./client";
 
@@ -1560,6 +1561,22 @@ export class LedgelineApi {
      * not read as a missing engine. `on404` gets the server's own sentence.
      */
     private async getJson(route: string, on404?: (message: string) => Error): Promise<unknown> {
+        return this.getWith(
+            route,
+            async (response) => {
+                try {
+                    return (await response.json()) as unknown;
+                } catch (cause) {
+                    // 200 but not JSON (an HTML page from a non-engine server) — same "not the engine" signal.
+                    throw new NativeApiUnavailableError(NATIVE_UNAVAILABLE_MESSAGE, {cause});
+                }
+            },
+            on404
+        );
+    }
+
+    /** `GET route`, its successful answer read by `read`. */
+    private async getWith<T>(route: string, read: (response: Response) => Promise<T>, on404?: (message: string) => Error): Promise<T> {
         const url = `${this.baseUrl}${route}`;
         return withDeadline(`GET ${url}`, this.timeoutMs, this.signal, async (signal) => {
             let response: Response;
@@ -1592,12 +1609,7 @@ export class LedgelineApi {
                 }
                 throw new ApiUnreachableError(message);
             }
-            try {
-                return (await response.json()) as unknown;
-            } catch (cause) {
-                // 200 but not JSON (an HTML page from a non-engine server) — same "not the engine" signal.
-                throw new NativeApiUnavailableError(NATIVE_UNAVAILABLE_MESSAGE, {cause});
-            }
+            return read(response);
         });
     }
 
@@ -2402,6 +2414,20 @@ export class LedgelineApi {
     /** The block chosen for these books, drawn `width` px wide, or why it can't be (decode with `decodeCustomReport`). */
     customReport(width: number): Promise<unknown> {
         return this.getJson(`/api/custom-report${queryString({width})}`);
+    }
+
+    /** The block chosen as an Excel workbook: its table, and with `chart` the chart Excel draws from it. */
+    customReportWorkbook(chart: boolean): Promise<ServedFile> {
+        return this.getWith(
+            `/api/custom-report/workbook${queryString({chart: chart ? "true" : undefined})}`,
+            (response) => servedFile(response, "report.xlsx"),
+            (message) => new EngineRefusalError(message)
+        );
+    }
+
+    /** Whether those workbooks include the chart from now on (decode with `decodeChosen`). */
+    includeCustomReportChart(include: boolean): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/custom-report/include-chart", 200, {include});
     }
 
     /** The reports in the books' folder, each with the id the other calls take (decode with `decodeReportList`). */

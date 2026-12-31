@@ -41,7 +41,7 @@ import type {Workbook, Worksheet} from "exceljs"; // type-only: erased at build 
 // assistant's dataset workbook, downloads) is shared with the other SPAs;
 // its names are re-exported for this module's importers.
 import {addTitleRows, amountsText, downloadWorkbook, labelCell, setAmount, setDec, sheetName, sortedEntries, type Cell} from "#ui/export/xlsx.js";
-export {buildDatasetWorkbook, downloadWorkbook, exportTablesXlsx, numberFormat, sheetName, type DatasetForExport} from "#ui/export/xlsx.js";
+export {buildDatasetWorkbook, downloadWorkbook, numberFormat, sheetName, type DatasetForExport} from "#ui/export/xlsx.js";
 
 /** What a workbook says about itself: its title row, the line under it, and its sheet's name when the title is too long to be one. */
 export interface WorkbookMeta {

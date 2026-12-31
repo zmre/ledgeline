@@ -215,6 +215,8 @@ http-body-util = "0.1"
 # Already in the tree via calamine (same major, same feature), so this adds no
 # crate to Cargo.lock.
 zip = { version = "9", default-features = false, features = ["deflate"] }
+# Reads the exported workbook back.
+calamine = { workspace = true }
 # Isolated temp dirs for the store unit tests.
 tempfile = "3"
 # `tests/error_surface.rs` captures the server-error log lines. The same

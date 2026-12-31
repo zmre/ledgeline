@@ -22,6 +22,8 @@ use crate::ui_prefs;
 
 const LEDGERS: &str = "ledgers";
 const KEY: &str = "customReport";
+/// Written only when it is on.
+const INCLUDE_CHART: &str = "includeChart";
 
 /// The block to show, by everything that could still find it later.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +38,9 @@ pub(super) struct Choice {
     /// How many blocks the report had.
     pub of: usize,
     pub title: String,
+    /// Whether the export to Excel includes the chart. Kept when another
+    /// block is chosen.
+    pub include_chart: bool,
 }
 
 impl Choice {
@@ -48,18 +53,26 @@ impl Choice {
             index: number("index").unwrap_or(0),
             of: number("of").unwrap_or(0),
             title: text("title").unwrap_or_default(),
+            include_chart: table
+                .get(INCLUDE_CHART)
+                .and_then(Item::as_bool)
+                .unwrap_or(false),
         })
     }
 
     fn to_toml(&self) -> InlineTable {
         let number = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
-        InlineTable::from_iter([
+        let mut table = InlineTable::from_iter([
             ("file", Value::from(self.file.as_str())),
             ("block", self.block.as_str().into()),
             ("index", number(self.index).into()),
             ("of", number(self.of).into()),
             ("title", self.title.as_str().into()),
-        ])
+        ]);
+        if self.include_chart {
+            table.insert(INCLUDE_CHART, true.into());
+        }
+        table
     }
 }
 
@@ -152,6 +165,7 @@ mod tests {
             index: 2,
             of: 5,
             title: "Top \"payees\"".to_string(),
+            include_chart: false,
         }
     }
 
@@ -163,8 +177,10 @@ mod tests {
         assert_eq!(read(&after, BOOKS), Some(choice()));
         assert_eq!(read(&after, "/other.journal"), None);
         // Another choice replaces it, and an empty file takes one too.
+        assert!(!after.contains("includeChart"), "off is the default");
         let next = Choice {
             index: 0,
+            include_chart: true,
             ..choice()
         };
         let again = write(&after, BOOKS, &next).expect("writes");

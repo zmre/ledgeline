@@ -2,8 +2,6 @@
 // Ledgeline Reporter, drawn by the engine with Reporter's own code. The page
 // never names a file: it asks for reports by the ids the engine hands out.
 
-import type {CoverSheet, TableSheet} from "#ui/export/xlsx.js";
-import {gridSheet, type Grid, type GridCell} from "#ui/report/grid.js";
 import {ApiShapeError} from "#lib/api/client.js";
 import {arr, bool, num, obj, str, strings} from "#lib/api/journalViewDecode.js";
 
@@ -30,8 +28,10 @@ export interface ReportBlock {
     readonly html: string | null;
     readonly htmlFirst: boolean;
     readonly alt: string;
-    /** The figures behind it, for the workbook; null for a template. */
-    readonly grid: Grid | null;
+    /** Whether it has a table to export. */
+    readonly hasTable: boolean;
+    /** Whether Excel can draw its chart beside that table. */
+    readonly inExcel: boolean;
     readonly warnings: readonly string[];
     readonly notes: readonly string[];
     readonly problem: ReportProblem | null;
@@ -47,6 +47,8 @@ export interface ShownReport {
     readonly journals: readonly string[] | null;
     /** What it reads from outside its folder, in a sentence. */
     readonly notice: string | null;
+    /** Whether an export includes the chart. */
+    readonly includeChart: boolean;
     readonly problem: ReportProblem | null;
     readonly block: ReportBlock | null;
 }
@@ -90,31 +92,6 @@ function decodeProblem(raw: unknown): ReportProblem {
     return Object.freeze({kind, message: str(problem.message, "report problem message")});
 }
 
-function decodeCell(raw: unknown): GridCell {
-    const cell = obj(raw, "grid cell");
-    return {
-        text: str(cell.text, "grid cell text"),
-        quantity: optional(cell.quantity, (q) => str(q, "grid cell quantity")) ?? undefined,
-        commodity: optional(cell.commodity, (c) => str(c, "grid cell commodity")) ?? undefined,
-        precision: optional(cell.precision, (p) => num(p, "grid cell precision")) ?? undefined,
-    };
-}
-
-function decodeGrid(raw: unknown): Grid {
-    const grid = obj(raw, "grid");
-    return {
-        header: [...strings(grid.header, "grid header")],
-        rows: arr(grid.rows, "grid rows").map((rawRow) => {
-            const row = obj(rawRow, "grid row");
-            return {
-                cells: arr(row.cells, "grid row cells").map(decodeCell),
-                strong: bool(row.strong, "grid row strong"),
-                depth: optional(row.depth, (d) => num(d, "grid row depth")),
-            };
-        }),
-    };
-}
-
 /** `POST /api/custom-report/preview`. */
 export function decodeReportBlock(raw: unknown): ReportBlock {
     const block = obj(raw, "report block");
@@ -124,7 +101,8 @@ export function decodeReportBlock(raw: unknown): ReportBlock {
         html: optional(block.html, (h) => str(h, "report block html")),
         htmlFirst: bool(block.htmlFirst, "report block htmlFirst"),
         alt: str(block.alt, "report block alt"),
-        grid: optional(block.grid, decodeGrid),
+        hasTable: bool(block.hasTable, "report block hasTable"),
+        inExcel: bool(block.inExcel, "report block inExcel"),
         warnings: strings(block.warnings, "report block warnings"),
         notes: strings(block.notes, "report block notes"),
         problem: optional(block.problem, decodeProblem),
@@ -139,6 +117,7 @@ function decodeShown(raw: unknown): ShownReport {
         title: str(shown.title, "custom report title"),
         journals: optional(shown.journals, (j) => strings(j, "custom report journals")),
         notice: optional(shown.notice, (n) => str(n, "custom report notice")),
+        includeChart: bool(shown.includeChart, "custom report includeChart"),
         problem: optional(shown.problem, decodeProblem),
         block: optional(shown.block, decodeReportBlock),
     });
@@ -191,33 +170,16 @@ export function decodeReportBlocks(raw: unknown): ReportBlocks {
     });
 }
 
-/** `POST /api/custom-report/choose`: why the choice lasts only until Ledgeline quits, or null when it is remembered. */
+/** `POST /api/custom-report/choose` and `/include-chart`: why the choice lasts only until Ledgeline quits, or null when it is remembered. */
 export function decodeChosen(raw: unknown): string | null {
     return optional(obj(raw, "chosen report").kept, (kept) => str(kept, "chosen report kept"));
 }
 
-// --- Showing and exporting ---------------------------------------------------
+// --- Showing -----------------------------------------------------------------
 
 const escapeText = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /** Whether the chart carries `title` itself, so a heading above it would say it twice: its `<title>` is then the block's. */
 export function drawsTitle(block: ReportBlock): boolean {
     return block.svg !== null && block.svg.includes(`>${escapeText(block.title)}</title>`);
-}
-
-/** What the workbook holds: the block's figures, and a cover that says where they are from. Null when it has no table. */
-export function customWorkbook(shown: ShownReport, exported: Date): {cover: CoverSheet; sheets: TableSheet[]; filename: string} | null {
-    const grid = shown.block?.grid ?? null;
-    if (grid === null) return null;
-    const rows: [string, string][] = [
-        ["Report", `${shown.report} (${shown.file})`],
-        ...(shown.journals === null ? [] : [["Journals", shown.journals.join(", ")] as [string, string]]),
-        ["Exported", exported.toLocaleString()],
-    ];
-    const slug = shown.title
-        .toLowerCase()
-        .replaceAll(/[^\p{L}\p{N}]+/gu, "-")
-        .replaceAll(/^-+|-+$/g, "")
-        .slice(0, 60);
-    return {cover: {title: shown.title, rows}, sheets: [gridSheet(shown.title, grid)], filename: `${slug === "" ? "report" : slug}.xlsx`};
 }

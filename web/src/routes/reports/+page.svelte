@@ -18,7 +18,6 @@
         exportCashFlowXlsx,
         exportIncomeStatementXlsx,
         exportSaasXlsx,
-        exportTablesXlsx,
         exportXlsx,
     } from "#lib/export/xlsx.js";
     import AccountReportControls from "#lib/reports/ui/AccountReportControls.svelte";
@@ -39,7 +38,7 @@
     import ReportTable from "#lib/reports/ui/ReportTable.svelte";
     import ReportTabs from "#lib/reports/ui/ReportTabs.svelte";
     import CustomReportPanel from "#lib/reports/ui/custom/CustomReportPanel.svelte";
-    import {customWorkbook, type ShownReport} from "#lib/reports/ui/custom/customReport.js";
+    import CustomExport from "#lib/reports/ui/custom/CustomExport.svelte";
     import SubscriptionsPanel from "#lib/reports/ui/subscriptions/SubscriptionsPanel.svelte";
     import {filteredNames} from "#lib/export/filtered.js";
     import FilterNotes from "#lib/filters/FilterNotes.svelte";
@@ -404,8 +403,8 @@
             case "insights":
             case "subs":
             case "custom":
-                // Self-hosted: Insights' startup export and Custom's build
-                // their own names (`runSaasExport`, `customWorkbook`), and
+                // Self-hosted: Insights' startup export builds its own names
+                // (`runSaasExport`), Custom's come from the engine, and
                 // Subscriptions has none.
                 return {title: TAB_LABELS[params.tab], params: "", filename: "report.xlsx"};
             case "bs":
@@ -470,16 +469,11 @@
         await exportSaasXlsx(report, names, names.filename);
     }
 
-    /** Custom exports the figures of the block on screen, when it has any (a template's text has none). */
+    /** Custom exports the table of the block on screen, when it was drawn. */
     const customExport = $derived.by(() => {
         const block = params.tab === "custom" && customReport.view === "data" ? (customReport.value?.shown ?? null) : null;
-        return block === null || block.problem !== null || (block.block?.grid ?? null) === null ? null : block;
+        return block === null || block.problem !== null || block.block?.hasTable !== true ? null : block;
     });
-
-    async function runCustomExport(current: ShownReport): Promise<void> {
-        const workbook = customWorkbook(current, new Date());
-        if (workbook !== null) await exportTablesXlsx(workbook.cover, workbook.sheets, workbook.filename);
-    }
 
     /** Export the current report — the tagged shapes own their builders; nw uses exportXlsx. */
     function runExport(current: Filtered<AnyReport>): Promise<void> {
@@ -509,9 +503,8 @@
             <ExportButton run={() => runExport(current)} />
         {:else if saasExportable}
             <ExportButton run={runSaasExport} label="Export startup metrics as xlsx" />
-        {:else if customExport !== null}
-            {@const current = customExport}
-            <ExportButton run={() => runCustomExport(current)} />
+        {:else if customExport !== null && settings.serverUrl !== null}
+            <CustomExport serverUrl={settings.serverUrl} shown={customExport} />
         {/if}
     </div>
 

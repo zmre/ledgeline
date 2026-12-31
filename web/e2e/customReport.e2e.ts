@@ -11,6 +11,7 @@
 // Read-only: LEDGELINE_UI_PREFS_IN_BROWSER keeps the choice in memory, and
 // nothing here writes a journal or a report.
 
+import {stat} from "node:fs/promises";
 import {expect, test, type Page} from "@playwright/test";
 import {API_TOKEN} from "../playwright.config";
 
@@ -72,10 +73,25 @@ test("custom: a block of a Reporter report, chosen, shown, filtered, exported an
     await page.getByTestId("report-block").locator("g.mark").first().hover();
     await expect(page.getByTestId("report-block-tip")).toContainText("$2,130.99");
 
-    // The figures behind it.
-    const download = page.waitForEvent("download");
-    await page.getByRole("button", {name: "Export report as xlsx"}).click();
-    expect((await download).suggestedFilename()).toBe("top-payees.xlsx");
+    // The figures behind it: the table, and the chart once asked for.
+    const exported = async (): Promise<number> => {
+        const download = page.waitForEvent("download");
+        await page.getByRole("button", {name: "Export report as xlsx"}).click();
+        expect((await download).suggestedFilename()).toBe("top-payees.xlsx");
+        return (await stat(await (await download).path())).size;
+    };
+    const include = page.getByRole("checkbox", {name: "Include the chart"});
+    // Off at first; a retry finds what the last attempt left.
+    await include.uncheck();
+    const table = await exported();
+    await include.focus();
+    const saved = page.waitForResponse("**/api/custom-report/include-chart");
+    await page.keyboard.press("Space");
+    expect((await saved).ok()).toBe(true);
+    await expect(include).toBeChecked();
+    expect(await exported()).toBeGreaterThan(table);
+    await page.reload();
+    await expect(include).toBeChecked();
 
     // A filter leaves it alone and says so.
     await page.goto("/reports?tab=custom&q=groceries");
@@ -88,6 +104,9 @@ test("custom: a block of a Reporter report, chosen, shown, filtered, exported an
     // A table, other books, a query only hledger answers, and no journal.
     await show(page, "reports/spending.md", "Last quarter");
     await expect(page.getByTestId("report-block").getByRole("row", {name: /^Total/})).toContainText("$464.16");
+    // Excel has no chart for a table, so there is nothing to include.
+    await expect(page.getByRole("button", {name: "Export report as xlsx"})).toBeVisible();
+    await expect(include).toHaveCount(0);
     await show(page, "reports/allotment.md", "What the club spends on");
     await expect(page.getByTestId("custom-from")).toContainText("which reads club/club.journal");
     await show(page, "reports/spending.md", "Checking, day by day");

@@ -2268,6 +2268,11 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // Reports → Custom: a block of a Ledgeline Reporter report. Token-gated
         // like the rest: these read report files and start a program.
         .route("/api/custom-report", get(custom_report::status))
+        .route("/api/custom-report/workbook", get(custom_report::export))
+        .route(
+            "/api/custom-report/include-chart",
+            post(custom_report::include_chart),
+        )
         .route("/api/custom-report/reports", get(custom_report::reports))
         .route("/api/custom-report/browse", post(custom_report::browse))
         .route("/api/custom-report/blocks", post(custom_report::blocks))

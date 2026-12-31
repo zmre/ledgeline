@@ -265,9 +265,108 @@ async fn a_block_is_chosen_from_the_reports_near_the_books_and_shown() {
     assert_eq!(now["title"], "Top payees");
     assert_eq!(now["journals"], Value::Null, "it reads the open books");
     assert_eq!(now["problem"], Value::Null);
-    let grid = &now["block"]["grid"];
-    assert_eq!(grid["rows"][0]["cells"][0]["text"], "Birch Hardware");
+    assert_eq!(now["block"]["hasTable"], true);
     assert!(!now.to_string().contains(books.root.to_str().unwrap()));
+}
+
+/// The workbook at `uri`: its file name and bytes.
+async fn workbook(state: &AppState, uri: &str) -> (String, Vec<u8>) {
+    let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let response = router_with_state(state.clone())
+        .oneshot(request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "{uri}");
+    let name = response.headers()[header::CONTENT_DISPOSITION]
+        .to_str()
+        .unwrap()
+        .to_string();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (name, bytes.to_vec())
+}
+
+fn has_chart(bytes: &[u8]) -> bool {
+    zip::ZipArchive::new(std::io::Cursor::new(bytes))
+        .unwrap()
+        .by_name("xl/charts/chart1.xml")
+        .is_ok()
+}
+
+/// The block shown, as an Excel workbook: its table and where it is from, and
+/// its chart only when asked.
+#[tokio::test]
+async fn the_block_shown_is_exported_as_a_workbook() {
+    use calamine::{Data, Reader, Xlsx};
+    const URI: &str = "/api/custom-report/workbook";
+    let books = Books::new();
+    let state = &books.state;
+    let (status, _) = call(state, "GET", URI, &Value::Null).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "nothing is chosen");
+
+    choose(state, "Spending", 1).await;
+    let (name, bytes) = workbook(state, URI).await;
+    assert_eq!(name, "attachment; filename*=UTF-8''top-payees.xlsx");
+    let mut book: Xlsx<_> = Xlsx::new(std::io::Cursor::new(&bytes)).unwrap();
+    assert_eq!(book.sheet_names(), ["Cover", "Top payees"]);
+    let cover = book.worksheet_range("Cover").unwrap();
+    assert_eq!(
+        cover.get_value((2, 1)),
+        Some(&Data::String("Spending (reports/spending.md)".to_string()))
+    );
+    let table = book.worksheet_range("Top payees").unwrap();
+    assert_eq!(
+        table.get_value((1, 0)),
+        Some(&Data::String("Birch Hardware".to_string()))
+    );
+    assert_eq!(table.get_value((1, 1)), Some(&Data::Float(1021.56)));
+    assert_eq!(table.width(), 2, "the table alone");
+    assert!(!has_chart(&bytes));
+    let (_, bytes) = workbook(state, "/api/custom-report/workbook?chart=true").await;
+    assert!(has_chart(&bytes));
+
+    // What only hledger can answer has no workbook, and says so.
+    choose(state, "Spending", 4).await;
+    let (status, answer) = call(state, "GET", URI, &Value::Null).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(answer.to_string().contains("Only hledger"), "{answer}");
+}
+
+/// "Include the chart" is off at first, kept for these books, and stays as it
+/// is when another block is chosen.
+#[tokio::test]
+async fn including_the_chart_is_remembered() {
+    let books = Books::new();
+    let state = &books.state;
+    let include = |include: bool| {
+        ok(
+            state,
+            "POST",
+            "/api/custom-report/include-chart",
+            json!({"include": include}),
+        )
+    };
+    let (status, _) = call(
+        state,
+        "POST",
+        "/api/custom-report/include-chart",
+        &json!({"include": true}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "nothing is chosen");
+    choose(state, "Spending", 1).await;
+    let now = shown(state).await;
+    assert_eq!(now["includeChart"], false);
+    assert_eq!(now["block"]["inExcel"], true, "a ranking is bars there");
+    assert_eq!(include(true).await, json!({"kept": null}));
+    assert_eq!(shown(state).await["includeChart"], true);
+
+    choose(state, "Spending", 3).await;
+    let now = shown(state).await;
+    assert_eq!(now["title"], "Last quarter");
+    assert_eq!(now["includeChart"], true, "still asked for");
+    assert_eq!(now["block"]["inExcel"], false, "a table has no chart");
+    include(false).await;
+    assert_eq!(shown(state).await["includeChart"], false);
 }
 
 /// The page never names a file: not to read, not to choose, not to save.
@@ -607,6 +706,8 @@ async fn every_custom_report_route_requires_the_token() {
     let token = AccessToken::parse("integration-test-token").expect("well-formed token");
     for (method, route) in [
         ("GET", ""),
+        ("GET", "/workbook"),
+        ("POST", "/include-chart"),
         ("GET", "/reports"),
         ("POST", "/browse"),
         ("POST", "/blocks"),

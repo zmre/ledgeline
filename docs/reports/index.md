@@ -106,7 +106,7 @@ An old bookmark that points at the Budget tab, which used to live here, forwards
 
 ## Exporting to Excel
 
-The **Export .xlsx** button sits to the right of the tabs on the Balance Sheet, P&L, Cash Flow, Net Worth and Accounts tabs. Insights has it only when the journal has recurring revenue, and then it exports the [startup metrics](startup-metrics.md#export). Custom exports [the figures behind its block](custom.md#reading-it). Subscriptions has no export.
+The **Export .xlsx** button sits to the right of the tabs on the Balance Sheet, P&L, Cash Flow, Net Worth and Accounts tabs. Insights has it only when the journal has recurring revenue, and then it exports the [startup metrics](startup-metrics.md#export). Custom exports [the table behind its block](custom.md#exporting-it), and its chart if you ask. Subscriptions has no export.
 
 On the first five of those, the workbook holds the report you are looking at, with a title and a line stating the parameters:
 

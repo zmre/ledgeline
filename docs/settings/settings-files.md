@@ -346,7 +346,7 @@ Ledgeline treats the file as untrusted, since anything could have edited it. Bef
 | `uiScale` | `100` | Interface scale in percent, 50 to 300. The app steps through 70 to 200 |
 | `autoPrices` | `false` | Keep stock prices up to date in the background. See [Automatic price updates](../holdings/prices.md#automatic-price-updates) |
 | `autoPricesWeeks` | `6` | 0 to 52: how many past weeks get a weekly closing price filled in. 0 means the latest close only |
-| `customReport` | none | What the Reports page's [Custom](../reports/custom.md) tab shows: the report file and which of its blocks. Ledgeline writes it when you choose one there, so change it in the app. Saved per ledger, under `[ledgers."<path to main journal>"]`. `ui-prefs.toml` only |
+| `customReport` | none | What the Reports page's [Custom](../reports/custom.md) tab shows: the report file, which of its blocks, and whether its export includes the chart. Ledgeline writes it when you choose there, so change it in the app. Saved per ledger, under `[ledgers."<path to main journal>"]`. `ui-prefs.toml` only |
 | `exchangeRates` | `[]` | The currencies whose exchange rates Update prices and the automatic price updates fetch, as your books write them, such as `["€", "£"]`, at most 32. Saved per ledger, under `[ledgers."<path to main journal>"]`. A ledger's `ledgeline.toml` can set it in `[ui]`. See [Exchange rates](../holdings/prices.md#exchange-rates) |
 | `autoSync` | `false` | Sync linked bank accounts in the background. See [Sync now and automatic sync](../imports/bank-sync.md#sync-now-and-automatic-sync) |
 | `autoSyncEveryHours` | `6` | 3 to 24: the most hours between background syncs |

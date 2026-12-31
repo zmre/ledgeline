@@ -3,6 +3,8 @@
 //! | Route                              | Does |
 //! |------------------------------------|------|
 //! | `GET /api/custom-report?width=`    | The chosen block, drawn, or why there is none to show. |
+//! | `GET /api/custom-report/workbook?chart=` | The chosen block as an Excel workbook: its table, and its chart when asked. |
+//! | `POST /api/custom-report/include-chart` | `{include}`: whether that is asked from now on. |
 //! | `GET /api/custom-report/reports`   | The reports in the books' folder, each with an id. |
 //! | `POST /api/custom-report/browse`   | The desktop: the file picker, for a report anywhere. |
 //! | `POST /api/custom-report/blocks`   | `{report}`: that report's blocks, by title. |
@@ -35,12 +37,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Query, State};
-use axum::response::Response;
+use axum::http::header;
+use axum::response::{IntoResponse, Response};
 use ledgeline_core::vault::{Vault, VaultPath};
 use reporter_core::engine::{Engine as _, EngineError};
 use reporter_core::root::find_root;
-use reporter_core::show::{self, BlockResult, Selector, Show, Sizes};
-use reporter_core::{NativeEngine, Report, ReportRoot};
+use reporter_core::show::{self, BlockResult, Export, ExportError, Selector, Show, Sizes};
+use reporter_core::workbook;
+use reporter_core::{Inputs, InputsError, NativeEngine, Report, ReportRoot};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -185,8 +189,7 @@ fn local_today() -> String {
 // Wire types
 // ===========================================================================
 
-/// A block as the page shows it: Reporter's own drawing, and its table for
-/// the export.
+/// A block as the page shows it: Reporter's own drawing.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WireBlock {
@@ -195,7 +198,10 @@ struct WireBlock {
     html: Option<String>,
     html_first: bool,
     alt: String,
-    grid: Option<serde_json::Value>,
+    /// Whether it has a table to export.
+    has_table: bool,
+    /// Whether that export can have a chart: Excel has one for its display.
+    in_excel: bool,
     warnings: Vec<String>,
     notes: Vec<String>,
     /// Why it can't be drawn.
@@ -247,6 +253,8 @@ struct WireShown {
     journals: Option<Vec<String>>,
     /// Files it reads from outside its folder, as Reporter says it.
     notice: Option<String>,
+    /// Whether an export includes the chart: off until asked for.
+    include_chart: bool,
     problem: Option<WireProblem>,
     block: Option<WireBlock>,
 }
@@ -284,7 +292,7 @@ struct WireChoiceBlock {
     title: String,
 }
 
-/// `POST /api/custom-report/choose`.
+/// `POST /api/custom-report/choose` and `/include-chart`.
 #[derive(Debug, Serialize)]
 struct WireChosen {
     /// Why the choice lasts only until Ledgeline quits, when it does.
@@ -294,6 +302,19 @@ struct WireChosen {
 #[derive(Debug, Deserialize)]
 pub(crate) struct ShownQuery {
     width: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorkbookQuery {
+    #[serde(default)]
+    chart: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct IncludeChartBody {
+    include: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -314,16 +335,17 @@ pub(crate) struct BlockBody {
 // Drawing
 // ===========================================================================
 
-/// Block `index` of `report`, drawn `width` px wide.
-fn draw(
+/// What `act` makes of `report` with this crate's engine, and whether the
+/// engine refused something only hledger can answer.
+fn with_engine<T>(
     located: &Located,
     report: &Report,
-    index: usize,
     width: Option<u32>,
-) -> Result<(WireBlock, Option<String>), AppError> {
+    act: impl FnOnce(Show<'_>) -> T,
+) -> (T, bool) {
     let engine = NativeEngine::new(local_today);
     let needs_reporter = AtomicBool::new(false);
-    let rendered = Show {
+    let made = act(Show {
         root: &located.root,
         path: &located.path,
         report,
@@ -339,14 +361,29 @@ fn draw(
         today: &local_today(),
         width,
         sizes: &Sizes::default(),
-    }
-    .draw(&Selector::Ordinal(index), || {
-        let journals = located
-            .root
-            .resolve_journals(&located.path, &report.frontmatter)?;
-        located.root.preflight(&journals.paths).map(Arc::new)
-    })
-    .map_err(|missing| AppError::NotFound(missing.to_string()))?;
+    });
+    (made, needs_reporter.into_inner())
+}
+
+/// The journals `report` reads, pre-flighted.
+fn inputs(located: &Located, report: &Report) -> Result<Arc<Inputs>, InputsError> {
+    let journals = located
+        .root
+        .resolve_journals(&located.path, &report.frontmatter)?;
+    located.root.preflight(&journals.paths).map(Arc::new)
+}
+
+/// Block `index` of `report`, drawn `width` px wide.
+fn draw(
+    located: &Located,
+    report: &Report,
+    index: usize,
+    width: Option<u32>,
+) -> Result<(WireBlock, Option<String>), AppError> {
+    let (rendered, needs_reporter) = with_engine(located, report, width, |show| {
+        show.draw(&Selector::Ordinal(index), || inputs(located, report))
+    });
+    let rendered = rendered.map_err(|missing| AppError::NotFound(missing.to_string()))?;
     let notice = rendered.notice;
     let block = rendered
         .blocks
@@ -354,7 +391,7 @@ fn draw(
         .next()
         .ok_or_else(|| AppError::Internal("the report drew no block".to_string()))?;
     Ok((
-        wire_block(block, needs_reporter.into_inner(), &rendered.problems),
+        wire_block(block, needs_reporter, &rendered.problems),
         notice,
     ))
 }
@@ -376,7 +413,8 @@ fn wire_block(block: BlockResult, needs_reporter: bool, hints: &[String]) -> Wir
         html: block.html,
         html_first: block.html_first,
         alt: block.alt,
-        grid: block.grid,
+        has_table: block.grid.is_some(),
+        in_excel: block.in_excel,
         warnings: block
             .warnings
             .into_iter()
@@ -420,45 +458,88 @@ fn other_journals(state: &AppState, located: &Located, report: &Report) -> Optio
     (!reads_open).then(|| journals.iter().map(ToString::to_string).collect())
 }
 
+/// The block chosen for the open books, found in its report.
+struct Found {
+    located: Located,
+    report: Report,
+    /// The report's title.
+    name: String,
+    index: usize,
+}
+
+/// Why the block chosen isn't there, and its report's title if that is.
+struct Lost {
+    kind: Problem,
+    message: String,
+    report: Option<String>,
+}
+
+fn find_chosen(state: &AppState, choice: &Choice) -> Result<Found, Lost> {
+    let gone = |message: String| Lost {
+        kind: Problem::Missing,
+        message,
+        report: None,
+    };
+    let place = place_of(&choice.file).ok_or_else(|| gone(missing(&choice.file)))?;
+    let located = Located::of(state, &place).map_err(|error| gone(error.to_string()))?;
+    let report = located.load().map_err(|message| {
+        if located.root.vault().is_file(&located.path) {
+            gone(message)
+        } else {
+            gone(missing(&located.file))
+        }
+    })?;
+    let name = show::title_of(&located.path, &report);
+    let titles = reporter_core::report::block_titles(&report);
+    match find_block(&report, &titles, choice) {
+        Some(index) => Ok(Found {
+            located,
+            report,
+            name,
+            index,
+        }),
+        None => Err(Lost {
+            kind: Problem::Changed,
+            message: "That chart has changed. Choose it again.".to_string(),
+            report: Some(name),
+        }),
+    }
+}
+
 /// The block chosen for the open books, drawn.
 fn shown(state: &AppState, width: Option<u32>) -> Option<WireShown> {
     let choice = choice::current(state)?;
-    let broken = |kind: Problem, message: String, report: Option<&str>| WireShown {
-        report: report.unwrap_or(&choice.file).to_string(),
+    let broken = |lost: Lost| WireShown {
+        report: lost.report.unwrap_or_else(|| choice.file.clone()),
         file: choice.file.clone(),
         title: choice.title.clone(),
         journals: None,
         notice: None,
-        problem: Some(WireProblem { kind, message }),
+        include_chart: choice.include_chart,
+        problem: Some(WireProblem {
+            kind: lost.kind,
+            message: lost.message,
+        }),
         block: None,
     };
-    let gone = |message: String| Some(broken(Problem::Missing, message, None));
-    let Some(place) = place_of(&choice.file) else {
-        return gone(missing(&choice.file));
-    };
-    let located = match Located::of(state, &place) {
-        Ok(located) => located,
-        Err(error) => return gone(error.to_string()),
-    };
-    let report = match located.load() {
-        Ok(report) => report,
-        Err(_) if !located.root.vault().is_file(&located.path) => {
-            return gone(missing(&located.file));
-        }
-        Err(message) => return gone(message),
-    };
-    let name = show::title_of(&located.path, &report);
-    let titles = reporter_core::report::block_titles(&report);
-    let Some(index) = find_block(&report, &titles, &choice) else {
-        return Some(broken(
-            Problem::Changed,
-            "That chart has changed. Choose it again.".to_string(),
-            Some(&name),
-        ));
+    let Found {
+        located,
+        report,
+        name,
+        index,
+    } = match find_chosen(state, &choice) {
+        Ok(found) => found,
+        Err(lost) => return Some(broken(lost)),
     };
     let (block, notice) = match draw(&located, &report, index, width) {
         Ok(drawn) => drawn,
-        Err(error) => return Some(broken(Problem::Failed, error.to_string(), Some(&name))),
+        Err(error) => {
+            return Some(broken(Lost {
+                kind: Problem::Failed,
+                message: error.to_string(),
+                report: Some(name),
+            }));
+        }
     };
     Some(WireShown {
         report: name,
@@ -466,9 +547,50 @@ fn shown(state: &AppState, width: Option<u32>) -> Option<WireShown> {
         title: block.title.clone(),
         journals: other_journals(state, &located, &report),
         notice,
+        include_chart: choice.include_chart,
         problem: block.problem.clone(),
         block: Some(block),
     })
+}
+
+fn nothing_chosen() -> AppError {
+    AppError::NotFound("no chart is chosen for these books".to_string())
+}
+
+/// The block chosen, as a workbook and its file name.
+fn exported(state: &AppState, charts: bool) -> Result<(String, Vec<u8>), AppError> {
+    let choice = choice::current(state).ok_or_else(nothing_chosen)?;
+    let Found {
+        located,
+        report,
+        index,
+        ..
+    } = find_chosen(state, &choice).map_err(|lost| AppError::NotFound(lost.message))?;
+    let now = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+    let (made, _) = with_engine(&located, &report, None, |show| {
+        show.workbook(
+            &Selector::Ordinal(index),
+            || inputs(&located, &report),
+            Export {
+                file: &located.file,
+                now: &now,
+                charts,
+            },
+        )
+    });
+    let made = made.map_err(|error| match error {
+        ExportError::Missing(missing) => AppError::NotFound(missing.to_string()),
+        ExportError::Workbook(error) => AppError::Internal(error.to_string()),
+    })?;
+    // A cover alone is no export of anything.
+    if let Some((_, why)) = made.failed.into_iter().next() {
+        return Err(AppError::BadRequest(why));
+    }
+    let title = reporter_core::report::block_titles(&report)
+        .into_iter()
+        .nth(index)
+        .unwrap_or_default();
+    Ok((workbook::slug(&title), made.bytes))
 }
 
 /// The report a saved choice names.
@@ -497,6 +619,42 @@ pub(crate) async fn status(
             can_browse,
             can_open,
             shown: shown(&state, query.width),
+        })
+    })
+    .await?;
+    Ok(no_store_json(answer))
+}
+
+/// `GET /api/custom-report/workbook`.
+pub(crate) async fn export(
+    State(state): State<AppState>,
+    Query(query): Query<WorkbookQuery>,
+) -> Result<Response, AppError> {
+    let Json((name, bytes)) = compute(move || exported(&state, query.chart)).await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, workbook::MIME.to_string()),
+            (header::CONTENT_DISPOSITION, workbook::attachment(&name)),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+/// `POST /api/custom-report/include-chart`.
+pub(crate) async fn include_chart(
+    State(state): State<AppState>,
+    payload: Result<Json<IncludeChartBody>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let body = json_body(payload)?;
+    let Json(answer) = compute(move || {
+        let choice = Choice {
+            include_chart: body.include,
+            ..choice::current(&state).ok_or_else(nothing_chosen)?
+        };
+        Ok(WireChosen {
+            kept: choice::save(&state, &choice)?,
         })
     })
     .await?;
@@ -652,6 +810,7 @@ pub(crate) async fn choose(
             index: body.index,
             of: report.blocks.len(),
             title: titles.get(body.index).cloned().unwrap_or_default(),
+            include_chart: choice::current(&state).is_some_and(|before| before.include_chart),
         };
         Ok(WireChosen {
             kept: choice::save(&state, &choice)?,
@@ -722,6 +881,7 @@ mod tests {
             index: 1,
             of: 2,
             title: "Food".to_string(),
+            include_chart: false,
         };
         // Moved, its text the same: by its id.
         assert_eq!(found(&[FOOD, RENT], &choice), Some(0));
