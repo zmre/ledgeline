@@ -466,6 +466,35 @@ async fn commit_writes_every_transaction_tagged_with_its_quickbooks_id() {
     );
 }
 
+/// QuickBooks says nothing about reconciling, but its entries can be from before
+/// a day the user reconciled here.
+#[tokio::test]
+async fn entries_from_before_a_reconciled_day_leave_its_statement_as_it_was() {
+    let tree = Tree::with_journal(&format!(
+        "{OPENING}\n2035-12-31 * Statement balance  ; assert:, reconciled:2035-12-31, \
+         statement:0.00\n    assets:qb:0  $0.00 = $0.00\n"
+    ));
+    let id = staged(&tree, "simple.xlsx").await;
+    map_every_unmapped_account(&tree, &id).await;
+    let (status, preview) = get(&tree, &format!("/api/import/qb-journal/{id}")).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(
+        preview["reconciled"][0]["corrects"], "2035-12-31",
+        "{preview}"
+    );
+    let commit = json!({ "stageId": id });
+    let (status, body) = post(&tree, "/api/import/qb-journal/commit", commit).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let text = tree.journal_text();
+    let journal = ledgeline_core::parse_journal(&text, "main.journal").expect("parses");
+    let failing = ledgeline_core::assertions::check_balance_assertions(&journal).expect("adds up");
+    assert_eq!(failing, [], "{text}");
+    assert!(text.contains("outstanding:2035-12-31"), "{text}");
+    assert!(text.contains("statement:0.00\n"), "{text}");
+    assert!(!text.contains("= $0.00"), "{text}");
+}
+
 /// Reported against a real, much larger export: a payee name containing a
 /// `;` reached `JournalEditor::add_transaction`'s round-trip guard as an
 /// unnamed `EditError::RoundTripMismatch`, because `parse::split_comment` is

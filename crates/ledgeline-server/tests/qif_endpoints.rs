@@ -1021,7 +1021,7 @@ async fn filling_in_adds_what_is_missing_and_changes_nothing_else() {
         "2026-01-20 * (99) To savings  ; mine, id: qif-42d7a0da2a5cea0f\n\
          \x20   assets:bank:checking  $-50  ; Roof\n\
          \x20   assets:bank:savings   $50  ; Roof fund / No. 88\n",
-        "2026-01-20 * Statement balance  ; assert:, reconciled:2026-01-20, statement:945.00\n\
+        "2026-01-20 * Statement balance  ; assert:, reconciled:2026-01-20, statement:945.00, from-import:\n\
          \x20   assets:bank:checking  $0.00  = $912.00\n",
     ] {
         assert!(text.contains(entry), "{entry}\nis not in\n{text}");
@@ -1188,7 +1188,7 @@ async fn a_reconciled_account_is_closed_with_its_statement_balance() {
             "checkpoint": true,
             "recorded": 2,
             "unrecorded": 0,
-            "breaks": null,
+            "corrects": null,
             "message": "Checking: reconciled in the QIF file through Jan 12, 2026, balance \
                         $800.00. Does that match your last statement?",
         },
@@ -1200,7 +1200,7 @@ async fn a_reconciled_account_is_closed_with_its_statement_balance() {
             "checkpoint": true,
             "recorded": 1,
             "unrecorded": 0,
-            "breaks": null,
+            "corrects": null,
             "message": "Savings: reconciled in the QIF file through Jan 25, 2026, balance \
                         $1.00. Does that match your last statement?",
         },
@@ -1222,12 +1222,12 @@ async fn a_reconciled_account_is_closed_with_its_statement_balance() {
          2026-01-12 To savings\n\
          \x20   * assets:bank:checking  $-200.00\n\
          \x20   assets:bank:savings     $200.00  ; outstanding:2026-01-25\n\n\
-         2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, statement:800.00\n\
+         2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, statement:800.00, from-import:\n\
          \x20   assets:bank:checking  $0.00  = $760.00\n\n\
          2026-01-25 * Interest\n\
          \x20   assets:bank:savings  $1.00\n\
          \x20   income:salary        $-1.00\n\n\
-         2026-01-25 * Statement balance  ; assert:, reconciled:2026-01-25, statement:1.00\n\
+         2026-01-25 * Statement balance  ; assert:, reconciled:2026-01-25, statement:1.00, from-import:\n\
          \x20   assets:bank:savings  $0.00  = $201.00\n"
     );
     hledger_accepts(&tree);
@@ -1274,7 +1274,7 @@ async fn an_account_hardly_ever_reconciled_tags_what_is() {
          \x20   assets:bank:checking  $1000.00  ; reconciled:2026-01-31\n\
          \x20   income:salary         $-1000.00\n\n\
          2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, statement:1000.00, \
-         only-tagged:\n\
+         only-tagged:, from-import:\n\
          \x20   assets:bank:checking  $0.00  = $950.00\n"
     );
     hledger_accepts(&tree);
@@ -1295,7 +1295,7 @@ async fn an_account_hardly_ever_reconciled_tags_what_is() {
         text.contains("$-40.00  ; reconciled:2026-02-28\n"),
         "{text}"
     );
-    assert!(text.contains("statement:965.00\n"), "{text}");
+    assert!(text.contains("statement:965.00, from-import:\n"), "{text}");
     hledger_accepts(&tree);
 }
 
@@ -1315,7 +1315,7 @@ async fn importing_again_keeps_what_was_reconciled_since() {
 
     // The user reconciles February in Ledgeline: the groceries cleared.
     let finished = format!(
-        "{}\n2026-02-28 * Statement balance  ; assert:, reconciled:2026-02-28, statement:760.00\n    \
+        "{}\n2026-02-28 * Statement balance  ; assert:, reconciled:2026-02-28, statement:760.00, from-import:\n    \
          assets:bank:checking  $0.00 = $760.00\n",
         once.replace("outstanding:2026-01-12", "reconciled:2026-02-28")
             .replace("2026-01-08 Groceries", "2026-01-08 * Groceries")
@@ -1386,7 +1386,7 @@ async fn a_reconciled_record_that_cannot_be_read_is_missing_from_the_balance() {
     );
     commit(&tree, &stage_id).await;
     let text = tree.journal_text();
-    assert!(text.contains("statement:-200.00\n"), "{text}");
+    assert!(text.contains("statement:-200.00, from-import:\n"), "{text}");
     hledger_accepts(&tree);
 }
 
@@ -1414,7 +1414,10 @@ async fn an_opening_balance_nobody_reconciled_and_a_partial_export_show_their_fi
     commit(&tree, &stage_id).await;
     let text = tree.journal_text();
     assert!(text.contains(before), "never changed: {text}");
-    assert!(text.contains("statement:800.00, only-tagged:\n"), "{text}");
+    assert!(
+        text.contains("statement:800.00, only-tagged:, from-import:\n"),
+        "{text}"
+    );
     assert!(text.contains("= $1060.00\n"), "{text}");
     hledger_accepts(&tree);
 }
@@ -1570,7 +1573,7 @@ async fn a_balance_check_passes_after_the_journal_is_sorted() {
 }
 
 #[tokio::test]
-async fn entries_added_before_a_reconciled_day_are_marked_and_warned_about() {
+async fn entries_added_before_a_day_an_import_closed_correct_its_balance() {
     let tree = Tree::with_journal(RECONCILE_ALIASES);
     let stage_id = stage_text(&tree, &mostly_reconciled()).await;
     commit(&tree, &stage_id).await;
@@ -1581,18 +1584,184 @@ async fn entries_added_before_a_reconciled_day_are_marked_and_warned_about() {
     let stage_id = stage_text(&tree, &earlier).await;
     let body = preview(&tree, &stage_id).await;
     let account = &body["reconciled"][0];
-    assert_eq!(account["breaks"], "2026-01-12", "{body}");
+    assert_eq!(account["corrects"], "2026-01-12", "{body}");
     assert_eq!(
         account["message"],
         "Checking: reconciled in the QIF file through Jun 1, 2025, balance $30.00. Does that \
          match your last statement? The journal is reconciled through Jan 12, 2026 already, so \
          the entries are marked and no balance check is added. This adds entries from before Jan \
-         12, 2026, which the journal says is reconciled. The balance check of that day will fail, \
-         and hledger won't read the journal until it is corrected."
+         12, 2026, so the balance an earlier import wrote for that day is corrected to include \
+         them."
     );
     commit(&tree, &stage_id).await;
     let text = tree.journal_text();
     assert!(text.contains("$30.00  ; reconciled:2025-06-01\n"), "{text}");
+    assert!(text.contains("statement:830.00, from-import:\n"), "{text}");
+    assert!(text.contains("$0.00  = $790.00\n"), "{text}");
+    hledger_accepts(&tree);
+}
+
+/// `tree`'s journal, once its balance checks are known to pass here and in
+/// hledger, and each statement to be what its tags add up to.
+fn sound(tree: &Tree) -> ledgeline_core::Journal {
+    let text = tree.journal_text();
+    let journal = ledgeline_core::parse_journal(&text, "main.journal").expect("parses");
+    let failing = ledgeline_core::assertions::check_balance_assertions(&journal).expect("adds up");
+    assert_eq!(failing, [], "{text}");
+    let checkpoints = ledgeline_core::reconcile::Checkpoints::find(&journal);
+    for checkpoint in checkpoints.all() {
+        assert_eq!(
+            Some(
+                checkpoints
+                    .statement_total(&journal, checkpoint)
+                    .expect("adds up")
+            ),
+            checkpoint.statement,
+            "{checkpoint:?}\n{text}"
+        );
+    }
+    hledger_accepts(tree);
+    journal
+}
+
+/// People save a file per account, or per year, and import them in any order.
+#[tokio::test]
+async fn files_import_in_any_order_and_every_balance_check_still_passes() {
+    let split = "D3/4/25\nT-60.00\nCX\nPCard and savings\nS[Savings]\n$-45.00\nSFood\n$-15.00\n^\n";
+    let split_back =
+        "D2/3/25\nT25.00\nCX\nPFrom two places\nS[Checking]\n$20.00\nSSalary\n$5.00\n^\n";
+    let files = [
+        // Checking, this year and last year.
+        registers(&[(
+            "Checking",
+            &[
+                record("1/5/26", "500.00", "X", "Paycheck", "Salary"),
+                record("1/9/26", "-7.00", "", "Not cleared", "Food"),
+                record("1/20/26", "-20.00", "X", "Groceries", "Food"),
+            ]
+            .concat(),
+        )]),
+        registers(&[(
+            "Checking",
+            &[
+                record("2/1/25", "-5.00", "X", "Cafe", "Food"),
+                split.to_string(),
+                record("3/9/25", "-3.00", "", "Lost check", "Food"),
+            ]
+            .concat(),
+        )]),
+        // Savings, with a split and a transfer into checking, both ways.
+        registers(&[(
+            "Savings",
+            &[
+                split_back.to_string(),
+                record("5/1/25", "-11.00", "X", "To checking", "[Checking]"),
+                record("1/25/26", "1.00", "R", "Interest", "Salary"),
+            ]
+            .concat(),
+        )]),
+        // Both, for the year before.
+        registers(&[
+            (
+                "Checking",
+                &record("6/1/24", "-9.00", "X", "To savings", "[Savings]"),
+            ),
+            (
+                "Savings",
+                &record("6/1/24", "9.00", "X", "To savings", "[Checking]"),
+            ),
+        ]),
+    ];
+    let orders = [
+        [0, 1, 2, 3],
+        [0, 2, 3, 1],
+        [2, 0, 1, 3],
+        [2, 1, 3, 0],
+        [3, 0, 2, 1],
+        [1, 3, 0, 2],
+    ];
+    let mut ended = Vec::new();
+    for order in orders {
+        let tree = Tree::with_journal(RECONCILE_ALIASES);
+        for file in order {
+            let stage_id = stage_text(&tree, &files[file]).await;
+            commit(&tree, &stage_id).await;
+            sound(&tree);
+        }
+        // And again: nothing is added, and nothing moves.
+        let before = tree.journal_text();
+        for file in order {
+            let stage_id = stage_text(&tree, &files[file]).await;
+            commit(&tree, &stage_id).await;
+        }
+        assert_eq!(tree.journal_text(), before, "{order:?}");
+        let journal = sound(&tree);
+        let checking = journal
+            .transactions
+            .iter()
+            .flat_map(|txn| &txn.postings)
+            .filter(|posting| posting.account.0 == "assets:bank:checking")
+            .flat_map(|posting| &posting.amounts)
+            .try_fold(ledgeline_core::Dec::zero(), |sum, a| sum.add(a.quantity))
+            .expect("adds up");
+        ended.push(checking);
+    }
+    assert!(ended.windows(2).all(|two| two[0] == two[1]), "{ended:?}");
+}
+
+/// A person took the balance from the bank's statement: it isn't Ledgeline's to
+/// change, and the entries weren't on it.
+#[tokio::test]
+async fn entries_added_before_a_day_a_person_reconciled_are_not_on_that_statement() {
+    let by_hand = "2026-01-05 * Pay\n    assets:bank:checking  $500.00\n    income:salary\n\n\
+        2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, statement:500.00\n    \
+        assets:bank:checking  $0.00 = $500.00\n";
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{by_hand}"));
+    let earlier = registers(&[(
+        "Checking",
+        &record("6/1/25", "30.00", "X", "Old deposit", "Salary"),
+    )]);
+    let stage_id = stage_text(&tree, &earlier).await;
+    let body = preview(&tree, &stage_id).await;
+    let said = body["reconciled"][0]["message"].as_str().expect("said");
+    assert!(
+        said.ends_with(
+            "This adds entries from before Jan 31, 2026, when you last reconciled this account. \
+             They are marked as not on that statement. Its balance stays as you entered it, and \
+             the balance check of that day is corrected."
+        ),
+        "{said}"
+    );
+    commit(&tree, &stage_id).await;
+    let text = tree.journal_text();
+    assert!(text.contains("$30.00  ; reconciled:2026-02-01\n"), "{text}");
+    assert!(text.contains("statement:500.00\n"), "{text}");
+    assert!(text.contains("= $530.00\n"), "{text}");
+    sound(&tree);
+}
+
+#[tokio::test]
+async fn an_import_that_a_balance_in_the_journal_rules_out_writes_nothing() {
+    let by_hand = "2026-01-05 * Pay\n    assets:bank:checking  $500.00 = $500.00\n    \
+        income:salary\n";
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{by_hand}"));
+    let before = tree.journal_text();
+    let earlier = registers(&[(
+        "Checking",
+        &record("6/1/25", "30.00", "", "Old deposit", "Salary"),
+    )]);
+    let stage_id = stage_text(&tree, &earlier).await;
+    let body = json!({"stageId": stage_id});
+    let (status, said) = with_json(&tree, "POST", "/api/import/qb-journal/commit", body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{said}");
+    assert!(
+        said.to_string().contains(
+            "Your journal says assets:bank:checking holds $500.00 on Jan 5, 2026, and with these \
+             entries it would hold $530.00, so nothing was imported."
+        ),
+        "{said}"
+    );
+    assert_eq!(tree.journal_text(), before);
 }
 
 /// A journal that includes `shared.journal`, a link to a file in another folder,
@@ -1671,7 +1840,7 @@ async fn a_balance_check_counts_what_a_file_outside_the_folder_holds() {
     assert!(
         text.contains(
             "2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, \
-             statement:800.00, only-tagged:\n\
+             statement:800.00, only-tagged:, from-import:\n\
              \x20   assets:bank:checking  $0.00  = $753.00\n"
         ),
         "{text}"
@@ -1706,7 +1875,7 @@ async fn ynab_and_gnucash_marks_are_recorded_the_same_way() {
          2026-01-15 * Acme Payroll\n\
          \x20   assets:bank:checking  $2500.00\n\
          \x20   income:salary         $-2500.00\n\n\
-         2026-01-15 * Statement balance  ; assert:, reconciled:2026-01-15, statement:2500.00\n\
+         2026-01-15 * Statement balance  ; assert:, reconciled:2026-01-15, statement:2500.00, from-import:\n\
          \x20   assets:bank:checking  $0.00  = $2496.00\n"
     );
     hledger_accepts(&tree);
@@ -1739,7 +1908,7 @@ async fn ynab_and_gnucash_marks_are_recorded_the_same_way() {
         "2026-01-05 * (101) Corner Grocer\n\
          \x20   expenses:rest         $84.12  ; organic produce\n\
          \x20   assets:bank:checking  $-84.12\n\n\
-         2026-01-05 * Statement balance  ; assert:, reconciled:2026-01-05, statement:-84.12\n\
+         2026-01-05 * Statement balance  ; assert:, reconciled:2026-01-05, statement:-84.12, from-import:\n\
          \x20   assets:bank:checking  $0.00  = $-84.12\n\n\
          2026-01-15 * Acme Payroll\n\
          \x20   assets:bank:checking  $3104.55\n\

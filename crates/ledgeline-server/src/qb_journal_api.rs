@@ -1122,7 +1122,7 @@ fn preview_of(
     let (id_matches, review, marks, fill, arrival) = if unmapped.is_empty() {
         let (declaring, _) = naming.declarations(journal, original, mode);
         let built = build_and_classify(journal, &index, &names, parsed, &declaring.declare)?;
-        let marks = Marks::of(original, parsed, |name| names.resolve(name));
+        let marks = Some(Marks::of(original, parsed, |name| names.resolve(name)));
         let accounts = naming.missing(journal, original, mode);
         let (fill, _) = preview_fill(&snapshot, &index, &built, marks.as_ref(), &accounts)?;
         let marks = preview_marks(
@@ -2541,7 +2541,7 @@ pub(crate) fn classify_parsed(
     }
     let (declaring, _) = naming.declarations(&snapshot.raw, original, mode);
     let built = build_and_classify(&snapshot.raw, &index, &names, parsed, &declaring.declare)?;
-    let marks = Marks::of(original, parsed, |name| names.resolve(name));
+    let marks = Some(Marks::of(original, parsed, |name| names.resolve(name)));
     drop(names);
     Ok(ClassifiedExport {
         snapshot,

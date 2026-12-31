@@ -145,9 +145,17 @@ pub struct AccountFlags {
     /// How many lines the source says are reconciled and the journal still
     /// doesn't.
     pub unrecorded: usize,
-    /// The date of the earliest checkpoint whose balance check fails once the
-    /// import has added lines before it.
-    pub breaks: Option<String>,
+    /// The first checkpoint whose asserted balance is off once the import has
+    /// added lines before it. [`super::Standing::keep`] corrects it.
+    pub corrects: Option<Corrected>,
+}
+
+/// A checkpoint that an import adds lines before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Corrected {
+    pub date: String,
+    /// See [`super::Checkpoint::computed`].
+    pub computed: bool,
 }
 
 /// What [`plan_flags`] works out.
@@ -379,7 +387,16 @@ impl<'a> Group<'a> {
         let claimed = || self.lines.iter().filter(|line| line.flag == Some(true));
         let pending: Vec<&Line<'_>> = claimed().filter(|line| !recorded(line)).collect();
         let last = claimed().map(|line| line.date).max();
-        let late = |line: &&Line<'_>| line.is_new() && line.flag.is_some() && !since(line);
+        let late = |line: &Line<'_>| line.is_new() && !since(line) && !line.quantity.is_zero();
+        // What a person reconciled is the statement's own figure: no line added
+        // since was on it, whatever the source says.
+        let last_theirs = |date: &str| {
+            let theirs = checkpoints.covering(account, self.commodity);
+            theirs
+                .filter(|checkpoint| !checkpoint.computed && checkpoint.date.as_str() >= date)
+                .map(|checkpoint| checkpoint.date.as_str())
+                .max()
+        };
         let has_record =
             previous.is_some() || self.lines.iter().any(|line| line.own != OwnTag::None);
         let adds = pending.iter().any(|line| match line.place {
@@ -398,11 +415,11 @@ impl<'a> Group<'a> {
                     no_checkpoint: Some(NoCheckpoint::NotRecorded),
                     recorded: 0,
                     unrecorded: pending.len(),
-                    breaks: None,
+                    corrects: None,
                 });
                 return Ok(());
             }
-            if !self.lines.iter().any(|line| late(&line)) {
+            if !self.lines.iter().any(late) {
                 return Ok(());
             }
         }
@@ -420,7 +437,10 @@ impl<'a> Group<'a> {
         let mut tags = Vec::new();
         let mut unrecorded = 0;
         for line in &self.lines {
-            let (Some((entry, posting)), Some(flag)) = (line.at, line.flag) else {
+            // Nothing says that a line without a flag was on a statement that
+            // is closed.
+            let flag = line.flag.or_else(|| late(line).then_some(false));
+            let (Some((entry, posting)), Some(flag)) = (line.at, flag) else {
                 continue;
             };
             let tag = if flag {
@@ -430,7 +450,12 @@ impl<'a> Group<'a> {
                     continue;
                 }
                 let date = if line.is_new() {
-                    last.map(str::to_string)
+                    match last_theirs(line.date) {
+                        Some(theirs) if last.is_none_or(|last| last <= theirs) => {
+                            Some(add_days(theirs, 1))
+                        }
+                        _ => last.map(str::to_string),
+                    }
                 } else {
                     next.clone()
                 };
@@ -439,7 +464,7 @@ impl<'a> Group<'a> {
                 if line.own != OwnTag::None {
                     continue;
                 }
-                let date = if late(&line) {
+                let date = if late(line) {
                     last.or(previous)
                 } else if mode == Mode::Usual && in_period(&line) {
                     closes
@@ -477,6 +502,7 @@ impl<'a> Group<'a> {
                 statement,
                 only_tagged: mode == Mode::OnlyTagged,
                 inclusive: false,
+                computed: true,
             });
         }
         plan.accounts.push(AccountFlags {
@@ -487,7 +513,7 @@ impl<'a> Group<'a> {
             no_checkpoint: reason,
             recorded: pending.len() - unrecorded,
             unrecorded,
-            breaks: self.broken_checkpoint(checkpoints)?,
+            corrects: self.corrected(checkpoints)?,
         });
         plan.tags.append(&mut tags);
         Ok(())
@@ -570,30 +596,30 @@ impl<'a> Group<'a> {
         self.lines
             .iter()
             .filter(|line| {
+                // It was, by then, though a person's statement may put it on a
+                // later one here.
+                if line.is_new() && line.flag == Some(true) {
+                    return true;
+                }
                 let own = line.at.and_then(|at| set.get(&at)).unwrap_or(&line.own);
                 is_on(own, line.date, on, || covering(line.date))
             })
             .try_fold(Dec::zero(), |sum, line| sum.add(line.quantity))
     }
 
-    /// The first checkpoint of this account that no longer adds up once the
+    /// The first checkpoint of this account whose balance is another once the
     /// import is in. Lines of its own day go below it, so they don't count.
-    fn broken_checkpoint(&self, checkpoints: &Checkpoints) -> Result<Option<String>, DecError> {
-        let mut dates: Vec<&str> = checkpoints
-            .all()
-            .iter()
-            .filter(|checkpoint| {
-                checkpoint.commodity == *self.commodity
-                    && super::checkpoint::covers(
-                        &checkpoint.account.0,
-                        checkpoint.inclusive,
-                        &self.account.0,
-                    )
-            })
-            .map(|checkpoint| checkpoint.date.as_str())
-            .collect();
-        dates.sort_unstable();
-        for date in dates {
+    fn corrected(&self, checkpoints: &Checkpoints) -> Result<Option<Corrected>, DecError> {
+        let closed = checkpoints.all().iter().filter(|checkpoint| {
+            checkpoint.commodity == *self.commodity
+                && super::checkpoint::covers(
+                    &checkpoint.account.0,
+                    checkpoint.inclusive,
+                    &self.account.0,
+                )
+        });
+        for checkpoint in closed {
+            let date = checkpoint.date.as_str();
             let added = self
                 .lines
                 .iter()
@@ -606,7 +632,10 @@ impl<'a> Group<'a> {
                 .filter(|(on, _)| *on < date)
                 .try_fold(Dec::zero(), |sum, (_, quantity)| sum.add(*quantity))?;
             if added != removed {
-                return Ok(Some(date.to_string()));
+                return Ok(Some(Corrected {
+                    date: checkpoint.date.clone(),
+                    computed: checkpoint.computed,
+                }));
             }
         }
         Ok(None)
