@@ -2031,5 +2031,18 @@
       devShells.spaAudit = pkgs.mkShell {
         nativeBuildInputs = [pkgs.bun];
       };
+
+      # For the macOS DMG only: python with the two libraries that write
+      # a Finder window layout (scripts/dmg-layout.py), and what
+      # scripts/gen-dmg-art.sh draws the window's picture with. Minimal for the
+      # same reason as the shells above: the release's `dmg` job enters it.
+      devShells.dmg = pkgs.mkShellNoCC {
+        nativeBuildInputs = [
+          (pkgs.python3.withPackages (ps: [ps.ds-store ps.mac-alias]))
+          pkgs.imagemagick
+          pkgs.resvg
+        ];
+        DMG_FONTS = "${pkgs.inter}/share/fonts/truetype";
+      };
     });
 }

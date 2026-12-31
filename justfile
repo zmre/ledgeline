@@ -464,24 +464,40 @@ package-mac:
     chmod -R u+w dist/Ledgeline.app
     @echo "Built dist/Ledgeline.app — run it with: open dist/Ledgeline.app"
 
-# Local twin of the release workflow's DMG step, MINUS signing and notarization
-# (both need the Apple secrets, which only CI holds). Use it to eyeball the
-# mounted volume's layout after changing the packaging; use the workflow's
+# Local twin of the release workflow's `dmg` job, MINUS signing and notarization
+# (both need the Apple secrets, which only CI holds). Use it to look at the
+# DMG's window after changing the picture or the layout; use the workflow's
 # `dry_run` for a faithful rehearsal. The result is NOT distributable: an
 # unsigned DMG is refused by Gatekeeper on any Mac that downloads it.
-# Build an UNSIGNED dmg locally for inspecting the packaging
-package-dmg: package-mac
+#
+# Without APPS it builds all three apps with Nix first. To skip that, name a
+# folder that already holds them, e.g. `just package-dmg result/Applications`.
+# Build an UNSIGNED dmg of all three apps locally, for inspecting the packaging
+package-dmg APPS="":
     #!/usr/bin/env bash
     set -euo pipefail
-    version=$(nix eval --raw .#ledgeline.version)
+    apps="{{APPS}}"
+    if [ -z "$apps" ]; then
+        nix build .#default --accept-flake-config -o result-macapps
+        apps=result-macapps/Applications
+    fi
     staging=$(mktemp -d)
     trap 'rm -rf "$staging"' EXIT
-    cp -R dist/Ledgeline.app "$staging/Ledgeline.app"
-    # What makes the mounted volume the familiar drag-to-install window.
-    ln -s /Applications "$staging/Applications"
-    hdiutil create -volname "Ledgeline $version" \
-        -srcfolder "$staging" -ov -format UDZO "dist/Ledgeline-$version-arm64.dmg"
-    echo "Built dist/Ledgeline-$version-arm64.dmg (UNSIGNED — local inspection only)"
+    # A writable copy: the Nix store's is read-only, and may be links.
+    for app in "Ledgeline" "Ledgeline Invoicer" "Ledgeline Reporter"; do
+        cp -RL "$apps/$app.app" "$staging/"
+    done
+    chmod -R u+w "$staging"
+    version=$(./scripts/release.sh current)
+    DMG_REQUIRE_LAYOUT=1 ./scripts/make-dmg.sh "$version" arm64 "$staging"
+    echo "UNSIGNED, for local inspection only. Look at it with:"
+    echo "    open dist/Ledgeline-$version-arm64.dmg"
+
+# From graphics-sources/dmg-background.svg. With PREVIEW, also writes a PNG
+# mock-up of the window with the icons in place.
+# Regenerate the picture in the macOS DMG's window (assets/dmg/background.tiff)
+dmg-art PREVIEW="":
+    nix develop --accept-flake-config .#dmg -c ./scripts/gen-dmg-art.sh {{PREVIEW}}
 
 # --- Releases (see docs/development/releasing.md) ---
 
