@@ -241,7 +241,7 @@ async function readPreview(serverUrl: string, stageId: string, said: Answers = a
 function adopt(fresh: QbPreview | null): void {
     if (fresh === null) return;
     reopened = new Set();
-    fillAtFirst ??= fresh.idMatches === null ? null : fresh.idMatches.new === 0;
+    fillAtFirst ??= fresh.idMatches === null ? null : fresh.idMatches.new === fresh.similar;
     // Keeping the names lists none of them to answer for.
     if (fresh.keep === null) known = new Set(fresh.sources.map((source) => source.name));
     const checks = fresh.sources.filter((source) => source.group === "check" && !asked.has(source.name));
@@ -267,7 +267,7 @@ async function readEntries(serverUrl: string, built: QbPreview, wanted: Pick<QbE
 /** The problems read past the preview's own first page. */
 let morePages = $state.raw<readonly QbProblem[]>([]);
 
-/** Every record the engine says can't be read, as far as they have been listed. */
+/** Every record the engine says can't be read, as far as they have been listed. The later pages are of the file with no corrections. */
 function listedProblems(): readonly QbProblem[] {
     return [...(preview.value?.problems ?? []), ...morePages.filter((problem) => !fixes.has(problem.id))];
 }
@@ -391,7 +391,10 @@ async function writeStage(serverUrl: string, stageId: string): Promise<void> {
         ...(qbJournalStore.filling ? {fillDetails: true} : {}),
         ...(built === null || built.similar === 0 ? {} : {same: {count: built.similar, except: [...addedAnyway]}}),
     };
+    const {generation} = followed ?? {};
     await commit.load(serverUrl, body);
+    // Another file is open by now: what is held is about that one.
+    if (previewKey !== null && previewKey !== stageId) return;
     if (commit.error === null && commit.query === body) {
         edits.clear();
         updateIds = new Set();
@@ -404,6 +407,9 @@ async function writeStage(serverUrl: string, stageId: string): Promise<void> {
         // stale: rebuild the preview and replay against it (a choice for a row
         // that no longer conflicts drops).
         await qbJournalStore.refreshPreview(serverUrl, stageId);
+    } else if (followed?.generation !== generation) {
+        // The journal moved on while nothing was written.
+        await qbJournalStore.refreshPreviewQuietly(serverUrl, stageId);
     }
 }
 
@@ -427,8 +433,10 @@ export const qbJournalStore = {
         if (previewKey === stageId) return;
         previewKey = stageId;
         resetForNewStage();
-        await preview.load(serverUrl, stageId);
-        if (preview.query === stageId) adopt(preview.value);
+        await inPlaceOfCheck(async () => {
+            await preview.load(serverUrl, stageId);
+            if (preview.query === stageId) adopt(preview.value);
+        });
     },
 
     /** Re-fetch the SAME stage's preview unconditionally — after a mapping save, or a Retry. */
@@ -475,7 +483,10 @@ export const qbJournalStore = {
         followed = {stageId, generation};
         // The first sighting for a stage is the generation its preview was just built against.
         if (before === null || before.stageId !== stageId || before.generation === generation) return;
-        if (preview.query !== stageId || preview.value === null || isInFlight(preview.status) || isInFlight(commit.status)) return;
+        // A write reads the preview again itself. One being read now may be of the journal as it was, so that one is waited for.
+        if (isInFlight(commit.status)) return;
+        await this.settled();
+        if (preview.query !== stageId || preview.value === null) return;
         await this.refreshPreviewQuietly(serverUrl, stageId);
     },
 
@@ -652,7 +663,8 @@ export const qbJournalStore = {
     },
     /** What the record should have said. */
     fix(serverUrl: string, stageId: string, fix: BookFix): void {
-        fixes = new Map([...fixes, [fix.id, fix]]);
+        // A record with two faults is corrected one at a time.
+        fixes = new Map([...fixes, [fix.id, {...fixes.get(fix.id), ...fix}]]);
         this.check(serverUrl, stageId);
     },
     /** Back to what the file says, and to asking. */
@@ -692,7 +704,8 @@ export const qbJournalStore = {
         } catch {
             return null;
         }
-        return read.filter((problem) => !fixes.has(problem.id));
+        const corrected = new Set(this.problems.flatMap((row) => (row.state === "fixed" ? [row.problem.id] : [])));
+        return read.filter((problem) => !corrected.has(problem.id));
     },
 
     // --- reading the file again -------------------------------------------------
@@ -722,8 +735,10 @@ export const qbJournalStore = {
         }
         rereading = true;
         const before = preview.value;
+        let taken = false;
         try {
             await new LedgelineApi(serverUrl).qbJournalReread(stageId, headerFilename(file.name), bytes);
+            taken = true;
             examples = {};
             morePages = [];
             seenProblems = seenProblems.filter((problem) => fixes.has(problem.id));
@@ -733,6 +748,8 @@ export const qbJournalStore = {
             await this.refreshPreview(serverUrl, stageId);
         } catch (error) {
             rereadError = failureMessage(error);
+            // The engine has the new file and the screen shows the old one: nothing is imported until that is read.
+            if (taken) this.check(serverUrl, stageId);
             return "refused";
         } finally {
             rereading = false;
@@ -932,6 +949,8 @@ export const qbJournalStore = {
         if (this.committing) return;
         starting = true;
         try {
+            // The last check may only have failed to get through.
+            if (answerError !== null) this.check(serverUrl, stageId);
             await this.settled();
         } finally {
             starting = false;

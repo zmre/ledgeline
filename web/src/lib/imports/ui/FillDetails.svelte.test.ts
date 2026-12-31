@@ -86,6 +86,12 @@ describe("COMPONENT FillDetails, on a whole-book export", () => {
         await vi.waitFor(() => expect(sent(asked, "/preview")).toHaveLength(2));
     });
 
+    it("is on too when every new entry is probably one held already", async () => {
+        const idMatches = {new: 2, unchanged: 9, conflicting: [], conflictingTotal: 0};
+        await mount("fill-same", {...NOTHING_NEW, idMatches, similar: 2, fill: bookFill()}, {"/similar": {total: 0, entries: []}});
+        expect(text("qb-commit")).toBe("Fill in");
+    });
+
     it("stays on when a corrected record becomes the one new entry", async () => {
         const problem = {id: "a-1", line: 40, account: "Everyday", text: "Dsomeday", reason: "no date", fix: "date", amount: null, reconciled: false};
         const over = {...NOTHING_NEW, fill: bookFill(), problemCount: 1, problems: [problem]};

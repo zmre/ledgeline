@@ -15,9 +15,15 @@ export interface ProblemRow {
     readonly fix: BookFix | null;
 }
 
+/** Whether `fix` says what `problem` asks for. A record can have a second fault, asked about once the first is corrected. */
+function settles(fix: BookFix, problem: QbProblem): boolean {
+    return problem.fix !== null && fix[problem.fix] !== undefined;
+}
+
 /**
  * Every record that couldn't be read since the file was opened, in file order.
- * One that was corrected here stays, ticked. One the engine no longer lists
+ * One that was corrected here stays, ticked, unless the engine now asks for
+ * something else in it. One the engine no longer lists
  * though nothing was corrected here was put right in the file, and goes.
  */
 export function problemRows(
@@ -29,9 +35,9 @@ export function problemRows(
     const live = new Set(listed.map((problem) => problem.id));
     return seen.flatMap((problem): ProblemRow[] => {
         const fix = fixes.get(problem.id) ?? null;
-        if (fix !== null) return [{problem, state: "fixed", fix}];
+        if (fix !== null && (!live.has(problem.id) || settles(fix, problem))) return [{problem, state: "fixed", fix}];
         if (!live.has(problem.id)) return [];
-        return [{problem, state: skipped.has(problem.id) ? "skipped" : "open", fix: null}];
+        return [{problem, state: skipped.has(problem.id) ? "skipped" : "open", fix}];
     });
 }
 
@@ -75,9 +81,10 @@ export function readAmount(text: string): {readonly amount: string} | {readonly 
     return {amount: decToInput(read, ".")};
 }
 
-/** What a correction says: `Dated 2025-11-20`, `Amount -90.00`. */
-export function fixWords(fix: BookFix): string {
-    return fix.date === undefined ? `Amount ${groupDigits(fix.amount ?? "")}` : `Dated ${fix.date}`;
+/** What a correction says: `Dated 2025-11-20`, `Amount -90.00`, or both. */
+export function fixWords({date, amount}: BookFix): string {
+    if (date === undefined) return `Amount ${groupDigits(amount ?? "")}`;
+    return amount === undefined ? `Dated ${date}` : `Dated ${date}, amount ${groupDigits(amount)}`;
 }
 
 /** The records as text, to keep or to mail: what is wrong with each, then its own lines. */

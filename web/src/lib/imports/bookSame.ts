@@ -8,8 +8,8 @@ import type {SimilarEntry} from "./importTypes";
 /** What it means, over the list. */
 export function sameOffer(count: number): string {
     return count === 1
-        ? "One new entry looks like one you have already, so it isn't added. Yours stays, and is known as this one from now on. Tick it if it is another transaction."
-        : `${counted(count, "new entry", "new entries")} look like ones you have already, so they aren't added. Yours stay, and are known as these from now on. Tick any that is another transaction.`;
+        ? "One new entry looks like one you have already, so it isn't added. Yours stays, and the next import will know it. Tick it to add it, if it is a different transaction."
+        : `${counted(count, "new entry", "new entries")} look like ones you have already, so they aren't added. Yours stay, and the next import will know them. Tick any that is a different transaction to add it.`;
 }
 
 const ALIKE: Readonly<Record<SimilarEntry["same"][number], string>> = Object.freeze({payee: "payee", date: "date", amount: "amount"});
