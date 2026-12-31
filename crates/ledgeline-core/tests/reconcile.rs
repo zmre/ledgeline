@@ -11,7 +11,8 @@ use ledgeline_core::edit::{EditError, InsertPosition, JournalEditor};
 use ledgeline_core::model::{Journal, Status, Transaction};
 use ledgeline_core::parse_journal;
 use ledgeline_core::reconcile::{
-    AccountFlags, CheckpointSpec, Checkpoints, FlaggedEntry, NoCheckpoint, Place, plan_flags,
+    AccountFlags, CheckpointSpec, Checkpoints, FlaggedEntry, HeldLines, NoCheckpoint, Place,
+    plan_flags_with,
 };
 use ledgeline_core::{Dec, model::AccountName, model::Commodity};
 use proptest::prelude::*;
@@ -210,10 +211,14 @@ fn a_parents_checkpoint_covers_its_subaccounts_only_when_it_says_so() {
 /// one the source says is reconciled. An entry whose description is in the
 /// journal already is taken as held.
 fn import(editor: &mut JournalEditor, new: &str) -> Vec<AccountFlags> {
-    try_import(editor, new).expect("the import is written")
+    try_import(editor, new, HeldLines::Leave).expect("the import is written")
 }
 
-fn try_import(editor: &mut JournalEditor, new: &str) -> Result<Vec<AccountFlags>, EditError> {
+fn try_import(
+    editor: &mut JournalEditor,
+    new: &str,
+    held: HeldLines,
+) -> Result<Vec<AccountFlags>, EditError> {
     let source = parse(new);
     let journal = editor.journal().clone();
     let held_at = |txn: &Transaction| {
@@ -255,7 +260,7 @@ fn try_import(editor: &mut JournalEditor, new: &str) -> Result<Vec<AccountFlags>
                 },
             })
             .collect();
-        plan_flags(&journal, &flagged, &BTreeMap::new()).expect("adds up")
+        plan_flags_with(&journal, &flagged, &BTreeMap::new(), held).expect("adds up")
     };
     for tag in &plan.tags {
         match places[tag.entry] {
@@ -468,6 +473,30 @@ fn books_imported_before_marks_were_kept_are_left_alone_until_something_is_added
         ["pay", "rent", "interest"]
     );
     assert_checks_pass(books.journal());
+}
+
+#[test]
+fn marks_can_be_recorded_on_books_that_hold_every_entry_already() {
+    let known = [
+        entry("2026-01-05", "pay", "* ", "1000.00"),
+        entry("2026-01-06", "cafe", "", "-10.00"),
+        entry("2026-01-07", "rent", "* ", "-200.00"),
+        entry("2026-01-09", "books", "", "-7.00"),
+    ]
+    .concat();
+    let mut books = editor(&known.replace("    * ", "    "));
+    let record = |books: &mut JournalEditor| {
+        try_import(books, &known, HeldLines::Record).expect("the marks are written")
+    };
+    let accounts = record(&mut books);
+    assert_eq!((accounts[0].recorded, accounts[0].unrecorded), (2, 0));
+    assert_eq!(accounts[0].no_checkpoint, None);
+    assert_eq!(reconciled(books.journal(), CHECKING), ["pay", "rent"]);
+    assert_checks_pass(books.journal());
+
+    let written = books.text();
+    assert_eq!(record(&mut books), []);
+    assert_eq!(books.text(), written);
 }
 
 #[test]

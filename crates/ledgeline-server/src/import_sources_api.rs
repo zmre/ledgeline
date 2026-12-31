@@ -5,6 +5,8 @@
 //!   the user's answers so far.
 //! - `GET …/{stageId}/examples?name=`: a few entries that use one name.
 //! - `POST …/{stageId}/entries`: the entries as review rows, a page at a time.
+//! - `POST …/{stageId}/details`: what the entries the journal holds already are
+//!   missing of what the file says, a page at a time.
 //! - `GET …/{stageId}/problems`: the records that can't be read, a page at a
 //!   time.
 //! - `PUT …/{stageId}`: the same file read again, after the user corrected it.
@@ -19,10 +21,12 @@ use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use ledgeline_core::edit::render_dec;
+use ledgeline_core::import::details::Found;
 use ledgeline_core::import::sources::{self, Example, SourceGroup, SourceUse};
 use ledgeline_core::model::Journal;
 use ledgeline_core::qb_import;
 use ledgeline_core::qb_journal::{QbJournal, SourceAccountKind, SourceRole};
+use ledgeline_core::reimport;
 use ledgeline_core::review::is_unknown;
 use ledgeline_core::source_names::AnsweredBy;
 use serde::{Deserialize, Serialize};
@@ -32,12 +36,13 @@ use crate::AppState;
 use crate::edit_api::json_body;
 use crate::error::AppError;
 use crate::import_api::{self, export_noun};
+use crate::import_details::{self, WireFoundAccount, WireFoundEntry};
 use crate::import_fixes::{ProblemIds, WireFix, WireProblems};
-use crate::import_marks::money;
+use crate::import_marks::{self, money};
 use crate::import_review::{StagedPlace, WireStagedTxn, wire_txns};
 use crate::qb_journal_api::{
-    self as book, Classified, ClassifiedExport, Naming, PreviewAsk, StagedFile, WireQbChoice,
-    parse_mode, reported, resolve_stage,
+    self as book, Classified, ClassifiedExport, Naming, PreviewAsk, StagedFile, UpdateScope,
+    WireQbChoice, parse_mode, reported, resolve_stage,
 };
 use crate::redact::Redactor;
 use crate::reports_api::compute;
@@ -271,6 +276,106 @@ fn run_entries(
     Ok(WireEntries {
         total: wanted.len(),
         entries,
+    })
+}
+
+// ===========================================================================
+// Missing details
+// ===========================================================================
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct WireDetailsRequest {
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    mapping: BTreeMap<String, WireQbChoice>,
+    #[serde(default)]
+    fixes: Vec<WireFix>,
+    /// List the entries that don't get something, because something else is
+    /// there, instead of those that do.
+    #[serde(default)]
+    kept: bool,
+    #[serde(default)]
+    offset: usize,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+#[derive(Serialize)]
+struct WireDetails {
+    /// How many entries there are, on every page.
+    total: usize,
+    entries: Vec<WireFoundEntry>,
+    /// Every account that gets something, on every page.
+    accounts: Vec<WireFoundAccount>,
+}
+
+/// `POST /api/import/qb-journal/{stageId}/details`.
+pub(crate) async fn details(
+    State(state): State<AppState>,
+    AxumPath(stage_id): AxumPath<String>,
+    payload: Result<Json<WireDetailsRequest>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let request = json_body(payload)?;
+    let limit = page_size(request.limit)?;
+    let Json(body) = compute(move || run_details(&state, &stage_id, &request, limit)).await?;
+    Ok(no_store(body))
+}
+
+fn run_details(
+    state: &AppState,
+    stage_id: &str,
+    request: &WireDetailsRequest,
+    limit: usize,
+) -> Result<WireDetails, AppError> {
+    let (_, stage) = resolve_stage(state, stage_id)?;
+    let (parsed, _) = stage.journal_with(&request.fixes)?;
+    let list = stage.account_list();
+    let mode = parse_mode(request.mode.as_deref())?;
+    let answers = book::answers_of(&parsed, &state.snapshot().raw, &request.mapping)?;
+    let naming = Naming::answered(answers.mapping, list.as_ref());
+    let ClassifiedExport {
+        snapshot,
+        built,
+        mode,
+        ..
+    } = book::classify_parsed(state, &parsed, mode, &naming)?;
+    let journal = &snapshot.raw;
+    let index = reimport::build_index(journal, reimport::ID_TAG);
+    let (_, planned) = import_marks::plan(
+        journal,
+        &index,
+        &built,
+        &UpdateScope::None,
+        true,
+        None,
+        &import_marks::editable_from(&snapshot),
+        &BTreeSet::new(),
+    )?;
+    let redactor = Redactor::for_journal(journal);
+    let wanted: Vec<&Found> = planned
+        .found
+        .iter()
+        .filter(|entry| {
+            if request.kept {
+                !entry.missing.kept.is_empty()
+            } else {
+                entry.is_filled()
+            }
+        })
+        .collect();
+    let page = wanted.iter().skip(request.offset).take(limit);
+    Ok(WireDetails {
+        total: wanted.len(),
+        entries: page
+            .filter_map(|entry| import_details::wire_entry(journal, entry, &redactor))
+            .collect(),
+        accounts: naming
+            .missing(journal, &parsed, mode)
+            .iter()
+            .map(|change| import_details::wire_account(change, &redactor))
+            .collect(),
     })
 }
 

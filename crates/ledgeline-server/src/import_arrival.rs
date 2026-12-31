@@ -32,7 +32,8 @@ pub(crate) fn wire(mut check: Check, redactor: &Redactor) -> Check {
 }
 
 /// The comparison with what an import of `built` would write, and with the
-/// journal's own copy of each entry it would leave alone.
+/// journal's own copy of each entry it would leave alone. `filled` says which of
+/// those get everything the export says about them.
 ///
 /// # Errors
 /// `500` when an entry can't be read back from its own text.
@@ -41,6 +42,7 @@ pub(crate) fn before(
     index: &IdIndex<'_>,
     built: &[Classified],
     writes: impl Fn(&Classified) -> bool,
+    filled: impl Fn(&Classified) -> bool,
 ) -> Result<Option<Check>, AppError> {
     if parsed.raw.is_none() {
         return Ok(None);
@@ -48,7 +50,8 @@ pub(crate) fn before(
     let (new, held): (Vec<&Classified>, Vec<&Classified>) = built
         .iter()
         .partition(|row| writes(row) || row.classification == RowClassification::New);
-    let text = staged_text(new)?;
+    let filled = held.iter().copied().filter(|row| filled(row));
+    let text = staged_text(new.into_iter().chain(filled))?;
     let earlier: HashSet<&str> = held.iter().map(|row| row.id.as_str()).collect();
     let in_books = held.iter().filter_map(|row| Some(index.get(&row.id)?.0));
     let entries = Entries::new(text.current().transactions.iter().chain(in_books));

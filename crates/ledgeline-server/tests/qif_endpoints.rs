@@ -935,6 +935,103 @@ async fn an_update_adds_the_note_and_the_number_the_entry_never_had() {
     assert!(text.contains("(12) To savings  ; mine, id: qif-"), "{text}");
 }
 
+async fn fill(tree: &Tree, stage_id: &str) -> Value {
+    let request = json!({"stageId": stage_id, "fillDetails": true});
+    let (status, body) = with_json(tree, "POST", "/api/import/qb-journal/commit", request).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+#[tokio::test]
+async fn filling_in_adds_what_is_missing_and_changes_nothing_else() {
+    // Since the import: a payee, a category, a note and a number of the user's
+    // own.
+    let held = format!("alias ? (category) = expenses:uncategorized\n{IMPORTED_BY_0_5_1}")
+        .replace("Harbor Cafe  ;", "Lunch out  ;")
+        .replace(
+            "assets:bank:checking  $-5  ; Lunch",
+            "assets:bank:checking  $-5",
+        )
+        .replace("assets:old            $6", "expenses:gifts        $6")
+        .replace("(12) To savings  ;", "(99) To savings  ; mine,");
+    let tree = Tree::with_journal(&held);
+    let stage_id = stage_text(&tree, BOOKS).await;
+
+    let body = preview(&tree, &stage_id).await;
+    let counts = |fill: &Value| {
+        [
+            "entries",
+            "notes",
+            "checkNumbers",
+            "classes",
+            "marked",
+            "kept",
+        ]
+        .map(|key| fill[key].as_u64().unwrap_or(u64::MAX))
+    };
+    assert_eq!(counts(&body["fill"]), [2, 2, 0, 0, 3, 1], "{body}");
+    let uri = format!("/api/import/qb-journal/{stage_id}/details");
+    let (status, list) = with_json(&tree, "POST", &uri, json!({})).await;
+    assert_eq!((status, &list["total"]), (StatusCode::OK, &json!(2)));
+    assert_eq!(list["entries"][0]["description"], "Lunch out");
+    assert_eq!(
+        list["entries"][0]["added"],
+        json!([{"kind": "note", "text": "Lunch / with Ann", "account": null}])
+    );
+    let (_, list) = with_json(&tree, "POST", &uri, json!({"kept": true})).await;
+    assert_eq!(list["entries"][0]["description"], "To savings", "{list}");
+    assert_eq!(tree.journal_text(), held);
+
+    let result = fill(&tree, &stage_id).await;
+    assert_eq!(counts(&result["filled"]), [2, 2, 0, 0, 3, 1], "{result}");
+    assert_eq!(
+        (&result["imported"], &result["updated"]),
+        (&json!(0), &json!(0))
+    );
+    let text = tree.journal_text();
+    for entry in [
+        "2026-01-13 * Lunch out  ; Lunch / with Ann, id: qif-e8493871fc7c78bf\n\
+         \x20   assets:bank:checking  $-5\n\
+         \x20   expenses:food         $5  ; class: Ann:Lake\n",
+        "2026-01-14 Corner Shop  ; id: qif-72d92ecd680a7e67\n\
+         \x20   assets:bank:checking  $-6  ; outstanding:2026-01-20\n\
+         \x20   expenses:gifts        $6\n",
+        "2026-01-20 * (99) To savings  ; mine, id: qif-42d7a0da2a5cea0f\n\
+         \x20   assets:bank:checking  $-50  ; Roof\n\
+         \x20   assets:bank:savings   $50  ; Roof fund / No. 88\n",
+        "2026-01-20 * Statement balance  ; assert:, reconciled:2026-01-20, statement:945.00\n\
+         \x20   assets:bank:checking  $0.00  = $912.00\n",
+    ] {
+        assert!(text.contains(entry), "{entry}\nis not in\n{text}");
+    }
+    hledger_accepts(&tree);
+
+    // Once is enough.
+    let again = stage_text(&tree, BOOKS).await;
+    let body = preview(&tree, &again).await;
+    assert_eq!(counts(&body["fill"]), [0, 0, 0, 0, 0, 1], "{body}");
+    fill(&tree, &again).await;
+    assert_eq!(tree.journal_text(), text);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn filling_in_leaves_a_file_outside_the_folder_alone() {
+    let (main, shared) = IMPORTED_BY_0_5_1
+        .split_once("2026-01-15")
+        .expect("is there");
+    let shared = format!("2026-01-15{shared}");
+    let main = format!("include shared.journal\n\n{main}");
+    let (tree, outside) = tree_with_a_shared_file(&main, &shared);
+    let stage_id = stage_text(&tree, BOOKS).await;
+    let result = fill(&tree, &stage_id).await;
+    assert_eq!(result["filled"]["entries"], 1, "{result}");
+    assert_eq!(result["filled"]["notEditable"], 1, "{result}");
+    let linked = outside.path().join("shared.journal");
+    assert_eq!(std::fs::read_to_string(linked).expect("read"), shared);
+    hledger_accepts(&tree);
+}
+
 /// Two accounts, one with a `/` in its name.
 const JOINT: &str = "!Account\nNChecking\nTBank\n^\n!Type:Bank\n\
     D1/5/26\nT-20\nPTo joint\nL[Joint A/B]/Lake\n^\n\

@@ -1,6 +1,6 @@
 //! What an import does with the lines its source marks reconciled.
 //!
-//! [`ledgeline_core::reconcile::plan_flags`] decides what to write. This lines
+//! [`ledgeline_core::reconcile::plan_flags_with`] decides what to write. This lines
 //! an export's entries up with the journal's for it, and says the result in
 //! words, the same ones for the preview, the commit and the command line.
 
@@ -9,11 +9,11 @@ use std::path::PathBuf;
 
 use ledgeline_core::edit::{EditOp, render_amount};
 use ledgeline_core::edit_wire::infer_style;
-use ledgeline_core::import::details::pair_postings;
+use ledgeline_core::import::details::{Found, pair_postings};
 use ledgeline_core::model::{Amount, Commodity, Journal, Posting, Tindex, Transaction};
 use ledgeline_core::qb_journal::{ImportSource, QbJournal, SourceRole};
 use ledgeline_core::reconcile::{
-    AccountFlags, CheckpointSpec, FlaggedEntry, NoCheckpoint, Place, plan_flags,
+    AccountFlags, CheckpointSpec, FlaggedEntry, HeldLines, NoCheckpoint, Place, plan_flags_with,
 };
 use ledgeline_core::reimport::{IdIndex, RowClassification};
 use ledgeline_core::{Dec, JournalEditor};
@@ -22,6 +22,7 @@ use serde::Serialize;
 use crate::Snapshot;
 use crate::edit_api::{ImportWrite, Replacement};
 use crate::error::AppError;
+use crate::import_details;
 use crate::qb_journal_api::{Classified, UpdateScope, replacement_for};
 use crate::redact::Redactor;
 
@@ -184,8 +185,9 @@ impl Marks {
         match (&flags.no_checkpoint, &through, balance) {
             (Some(NoCheckpoint::NotRecorded), ..) => said.push(format!(
                 "{name}: {} reconciled in {file}, and in the journal already without saying so. \
-                 Importing again doesn't add it.",
-                counted(flags.unrecorded, "entry is", "entries are")
+                 Fill in missing details to mark {}.",
+                counted(flags.unrecorded, "entry is", "entries are"),
+                if flags.unrecorded == 1 { "it" } else { "them" }
             )),
             (Some(NoCheckpoint::Units), Some(through), _) => said.push(format!(
                 "{name}: {} reconciled in {file} through {through}. Shares are marked but have \
@@ -365,6 +367,15 @@ pub(crate) struct PlannedMarks {
     /// Reconciled lines of entries the journal holds with another amount or
     /// account.
     unmatched: usize,
+    /// What the entries the journal holds are missing, when they are to get it.
+    pub(crate) found: Vec<Found>,
+}
+
+impl PlannedMarks {
+    /// How many lines are newly recorded as reconciled.
+    pub(crate) fn recorded(&self) -> usize {
+        self.accounts.iter().map(|account| account.recorded).sum()
+    }
 }
 
 /// `flags`, which are about `from`, for the same lines in `to`: the line with
@@ -387,16 +398,22 @@ pub(crate) fn carried_flags(
 }
 
 /// Work out everything an import of `rows` writes to `journal`: the entries
-/// `scope` covers, and what records the source's reconciled marks. Each
-/// account in `refused` gets no balance check.
+/// `scope` covers, and what records the source's reconciled marks. With `fill`
+/// the entries it holds also get what they are missing of what the source says.
+/// Each account in `refused` gets no balance check.
 ///
 /// # Errors
 /// `500` when a total overflows.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a different thing to know"
+)]
 pub(crate) fn plan(
     journal: &Journal,
     index: &IdIndex<'_>,
     rows: &[Classified],
     scope: &UpdateScope,
+    fill: bool,
     marks: Option<&Marks>,
     editable: &dyn Fn(&Transaction) -> bool,
     refused: &BTreeSet<String>,
@@ -415,7 +432,7 @@ pub(crate) fn plan(
             .flatten();
         if let Some(replacement) = replacement {
             replacements.push((replacement, row));
-        } else if marks.is_some()
+        } else if (marks.is_some() || fill)
             && let Some((existing, _)) = index.get(&row.id)
         {
             held.extend(position_of(journal, existing.index).map(|position| (position, row)));
@@ -425,6 +442,12 @@ pub(crate) fn plan(
     let mut planned = PlannedMarks::default();
     let mut tags: BTreeMap<u32, Vec<EditOp>> = BTreeMap::new();
     let mut checkpoints: Vec<CheckpointSpec> = Vec::new();
+    if fill {
+        planned.found = import_details::find(journal, index, &held, editable);
+        for entry in planned.found.iter().filter(|entry| entry.is_filled()) {
+            tags.insert(entry.index.0, entry.missing.ops.clone());
+        }
+    }
     if let Some(marks) = marks {
         let new = additions.iter().map(|(transaction, row)| FlaggedEntry {
             transaction,
@@ -457,7 +480,12 @@ pub(crate) fn plan(
             .zip(&entries[additions.len() + replacements.len()..])
             .map(|((_, row), entry)| claims(&row.flags) - claims(&entry.flags))
             .sum();
-        let plan = plan_flags(journal, &entries, &marks.tags_only(refused))
+        let held_lines = if fill {
+            HeldLines::Record
+        } else {
+            HeldLines::Leave
+        };
+        let plan = plan_flags_with(journal, &entries, &marks.tags_only(refused), held_lines)
             .map_err(|error| AppError::Internal(error.to_string()))?;
         drop(entries);
         for tag in &plan.tags {
@@ -509,7 +537,7 @@ pub(crate) fn plan(
 }
 
 /// A `Tindex` is its 1-based place in the file order; the scan is the backstop.
-fn position_of(journal: &Journal, index: Tindex) -> Option<usize> {
+pub(crate) fn position_of(journal: &Journal, index: Tindex) -> Option<usize> {
     let transactions = &journal.transactions;
     (index.0 as usize)
         .checked_sub(1)

@@ -2076,6 +2076,13 @@ pub struct CliImport {
     #[arg(long)]
     update_changed: bool,
 
+    /// Also give the entries imported before what they are missing of what the
+    /// file says: a note, a check number, a class or tag, and whether each is
+    /// reconciled. Only what is empty is filled. A date, a payee, a category,
+    /// an amount or a note of your own is never changed.
+    #[arg(long)]
+    fill_details: bool,
+
     /// QIF and QMTF files only: import the rest of a file when some of its
     /// records can't be read (no date, an amount that isn't a number). Without
     /// it, such a file is refused with a list of those records, and nothing is
@@ -2145,6 +2152,8 @@ pub struct CliImportReport {
     /// The check numbers and memos in the file's own lines, and which of them
     /// the rules file uses, a line each. Empty when the file has none.
     pub arrival: Vec<String>,
+    /// As [`CliQbReport::filled`].
+    pub filled: Vec<String>,
     /// As [`CliQbReport::incomplete`].
     pub incomplete: Option<String>,
     /// `None` on `--dry-run`, where the whole point is that there is nothing to
@@ -2227,6 +2236,9 @@ pub struct CliQbReport {
     /// What the source says is reconciled, and what the run does about it, one
     /// line per account. Empty for a source that doesn't say.
     pub reconciled: Vec<String>,
+    /// What `--fill-details` adds to the entries already there, in words.
+    /// Empty without it.
+    pub filled: Vec<String>,
     /// How many of `conflicts` `--update-changed` would replace: an id
     /// carried by more than one transaction, or one differing only in what an
     /// update keeps (status, code, secondary date, header comment), is not.
@@ -2514,8 +2526,22 @@ fn cli_import_csv(
     if args.strict {
         command.push_str(" --strict");
     }
+    if args.fill_details {
+        command.push_str(" --fill-details");
+    }
 
-    let (count, status, balance, arrival) = match run_dry_run(state, &request)? {
+    let filled = |ids: Option<&WireIdMatches>, done: bool| {
+        let counts = ids
+            .filter(|_| args.fill_details)
+            .map(|ids| &ids.fill.counts);
+        counts.map_or_else(Vec::new, |counts| {
+            let added = counts.added(done);
+            let added =
+                added.unwrap_or_else(|| "nothing is missing from the entries you have".to_string());
+            std::iter::once(added).chain(counts.left()).collect()
+        })
+    };
+    let (count, status, balance, arrival, ids) = match run_dry_run(state, &request)? {
         WireDryRun::Failed(failed) => {
             return Err(AppError::BadRequest(format!(
                 "the import preview failed and nothing was written:\n{}",
@@ -2553,7 +2579,13 @@ fn cli_import_csv(
                 .balance
                 .as_ref()
                 .map(|balance| format!("{} matches the journal", balance.computed));
-            (proposal.count, proposal.status, balance, proposal.arrival)
+            (
+                proposal.count,
+                proposal.status,
+                balance,
+                proposal.arrival,
+                proposal.id_matches,
+            )
         }
     };
 
@@ -2564,6 +2596,7 @@ fn cli_import_csv(
             count,
             balance,
             arrival: told(arrival.as_ref(), false),
+            filled: filled(ids.as_ref(), false),
             incomplete: None,
             written: None,
         });
@@ -2576,6 +2609,7 @@ fn cli_import_csv(
             plan: request,
             write_assertion: args.write_assertion,
             journal_edits: Vec::new(),
+            fill_details: args.fill_details,
         },
     )?;
 
@@ -2608,6 +2642,7 @@ fn cli_import_csv(
             .then(|| incomplete(&commit.arrival))
             .flatten(),
         arrival: told(commit.arrival.as_ref(), true),
+        filled: filled(commit.id_matches.as_ref(), true),
         written: Some(CliImportWritten {
             csv: commit.csv_written,
             journal: commit.journal_written,
@@ -2735,6 +2770,7 @@ fn cli_import_qb_journal(
             sort: args.sort,
             dry_run: args.dry_run,
             update_changed: args.update_changed,
+            fill_details: args.fill_details,
             skip_problems: args.skip_problems,
             strict: args.strict,
             names: mode.as_str(),
@@ -2755,6 +2791,7 @@ fn cli_import_qb_journal(
         batch,
         declaring,
         list: list_ref,
+        fill: args.fill_details,
         ..Default::default()
     };
     let report =
@@ -2790,6 +2827,9 @@ fn cli_import_qb_journal(
             update_changed: args.update_changed,
             problems: parsed.problems,
             reconciled: report.marks.sentences(),
+            filled: report
+                .fill
+                .map_or_else(Vec::new, |fill| fill.sentences(false)),
             updatable: report.updatable,
             names: mode.as_str(),
             account_list,
@@ -2872,6 +2912,9 @@ fn cli_import_qb_journal(
         update_changed: args.update_changed,
         problems: parsed.problems,
         reconciled: commit.marks.sentences(),
+        filled: commit
+            .filled
+            .map_or_else(Vec::new, |fill| fill.sentences(true)),
         updatable: report.updatable,
         names: mode.as_str(),
         account_list,
@@ -2932,6 +2975,7 @@ struct QbCliFlags<'a> {
     sort: bool,
     dry_run: bool,
     update_changed: bool,
+    fill_details: bool,
     skip_problems: bool,
     strict: bool,
     names: &'static str,
@@ -3048,6 +3092,7 @@ fn qb_cli_invocation(
         sort,
         dry_run,
         update_changed,
+        fill_details,
         skip_problems,
         strict,
         names,
@@ -3069,6 +3114,9 @@ fn qb_cli_invocation(
     }
     if update_changed {
         argv.push("--update-changed".to_string());
+    }
+    if fill_details {
+        argv.push("--fill-details".to_string());
     }
     if skip_problems {
         argv.push("--skip-problems".to_string());
@@ -4615,6 +4663,8 @@ mod tests {
                 })
                 .collect(),
             held_behind_latest: 0,
+            rows: Vec::new(),
+            missing: Vec::new(),
         };
 
         let redactor = Redactor::default();

@@ -712,7 +712,7 @@ fn apply_import(
     let write = plan(editor, refused)?;
     let declared = crate::qb_accounts_api::apply_declarations(editor, write.declarations)?;
     apply_tags(editor, &write.tags)
-        .map_err(|error| labeled(error, "marking what is reconciled".to_string()))?;
+        .map_err(|error| labeled(error, "changing the entries you have".to_string()))?;
     apply_replacements(editor, &write.replacements)
         .map_err(|(label, error)| labeled(error, format!("transaction {label}")))?;
     apply_additions(editor, &write.additions, position).map_err(|(index, error)| {

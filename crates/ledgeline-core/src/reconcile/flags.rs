@@ -112,8 +112,20 @@ pub enum NoCheckpoint {
     /// Its balance check could not be shown to pass where it would go.
     CannotPass,
     /// The lines are in the journal already, from an import that didn't record
-    /// what was reconciled, and this import adds none. Nothing is written.
+    /// what was reconciled, and this import adds none. Nothing is written,
+    /// unless it is asked to: see [`HeldLines`].
     NotRecorded,
+}
+
+/// What to do with an account whose reconciled lines are all in the journal
+/// already, and not marked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HeldLines {
+    /// Leave them: importing a file again changes nothing by itself.
+    #[default]
+    Leave,
+    /// Record them as a first import would have.
+    Record,
 }
 
 /// What an import does with one account's reconciled marks.
@@ -206,6 +218,19 @@ pub fn plan_flags(
     entries: &[FlaggedEntry<'_>],
     tags_only: &BTreeMap<String, NoCheckpoint>,
 ) -> Result<FlagPlan, DecError> {
+    plan_flags_with(existing, entries, tags_only, HeldLines::Leave)
+}
+
+/// [`plan_flags`], and what to do with an account that has nothing new.
+///
+/// # Errors
+/// [`DecError`] when a total overflows.
+pub fn plan_flags_with(
+    existing: &Journal,
+    entries: &[FlaggedEntry<'_>],
+    tags_only: &BTreeMap<String, NoCheckpoint>,
+    held: HeldLines,
+) -> Result<FlagPlan, DecError> {
     let checkpoints = Checkpoints::find(existing);
     let mut groups: BTreeMap<(&str, &str), Group<'_>> = BTreeMap::new();
     for (entry, flagged) in entries.iter().enumerate() {
@@ -243,7 +268,7 @@ pub fn plan_flags(
 
     let mut plan = FlagPlan::default();
     for group in groups.values() {
-        group.plan(&checkpoints, tags_only, &mut plan)?;
+        group.plan(&checkpoints, tags_only, held, &mut plan)?;
     }
     Ok(plan)
 }
@@ -331,6 +356,7 @@ impl<'a> Group<'a> {
         &self,
         checkpoints: &Checkpoints,
         tags_only: &BTreeMap<String, NoCheckpoint>,
+        held: HeldLines,
         plan: &mut FlagPlan,
     ) -> Result<(), DecError> {
         let account = self.account.0.as_str();
@@ -356,9 +382,10 @@ impl<'a> Group<'a> {
         let late = |line: &&Line<'_>| line.is_new() && line.flag.is_some() && !since(line);
         let has_record =
             previous.is_some() || self.lines.iter().any(|line| line.own != OwnTag::None);
-        let adds = pending
-            .iter()
-            .any(|line| !matches!(line.place, Some(Place::Held { .. })));
+        let adds = pending.iter().any(|line| match line.place {
+            Some(Place::Held { editable, .. }) => editable && held == HeldLines::Record,
+            _ => true,
+        });
         if !adds && (pending.is_empty() || !has_record) {
             if let (false, Some(last)) = (pending.is_empty(), last) {
                 let balance =

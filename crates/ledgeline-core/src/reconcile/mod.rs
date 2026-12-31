@@ -28,7 +28,8 @@ pub mod flags;
 
 pub use checkpoint::{Checkpoint, CheckpointSpec, Checkpoints, checkpoint_entry};
 pub use flags::{
-    AccountFlags, FlagPlan, FlaggedEntry, LineTag, NoCheckpoint, Place, plan_flags, set_tag,
+    AccountFlags, FlagPlan, FlaggedEntry, HeldLines, LineTag, NoCheckpoint, Place, plan_flags,
+    plan_flags_with, set_tag,
 };
 
 /// On a posting: the date of the statement it is on. On a checkpoint: the date

@@ -495,9 +495,11 @@ impl DeclareBatch {
                 .find(|have| have.account == change.account);
             match have {
                 Some(have) => {
-                    have.add.extend(change.add);
+                    let add = change.add.into_iter();
+                    let add: Vec<_> = add.filter(|tag| !have.add.contains(tag)).collect();
+                    have.add.extend(add);
                     have.remove.extend(change.remove);
-                    have.note = change.note;
+                    have.note = change.note.or_else(|| have.note.take());
                 }
                 None => self.changes.push(change),
             }

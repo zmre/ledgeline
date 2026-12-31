@@ -4675,6 +4675,65 @@ async fn a_status_sync_writes_only_the_import_s_own_target() {
     );
 }
 
+/// Rules that learn to read more of a statement give the rest to the entries it
+/// was imported as before, once, and leave what the user wrote.
+#[tokio::test]
+async fn filling_in_adds_what_the_rules_read_now_to_the_entries_held() {
+    require_hledger!();
+    let tree = reimport_tree("bank.csv.rules");
+    import_statement(&tree, "first.ofx").await;
+    let journal = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    let mine = journal
+        .replace("COFFEE SHOP  ;", "Coffee with Ann  ;")
+        .replace("GROCERY MART  ;", "GROCERY MART  ; for the party,");
+    std::fs::write(tree.path("main.journal"), &mine).expect("write");
+    let rules = tree.path("import/bank.csv.rules");
+    let text = std::fs::read_to_string(&rules).expect("rules");
+    let more = text.replace(
+        "comment id:%fitid",
+        "comment read %fitid, id:%fitid\ncode %fitid",
+    );
+    assert_ne!(more, text);
+    std::fs::write(&rules, more).expect("write");
+    tree.state.reopen_editor();
+
+    let fill = |answer: &Value| {
+        let fill = &answer["idMatches"]["fill"];
+        ["entries", "notes", "checkNumbers", "kept"].map(|key| fill[key].as_u64().unwrap_or(99))
+    };
+    let preview = preview_statement(&tree, "first.ofx").await;
+    assert_eq!(fill(&preview), [2, 1, 2, 1], "{preview}");
+    assert_eq!(
+        preview["idMatches"]["fill"]["list"][1]["added"],
+        json!([{"kind": "check-number", "text": "FIT0002", "posting": null}])
+    );
+    // Not without being asked.
+    import_statement(&tree, "first.ofx").await;
+    assert_eq!(
+        std::fs::read_to_string(tree.path("main.journal")).expect("journal"),
+        mine
+    );
+
+    let (_, staged) = upload(&tree, "first.ofx", statement("first.ofx")).await;
+    let id = staged["stageId"].as_str().expect("a stageId").to_string();
+    let mut body = dry_run_body(&id, "import/bank.csv.rules");
+    body["fillDetails"] = json!(true);
+    let (status, commit) = post(&tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::OK, "{commit}");
+    assert_eq!(fill(&commit), [2, 1, 2, 1], "{commit}");
+    let filled = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    assert_eq!(
+        filled,
+        mine.replace(
+            "Coffee with Ann  ; id:",
+            "(FIT0001) Coffee with Ann  ; read FIT0001, id:"
+        )
+        .replace("GROCERY MART", "(FIT0002) GROCERY MART")
+    );
+    let preview = preview_statement(&tree, "first.ofx").await;
+    assert_eq!(fill(&preview), [0, 0, 0, 1], "{preview}");
+}
+
 /// Re-importing the identical statement is a no-op that says so.
 ///
 /// Without an id this is only true because `.latest` happens to cover it; with
@@ -4697,6 +4756,16 @@ async fn re_importing_the_same_statement_reports_every_row_unchanged() {
             "statusChangedTotal": 0,
             "conflicting": [],
             "conflictingTotal": 0,
+            "fill": {
+                "entries": 0,
+                "notes": 0,
+                "checkNumbers": 0,
+                "classes": 0,
+                "tags": 0,
+                "kept": 0,
+                "notEditable": 0,
+                "list": [],
+            },
         }),
         "the whole statement is already in the journal, and identically: {preview}"
     );

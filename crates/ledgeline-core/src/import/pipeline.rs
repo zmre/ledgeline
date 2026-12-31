@@ -39,7 +39,7 @@ use crate::hledger::{Hledger, Invocation, Output};
 use crate::hledger_conf;
 use crate::journals::JournalTarget;
 use crate::location::{JournalLocation, NoLocalPath};
-use crate::model::Status;
+use crate::model::{Journal, Status, Transaction};
 use crate::qb_journal::{self, ImportSource, QbJournal};
 use crate::redact::Redactor;
 use crate::reimport::{self, RowClassification};
@@ -51,6 +51,7 @@ use crate::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
 use super::ImportError;
 use super::audit::Check;
 use super::audit_rows;
+use super::details;
 use super::engine::{self, CliAliases, ImpliedCosts, NativeInput, WriteStyle};
 use super::handles::{quoted, resolve_rules, unresolved, validate_relative_id};
 use super::headless::{
@@ -382,6 +383,29 @@ pub struct WireIdMatches {
     pub conflicting: Vec<WireConflict>,
     /// How many there are, whether or not they all fit in the list.
     pub conflicting_total: usize,
+    /// What a commit with `fillDetails` adds to the entries held already, or
+    /// added.
+    pub fill: WireRowFill,
+}
+
+/// What entries imported before are missing of what this statement's rows say
+/// now: a check number the rules file has only since learned to read, a memo.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireRowFill {
+    #[serde(flatten)]
+    pub counts: details::Counts,
+    /// The entries that gain something. Capped at [`MAX_ID_REPORTS`];
+    /// `entries` is the real number.
+    pub list: Vec<WireRowFilled>,
+}
+
+/// One entry that gains something.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireRowFilled {
+    pub index: u32,
+    pub added: Vec<details::Detail>,
 }
 
 /// One clearing status this statement moved.
@@ -564,6 +588,10 @@ pub struct WireCommitRequest {
     pub write_assertion: bool,
     #[serde(default)]
     pub journal_edits: Vec<BatchEditIn>,
+    /// Also give the entries this statement's rows were imported as before what
+    /// they are missing. In the same write as `journalEdits`.
+    #[serde(default)]
+    pub fill_details: bool,
 }
 
 /// A short single-line field, bounded and free of anything that could not belong
@@ -2827,6 +2855,31 @@ pub struct IdReconciliation {
     /// Rows `.latest` hides from the proposal that the journal already holds
     /// by id — what [`skipped_by_dedup`] must not report as missing.
     pub held_behind_latest: usize,
+    /// Every row this statement proposes, for [`rows_missing`].
+    pub rows: Vec<Transaction>,
+    /// What the entries held already are missing.
+    pub missing: Vec<details::Found>,
+}
+
+/// What `journal`'s entries are missing of `rows`, those with the same ids. Only
+/// one in `target`, the file an import writes to, can be filled in.
+fn rows_missing(journal: &Journal, rows: &[Transaction], target: &Path) -> Vec<details::Found> {
+    let index = reimport::build_index(journal, reimport::ID_TAG);
+    rows.iter()
+        .filter_map(|row| {
+            let id = reimport::id_of(row, reimport::ID_TAG)?;
+            let (entry, 1) = index.get(id)? else {
+                return None;
+            };
+            let missing = details::missing(entry, row, None);
+            (!missing.is_empty() || !missing.kept.is_empty()).then(|| details::Found {
+                id: id.to_string(),
+                index: entry.index,
+                missing,
+                editable: entry.source_file == target,
+            })
+        })
+        .collect()
 }
 
 /// One clearing status this statement moved.
@@ -2893,6 +2946,27 @@ impl IdReconciliation {
                 })
                 .collect(),
             conflicting_total: self.conflicting.len(),
+            fill: WireRowFill {
+                counts: details::Counts::of(&self.missing),
+                list: self
+                    .missing
+                    .iter()
+                    .filter(|entry| entry.is_filled())
+                    .take(MAX_ID_REPORTS)
+                    .map(|entry| WireRowFilled {
+                        index: entry.index.0,
+                        added: entry
+                            .missing
+                            .added
+                            .iter()
+                            .map(|detail| details::Detail {
+                                text: reported(redactor, &detail.text),
+                                ..detail.clone()
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            },
         }
     }
 }
@@ -3032,6 +3106,8 @@ pub fn reconcile_ids(
         unchanged,
         conflicting,
         held_behind_latest,
+        missing: rows_missing(&snapshot.raw, classified, &plan.target_key()),
+        rows: classified.clone(),
     })
 }
 
@@ -3598,10 +3674,17 @@ pub fn run_commit(
     // have landed: one lock, and either all of it lands or none of it does.
     // `undo` holds each edited file's bytes from before, for the roll-back.
     let journal_edited = request.journal_edits.len();
-    let mut held = if request.journal_edits.is_empty() {
+    let fills =
+        ids.filter(|ids| request.fill_details && ids.missing.iter().any(details::Found::is_filled));
+    let mut held = if request.journal_edits.is_empty() && fills.is_none() {
         None
     } else {
-        Some(save_journal_edits(state, &request.journal_edits)?)
+        let fill = |journal: &Journal| {
+            fills.map_or_else(Vec::new, |ids| {
+                rows_missing(journal, &ids.rows, &plan.target_key())
+            })
+        };
+        Some(save_journal_edits(state, &request.journal_edits, &fill)?)
     };
     // The edits may have rewritten the target itself; the append must build on
     // what is there now. (The editor's save refused a target changed since it
@@ -3859,15 +3942,35 @@ impl HeldEdits<'_> {
 }
 
 /// Apply and save an import's `journalEdits` — the batch
-/// route's edits — keeping the editor locked for the rest of the commit.
+/// route's edits — keeping the editor locked for the rest of the commit. Then,
+/// in the same save, what `fill` says the entries of the journal it is given
+/// are missing.
 pub fn save_journal_edits<'a>(
     state: &'a dyn ImportHost,
     edits: &[BatchEditIn],
+    fill: &dyn Fn(&Journal) -> Vec<details::Found>,
 ) -> Result<HeldEdits<'a>, ImportError> {
     let mut guard = state.lock_editor()?;
     let editor = bound(&mut guard)?;
     // In memory, all or nothing: on any error the editor is unchanged.
     crate::edit_wire::apply_edits(editor, edits)?;
+    let filled: Vec<details::Found> = fill(editor.journal())
+        .into_iter()
+        .filter(details::Found::is_filled)
+        .collect();
+    let indices: Vec<_> = filled.iter().map(|entry| entry.index).collect();
+    let batch: Vec<_> = editor
+        .transaction_fingerprints(&indices)
+        .into_iter()
+        .zip(filled)
+        .filter_map(|(print, entry)| Some((entry.index, print?, entry.missing.ops)))
+        .collect();
+    if !batch.is_empty()
+        && let Err(error) = editor.apply_batch(&batch)
+    {
+        state.resync_from_disk(&mut guard)?;
+        return Err(error.into());
+    }
     let vault = Arc::clone(editor.vault());
     let undo = editor
         .dirty_sources()
@@ -4621,6 +4724,7 @@ pub fn headless_commit(
             plan: headless_request(import),
             write_assertion: false,
             journal_edits: Vec::new(),
+            fill_details: false,
         },
     )?
     .imported;

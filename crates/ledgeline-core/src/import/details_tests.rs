@@ -181,3 +181,84 @@ fn postings_pair_by_account_and_amount_first() {
     assert_eq!(pair_postings(&from, &to, true), [Some(1), Some(0), Some(2)]);
     assert_eq!(pair_postings(&from, &to, false), [None, Some(0), Some(2)]);
 }
+
+#[test]
+fn lines_once_added_up_get_both_notes() {
+    let held = "2024-03-05 x\n    a  $30  ; Seeds\n    b  $-30\n";
+    let file = "2024-03-05 x\n    a  $10  ; Seeds / peas\n    a  $20  ; Seeds / beans\n    \
+                b  $-30\n";
+    let (text, found) = filled(held, file, None);
+    assert_eq!(text, held.replace("; Seeds", "; Seeds / peas / beans"));
+    assert_eq!(
+        parts(&found.added),
+        [(DetailKind::Note, "peas / beans", Some(0))]
+    );
+}
+
+#[test]
+fn a_note_goes_in_front_of_a_comma_left_behind() {
+    let held = "2024-03-05 Garden Shop  ; , id: q-1\n    a  $1\n    b\n";
+    let file = "2024-03-05 Garden Shop  ; Seeds, id: q-1\n    a  $1\n    b  $-1\n";
+    assert_eq!(filled(held, file, None).0, held.replace("; ,", "; Seeds,"));
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(300))]
+
+    /// Whatever an entry and its file say: the second time there is nothing to
+    /// do (which `filled` checks), and what was there still is.
+    #[test]
+    fn filling_in_only_ever_adds(
+        held in proptest::collection::vec(0..COMMENTS.len(), 3),
+        file in proptest::collection::vec(0..COMMENTS.len(), 3),
+        codes in (0..3_usize, 0..3_usize),
+        noted in proptest::option::of(0..2_usize),
+    ) {
+        let text = |comments: &[usize], code: usize| {
+            let [head, a, b] = [0, 1, 2].map(|at| match COMMENTS[comments[at]] {
+                "" => String::new(),
+                comment => format!("  ; {comment}"),
+            });
+            let code = ["", "(7) ", "(0) "][code];
+            format!("2024-03-05 {code}Shop{head}\n    a  $1{a}\n    b  $-1{b}\n")
+        };
+        let before = text(&held, codes.0);
+        let (after, _) = filled(&before, &text(&file, codes.1), noted);
+        let lines = |text: &str| -> Vec<Transaction> {
+            parse_journal(text, "a.journal").expect("parses").transactions
+        };
+        let (before, after) = (&lines(&before)[0], &lines(&after)[0]);
+        proptest::prop_assert_eq!(&before.description, &after.description);
+        proptest::prop_assert!(before.code.is_empty() || before.code == after.code);
+        let comments = |txn: &Transaction| -> Vec<String> {
+            let postings = txn.postings.iter().map(|posting| posting.comment.clone());
+            std::iter::once(txn.comment.clone()).chain(postings).collect()
+        };
+        for (was, is) in comments(before).iter().zip(comments(after)) {
+            for part in was.split([',', '/']).map(str::trim) {
+                proptest::prop_assert!(is.contains(part), "{} is not in {}", part, is);
+            }
+        }
+        for (was, is) in before.postings.iter().zip(&after.postings) {
+            proptest::prop_assert_eq!(&was.account, &is.account);
+            proptest::prop_assert_eq!(&was.amounts, &is.amounts);
+        }
+    }
+}
+
+const COMMENTS: [&str; 14] = [
+    "",
+    "Seeds",
+    "Seeds / peas",
+    "Seeds / peas / beans",
+    "id: q-1",
+    "Seeds, id: q-1",
+    ", id: q-1",
+    "class: Lake",
+    "class: Lake, class: Ann",
+    "class: Lake:Ann",
+    "Seeds, class: Ann",
+    "mine, trip: spring",
+    "Nails, screws, https://example.com/x",
+    "/",
+];

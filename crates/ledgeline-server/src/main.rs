@@ -348,6 +348,9 @@ fn print_csv_report(report: &ledgeline::CliImportReport) {
     // a log of an unattended run still says what it did in a re-runnable form.
     eprintln!("ledgeline: {}", report.command);
     println!("{}", report.status.trim_end());
+    for line in &report.filled {
+        println!("{line}");
+    }
     print_arrival(&report.arrival);
     match &report.written {
         None => println!(
@@ -496,7 +499,7 @@ fn print_qb_report(report: &ledgeline::CliQbReport) {
             );
         }
     }
-    for line in &report.reconciled {
+    for line in report.filled.iter().chain(&report.reconciled) {
         println!("{line}");
     }
     print_arrival(&report.arrival);

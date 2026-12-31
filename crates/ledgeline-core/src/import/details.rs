@@ -12,8 +12,9 @@
 //! entry says everything its file does, so asking again finds nothing.
 
 use super::audit::Written;
+use crate::decimal::Dec;
 use crate::edit::EditOp;
-use crate::model::{Posting, Transaction};
+use crate::model::{Posting, Tindex, Transaction};
 use crate::parse::tag_name_span;
 use crate::reimport::ID_TAG;
 use serde::Serialize;
@@ -102,12 +103,23 @@ pub fn missing(held: &Transaction, file: &Transaction, noted: Option<usize>) -> 
             }
         }
     }
+    let summed = summed_postings(&file.postings, &held.postings, &pairs);
     for (leg, posting) in file.postings.iter().enumerate() {
         let theirs = Comment::of(&posting.comment);
+        let together = summed.iter().find(|(_, legs)| legs.contains(&leg));
+        let (at, theirs) = match (pairs[leg], together) {
+            (None, Some((at, legs))) if legs[0] == leg => {
+                let comments = legs.iter().map(|&leg| &file.postings[leg].comment);
+                let comments = comments.map(|comment| Comment::of(comment));
+                (Some(*at), Comment::together(comments))
+            }
+            (None, Some(_)) => continue,
+            (at, _) => (at, theirs),
+        };
         if theirs.is_empty() {
             continue;
         }
-        let Some(at) = pairs[leg] else {
+        let Some(at) = at else {
             // There is no such line any more: a person has changed the entry.
             found.kept.extend(theirs.details(Some(leg)));
             continue;
@@ -143,6 +155,107 @@ pub fn with_note(held: &Transaction, file: &Transaction) -> String {
         Some(line) => with_first_line(&held.comment, &line),
         None => held.comment.clone(),
     }
+}
+
+/// An entry of the journal, and what its file says that it doesn't.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// The id both have.
+    pub id: String,
+    pub index: Tindex,
+    pub missing: Missing,
+    /// False when Ledgeline doesn't change its file.
+    pub editable: bool,
+}
+
+impl Found {
+    /// Whether filling in changes it.
+    #[must_use]
+    pub fn is_filled(&self) -> bool {
+        self.editable && !self.missing.is_empty()
+    }
+}
+
+/// What filling in changes, or changed, counted.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Counts {
+    /// Entries that get a note, a number, a class or a tag.
+    pub entries: usize,
+    pub notes: usize,
+    pub check_numbers: usize,
+    pub classes: usize,
+    pub tags: usize,
+    /// Notes, numbers and tags of the file that are left out, because the
+    /// entry has something else there.
+    pub kept: usize,
+    /// Entries that would gain something and are in a file Ledgeline doesn't
+    /// change.
+    pub not_editable: usize,
+}
+
+impl Counts {
+    #[must_use]
+    pub fn of(found: &[Found]) -> Self {
+        let mut counts = Self::default();
+        for entry in found {
+            counts.kept += entry.missing.kept.len();
+            if !entry.is_filled() {
+                counts.not_editable += usize::from(!entry.missing.is_empty());
+                continue;
+            }
+            counts.entries += 1;
+            for detail in &entry.missing.added {
+                *counts.of_kind(detail.kind) += 1;
+            }
+        }
+        counts
+    }
+
+    fn of_kind(&mut self, kind: DetailKind) -> &mut usize {
+        match kind {
+            DetailKind::Note => &mut self.notes,
+            DetailKind::CheckNumber => &mut self.check_numbers,
+            DetailKind::Class => &mut self.classes,
+            DetailKind::Tag => &mut self.tags,
+        }
+    }
+
+    /// What is added, in words, or `None` when nothing is.
+    #[must_use]
+    pub fn added(&self, done: bool) -> Option<String> {
+        let parts: Vec<String> = [
+            counted(self.notes, "note", "notes"),
+            counted(self.check_numbers, "check number", "check numbers"),
+            counted(self.classes, "class", "classes"),
+            counted(self.tags, "tag", "tags"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let verb = if done { "added" } else { "would be added" };
+        let entries = counted(self.entries, "entry", "entries")?;
+        Some(format!("{} {verb} to {entries}", parts.join(", ")))
+    }
+
+    /// What is not, and why.
+    #[must_use]
+    pub fn left(&self) -> Vec<String> {
+        let kept = counted(self.kept, "note, number or tag", "notes, numbers or tags");
+        let kept =
+            kept.map(|kept| format!("{kept} left out, because the entry has something else there"));
+        let entries = counted(self.not_editable, "entry", "entries");
+        let entries = entries.map(|entries| {
+            format!("{entries} left alone, because Ledgeline doesn't change the file")
+        });
+        kept.into_iter().chain(entries).collect()
+    }
+}
+
+/// `3 notes`, or `None` for none.
+#[must_use]
+pub fn counted(count: usize, one: &str, many: &str) -> Option<String> {
+    (count > 0).then(|| format!("{count} {}", if count == 1 { one } else { many }))
 }
 
 impl Missing {
@@ -198,6 +311,27 @@ impl Comment {
         }
         found.note = notes.join("\n");
         found
+    }
+
+    /// Several lines' comments as one, each thing said once.
+    fn together(comments: impl Iterator<Item = Self>) -> Self {
+        let mut all = Self::default();
+        let mut notes: Vec<String> = Vec::new();
+        for comment in comments {
+            let parts = comment.note.split(BETWEEN).filter(|part| !part.is_empty());
+            for part in parts {
+                if !notes.iter().any(|note| note == part) {
+                    notes.push(part.to_string());
+                }
+            }
+            for tag in comment.tags {
+                if !all.tags.contains(&tag) {
+                    all.tags.push(tag);
+                }
+            }
+        }
+        all.note = notes.join(BETWEEN);
+        all
     }
 
     fn is_empty(&self) -> bool {
@@ -266,7 +400,9 @@ fn fill(held: &str, theirs: &Comment, said: &Written) -> Filled {
             .strip_prefix(own.note.as_str())
             .filter(|rest| rest.starts_with(BETWEEN) && !own.note.is_empty());
         if own.note.is_empty() {
-            line = joined(&theirs.note, &line);
+            // A comma left in front of the tags would end up inside the note.
+            let tags = line.trim_start_matches([',', ' ']);
+            line = joined(&theirs.note, tags);
             filled.added.push(detail(&theirs.note));
         } else if let Some(rest) = begun
             && let Some(at) = line.find(own.note.as_str())
@@ -347,6 +483,36 @@ pub fn pair_postings(from: &[Posting], to: &[Posting], moved: bool) -> Vec<Optio
         pair(&same_amounts);
     }
     pairs
+}
+
+/// The postings of `to` that are several of `from` in one: earlier versions
+/// added up an account's lines when they read them as saying the same. `pairs`
+/// is what [`pair_postings`] found.
+fn summed_postings(
+    from: &[Posting],
+    to: &[Posting],
+    pairs: &[Option<usize>],
+) -> Vec<(usize, Vec<usize>)> {
+    let taken = |at: &usize| pairs.contains(&Some(*at));
+    (0..to.len())
+        .filter(|at| !taken(at))
+        .filter_map(|at| {
+            let [whole] = to[at].amounts.as_slice() else {
+                return None;
+            };
+            let legs: Vec<usize> = (0..from.len())
+                .filter(|&leg| pairs[leg].is_none() && from[leg].account == to[at].account)
+                .collect();
+            let sum = legs.iter().try_fold(Dec::zero(), |sum, &leg| {
+                let [part] = from[leg].amounts.as_slice() else {
+                    return None;
+                };
+                let same = part.commodity == whole.commodity;
+                same.then(|| sum.add(part.quantity).ok()).flatten()
+            });
+            (legs.len() > 1 && sum == Some(whole.quantity)).then_some((at, legs))
+        })
+        .collect()
 }
 
 #[cfg(test)]
