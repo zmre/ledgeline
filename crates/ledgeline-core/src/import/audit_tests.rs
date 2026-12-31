@@ -370,9 +370,7 @@ proptest::proptest! {
     ) {
         let text = format!("!Type:Bank\nD1/5/26\nT1\n^\n{}\n^\n", lines.join("\n"));
         let parsed = parse_and_import("x.qif", text.as_bytes()).expect("imports");
-        let mut check = of(&parsed);
-        // The class of an `L` that no split repeats is lost, and is named.
-        check.missing.retain(|missing| missing.part != Part::Class);
+        let check = of(&parsed);
         proptest::prop_assert_eq!(missing(&check), vec![], "{}", text);
     }
 }

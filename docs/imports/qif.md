@@ -119,7 +119,7 @@ Each QIF transaction becomes one hledger transaction:
 - the check number (`N`) as its code, `(1041)`;
 - a posting to the account it was in, carrying the transaction's memo;
 - one posting per split line, each with its own memo, or one posting to the category or transfer account;
-- the class (`LFood/Household`) as a `class:` tag on that posting. When the file has a tag list with both `Ann` and `Lake` in it, `LFood/Ann:Lake` is two tags, and the posting gets a `class:` for each;
+- the class (`LFood/Household`) as a `class:` tag on that posting. When the file has a tag list with both `Ann` and `Lake` in it, `LFood/Ann:Lake` is two tags, and the posting gets a `class:` for each. A class that only a split transaction's own category line has goes on the split in that category;
 - an `id:` tag, described under [Importing again](#importing-again);
 - amounts in your journal's default commodity, as for QuickBooks.
 

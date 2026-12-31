@@ -31,7 +31,7 @@
 //! A `/` inside the brackets of `L[Joint A/B]` belongs to the name. A class
 //! (`LFood/Household`) becomes the posting's `class:` tag. Quicken
 //! writes its tags in the same place, several of them as `A:B`: see
-//! [`Names::classes`].
+//! [`Names::classes`]. A split record's own class: see [`keep_own_class`].
 //!
 //! # What each name is
 //!
@@ -1063,6 +1063,7 @@ fn banking(
             ..posting(names.source(&target), amount, split.memo.clone(), class)
         });
     }
+    keep_own_class(names, record, &mut postings);
     let remainder = total.sub(split_sum)?;
     if !remainder.is_zero() {
         postings.push(posting(
@@ -1073,6 +1074,42 @@ fn banking(
         ));
     }
     Ok(base.with(String::new(), postings, None, None))
+}
+
+/// Give `postings` (the account's own, then one for each split) the class a
+/// split record's own `L` line says, when no split says it.
+///
+/// Quicken writes the first split's category there, so the class belongs to
+/// the splits in that category. With no such split it is about the whole
+/// record: it goes on each split that has no class, or on the account's own
+/// line when every split has another.
+fn keep_own_class(names: &Names, record: &QifRecord, postings: &mut [QbPosting]) {
+    let (category, class) = category_and_class(record.category.as_deref().unwrap_or(""));
+    for class in names.classes(class) {
+        if postings.iter().any(|p| p.classes().any(|c| c == class)) {
+            continue;
+        }
+        let splits = || record.splits.iter().zip(1..);
+        let mut legs: Vec<usize> = splits()
+            .filter(|(split, _)| {
+                let theirs = category_and_class(split.category.as_deref().unwrap_or("")).0;
+                !category.is_empty() && theirs == category
+            })
+            .map(|(_, leg)| leg)
+            .collect();
+        if legs.is_empty() {
+            legs = splits()
+                .filter(|(_, leg)| postings[*leg].class.is_none())
+                .map(|(_, leg)| leg)
+                .collect();
+        }
+        if legs.is_empty() {
+            legs.push(0);
+        }
+        for leg in legs {
+            postings[leg].add_class(&class);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2368,6 +2405,41 @@ mod tests {
         let posting = &journal.transactions[0].postings[2];
         assert_eq!(posting.memo.as_deref(), Some("Monthly"));
         assert_eq!(posting.more_notes, ["Holiday fund"]);
+    }
+
+    #[test]
+    fn a_split_records_own_class_is_kept() {
+        let classes = |own: &str, splits: &str| -> Vec<Vec<String>> {
+            let file = format!("!Type:Bank\nD1/5/26\nT-3\n{own}\n{splits}\n^\n");
+            let journal = parse_and_import("x.qif", file.as_bytes()).expect("imports");
+            journal.transactions[0]
+                .postings
+                .iter()
+                .map(|p| p.classes().map(str::to_string).collect())
+                .collect()
+        };
+        let none: Vec<String> = Vec::new();
+        let lake = vec!["Lake".to_string()];
+        assert_eq!(
+            classes("LBooks/Lake", "SDining\n$-1\nSBooks\n$-2"),
+            [none.clone(), none.clone(), lake.clone()],
+            "on the split in the same category"
+        );
+        assert_eq!(
+            classes("LBooks/Lake", "SBooks/Lake\n$-1\nSBooks\n$-2"),
+            [none.clone(), lake.clone(), none.clone()],
+            "already said"
+        );
+        assert_eq!(
+            classes("LOther/Lake", "SDining/Kids\n$-1\nSBooks\n$-2"),
+            [none.clone(), vec!["Kids".to_string()], lake.clone()],
+            "on the splits with no class"
+        );
+        assert_eq!(
+            classes("LOther/Lake", "SDining/Kids\n$-3"),
+            [lake, vec!["Kids".to_string()]],
+            "on the account's own line"
+        );
     }
 
     #[test]
