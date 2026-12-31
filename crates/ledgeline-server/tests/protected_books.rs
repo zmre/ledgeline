@@ -80,7 +80,9 @@ impl App {
 
     async fn change_an_entry(&self) {
         let entry = self.get("/api/review/item/1").await;
-        let fingerprint = entry["item"]["fingerprint"].as_str().expect("a fingerprint");
+        let fingerprint = entry["item"]["fingerprint"]
+            .as_str()
+            .expect("a fingerprint");
         let path = format!("/api/transactions/1?fingerprint={fingerprint}");
         let patch = json!({ "description": "Rent for January" });
         let (status, answer) = self.send("PATCH", &path, Some(patch)).await;
@@ -256,7 +258,10 @@ async fn locking_forgets_a_report_that_could_not_be_kept() {
         .await;
     assert_eq!(status, StatusCode::OK, "{chosen}");
     assert_eq!(chosen["kept"], "nothing can be saved in these books.");
-    assert_eq!(app.get("/api/custom-report").await["shown"]["title"], "Rent");
+    assert_eq!(
+        app.get("/api/custom-report").await["shown"]["title"],
+        "Rent"
+    );
 
     app.post("lock", json!({})).await;
     app.post("unlock", json!({ "password": PASSWORD })).await;
