@@ -167,6 +167,7 @@ test("Holdings finds a stock by its name or its symbol, and shows its own figure
     await expect(page.getByTestId("report-filter-found")).toHaveText("Found by stock: Vanguard Total Market · VTI");
 
     // On Reports the same word is an account's name, and no account has it.
+    await page.keyboard.press("Escape");
     await go(page, "r");
     await expect(page).toHaveURL(/\/reports.*q=vanguard/);
     await expect(field(page)).toHaveValue("vanguard");
