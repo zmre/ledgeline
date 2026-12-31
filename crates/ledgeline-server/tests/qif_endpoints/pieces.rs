@@ -32,6 +32,8 @@ struct Kind {
     /// Two of the export's accounts are one in the journal.
     shared: bool,
     marks: bool,
+    /// The sides of a transfer can have other dates.
+    late: bool,
     notes: bool,
     edits: bool,
     pieces: bool,
@@ -51,6 +53,7 @@ impl Kind {
         Self {
             shared,
             marks: !edits && random.one_in(3),
+            late: random.one_in(3),
             notes,
             edits,
             pieces: random.one_in(2),
@@ -112,6 +115,13 @@ impl Books {
         }
     }
 
+    fn later(&self, random: &mut Random, day: usize) -> usize {
+        match self.kind.late && random.one_in(2) {
+            true => day + 1 + random.below(9),
+            false => day,
+        }
+    }
+
     /// The other side of a transfer, in the register `own`. Now and then it is a
     /// split of one line.
     fn add_side(&mut self, random: &mut Random, day: usize, own: usize, other: usize, amount: i64) {
@@ -154,6 +164,7 @@ impl Books {
             1 | 2 => {
                 let (to, moved) = (other(random), amount(random));
                 self.add_side(random, day, own, to, -moved);
+                let day = self.later(random, day);
                 self.add_side(random, day, to, own, moved);
             }
             _ => {
@@ -178,6 +189,7 @@ impl Books {
                 }
                 self.registers[own].push((day, format!("{text}^\n")));
                 for (to, amount) in lines {
+                    let day = self.later(random, day);
                     self.add_side(random, day, to, own, amount);
                 }
             }
@@ -248,7 +260,9 @@ impl Books {
 
 /// What a person does to one entry, and what that moves from one account to
 /// another, if it does.
-fn edited(tree: &Tree, random: &mut Random) -> (Tree, Option<Effect>) {
+/// `late` books keep their dates: nothing shows what an entry with a new one was the
+/// other half of, when that has a third.
+fn edited(tree: &Tree, random: &mut Random, late: bool) -> (Tree, Option<Effect>) {
     let text = tree.journal_text();
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     let heads: Vec<usize> = (0..lines.len())
@@ -279,7 +293,7 @@ fn edited(tree: &Tree, random: &mut Random) -> (Tree, Option<Effect>) {
             lines[head] = format!("{} Edited by me  ;{ids}", &lines[head][..10]);
         }
         1 => lines[head].push_str(", seen: yes"),
-        2 | 3 => {
+        2 | 3 if !late => {
             let day: u32 = lines[head][8..10].parse().expect("a day");
             lines[head] = format!("2026-01-{:02}{}", day + 1, &lines[head][10..]);
         }
@@ -359,6 +373,9 @@ async fn books_in_pieces(seed: u64) {
         .collect();
     let once = Tree::with_journal(&journal);
     import_all(&once, &[&all]).await;
+    if !books.kind.shared {
+        assert_differences_are_said(&once, &all).await;
+    }
     let mut wanted: Vec<Effect> = Vec::new();
 
     let files = books.files(&mut random);
@@ -367,6 +384,7 @@ async fn books_in_pieces(seed: u64) {
     // wrong about it.
     let mut doubtful: Vec<Effect> = Vec::new();
     let mut is_all_joined = true;
+    let mut has_said_same = false;
     let mut log = String::new();
     for file in &files {
         let stage_id = stage_text(&tree, file).await;
@@ -398,6 +416,7 @@ async fn books_in_pieces(seed: u64) {
             more[0].1 = json!([]);
             said = commit_with(&tree, &stage_id, &more).await.1;
         }
+        has_said_same |= !same.is_empty();
         writeln!(
             log,
             "--- {:?} {others:?}\n{file}\n{}",
@@ -407,9 +426,11 @@ async fn books_in_pieces(seed: u64) {
         .expect("text");
         assert!(said["imported"].is_number(), "seed {seed}: {said}\n{log}");
         let lost = said["arrival"]["missing"].as_array().expect("a check");
-        // Nobody asked for the notes of what is there.
+        // Nobody asked for the notes of what is there. What a person took for another
+        // half of about that time isn't there, and that is said.
+        let is_wrong = books.kind.late && has_said_same;
         assert!(
-            lost.iter().all(|lost| lost["part"] == "note"),
+            is_wrong || lost.iter().all(|lost| lost["part"] == "note"),
             "seed {seed}: {lost:?}\n{log}"
         );
         sound(&tree);
@@ -426,7 +447,7 @@ async fn books_in_pieces(seed: u64) {
         }
         assert_nothing_new(&tree, &[file], false).await;
         if books.kind.edits && random.one_in(2) {
-            let (now, moved) = edited(&tree, &mut random);
+            let (now, moved) = edited(&tree, &mut random, books.kind.late);
             tree = now;
             wanted.extend(moved);
             writeln!(log, "--- edited\n{}", tree.journal_text()).expect("text");
@@ -456,12 +477,22 @@ async fn books_in_pieces(seed: u64) {
         let some = some.filter(|(at, _)| chosen & (1 << at) != 0);
         sum(&some.map(|(_, effect)| effect).collect::<Vec<_>>()) == extra
     });
+    // Two halves of other days, in two files, can each go with something else than the
+    // other. Then the accounts themselves say so.
+    let is_said = books.kind.late;
     assert!(
-        is_explained,
+        is_explained || is_said,
         "seed {seed}: {extra:?} too much in {:?}, and {doubtful:?} listed\n{log}\nONE FILE\n{}",
         books.accounts(),
         once.journal_text(),
     );
+    // An account that is two of the export's has more than one register says, and a
+    // person moves entries out of the file's days.
+    let is_apart = !books.kind.shared && !books.kind.edits;
+    let is_one = |at: &usize| is_apart && !books.registers[*at].is_empty();
+    for at in (0..4).filter(is_one) {
+        assert_differences_are_said(&tree, &books.file(at, &books.registers[at])).await;
+    }
     let files: Vec<&str> = files.iter().map(String::as_str).collect();
     if books.kind.marks {
         // A mark of a line that was there isn't recorded until its account has a
@@ -479,11 +510,18 @@ async fn books_in_pieces(seed: u64) {
         }
         assert_eq!(books.held(&tree), held, "seed {seed}");
     }
+    if books.kind.late {
+        // One can still get the id or the mark of a half that went with another.
+        import_all(&tree, &files).await;
+        assert_eq!(books.held(&tree), held, "seed {seed}");
+    }
     assert_nothing_new(&tree, &files, !books.kind.edits).await;
     // One file of it all says what goes with what, so it can still have a mark for
     // the other of two that are there. A transfer within one account of the
-    // journal's is two that nothing lists: they come to nothing.
-    if is_all_joined && !books.kind.shared {
+    // journal's is two that nothing lists: they come to nothing. And halves of other
+    // days can go with others than in one file, and so can what a person says is the same.
+    let is_as_one = !books.kind.shared && !books.kind.late && !has_said_same;
+    if is_all_joined && is_as_one {
         assert_nothing_new(&tree, &[&all], !books.kind.edits).await;
     } else {
         let before = tree.journal_text();

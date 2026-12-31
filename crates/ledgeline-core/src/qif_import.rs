@@ -60,6 +60,16 @@
 //! that says more. Each posting is matched once, so two identical transfers on
 //! one day stay two.
 //!
+//! The two registers can have different dates for one transfer: the day it was sent
+//! and the day it came. So what is left over is paired again with the nearest in
+//! time, up to [`TRANSIT_DAYS`] apart. The entry has the date of the copy that
+//! stays, and its line for the other account has the other's
+//! ([`QbPosting::date`]), so each account has what its register has, on the day it
+//! has it. That is so even when the two weren't one transfer.
+//!
+//! Names are compared as written, and then without regard to case and spaces
+//! ([`Names::account`]).
+//!
 //! Each copy knows things the other doesn't: whether *its* account's statement
 //! has the money, and its own note and number. Those move to the kept copy's
 //! line for that account before the copy is dropped ([`Built::absorb`]).
@@ -97,6 +107,7 @@ use crate::qb_journal::{
     SourceRole, StatedBalance, Units, UnplacedMark, mark_lines,
 };
 use crate::qif::{self, QifError, QifFile, QifRecord, RegisterKind, bracketed, category_and_class};
+use crate::reports::periods::add_days;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The source name for a record or split with no category.
@@ -120,6 +131,9 @@ const INVESTMENT_EXPENSES: &str = "Investment Expenses";
 /// A category whose entries mostly have an equal and opposite one in another
 /// account, this close in time, is money moving between accounts.
 const MIRROR_DAYS: i64 = 5;
+/// How far apart the two halves of one transfer can be. A bank takes a week at
+/// most, with a holiday in it, and a check has to be posted and paid in.
+pub const TRANSIT_DAYS: i64 = 14;
 /// "Mostly", in percent.
 const MIRROR_PERCENT: usize = 80;
 /// One entry with a match is a coincidence.
@@ -256,7 +270,7 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
     }
 
     let ids = ids(&built);
-    let copies = mirrored(&built, &names);
+    let copies = mirrored(&built, &ids, &names);
     let mut sources = sources(file, &names, &registers, &built, &copies);
     for account in &file.accounts {
         let date = account.balance_date.as_deref();
@@ -730,6 +744,18 @@ enum Target {
     Uncategorized,
 }
 
+/// The only one of `accounts` whose name is `name` but for case and spaces.
+fn alike<'a>(accounts: &'a HashSet<String>, name: &str) -> Option<&'a str> {
+    let plain = |name: &str| {
+        let words: Vec<&str> = name.split_whitespace().collect();
+        words.join(" ").to_lowercase()
+    };
+    let wanted = plain(name);
+    let mut found = accounts.iter().filter(|account| plain(account) == wanted);
+    let only = found.next().filter(|_| found.next().is_none())?;
+    Some(only.as_str())
+}
+
 /// The category earlier versions read in `raw`, when it names an account with
 /// a `/` in its name: `[Joint A/B]` was `[Joint A`.
 fn misread(raw: &str) -> Option<&str> {
@@ -763,6 +789,7 @@ impl Names {
             })
             .filter_map(|raw| bracketed(category_and_class(raw.as_deref()?).0))
             .filter(|name| !name.is_empty() && !accounts.contains(*name))
+            .filter(|name| alike(&accounts, name).is_none())
             .map(str::to_string)
             .collect();
         Self {
@@ -796,12 +823,21 @@ impl Names {
         self.accounts.contains(name) || self.linked.contains(name)
     }
 
+    /// The account that a transfer calls `name`: the one with that name, or else the
+    /// only one whose name differs in no more than case and spaces.
+    fn account<'a>(&'a self, name: &'a str) -> &'a str {
+        if self.accounts.contains(name) {
+            return name;
+        }
+        alike(&self.accounts, name).unwrap_or(name)
+    }
+
     /// `raw` (`Food:Groceries/Class`, `[Savings]`, empty) from the point of
     /// view of `register`, plus its classes. `opening`: a record naming its
     /// own account says what it began with.
     fn target(&self, raw: Option<&str>, register: &str, opening: bool) -> (Target, Vec<String>) {
         let (category, class) = category_and_class(raw.unwrap_or(""));
-        let target = match bracketed(category) {
+        let target = match bracketed(category).map(|name| self.account(name)) {
             Some("") => Target::Uncategorized,
             Some(account) if account == register && opening => Target::Opening,
             Some(account) if account == register => Target::Adjustment,
@@ -888,6 +924,8 @@ struct Built {
     postings: Vec<QbPosting>,
     /// The other account of a plain two-account transfer.
     transfer_to: Option<String>,
+    /// That as the record has it, when it is spelled another way.
+    transfer_as: Option<String>,
     /// The postings to the register's own account (or, in an investment
     /// account, to what it holds), which are the ones `mark` is about.
     own: Vec<usize>,
@@ -937,6 +975,9 @@ impl Built {
     /// `copy`'s own account, at `leg`.
     fn absorb(&mut self, leg: usize, copy: &Built) {
         self.copied.push((leg, copy.mark));
+        if copy.date != self.date {
+            self.postings[leg].date = Some(copy.date.clone());
+        }
         let theirs = copy.postings.iter().flat_map(QbPosting::notes);
         let theirs = theirs.map(str::to_string);
         let number = copy
@@ -1073,6 +1114,7 @@ fn build(
         opening,
         postings: Vec::new(),
         transfer_to: None,
+        transfer_as: None,
         own: Vec::new(),
         copied: Vec::new(),
     };
@@ -1092,6 +1134,11 @@ fn build(
         let noted = posting.notes().next().is_some();
         posting.notes_on_entry = noted;
     }
+    let written = record.category.as_deref();
+    let written = written.and_then(|raw| bracketed(category_and_class(raw).0));
+    row.transfer_as = written
+        .filter(|written| row.transfer_to.as_deref().is_some_and(|to| to != *written))
+        .map(str::to_string);
     let splits = record.splits.iter().map(|split| &split.category);
     for raw in std::iter::once(&record.category).chain(splits).flatten() {
         let Some(earlier) = misread(raw) else {
@@ -1528,69 +1575,211 @@ struct Copied {
 }
 
 /// The records to drop because another one already says the same thing. See
-/// the module docs.
-fn mirrored(built: &[Built], names: &Names) -> Vec<Copied> {
-    let mut by_register: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
-    for (at, row) in built.iter().enumerate() {
-        by_register
-            .entry((row.register.as_str(), row.date.as_str()))
-            .or_default()
-            .push(at);
-    }
-    let mut copies: Vec<Copied> = Vec::new();
-    let mut dropped: HashSet<usize> = HashSet::new();
-    let mut consumed: HashSet<(usize, usize)> = HashSet::new();
-    let mut has_copy: HashSet<usize> = HashSet::new();
-    let plain = built.iter().enumerate();
-    let plain = plain.filter_map(|(at, row)| Some((at, row, row.transfer_to.as_deref()?)));
-    // The plain ones first: a split of one line is what stays of those two.
-    let one_line = built.iter().enumerate();
-    let one_line = one_line.filter_map(|(at, row)| Some((at, row, row.one_line_to(names)?)));
-    for (at, row, other) in plain.chain(one_line) {
-        if has_copy.contains(&at) {
-            continue;
+/// the module docs. `ids` are those of `built`.
+fn mirrored(built: &[Built], ids: &[String], names: &Names) -> Vec<Copied> {
+    let mut pairing = Pairing::new(built, names);
+    let plain = (0..built.len()).filter(|&at| built[at].transfer_to.is_some());
+    let one_line = (0..built.len()).filter(|&at| built[at].one_line_to(names).is_some());
+    let both: Vec<usize> = plain.chain(one_line).collect();
+    // Equal transfers of one day have an id each, the same in both registers. Two
+    // with one id go together, so that no two of those that stay have the same.
+    for is_any in [false, true] {
+        for &at in &both {
+            let same_day = pairing.partners(at, &built[at].date);
+            let is_it = |kept: &usize| {
+                is_any || built[*kept].transfer_to.is_none() || ids[*kept] == ids[at]
+            };
+            if let Some(kept) = same_day.into_iter().find(is_it) {
+                pairing.pair(at, kept);
+            }
         }
+    }
+    let mut near: Vec<(i64, usize, usize, usize)> = Vec::new();
+    for (order, &at) in both.iter().enumerate() {
+        for days in 1..=TRANSIT_DAYS {
+            for off in [-days, days] {
+                let date = add_days(&built[at].date, off);
+                let found = pairing.partners(at, &date);
+                near.extend(found.into_iter().map(|kept| (days, order, at, kept)));
+            }
+        }
+    }
+    near.sort_by_key(|(days, order, ..)| (*days, *order));
+    for (.., at, kept) in near {
+        pairing.pair(at, kept);
+    }
+    pairing.share();
+    pairing.copies
+}
+
+/// Which records are paired so far.
+struct Pairing<'a> {
+    built: &'a [Built],
+    names: &'a Names,
+    by_register: HashMap<(&'a str, &'a str), Vec<usize>>,
+    copies: Vec<Copied>,
+    dropped: HashSet<usize>,
+    has_copy: HashSet<usize>,
+    /// Lines, by record, whose copy was found.
+    consumed: HashSet<(usize, usize)>,
+}
+
+impl<'a> Pairing<'a> {
+    fn new(built: &'a [Built], names: &'a Names) -> Self {
+        let mut by_register: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
+        for (at, row) in built.iter().enumerate() {
+            by_register
+                .entry((row.register.as_str(), row.date.as_str()))
+                .or_default()
+                .push(at);
+        }
+        Self {
+            built,
+            names,
+            by_register,
+            copies: Vec::new(),
+            dropped: HashSet::new(),
+            has_copy: HashSet::new(),
+            consumed: HashSet::new(),
+        }
+    }
+
+    /// The line of `kept` that `dropped` is, if both are still open.
+    fn line_of(&self, dropped: usize, kept: usize) -> Option<usize> {
+        let is_open = !self.has_copy.contains(&dropped)
+            && !self.dropped.contains(&dropped)
+            && !self.dropped.contains(&kept);
+        let row = &self.built[dropped];
         let amount = row.amount();
-        let Some(candidates) = by_register.get(&(other, row.date.as_str())) else {
-            continue;
+        let mut legs = self.built[kept].postings.iter().enumerate();
+        let leg = legs.find(|(leg, posting)| {
+            posting.account == row.register
+                && posting.amount == amount
+                && !self.consumed.contains(&(kept, *leg))
+        });
+        leg.filter(|_| is_open).map(|(leg, _)| leg)
+    }
+
+    fn pair(&mut self, dropped: usize, kept: usize) {
+        if let Some(leg) = self.line_of(dropped, kept) {
+            self.consumed.insert((kept, leg));
+            self.has_copy.insert(kept);
+            self.dropped.insert(dropped);
+            self.copies.push(Copied { dropped, kept, leg });
+        }
+    }
+
+    /// Two lines of splits that are left over can't go together: a split is more than
+    /// a transfer. Give each of them one of two transfers that went together.
+    fn share(&mut self) {
+        let built = self.built;
+        let is_one = |at: usize| {
+            built[at].transfer_to.is_some() || built[at].one_line_to(self.names).is_some()
         };
+        let registers: HashSet<&str> = self.by_register.keys().map(|(name, _)| *name).collect();
+        let mut open: HashMap<(&str, &str), Vec<(usize, usize)>> = HashMap::new();
+        for at in (0..built.len()).filter(|at| !self.dropped.contains(at) && !is_one(*at)) {
+            let register = built[at].register.as_str();
+            for (leg, line) in built[at].postings.iter().enumerate() {
+                let to = line.account.as_str();
+                let is_left = !self.consumed.contains(&(at, leg));
+                if to != register && registers.contains(to) && is_left {
+                    open.entry((register, to)).or_default().push((at, leg));
+                }
+            }
+        }
+        let is_near = |a: usize, b: usize| {
+            let day = |at: usize| day_number(&built[at].date);
+            day(a)
+                .zip(day(b))
+                .is_some_and(|(a, b)| (a - b).abs() <= TRANSIT_DAYS)
+        };
+        // Both of two accounts are looked at from the first in the alphabet.
+        let own = open.iter().filter(|((register, to), _)| register < to);
+        let mut own: Vec<_> = own.collect();
+        own.sort_unstable();
+        for ((register, to), lines) in own {
+            let mut others = open.get(&(*to, *register)).cloned().unwrap_or_default();
+            for &(a, leg_a) in lines {
+                let amount = built[a].postings[leg_a].amount;
+                let is_back = |&(b, leg_b): &(usize, usize)| {
+                    let back = built[b].postings[leg_b].amount;
+                    amount.neg().is_ok_and(|amount| amount == back)
+                };
+                let shared = (0..others.len())
+                    .filter(|&other| is_back(&others[other]))
+                    .find_map(|other| {
+                        let (b, _) = others[other];
+                        let copy =
+                            self.copies
+                                .iter()
+                                .position(|&Copied { dropped, kept, .. }| {
+                                    let (own, back) = match built[dropped].register == **register {
+                                        true => (dropped, kept),
+                                        false => (kept, dropped),
+                                    };
+                                    built[own].register == **register
+                                        && built[back].register == **to
+                                        && built[back].amount() == amount
+                                        && is_one(kept)
+                                        && is_near(back, a)
+                                        && is_near(own, b)
+                                });
+                        Some((other, copy?))
+                    });
+                let Some((other, copy)) = shared else {
+                    continue;
+                };
+                let (b, leg_b) = others.swap_remove(other);
+                let Copied { dropped, kept, leg } = self.copies.swap_remove(copy);
+                self.consumed.remove(&(kept, leg));
+                self.has_copy.remove(&kept);
+                let (own, back) = match built[dropped].register == **register {
+                    true => (dropped, kept),
+                    false => (kept, dropped),
+                };
+                for (dropped, kept, leg) in [(back, a, leg_a), (own, b, leg_b)] {
+                    self.consumed.insert((kept, leg));
+                    self.has_copy.insert(kept);
+                    self.dropped.insert(dropped);
+                    self.copies.push(Copied { dropped, kept, leg });
+                }
+            }
+        }
+    }
+
+    /// The records of `date` that say what `at` does, from its other account: those
+    /// that say more first.
+    ///
+    /// Of two that are no more than a transfer, a plain one stays: its id is the same
+    /// from either register, whatever its payee is. Then it is the first in time, and
+    /// then in the file.
+    fn partners(&self, at: usize, date: &str) -> Vec<usize> {
+        let row = &self.built[at];
+        let to = |at: usize| self.built[at].one_line_to(self.names);
+        let other = row.transfer_to.as_deref().or_else(|| to(at));
+        let candidates = other.and_then(|other| self.by_register.get(&(other, date)));
+        let candidates = candidates.map_or(&[][..], Vec::as_slice);
         // The line of a longer split is no transfer by itself, so it has only these
         // to go with. A split of one line has more to choose from.
-        let is_one = |at: &&usize| built[**at].one_line_to(names).is_some();
-        let longer = candidates.iter().filter(|at| !is_one(at));
-        let candidates = longer.chain(candidates.iter().filter(is_one));
-        let partner = candidates.copied().find_map(|candidate| {
-            let side = &built[candidate];
-            if candidate == at
-                || dropped.contains(&candidate)
-                || (candidate > at
-                    && (side.transfer_to.is_some()
-                        || side.one_line_to(names) == Some(&row.register)))
-            {
-                return None;
-            }
-            side.postings
-                .iter()
-                .enumerate()
-                .find(|(leg, posting)| {
-                    posting.account == row.register
-                        && posting.amount == amount
-                        && !consumed.contains(&(candidate, *leg))
-                })
-                .map(|(leg, _)| (candidate, leg))
-        });
-        if let Some((kept, leg)) = partner {
-            consumed.insert((kept, leg));
-            has_copy.insert(kept);
-            dropped.insert(at);
-            copies.push(Copied {
-                dropped: at,
-                kept,
-                leg,
-            });
-        }
+        let (one_line, longer): (Vec<usize>, Vec<usize>) =
+            candidates.iter().partition(|&&at| to(at).is_some());
+        let rank = |at: usize| {
+            let row = &self.built[at];
+            (row.transfer_to.is_none(), &row.date, at)
+        };
+        longer
+            .into_iter()
+            .chain(one_line)
+            .filter(|&candidate| {
+                let side = &self.built[candidate];
+                let is_one = side.transfer_to.is_some() || to(candidate).is_some();
+                candidate != at
+                    && !(is_one && rank(candidate) > rank(at))
+                    && self.line_of(at, candidate).is_some()
+            })
+            .collect()
     }
-    copies
 }
 
 // ---------------------------------------------------------------------------
@@ -1686,7 +1875,8 @@ fn record_key(date: &str, register: &str, amount: Dec, payee: &str) -> String {
 fn key(row: &Built) -> String {
     let amount = row.amount();
     let register = row.earlier_register.as_ref().unwrap_or(&row.register);
-    match row.transfer_to.as_ref().filter(|to| !to.contains('/')) {
+    let to = row.transfer_as.as_ref().or(row.transfer_to.as_ref());
+    match to.filter(|to| !to.contains('/')) {
         Some(other) => transfer_key(&row.date, register, other, amount),
         None => {
             let payee = row.payee.as_deref().unwrap_or("");
@@ -2010,13 +2200,170 @@ mod tests {
     #[test]
     fn a_transfer_without_a_mirror_is_kept() {
         let journal = import_text(
-            "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD1/5/26\nT-200\nL[Savings]\n^\n!Account\nNSavings\nTBank\n^\n!Type:Bank\nD1/6/26\nT200\nL[Checking]\n^\n",
+            "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD1/5/26\nT-200\nL[Savings]\n^\n!Account\nNSavings\nTBank\n^\n!Type:Bank\nD1/20/26\nT200\nL[Checking]\n^\n",
         );
         assert_eq!(
             journal.transactions.len(),
             2,
-            "different dates are not mirrors"
+            "too far apart to be one transfer"
         );
+    }
+
+    /// `(date, account, amount, own date)` of each line.
+    fn dated(journal: &QbJournal) -> Vec<(String, String, String, Option<String>)> {
+        let lines = |txn: &QbTransaction| {
+            let date = txn.date.clone();
+            let line = move |line: &QbPosting| {
+                let amount = render_dec(line.amount.normalized(), '.');
+                (
+                    date.clone(),
+                    line.account.clone(),
+                    amount,
+                    line.date.clone(),
+                )
+            };
+            txn.postings.iter().map(line).collect::<Vec<_>>()
+        };
+        journal.transactions.iter().flat_map(lines).collect()
+    }
+
+    fn two(checking: &str, savings: &str) -> QbJournal {
+        let journal = import_text(&format!(
+            "!Account\nNChecking\nTBank\n^\n!Type:Bank\n{checking}!Account\nNSavings\nTBank\n^\n\
+             !Type:Bank\n{savings}"
+        ));
+        balanced(&journal);
+        journal
+    }
+
+    #[test]
+    fn halves_of_other_days_are_one_entry_with_both_dates() {
+        let line = |date: &str, account: &str, amount: &str, own: Option<&str>| {
+            let own = own.map(str::to_string);
+            (
+                date.to_string(),
+                account.to_string(),
+                amount.to_string(),
+                own,
+            )
+        };
+        let out = "D1/5/26\nT-200\nL[Savings]\n^\n";
+        let back = "D1/7/26\nT200\nCX\nMIn\nL[Checking]\n^\n";
+        let journal = two(out, back);
+        assert_eq!(
+            dated(&journal),
+            [
+                line("2026-01-05", "Checking", "-200", None),
+                line("2026-01-05", "Savings", "200", Some("2026-01-07")),
+            ]
+        );
+        let savings = &journal.transactions[0].postings[1];
+        assert!(savings.reconciled && savings.notes().any(|note| note == "In"));
+        assert!(journal.places.iter().any(|place| place.copy));
+
+        // A line of a split, before or after the other half.
+        let split = "D1/9/26\nT-250\nS[Savings]\n$-200\nSFood\n$-50\n^\n";
+        assert_eq!(
+            dated(&two(split, back))[1],
+            line("2026-01-09", "Savings", "200", Some("2026-01-07"))
+        );
+    }
+
+    #[test]
+    fn each_half_goes_with_the_nearest_one_that_is_left() {
+        let out = |day: u32| format!("D1/{day}/26\nT-50\nL[Savings]\n^\n");
+        let back = |day: u32| format!("D1/{day}/26\nT50\nL[Checking]\n^\n");
+        // A split has two lines for that.
+        let line = "S[Savings]\n$-50\n";
+        let split = format!("D1/2/26\nT-105\n{line}{line}SFood\n$-5\n^\n");
+        assert_eq!(two(&split, &back(8).repeat(2)).transactions.len(), 1);
+        // One of the same day is taken first, whatever is before it. The last of each
+        // is by itself: one has no other half, and one is too late.
+        let journal = two(
+            &[out(2), out(9), out(16)].concat(),
+            &[back(4), back(9), back(18)].concat(),
+        );
+        let own: Vec<Option<String>> = dated(&journal).into_iter().map(|line| line.3).collect();
+        let day = |day: &str| Some(format!("2026-01-{day}"));
+        assert_eq!(own, [None, day("04"), None, None, None, day("18")]);
+        let journal = two(&out(2), &[back(8), back(4)].concat());
+        assert_eq!(journal.transactions.len(), 2);
+        assert_eq!(dated(&journal)[1].3.as_deref(), Some("2026-01-04"));
+        // Another amount is another transfer.
+        let other = back(4).replace("50", "51");
+        assert_eq!(two(&out(2), &other).transactions.len(), 2);
+    }
+
+    /// A split isn't the other half of a split, so each needs one of the transfers.
+    #[test]
+    fn two_splits_share_two_transfers() {
+        let out = "D1/2/26\nT-55\nS[Savings]\n$-50\nSFood\n$-5\n^\n";
+        let back = "D1/9/26\nT55\nS[Checking]\n$50\nSSalary\n$5\n^\n";
+        let plain = "D1/5/26\nT-50\nL[Savings]\n^\n";
+        let other = "D1/5/26\nT50\nL[Checking]\n^\n";
+        let journal = two(&format!("{out}{plain}"), &format!("{other}{back}"));
+        assert_eq!(journal.transactions.len(), 2, "{:#?}", journal.transactions);
+        let both = |txn: &QbTransaction| txn.postings.len() == 3;
+        assert!(journal.transactions.iter().all(both));
+    }
+
+    /// The other half says the same in another way.
+    #[test]
+    fn a_name_or_an_amount_can_be_written_another_way() {
+        let plain = "D1/5/26\nT-1,200.00\nL[Savings]\n^\n";
+        let id = |journal: &QbJournal| journal.transactions[0].id.clone();
+        let usual = two(plain, "D1/5/26\nT1200\nL[Checking]\n^\n");
+        assert_eq!(usual.transactions.len(), 1);
+        for back in [
+            "[checking]",
+            "[ Checking ]",
+            "[Checking]/Home",
+            "[CHECKING]",
+        ] {
+            let journal = two(plain, &format!("D1/5/26\nT1200\nL{back}\n^\n"));
+            assert_eq!(journal.transactions.len(), 1, "{back}");
+            assert_eq!(id(&journal), id(&usual), "{back}");
+            assert!(!journal.sources.keys().any(|name| name == "checking"));
+        }
+        // What an earlier version made of such a name is still what its id is of.
+        let one = |name: &str| {
+            two(
+                "D1/5/26\nT-5\nLFood\n^\n",
+                &format!("D1/6/26\nT7\nL[{name}]\n^\n"),
+            )
+        };
+        let ids =
+            [one("Checking"), one("checking")].map(|journal| journal.transactions[1].id.clone());
+        assert_ne!(ids[0], ids[1]);
+        // With two accounts it can be, it is neither.
+        let three = import_text(
+            "!Account\nNJoint\nTBank\n^\n!Type:Bank\nD1/5/26\nT-5\nL[SAVINGS]\n^\n\
+             !Account\nNSavings\nTBank\n^\n!Type:Bank\nD1/5/26\nT5\nLFood\n^\n\
+             !Account\nNsavings\nTBank\n^\n!Type:Bank\nD1/5/26\nT5\nLFood\n^\n",
+        );
+        assert!(three.sources.contains_key("SAVINGS"), "{:?}", three.sources);
+    }
+
+    /// An account whose list is in two places of the file, and one that is only named.
+    #[test]
+    fn an_account_listed_twice_is_one() {
+        let register = |name: &str, records: &str| {
+            format!("!Account\nN{name}\nTBank\n^\n!Type:Bank\n{records}")
+        };
+        let journal = import_text(
+            &[
+                register("Checking", "D1/5/26\nT-50\nL[Savings]\n^\n"),
+                register("Savings", "D1/5/26\nT50\nL[Checking]\n^\n"),
+                register(
+                    "Checking",
+                    "D1/8/26\nT-60\nL[Savings]\n^\nD1/9/26\nT-1\nL[Closed]\n^\n",
+                ),
+                register("Savings", "D1/9/26\nT60\nL[Checking]\n^\n"),
+                "!Type:Memorized\nKC\nT-50\nL[Savings]\n^\n".to_string(),
+            ]
+            .concat(),
+        );
+        assert_eq!(journal.transactions.len(), 3, "{:#?}", journal.transactions);
     }
 
     #[test]

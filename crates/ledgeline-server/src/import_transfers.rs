@@ -52,7 +52,7 @@ use ledgeline_core::model::{
 };
 use ledgeline_core::qb_import::plain_aliases;
 use ledgeline_core::qb_journal::{ImportSource, Origin, QbJournal, QbTransaction};
-use ledgeline_core::qif_import::{is_record_id, is_transfer_id, transfer_ids};
+use ledgeline_core::qif_import::{TRANSIT_DAYS, is_record_id, is_transfer_id, transfer_ids};
 use ledgeline_core::reconcile::checkpoint::is_checkpoint;
 use ledgeline_core::reconcile::{OUTSTANDING, RECONCILED, readable_date, set_tag};
 use ledgeline_core::reimport::{self, ID_TAG, RowClassification};
@@ -116,7 +116,7 @@ impl Line {
 /// The line of an entry of the journal that a transfer is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PartOf {
-    /// An id that only that entry has.
+    /// An id that no entry above that one has.
     pub(crate) id: String,
     /// Its line for the account the transfer was read from.
     pub(crate) line: Line,
@@ -261,6 +261,17 @@ impl Names {
     }
 }
 
+/// The accounts of `journal` that the source has a name for, in `parsed` or in an
+/// earlier file.
+pub(crate) fn source_accounts(
+    parsed: &QbJournal,
+    journal: &Journal,
+    resolve: impl Fn(&str) -> Option<String>,
+) -> HashSet<String> {
+    let names = Names::of(parsed, journal, resolve);
+    names.by_account.into_keys().collect()
+}
+
 /// One side of a transfer, as the file has it: what moves in one account, and
 /// which other account it is with.
 #[derive(Debug, Clone, Copy)]
@@ -297,6 +308,8 @@ struct Held<'a> {
     ids: Vec<&'a str>,
     /// An id that no other entry has, to find it by.
     own_id: Option<&'a str>,
+    /// An id that no entry above it has. A person can have copied it, id and all.
+    first_id: Option<&'a str>,
     editable: bool,
 }
 
@@ -380,10 +393,11 @@ fn worth(posting: &Posting) -> Option<Dec> {
     }
 }
 
-/// The days on which a person can have dated what a bank dates `date`, the
-/// nearest first, with how many days off each is.
-fn near(date: &str) -> impl Iterator<Item = (i64, String)> {
-    let days = (1..=WINDOW_DAYS).flat_map(|days| [days, -days]);
+/// The days that are no more than `most` days from `date`, the nearest first, with
+/// how many days off each is. A person can have dated an entry [`WINDOW_DAYS`] from
+/// the day that a bank has.
+fn near(date: &str, most: i64) -> impl Iterator<Item = (i64, String)> {
+    let days = (1..=most).flat_map(|days| [days, -days]);
     let days = [0].into_iter().chain(days);
     days.map(|days| (days.abs(), add_days(date, days)))
 }
@@ -491,26 +505,32 @@ pub(crate) fn join(
             around.transfers = row.sides.iter().map(|side| side.line).collect();
         }
     }
+    let copies = parsed.registers.origins.values();
+    let copies = copies.flat_map(|origin| &origin.copies);
+    let copy_ids: HashSet<&str> = copies.map(|(_, id)| id.as_str()).collect();
     let ids: HashSet<&str> = rows
         .iter()
         .map(|row| parsed.transactions[row.at].id.as_str())
+        .chain(copy_ids.iter().copied())
         .collect();
     let within = within(parsed, &names);
     let dates: BTreeSet<&str> = rows
         .iter()
         .map(|row| parsed.transactions[row.at].date.as_str())
         .collect();
-    let dates: HashSet<String> = dates
-        .into_iter()
-        .flat_map(near)
-        .map(|(_, date)| date)
-        .collect();
-    let mut holders: HashMap<&str, usize> = HashMap::new();
+    // How far from one of those each day is.
+    let mut days_off: HashMap<String, i64> = HashMap::new();
+    for (days, date) in dates.into_iter().flat_map(|date| near(date, TRANSIT_DAYS)) {
+        let nearest = days_off.entry(date).or_insert(days);
+        *nearest = days.min(*nearest);
+    }
+    // How many have each id, and the place of the first that does.
+    let mut holders: HashMap<&str, (usize, usize)> = HashMap::new();
     let mut held: Vec<Held<'_>> = Vec::new();
     for (position, entry) in journal.transactions.iter().enumerate() {
         let ids_here = ids_of(entry);
         for &id in &ids_here {
-            *holders.entry(id).or_default() += 1;
+            holders.entry(id).or_insert((0, position)).0 += 1;
             // Read from the other register, its lines are the other way round.
             if let Some(&(at, account, amount)) = within.get(id)
                 && is_within(entry, account, amount)
@@ -518,10 +538,10 @@ pub(crate) fn join(
                 built[at].classification = RowClassification::Unchanged;
             }
         }
-        let is_near = dates.contains(entry.date.as_str());
+        let days = days_off.get(entry.date.as_str());
         let is_wanted = match ids_here.is_empty() {
-            true => is_near && entry.postings.len() == 2,
-            false => is_near || ids_here.iter().any(|id| ids.contains(id)),
+            true => days.is_some_and(|days| *days <= WINDOW_DAYS) && entry.postings.len() == 2,
+            false => days.is_some() || ids_here.iter().any(|id| ids.contains(id)),
         };
         if is_wanted && !is_checkpoint(entry) {
             held.push(Held {
@@ -529,6 +549,7 @@ pub(crate) fn join(
                 entry,
                 ids: ids_here,
                 own_id: None,
+                first_id: None,
                 editable: editable(entry),
             });
         }
@@ -536,15 +557,15 @@ pub(crate) fn join(
     let mut by_date: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut by_id: HashMap<&str, Vec<usize>> = HashMap::new();
     for (at, entry) in held.iter_mut().enumerate() {
-        entry.own_id = entry.ids.iter().copied().find(|id| holders[id] == 1);
+        let is_first = |id: &&str| holders[id].1 == entry.position;
+        entry.own_id = entry.ids.iter().copied().find(|id| holders[id].0 == 1);
+        entry.first_id = entry.own_id.or(entry.ids.iter().copied().find(is_first));
         by_date.entry(&entry.entry.date).or_default().push(at);
         for &id in &entry.ids {
             by_id.entry(id).or_default().push(at);
         }
     }
     let typed = typed(&held, &names, &commodity);
-    let copies = parsed.registers.origins.values();
-    let copies = copies.flat_map(|origin| &origin.copies);
     let mut joining = Joining {
         parsed,
         names: &names,
@@ -554,7 +575,7 @@ pub(crate) fn join(
         by_id,
         used: HashSet::new(),
         settled: HashSet::new(),
-        copy_ids: copies.map(|(_, id)| id.as_str()).collect(),
+        copy_ids,
         joined: HashSet::new(),
         classes: snapshot.classes(),
     };
@@ -578,6 +599,7 @@ pub(crate) fn join(
     }
     unmatched.retain(|row| !joining.join_into(row, &mut built[row.at]));
     joining.join_sums(&mut unmatched, built);
+    joining.join_near(&mut unmatched, built);
     for row in &unmatched {
         built[row.at].classification = RowClassification::New;
     }
@@ -724,7 +746,9 @@ fn typed(
                 .flat_map(|other| names.for_account(&other.account.0))
                 .collect();
             // The bank dates an entry later than the person who typed it.
-            let dates: Vec<String> = near(&held.entry.date).map(|(_, date)| date).collect();
+            let dates: Vec<String> = near(&held.entry.date, WINDOW_DAYS)
+                .map(|(_, date)| date)
+                .collect();
             let proves = |name: &String, other: &String| {
                 dates
                     .iter()
@@ -773,10 +797,10 @@ pub(crate) fn ids_of(entry: &Transaction) -> Vec<&str> {
 }
 
 impl<'a> Joining<'a> {
-    /// The entries from about `date`, and how many days each is from it, the
-    /// nearest first.
-    fn about(&self, date: &str) -> impl Iterator<Item = (i64, &Held<'a>)> {
-        near(date).flat_map(move |(days, date)| {
+    /// The entries no more than `most` days from `date`, and how many days each is
+    /// from it, the nearest first.
+    fn about(&self, date: &str, most: i64) -> impl Iterator<Item = (i64, &Held<'a>)> {
+        near(date, most).flat_map(move |(days, date)| {
             let places = self.by_date.get(date.as_str()).into_iter().flatten();
             places.map(move |&at| (days, &self.held[at]))
         })
@@ -868,7 +892,8 @@ impl<'a> Joining<'a> {
             || held.is_record_of(register, moved.date)
             || (held.entry.postings.len() == 2
                 && self.starts_with(held, moved.account)
-                && !held.is_record_of(moved.from, moved.date))
+                && !held.is_record_of(moved.from, moved.date)
+                && !held.is_record_of(moved.from, &held.entry.date))
     }
 
     /// Whether the journal has `row`, a transfer, under its id: as an entry by
@@ -958,30 +983,54 @@ impl<'a> Joining<'a> {
         moved: &Moved<'_>,
         copy: Option<&str>,
     ) -> impl Iterator<Item = (&Held<'a>, usize)> {
-        self.about(moved.date)
-            .map(|(_, held)| held)
+        // The file itself says that its own copy is.
+        let is_copy = move |held: &&Held<'_>| copy.is_some_and(|copy| held.is_own(copy));
+        let copies = copy.into_iter().flat_map(|copy| self.holders(copy));
+        copies
+            .filter(is_copy)
+            .chain(self.about(moved.date, WINDOW_DAYS).map(|(_, held)| held))
             .filter(move |held| self.is_open(held, copy) && held.own_id.is_some())
             .filter(move |held| !self.is_ruled_out(held, moved.from, copy))
-            .filter_map(|held| {
+            .filter_map(move |held| {
                 let line = self.free_line(held, moved)?;
-                let is_plain = held.is_transfer(moved)
-                    && self.starts_with(held, moved.from_account)
-                    && held.is_only(moved, &self.commodity);
-                let is_line = || {
-                    self.names.is_only(moved.name, moved.account)
-                        && held.is_record_of(moved.from, moved.date)
-                };
-                (is_plain || is_line()).then_some((held, line))
+                (is_copy(&held) || self.is_shown(held, moved)).then_some((held, line))
             })
+    }
+
+    /// Whether `held` is shown to be what the other account's register has of
+    /// `moved`.
+    fn is_shown(&self, held: &Held<'_>, moved: &Moved<'_>) -> bool {
+        let is_plain = held.is_transfer(moved)
+            && self.starts_with(held, moved.from_account)
+            && held.is_only(moved, &self.commodity);
+        let is_line = || {
+            self.names.is_only(moved.name, moved.account)
+                && held.is_record_of(moved.from, moved.date)
+        };
+        is_plain || is_line()
+    }
+
+    /// Whether `held` would be that, if its day were `moved`'s: that register has a
+    /// transfer like it on another day.
+    fn is_shown_but_for_day(&self, held: &Held<'_>, moved: &Moved<'_>) -> bool {
+        let date = &held.entry.date;
+        self.is_shown(held, &Moved { date, ..*moved })
+    }
+
+    /// Where each of `held` is, by its place in the journal.
+    fn places(&self) -> HashMap<usize, usize> {
+        let held = self.held.iter().enumerate();
+        held.map(|(at, held)| (held.position, at)).collect()
     }
 
     /// Whether `row`, a transfer, is a line of an entry the journal has.
     fn join_into(&mut self, row: &Row<'_>, built: &mut Classified) -> bool {
         let RowSide { moved, copy, .. } = row.own();
         // One from the other register that has its id.
-        let same: Vec<&Held<'_>> = self
-            .holders(&built.id)
-            .filter(|held| held.is_own(&built.id) && !self.starts_with(held, moved.account))
+        let same = [Some(built.id.as_str()), copy].into_iter().flatten();
+        let same: Vec<&Held<'_>> = same
+            .flat_map(|id| self.holders(id).filter(move |held| held.is_own(id)))
+            .filter(|held| !self.starts_with(held, moved.account))
             .collect();
         let with_line = |held: &&'_ Held<'a>| Some((held.position, self.free_line(held, &moved)?));
         let known = same.iter().find_map(with_line);
@@ -1003,14 +1052,80 @@ impl<'a> Joining<'a> {
         };
         let count = held.entry.postings.len();
         built.part_of = held
-            .own_id
+            .first_id
             .map(|id| PartOf::new(id.to_string(), held.entry, line));
-        if known.is_none() {
+        // One that can't be told from another by its ids doesn't get another.
+        if built.part_of.is_some() && !held.ids.contains(&built.id.as_str()) {
             built.join = Some(Join::Into);
         }
         built.classification = RowClassification::Unchanged;
         self.take(position, line, count);
         true
+    }
+
+    /// Join what is left of `rows`, transfers, with the nearest that an earlier file
+    /// has on another day, and take those out. See the docs of [`qif_import`]: each
+    /// account has what its register has, whichever two are joined.
+    ///
+    /// That the other file has a transfer with this account, and this account's file
+    /// goes on before and after that day and doesn't have it, shows that it is
+    /// here on another day.
+    ///
+    /// [`qif_import`]: ledgeline_core::qif_import
+    fn join_near(&mut self, rows: &mut Vec<&Row<'_>>, built: &mut [Classified]) {
+        if rows.is_empty() {
+            return;
+        }
+        let days = days_of(self.parsed);
+        let mut pairs: Vec<(i64, usize, usize)> = Vec::new();
+        for (at, row) in rows.iter().enumerate() {
+            let RowSide { moved, copy, .. } = row.own();
+            let (None, Some((first, last))) = (copy, days.get(moved.name)) else {
+                continue;
+            };
+            // One of its own day that a person changed says more. That is listed.
+            let mut same_day = self.about(moved.date, 0).map(|(_, held)| held);
+            if same_day.any(|held| {
+                self.is_open(held, None)
+                    && self.is_from_other(held, &moved)
+                    && self.likeness(held, &moved).is_some()
+            }) {
+                continue;
+            }
+            let found = self
+                .about(moved.date, TRANSIT_DAYS)
+                .filter(|(_, held)| (*first..=*last).contains(&held.entry.date.as_str()))
+                .filter(|(_, held)| self.is_open(held, None) && held.own_id.is_some())
+                .filter(|(_, held)| !self.is_ruled_out(held, moved.from, None))
+                .filter(|(_, held)| self.is_shown_but_for_day(held, &moved))
+                .map(|(days, held)| (days, at, held.position));
+            pairs.extend(found);
+        }
+        pairs.sort_unstable();
+        let mut joined: HashSet<usize> = HashSet::new();
+        let places: HashMap<usize, usize> = self.places();
+        for (_, at, position) in pairs {
+            let held = &self.held[places[&position]];
+            let moved = rows[at].own().moved;
+            // One with a day of its own is another.
+            let line = self
+                .lines(held, &moved)
+                .find(|&line| self.is_free(held, line) && held.entry.postings[line].date.is_none());
+            let Some(line) = line.filter(|_| !joined.contains(&at)) else {
+                continue;
+            };
+            joined.insert(at);
+            let count = held.entry.postings.len();
+            let row = &mut built[rows[at].at];
+            row.part_of = held
+                .own_id
+                .map(|id| PartOf::new(id.to_string(), held.entry, line));
+            row.join = Some(Join::Into);
+            row.classification = RowClassification::Unchanged;
+            self.take(position, line, count);
+        }
+        let mut at = 0..;
+        rows.retain(|_| at.next().is_none_or(|at| !joined.contains(&at)));
     }
 
     /// Lines of one account that said the same used to be written as one. Take
@@ -1084,7 +1199,7 @@ impl<'a> Joining<'a> {
             // One that somebody dated, or put a part of in a part of the account, is
             // still what this goes with. Nothing else of the file is.
             let found = found.or_else(|| {
-                let changed = self.about(moved.date).filter(|(_, held)| {
+                let changed = self.about(moved.date, WINDOW_DAYS).filter(|(_, held)| {
                     self.is_open(held, side.copy)
                         && !self.is_ruled_out(held, moved.from, side.copy)
                         && self.can_be_side(held, side)
@@ -1155,7 +1270,11 @@ impl<'a> Joining<'a> {
                 (false, None) => continue,
             };
             pairs.extend(
-                self.about(moved.date)
+                self.about(moved.date, TRANSIT_DAYS)
+                    .filter(|(days, held)| {
+                        let date = &held.entry.date;
+                        *days <= WINDOW_DAYS || self.is_from_other(held, &Moved { date, ..*moved })
+                    })
                     .filter(|(_, held)| self.is_open(held, side.copy))
                     // What somebody typed is looked at as a whole.
                     .filter(|(_, held)| {
@@ -1297,7 +1416,7 @@ impl<'a> Joining<'a> {
             };
             let line = entry.postings.iter().position(is_it)?;
             let is_transfer = |id: &str| {
-                near(&entry.date).any(|(_, date)| {
+                near(&entry.date, WINDOW_DAYS).any(|(_, date)| {
                     is_transfer_id(id, &date, moved.name, moved.from, moved.amount)
                 })
             };
@@ -1314,7 +1433,7 @@ impl<'a> Joining<'a> {
         wanted
             .into_iter()
             .map(|(row, RowSide { moved, line, .. }, id)| {
-                let places = near(moved.date)
+                let places = near(moved.date, WINDOW_DAYS)
                     .flat_map(|(_, date)| by_date.get(&*date).cloned().unwrap_or_default())
                     .filter_map(|position| line_of(position, &moved))
                     .collect();
@@ -1327,8 +1446,15 @@ impl<'a> Joining<'a> {
     /// line of it that would be `moved`. `None` when nothing says that it can be.
     ///
     /// Where its id says that it is of the other account's register, its lines can
-    /// be others by now: a person puts part of a transfer somewhere else.
+    /// be others by now: a person puts part of a transfer somewhere else. The two can
+    /// be of other days, and then more of it has to be the same.
     fn likeness(&self, held: &Held<'_>, moved: &Moved<'_>) -> Option<((bool, u8), usize)> {
+        let on_own_day = Moved {
+            date: &held.entry.date,
+            ..*moved
+        };
+        let is_other_day = on_own_day.date != moved.date && self.is_from_other(held, &on_own_day);
+        let moved = if is_other_day { &on_own_day } else { moved };
         // One whose id says that it is this transfer is that, whatever its lines are,
         // unless it has its other side.
         let any = || {
@@ -1337,6 +1463,10 @@ impl<'a> Joining<'a> {
             (is_all_free && held.is_transfer(moved)).then_some((4, 1))
         };
         let (off, line) = self.line_like(held, moved).or_else(any)?;
+        if is_other_day {
+            let is_like = off < 3 || held.is_transfer(moved);
+            return is_like.then_some(((true, off), line));
+        }
         if self.is_from_other(held, moved) {
             return Some(((false, off), line));
         }
@@ -1429,6 +1559,21 @@ impl<'a> Joining<'a> {
             })
         })
     }
+}
+
+/// The first and the last day that each account of `parsed` has something on, by the
+/// file's name for it.
+fn days_of(parsed: &QbJournal) -> HashMap<&str, (&str, &str)> {
+    let mut days: HashMap<&str, (&str, &str)> = HashMap::new();
+    for txn in &parsed.transactions {
+        for line in &txn.postings {
+            let date = line.date.as_deref().unwrap_or(&txn.date);
+            let (first, last) = days.entry(&line.account).or_insert((date, date));
+            *first = date.min(first);
+            *last = date.max(last);
+        }
+    }
+    days
 }
 
 /// How alike two are: whether nothing proves that the journal's is of the other
@@ -1628,7 +1773,10 @@ pub(crate) fn take_over(row: &mut Classified, sides: &[Side]) {
         });
         say(&mut split.comment, &own);
         for id in ids {
-            split.comment = with_id(&split.comment, id);
+            let is_there = ids_of(split).contains(&id);
+            if !is_there {
+                split.comment = with_id(&split.comment, id);
+            }
         }
         if split.date2.is_none() {
             split.date2.clone_from(&entry.date2);

@@ -117,7 +117,7 @@ From a terminal, `--strict` makes anything missing an error, before a line is wr
 
 The records of an account, its opening balance among them, add up to its balance in the app you exported from. Ledgeline adds them up from the file's own lines, and compares that with everything your journal has in the account from the first of those days to the last. Under each account in the list is whether the two are the same. When they aren't, the reason is one of these:
 
-- **A transfer is in it twice.** The app has the two halves with different dates or amounts, so nothing shows that they are one, and each was written. Delete one of the two entries.
+- **A transfer is in it twice.** The app has the two halves with different amounts, or more than two weeks apart, so nothing shows that they are one, and each was written. Delete one of the two entries.
 - **A transfer isn't in the account's own list.** Another account has a transfer with this one, and this one doesn't. That is so in the app as well. Look there for which is right.
 - **An entry of another account is in a category that goes to this account.** You gave a category the account of a register, so its entries count there too. Give the category another account.
 - **An entry that isn't from the file has the amount of one that is.** You typed it, or a bank sync wrote it, and the file has the same. If they are the same, delete yours, or say so under [Probably the same](#probably-the-same) before you import.
@@ -237,6 +237,10 @@ Some investment actions, such as `DivX`, move money through another account and 
 
 A transfer between two accounts that are both in the file appears in both registers; Banktivity always writes it that way. Ledgeline keeps one copy. A plain transfer is dropped when the other account's register has a transaction on the same date moving the same amount back to it: the other copy of the transfer, or a split line `S[Account]`. When both copies are plain transfers, the one earlier in the file is kept. Two identical transfers on the same day stay two, because each copy is matched once. The dropped copy's memo and check number, when they say something else, are written on the posting for its account, as above.
 
+The two registers can have different dates for one transfer, such as when a bank takes a few days. A transfer with no other copy on its own day is paired with the nearest one that is left, up to two weeks away. It is one transaction with the earlier date, and the posting for the other account has the other date, as `date: 2026-01-07`. A split keeps its own date. Each account then has the money on the day its register does, and each statement stays right. That is so even if the two weren't one transfer, as each register has what it had.
+
+Capital letters and spaces in the name of the other account make no difference, as long as it can only be one account.
+
 It works the same way when each account is in a file of its own, whichever you import first. The transaction in your journal then has the `id:` of both sides, so importing either file again changes nothing. If one file has only the plain transfer and the other has it as part of a split, such as a paycheck that puts some of itself in savings, the split is what stays. Its line for the other account has what that side said: the note, the check number as `No. 1042`, the payee when it is another one, the posting date and what is reconciled. A comment above an entry that a split replaces is kept too.
 
 Losing a transfer is worse than having one twice, so two sides from two files are joined only when the entry in your journal is certain to be the other side. It has to have the `id:` a QIF import gave it, with the date it was imported with, and a split also its payee; its line has to be in exactly the account the new side is from, with the same amount; and no other transfer can have been joined to that line. Transfers of the same amount between the same accounts on the same day are paired one to one. It doesn't matter which goes with which.
@@ -245,10 +249,12 @@ Every other transfer that may be there already is written, and listed under [Pro
 
 A few are written twice and not listed. Delete one of the two when you see:
 
-- a transfer whose two sides have different dates in the source app;
+- a transfer whose two sides are more than two weeks apart in the source app;
 - one you have moved by more than five days since;
 - a transfer whose other side is in a file Ledgeline doesn't change;
 - one you have changed both lines of, or with an `id:` you edited by hand.
+
+Two sides from two files can have different dates as well. They are joined, and each keeps its date, when the second file goes back far enough to show that its account has no such transfer on the first date. Otherwise the transfer is listed for you to decide. If you import a file of one account and later one of both, an entry you had already doesn't get the other date.
 
 When you say that two are the same and they weren't, a later transfer can't be compared with the entry that is gone, so it isn't listed either.
 

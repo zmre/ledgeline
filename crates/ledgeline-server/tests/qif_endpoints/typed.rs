@@ -348,3 +348,81 @@ async fn a_transfer_of_the_bank_is_replaced_only_when_the_person_says_so() {
     assert_eq!(held_in(&tree, CHECKING), "900", "{text}");
     assert!(text.contains("FIT-7"), "{text}");
 }
+
+/// A paycheck typed whole, with savings in parts of the account or under another
+/// name than the file's. Each file finds it, whichever is first.
+#[tokio::test]
+async fn a_paycheck_typed_whole_is_known_to_each_file() {
+    let [checking, savings, both] = paycheck_and_savings();
+    let orders: [&[&String]; 4] = [
+        &[&both],
+        &[&checking, &savings],
+        &[&savings, &checking],
+        &[&checking, &both],
+    ];
+    let whole = |payee: &str, parts: &str| {
+        format!(
+            "{RECONCILE_ALIASES}2026-01-05 {payee}\n    {CHECKING}  $900.00\n{parts}    \
+             income:salary  $-1000.00\n"
+        )
+    };
+    let car = format!("    {SAVINGS}:car  $60.00\n    {SAVINGS}:roof  $40.00\n");
+    for books in [
+        whole("Acme Payroll", &format!("    {SAVINGS}  $100.00\n")),
+        whole("Payday at last", &format!("    {SAVINGS}  $100.00\n")),
+        whole("Acme Payroll", &format!("    {SAVINGS}:car  $100.00\n")),
+        whole("Acme Payroll", &car),
+    ] {
+        for files in orders {
+            // By itself, the savings deposit isn't in that account. The balance check
+            // says that its amount is.
+            if books.contains(&format!("{SAVINGS}:")) && files[0] == &savings {
+                let tree = Tree::with_journal(&books);
+                let shown = preview(&tree, &stage_text(&tree, &savings).await).await;
+                let sum = &shown["arrival"]["balances"][0];
+                assert_eq!(sum["difference"], "$100.00", "{shown}");
+                continue;
+            }
+            let tree = Tree::with_journal(&books);
+            for (at, file) in files.iter().enumerate() {
+                // A deposit by itself isn't shown to be a part of what was typed.
+                let result = if at == 0 && *file == &savings {
+                    let stage_id = stage_text(&tree, file).await;
+                    let same = same_as(&tree, &stage_id).await;
+                    let (status, result) =
+                        commit_with(&tree, &stage_id, &[("same", json!(same))]).await;
+                    assert_eq!(status, StatusCode::OK, "{result}");
+                    result
+                } else {
+                    import_unanswered(&tree, file).await
+                };
+                let sums = result["arrival"]["balances"].as_array().expect("sums");
+                let text = tree.journal_text();
+                assert_eq!(result["imported"], 0, "{result}\n{text}");
+                assert!(
+                    sums.iter().all(|sum| sum["difference"] == Value::Null),
+                    "{sums:?}\n{text}"
+                );
+                assert_eq!(without_new_ids(&text), without_new_ids(&books));
+            }
+        }
+    }
+}
+
+/// What is left of a line can't be the other way round.
+#[tokio::test]
+async fn a_line_of_the_persons_is_never_turned_round() {
+    let typed = format!(
+        "{RECONCILE_ALIASES}2026-01-05 Shop\n    {CHECKING}  $-100.00\n    expenses:food\n"
+    );
+    let split = "D1/5/26\nT-100.00\nPShop\nS[Savings]\n$-150.00\nSSalary\n$50.00\n^\n";
+    let file = registers(&[("Checking", split)]);
+    let tree = Tree::with_journal(&typed);
+    let list = listed_in(&tree, &file).await;
+    assert_eq!(list[0]["leftOut"], false, "{list:?}");
+    let words = list[0]["ifSame"].as_str().expect("words");
+    assert!(words.contains("isn't written"), "{words}");
+    import_as_listed(&tree, &file).await;
+    let text = tree.journal_text();
+    assert_eq!(without_new_ids(&text), without_new_ids(&typed), "{text}");
+}
