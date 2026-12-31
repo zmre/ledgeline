@@ -20,6 +20,7 @@ use crate::assertions::{
 use crate::decimal::Dec;
 use crate::edit::{EditOp, JournalEditor};
 use crate::model::{Commodity, Journal, Tindex, Transaction};
+use crate::reports::periods::add_days;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -194,6 +195,9 @@ pub fn into_reconciled<'a>(
     }
     let mut entries = 0;
     let mut accounts: BTreeMap<String, String> = BTreeMap::new();
+    // How much they move each balance check. One of the check's own day goes in
+    // after it, and only the next one sees it.
+    let mut moved: HashMap<(&str, &Commodity, &str), Option<Dec>> = HashMap::new();
     for txn in added {
         let mut reaches = false;
         for posting in &txn.postings {
@@ -207,6 +211,15 @@ pub fn into_reconciled<'a>(
                     continue;
                 }
                 reaches = true;
+                let next_day = add_days(date, 1);
+                if let Some(next) =
+                    checkpoints.first_from(account, &amount.commodity, &next_day)
+                {
+                    let total = moved
+                        .entry((&next.account.0, &next.commodity, &next.date))
+                        .or_insert_with(|| Some(Dec::zero()));
+                    *total = total.and_then(|total| total.add(amount.quantity).ok());
+                }
                 if let Some(newest) = checkpoints.latest(account, &amount.commodity) {
                     accounts.insert(newest.account.0.clone(), newest.date.clone());
                 }
@@ -220,11 +233,15 @@ pub fn into_reconciled<'a>(
         } else {
             ("are", "them")
         };
+        let fails = moved
+            .values()
+            .any(|total| total.is_none_or(|total| !total.is_zero()));
         format!(
             "{entries} of these entries {are} dated in a period you have already reconciled: {}. \
-             Importing {them} changes what the books say about it, and hledger won't read the \
-             journal until you have put it right.",
-            through(&accounts)
+             Importing {them} changes what the books say about it, and {} until you have put it \
+             right.",
+            through(&accounts),
+            consequence(fails),
         )
     })
 }
@@ -238,11 +255,22 @@ pub fn changes_reconciled(affected: &[Affected]) -> Option<String> {
         .collect();
     (!affected.is_empty()).then(|| {
         format!(
-            "This changes entries in a period you have already reconciled: {}. hledger won't \
-             read the journal until you have put it right.",
-            through(&accounts)
+            "This changes entries in a period you have already reconciled: {}, and {} until you \
+             have put it right.",
+            through(&accounts),
+            consequence(affected.iter().any(|one| !one.book.is_zero())),
         )
     })
+}
+
+/// What becomes of a reconciled period that changes: hledger refuses the
+/// journal when a balance check `fails`, and only then.
+fn consequence(fails: bool) -> &'static str {
+    if fails {
+        "hledger won't read the journal"
+    } else {
+        "it won't match its statement"
+    }
 }
 
 /// `checking through Mar 31, 2026 and visa through Mar 28, 2026`

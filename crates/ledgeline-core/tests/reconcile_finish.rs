@@ -11,7 +11,7 @@ use ledgeline_core::model::{Commodity, Status, Tindex};
 use ledgeline_core::reconcile::periods::{PeriodState, check_periods};
 use ledgeline_core::reconcile::{
     Ask, Books, Checkpoints, Finish, Finished, Group, Locked, ReconcileError, Session, Touched,
-    affected, finish, open, remove, set_aside, settle,
+    affected, changes_reconciled, finish, into_reconciled, open, remove, set_aside, settle,
 };
 use ledgeline_core::{Dec, Journal};
 use proptest::prelude::*;
@@ -1462,6 +1462,59 @@ fn only_what_moves_a_reconciled_balance_is_asked_about() {
         }
     });
     assert!(affected(&before, editor.journal()).expect("adds up")[0].removed);
+}
+
+/// What an import is asked about says hledger will refuse the books only when
+/// it will: a balance check comes before whatever is added on its own day.
+#[test]
+fn the_question_says_what_would_become_of_the_books() {
+    let books = two_months_and("");
+    let journal = books.editor.journal();
+    let asked = |added: &str| {
+        let added = ledgeline_core::parse_journal(added, "new.journal").expect("parses");
+        into_reconciled(journal, &added.transactions).expect("a question")
+    };
+    let of = |date: &str, amount: &str| entry(date, "New", amount);
+    for refuses in [
+        of("2026-03-12", "5.00"),
+        // The end of March is before April's check.
+        of("2026-03-31", "5.00"),
+        of("2026-03-12", "5.00") + &of("2026-04-12", "-5.00"),
+    ] {
+        assert!(
+            asked(&refuses).contains("hledger won't read the journal until"),
+            "{refuses}"
+        );
+    }
+    for passes in [
+        of("2026-04-30", "5.00"),
+        of("2026-03-12", "5.00") + &of("2026-03-13", "-5.00"),
+    ] {
+        assert!(
+            asked(&passes).contains("it won't match its statement until"),
+            "{passes}"
+        );
+    }
+
+    let asked = |(editor, before, _): (JournalEditor, Arc<Journal>, Touched)| {
+        changes_reconciled(&affected(&before, editor.journal()).expect("adds up"))
+            .expect("a question")
+    };
+    let to_may = EditOp::SetDate("2026-05-12".into());
+    let question = asked(setting(&books, "Groceries", to_may));
+    assert!(
+        question.contains(
+            "checking through Mar 31, 2026, and hledger won't read the journal until you have put \
+             it right."
+        ),
+        "{question}"
+    );
+    let figure = EditOp::SetTxnTag {
+        name: "statement".into(),
+        value: Some("700.00".into()),
+    };
+    let question = asked(setting(&books, "Statement balance", figure));
+    assert!(question.contains("it won't match its statement"), "{question}");
 }
 
 #[test]
