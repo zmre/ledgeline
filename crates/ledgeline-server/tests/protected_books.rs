@@ -147,6 +147,15 @@ async fn no_answer_about_protected_books_may_be_kept() {
         answer.headers()[header::CACHE_CONTROL] != "no-store"
     };
     assert!(!may_be_kept().await);
+    // Ejected in Finder: what was read is still answered with.
+    let books = app.world.volumes().join("Books");
+    let locked = app.world.root().join(".locked/Our Books/Books");
+    std::fs::rename(books, locked).expect("moved");
+    std::fs::remove_file(app.world.root().join(".unlocked/Our Books")).expect("removed");
+    assert_eq!(app.get("/api/locked-books").await["gone"], true);
+    let entries = app.get("/transactions").await;
+    assert_eq!(entries.as_array().map(Vec::len), Some(1));
+    assert!(!may_be_kept().await);
 
     let plain = app.world.root().join("plain.journal");
     std::fs::write(&plain, JOURNAL).expect("a file");
@@ -168,6 +177,23 @@ async fn a_wrong_password_leaves_them_locked() {
     assert_eq!(answer["result"], "wrongPassword");
     assert_eq!(app.get("/api/locked-books").await["state"], "locked");
     assert_eq!(app.get("/transactions").await, json!([]));
+}
+
+/// Each change that can be undone holds what was in the files.
+#[tokio::test]
+async fn locking_forgets_what_could_be_undone() {
+    let app = App::unlocked().await;
+    let changes = async || {
+        let undo = app.get("/api/edit/undo").await;
+        undo["changes"].as_array().map(Vec::len)
+    };
+    let patch = json!({ "description": "Rent for January" });
+    let (status, answer) = app.send("PATCH", "/api/transactions/1", Some(patch)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(changes().await, Some(1));
+    app.post("lock", json!({})).await;
+    app.post("unlock", json!({ "password": PASSWORD })).await;
+    assert_eq!(changes().await, Some(0));
 }
 
 /// A file staged for import, and what was read from it, belongs to the books.

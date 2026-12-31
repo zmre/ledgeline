@@ -107,6 +107,11 @@ impl UndoLog {
         }
     }
 
+    /// Forget them all: each holds what was in the files it changed.
+    pub(crate) fn clear(&self) {
+        self.with(VecDeque::clear);
+    }
+
     /// What can be undone in `journal`, newest first.
     fn list(&self, journal: &Path) -> Vec<Undoable> {
         self.with(|entries| {

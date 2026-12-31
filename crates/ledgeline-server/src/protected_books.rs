@@ -25,18 +25,21 @@ impl AppState {
     }
 
     /// Stage imports in [`Self::book_dirs`], with nothing staged yet, and put
-    /// them away when the books are left.
+    /// them away when the books are left. The changes that can be undone go then
+    /// too, as they hold what was in the books.
     pub(crate) fn stage_with_the_books(&mut self) {
         let (protected, app_dirs) = (self.protected.clone(), Arc::clone(&self.app_dirs));
         self.stages = Arc::new(StageArea::following(move || {
             protected.book_dirs(&app_dirs).temp_dir
         }));
         let (stages, qb_stages) = (Arc::downgrade(&self.stages), Arc::clone(&self.qb_stages));
+        let undo = Arc::clone(&self.undo);
         self.protected.on_leaving(move || {
             if let Some(stages) = stages.upgrade() {
                 stages.clear();
             }
             qb_stages.clear();
+            undo.clear();
         });
     }
 
