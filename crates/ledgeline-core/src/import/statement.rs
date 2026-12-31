@@ -24,7 +24,6 @@ use crate::reconcile::words::{self, Money};
 use crate::reconcile::{
     self, Ask, Checkpoints, Finish, Group, Locked, ReconcileError, Row, Session, Touched,
 };
-
 use crate::vault::VaultPath;
 
 use super::ImportError;
