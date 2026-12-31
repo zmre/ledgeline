@@ -486,6 +486,22 @@ fn lines_added_to_a_period_an_import_closed_are_counted_in_it() {
     assert_checks_pass(books.journal());
 }
 
+#[test]
+fn a_corrected_balance_keeps_the_line_endings_of_its_file() {
+    let mut first = editor("");
+    import(&mut first, &entry("2026-02-28", "pay", "* ", "1000.00"));
+    let mut books = editor(&first.text().replace('\n', "\r\n"));
+    import(&mut books, &entry("2025-06-01", "old", "* ", "30.00"));
+    let text = books.text();
+    assert!(
+        text.contains("statement:1030.00, from-import:\r\n"),
+        "{text}"
+    );
+    assert!(text.contains("= $1030.00\r\n"), "{text}");
+    assert_eq!(text.matches('\n').count(), text.matches("\r\n").count());
+    assert_checks_pass(books.journal());
+}
+
 /// A statement's balance that a person typed is the bank's. What is imported
 /// later wasn't on it, whatever the other app says.
 #[test]
