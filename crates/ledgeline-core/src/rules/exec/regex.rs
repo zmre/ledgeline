@@ -35,7 +35,9 @@
 //! empty alternative (`a|`), unbalanced parentheses, a trailing backslash,
 //! and the collating forms `[.x.]` and `[=x=]`.
 
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 
 /// A pattern this module will not run, and why.
@@ -71,10 +73,6 @@ pub fn is_regex_message(message: &str) -> bool {
 /// giving up. Rules-file patterns are short and so are CSV fields; a pattern
 /// that needs more than this is refused rather than left to run.
 const MAX_STEPS: usize = 200_000;
-
-/// The deepest [`AllEnds::walk`] recurses before giving up the same way. The
-/// depth grows with the pattern, never with the text.
-const MAX_DEPTH: usize = 500;
 
 /// The deepest `(` may be nested in a pattern.
 const MAX_NESTING: usize = 100;
@@ -198,20 +196,14 @@ impl HRegex {
     ///
     /// # Errors
     ///
-    /// A [`RegexError`] when the match needs more than [`MAX_STEPS`] attempts or
-    /// [`MAX_DEPTH`] levels.
+    /// A [`RegexError`] when the match needs more than [`MAX_STEPS`] attempts.
     pub fn captures_from(&self, text: &str, from: usize) -> Result<Option<Vec<Span>>, RegexError> {
         let Some(found) = self.rust.find_at(text, from) else {
             return Ok(None);
         };
         let start = found.start();
-        let mut matcher = Matcher {
-            text,
-            steps: 0,
-            depth: 0,
-        };
-        let mut all = AllEnds::default();
-        all.walk(&mut matcher, &[&self.tree], start, vec![None; self.spans]);
+        let mut matcher = Matcher { text, steps: 0 };
+        let ends = matcher.ends(&self.tree, start, &vec![None; self.spans]);
         if matcher.exhausted() {
             return Err(RegexError {
                 pattern: self.source.clone(),
@@ -220,18 +212,10 @@ impl HRegex {
         }
         // The Rust engine found a match starting here, so the tree finds one
         // too; if it somehow did not, report no match rather than invent one.
-        Ok(all
-            .ends
-            .into_iter()
-            .map(|(end, mut caps)| {
-                caps[0] = Some((start, end));
-                caps
-            })
-            .reduce(|best, caps| if better(&caps, &best) { caps } else { best })
-            .map(|caps| {
-                let groups = self.groups.iter().map(|&slot| caps[slot]);
-                std::iter::once(caps[0]).chain(groups).collect()
-            }))
+        Ok(ends.by_end.last_key_value().map(|(&end, caps)| {
+            let groups = self.groups.iter().map(|&slot| caps[slot]);
+            std::iter::once(Some((start, end))).chain(groups).collect()
+        }))
     }
 
     /// [`Self::captures_from`] from the start of `text`.
@@ -723,190 +707,179 @@ fn push_class_char(c: char, out: &mut String) {
 // The POSIX matcher, for captures
 // ---------------------------------------------------------------------------
 
+/// The ways a node can match from one place: for each end, the captures the
+/// POSIX rule prefers.
+///
+/// The others can be dropped at once. Whatever follows is the same for all that
+/// end in one place, and it leaves the spans they differ in as they are.
+#[derive(Debug, Default)]
+struct Ends {
+    by_end: BTreeMap<usize, Vec<Span>>,
+}
+
+impl Ends {
+    fn one(end: usize, caps: Vec<Span>) -> Self {
+        Self {
+            by_end: BTreeMap::from([(end, caps)]),
+        }
+    }
+
+    fn add(&mut self, end: usize, caps: Vec<Span>) {
+        match self.by_end.entry(end) {
+            Entry::Vacant(place) => {
+                place.insert(caps);
+            }
+            Entry::Occupied(mut best) => {
+                if better(&caps, best.get()) {
+                    best.insert(caps);
+                }
+            }
+        }
+    }
+
+    fn extend(&mut self, others: Self) {
+        for (end, caps) in others.by_end {
+            self.add(end, caps);
+        }
+    }
+}
+
 struct Matcher<'t> {
     text: &'t str,
     steps: usize,
-    depth: usize,
 }
 
 impl Matcher<'_> {
     fn exhausted(&self) -> bool {
         self.steps > MAX_STEPS
     }
-}
 
-/// Every way a node sequence can match from a position: each completion's
-/// end and captures. Groups and repetitions are expanded by collecting their
-/// own completions first, so every path is seen once and the POSIX choice is
-/// made over all of them at the end.
-#[derive(Default)]
-struct AllEnds {
-    ends: BTreeSet<(usize, Vec<Span>)>,
-}
-
-impl AllEnds {
-    fn walk(&mut self, m: &mut Matcher<'_>, nodes: &[&Node], at: usize, caps: Vec<Span>) {
-        m.steps += 1;
-        if m.depth >= MAX_DEPTH {
-            m.steps = MAX_STEPS + 1;
+    /// How `node` can match at `at`, with `caps` taken before it.
+    fn ends(&mut self, node: &Node, at: usize, caps: &[Span]) -> Ends {
+        self.steps += 1;
+        if self.exhausted() {
+            return Ends::default();
         }
-        if m.exhausted() {
-            return;
-        }
-        let Some((node, rest)) = nodes.split_first() else {
-            self.ends.insert((at, caps));
-            return;
-        };
-        m.depth += 1;
-        self.step(m, node, rest, at, caps);
-        m.depth -= 1;
-    }
-
-    /// `node` at `at`, then `rest`.
-    fn step(
-        &mut self,
-        m: &mut Matcher<'_>,
-        node: &Node,
-        rest: &[&Node],
-        at: usize,
-        caps: Vec<Span>,
-    ) {
-        let text = m.text;
+        let text = self.text;
         let next_char = text[at..].chars().next();
+        let when = |matches: bool| {
+            if matches {
+                Ends::one(at, caps.to_vec())
+            } else {
+                Ends::default()
+            }
+        };
+        let after = |next: Option<char>| {
+            next.map_or_else(Ends::default, |next| {
+                Ends::one(at + next.len_utf8(), caps.to_vec())
+            })
+        };
         match node {
-            Node::Empty => self.walk(m, rest, at, caps),
-            Node::Char(c) => {
-                if let Some(next) = next_char.filter(|next| same_char(*c, *next)) {
-                    self.walk(m, rest, at + next.len_utf8(), caps);
-                }
-            }
-            Node::Any => {
-                if let Some(next) = next_char.filter(|next| *next != '\n') {
-                    self.walk(m, rest, at + next.len_utf8(), caps);
-                }
-            }
-            Node::Class(class) => {
-                if let Some(next) = next_char.filter(|next| class_matches(class, *next)) {
-                    self.walk(m, rest, at + next.len_utf8(), caps);
-                }
-            }
-            Node::LineStart => {
-                if at == 0 || text[..at].ends_with('\n') {
-                    self.walk(m, rest, at, caps);
-                }
-            }
-            Node::LineEnd => {
-                if at == text.len() || text[at..].starts_with('\n') {
-                    self.walk(m, rest, at, caps);
-                }
-            }
+            Node::Empty => when(true),
+            Node::Char(c) => after(next_char.filter(|next| same_char(*c, *next))),
+            Node::Any => after(next_char.filter(|next| *next != '\n')),
+            Node::Class(class) => after(next_char.filter(|next| class_matches(class, *next))),
+            Node::LineStart => when(at == 0 || text[..at].ends_with('\n')),
+            Node::LineEnd => when(at == text.len() || text[at..].starts_with('\n')),
             Node::WordBoundary | Node::NotWordBoundary | Node::WordStart | Node::WordEnd => {
                 let before = text[..at].chars().next_back().is_some_and(is_word);
                 let after = next_char.is_some_and(is_word);
-                let ok = match node {
+                when(match node {
                     Node::WordBoundary => before != after,
                     Node::NotWordBoundary => before == after,
                     Node::WordStart => !before && after,
                     _ => before && !after,
-                };
-                if ok {
-                    self.walk(m, rest, at, caps);
-                }
+                })
             }
             Node::Group { slot, node, .. } => {
-                let mut inside = AllEnds::default();
-                inside.walk(m, &[node], at, caps);
-                for (end, mut caps) in inside.ends {
-                    caps[*slot] = Some((at, end));
-                    self.walk(m, rest, end, caps);
+                let mut inside = self.ends(node, at, caps);
+                for (end, caps) in &mut inside.by_end {
+                    caps[*slot] = Some((at, *end));
                 }
+                inside
             }
-            Node::Concat(items) => {
-                let mut next: Vec<&Node> = items.iter().collect();
-                next.extend_from_slice(rest);
-                self.walk(m, &next, at, caps);
-            }
+            Node::Concat(items) => items.iter().fold(when(true), |so_far, item| {
+                let mut next = Ends::default();
+                for (at, caps) in so_far.by_end {
+                    next.extend(self.ends(item, at, &caps));
+                }
+                next
+            }),
             Node::Alternation(branches) => {
+                let mut all = Ends::default();
                 for branch in branches {
-                    let mut next: Vec<&Node> = vec![branch];
-                    next.extend_from_slice(rest);
-                    self.walk(m, &next, at, caps.clone());
+                    all.extend(self.ends(branch, at, caps));
                 }
+                all
             }
             Node::Repeat {
                 node: inner,
                 min,
                 max,
                 slot,
-            } => self.repeat(m, inner, (*min, *max), *slot, rest, at, caps),
+            } => self.repeat(inner, (*min, *max), *slot, at, caps),
         }
     }
 
-    /// `inner` repeated, then `rest`. An iteration that matches nothing is not
-    /// repeated once the minimum is met: it could go on forever and changes
-    /// nothing. A loop, not a recursion: a repetition takes an iteration for
-    /// each character of a long field.
-    #[expect(clippy::too_many_arguments, reason = "each is a part of one step")]
+    /// `inner` repeated. An iteration that matches nothing is not repeated once
+    /// the minimum is met: it could go on forever and changes nothing.
+    ///
+    /// Two ways to have come as far are both followed when they differ in what
+    /// the groups inside took: the next iteration can take some of that again.
     fn repeat(
         &mut self,
-        m: &mut Matcher<'_>,
         inner: &Node,
         (min, max): (u32, Option<u32>),
         slot: usize,
-        rest: &[&Node],
-        at: usize,
-        caps: Vec<Span>,
-    ) {
-        let start = at;
-        // Each way to have matched `done` iterations so far.
-        let mut pending = vec![(0u32, at, caps)];
-        while let Some((done, at, caps)) = pending.pop() {
-            if m.exhausted() {
-                return;
+        start: usize,
+        caps: &[Span],
+    ) -> Ends {
+        let mut all = Ends::default();
+        let mut seen: HashSet<(u32, usize, Vec<Span>)> = HashSet::new();
+        let mut pending = vec![(0u32, start, caps.to_vec())];
+        while let Some((done, at, mut caps)) = pending.pop() {
+            if self.exhausted() {
+                break;
             }
             if max.is_none_or(|max| done < max) {
-                let mut once = AllEnds::default();
-                once.walk(m, &[inner], at, caps.clone());
-                pending.extend(
-                    once.ends
-                        .into_iter()
-                        .filter(|(end, _)| *end != at || done < min)
-                        .map(|(end, caps)| (done + 1, end, caps)),
-                );
+                for (end, caps) in self.ends(inner, at, &caps).by_end {
+                    if end == at && done >= min {
+                        continue;
+                    }
+                    // Without a most, how many there were stops mattering.
+                    let done = if max.is_none() {
+                        min.min(done + 1)
+                    } else {
+                        done + 1
+                    };
+                    let state = (done, end, caps);
+                    if !seen.contains(&state) {
+                        seen.insert(state.clone());
+                        pending.push(state);
+                    }
+                }
             }
             if done >= min {
-                let mut caps = caps;
                 caps[slot] = Some((start, at));
-                self.walk(m, rest, at, caps);
+                all.add(at, caps);
             }
         }
+        all
     }
 }
 
-/// Whether captures `a` beat `b` under the POSIX rule: the longer whole
-/// match, then for each group in order the earlier start, then the longer
-/// span; a group that took part beats one that did not.
+/// Whether captures `a` beat `b`, which end in the same place, under the POSIX
+/// rule: for each group in order the earlier start, then the longer span; a
+/// group that took part beats one that did not.
 fn better(a: &[Span], b: &[Span]) -> bool {
-    let end = |caps: &[Span]| caps[0].map_or(0, |(_, e)| e);
-    if end(a) != end(b) {
-        return end(a) > end(b);
-    }
-    for (x, y) in a.iter().zip(b).skip(1) {
-        match (x, y) {
-            (Some(_), None) => return true,
-            (None, Some(_)) => return false,
-            (Some((xs, xe)), Some((ys, ye))) => {
-                if xs != ys {
-                    return xs < ys;
-                }
-                if xe != ye {
-                    return xe > ye;
-                }
-            }
-            (None, None) => {}
+    let differ = a.iter().zip(b).find(|(x, y)| x != y);
+    match differ {
+        Some((Some((from, to)), Some((other_from, other_to)))) => {
+            (from, Reverse(to)) < (other_from, Reverse(other_to))
         }
+        Some((taken, _)) => taken.is_some(),
+        None => false,
     }
-    false
 }
 
 fn is_word(c: char) -> bool {
@@ -1008,6 +981,27 @@ mod tests {
         assert_eq!(caps(".*([0-9]+)", "ref 1234")[1].as_deref(), Some("4"));
     }
 
+    /// What a rules file does to a bank's long memo.
+    #[test]
+    fn several_wide_groups_match_a_long_field() {
+        let memo = "WEB PMT 0042 ".repeat(16);
+        let memo = &memo[1..memo.len() - 1];
+        let last = |pattern: &str| {
+            let found = caps(pattern, memo);
+            found.last().cloned().flatten()
+        };
+        for pattern in [
+            "^(.* .*) (.*) (.*)$",
+            "^(.*) (.*) (.*) (.*) (.*)$",
+            "^.* .* .* .* .* ([0-9]+)$",
+            "^(.*) ?(.*) ?(.*) ?([0-9]+)$",
+        ] {
+            assert!(last(pattern).is_some(), "{pattern}");
+        }
+        assert_eq!(memo.len(), 206);
+        assert_eq!(last("^(.* .*) (.*) (.*)$").as_deref(), Some("0042"));
+    }
+
     #[test]
     fn escapes_read_as_hledger_reads_them() {
         assert!(matches(r"\d", "d"));
@@ -1088,7 +1082,7 @@ mod tests {
         );
         assert_eq!(
             run(format!("({})", "a".repeat(2_000)), "a".repeat(2_000)),
-            Err("it is too complex to match".into())
+            Ok(Some(Some((0, 2_000))))
         );
         assert_eq!(
             run(
