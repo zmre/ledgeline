@@ -1651,6 +1651,9 @@ interface RawQbPreview {
     // Absent from an engine that refused a file with an unreadable record.
     problemCount?: number;
     problems?: unknown;
+    // Absent from an engine that predates reconciled marks.
+    reconciled?: unknown;
+    reconciledNotes?: unknown;
 }
 
 interface RawQbFileOrdering {
@@ -1674,6 +1677,8 @@ interface RawQbCommitResult {
     ordering?: RawQbOrdering;
     problemCount?: number;
     problems?: unknown;
+    reconciled?: unknown;
+    reconciledNotes?: unknown;
     overrides?: number;
     journalEdited?: number;
 }
@@ -5505,6 +5510,21 @@ function decodeQbProblems(raw: {problemCount?: number; problems?: unknown}, cont
     };
 }
 
+/** What an export says is reconciled, in words: each account's, then the marks that are not kept. */
+function decodeQbReconciled(raw: {reconciled?: unknown; reconciledNotes?: unknown}, context: string): Pick<QbPreview, "reconciled"> {
+    const accounts = raw.reconciled === undefined ? [] : qbArray(raw.reconciled, `${context} reconciled`);
+    const notes = raw.reconciledNotes === undefined ? [] : qbArray(raw.reconciledNotes, `${context} reconciledNotes`);
+    return {
+        reconciled: frozen([
+            ...accounts.map((item, i) => {
+                const account = qbObject(item, `${context} reconciled[${i}]`);
+                return str(account.message, `${context} reconciled[${i}] message`);
+            }),
+            ...decodeStrings(notes, `${context} reconciledNotes`),
+        ]),
+    };
+}
+
 /** `GET /api/import/qb-journal/{stageId}` → the parsed groups and which accounts are still unmapped. */
 export function decodeQbPreview(raw: unknown): QbPreview {
     const preview = raw as RawQbPreview;
@@ -5528,6 +5548,7 @@ export function decodeQbPreview(raw: unknown): QbPreview {
         idMatches: decodeOptQbIdMatches(preview.idMatches, "qb preview idMatches"),
         txns: decodeStagedTxns(preview.txns, "qb preview txns", decodeQbStagedTxn),
         ...decodeQbProblems(preview, "qb preview"),
+        ...decodeQbReconciled(preview, "qb preview"),
     });
 }
 
@@ -5560,6 +5581,7 @@ export function decodeQbCommitResult(raw: unknown): QbCommitResult {
         idMatches: decodeQbIdMatches(result.idMatches, "qb commit result idMatches"),
         ordering: decodeQbOrdering(result.ordering, "qb commit result ordering"),
         ...decodeQbProblems(result, "qb commit result"),
+        ...decodeQbReconciled(result, "qb commit result"),
         overrides: optNum(result.overrides, "qb commit result overrides") ?? 0,
         journalEdited: optNum(result.journalEdited, "qb commit result journalEdited") ?? 0,
     });

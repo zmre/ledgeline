@@ -382,6 +382,27 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
     });
 });
 
+describe("COMPONENT QbJournalPanel — reconciled entries", () => {
+    it("says what the file has reconciled, before Import and in the result, even when no entry is new", async () => {
+        const stageId = "reconciled-1";
+        const message = "Checking: reconciled in the QIF file through Jan 12, 2026, balance $800.00. Does that match your last statement?";
+        const marks = {reconciled: [{account: "assets:checking", message}], reconciledNotes: []};
+        const idMatches = {new: 0, unchanged: 2, conflicting: [], conflictingTotal: 0};
+        await connectFakeEngine({
+            "/api/import/qb-journal/commit": {imported: 0, updated: 0, idMatches, ordering: {inOrder: true, files: []}, ...marks},
+            [`/api/import/qb-journal/${stageId}`]: {...previewMapped(stageId), idMatches, ...marks},
+        });
+
+        render(QbJournalPanel, {props: {stageId, accountNames: []}});
+
+        await vi.waitFor(() => expect(screen.getByTestId("qb-reconciled").textContent).toBe(message));
+        const button = screen.getByTestId<HTMLButtonElement>("qb-commit");
+        expect(button.disabled).toBe(false);
+        await fireEvent.click(button);
+        await vi.waitFor(() => expect(within(screen.getByTestId("qb-result")).getByTestId("qb-reconciled").textContent).toBe(message));
+    });
+});
+
 describe("COMPONENT QbJournalPanel — records that can't be read", () => {
     const problem = (line: number): Record<string, unknown> => ({line, account: "Checking", text: "T-41.10\nPHardware", reason: "no date"});
 

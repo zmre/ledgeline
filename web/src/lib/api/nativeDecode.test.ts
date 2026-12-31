@@ -2350,6 +2350,7 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)",
             // One that refused a file with an unreadable record has none to list.
             problemCount: 0,
             problems: [],
+            reconciled: [],
         });
     });
 
@@ -2407,6 +2408,19 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)",
         expect(decodeQbCommitResult({...commit, ...listed})).toMatchObject(listed);
         expect(() => decodeQbPreview({...PREVIEW, problems: [without(problem, "reason")]})).toThrow(ApiShapeError);
         expect(() => decodeQbPreview({...PREVIEW, problems: "three"})).toThrow(ApiShapeError);
+    });
+
+    it("decodes what the file says is reconciled, in words", () => {
+        const marks = {
+            reconciled: [{account: "assets:checking", message: "Checking: reconciled through Jan 12, 2026."}],
+            reconciledNotes: ["One mark is lost."],
+        };
+        const said = {reconciled: ["Checking: reconciled through Jan 12, 2026.", "One mark is lost."]};
+        expect(decodeQbPreview({...PREVIEW, ...marks})).toMatchObject(said);
+        const commit = {imported: 1, updated: 0, idMatches: {new: 1, unchanged: 0, conflicting: [], conflictingTotal: 0}, ordering: {inOrder: true, files: []}};
+        expect(decodeQbCommitResult({...commit, ...marks})).toMatchObject(said);
+        expect(() => decodeQbPreview({...PREVIEW, reconciled: [{account: "assets:checking"}]})).toThrow(ApiShapeError);
+        expect(() => decodeQbPreview({...PREVIEW, reconciledNotes: "one"})).toThrow(ApiShapeError);
     });
 
     it("decodes the whole-book source a QIF preview names", () => {
@@ -2479,6 +2493,7 @@ describe("UNIT nativeDecode — QuickBooks Journal commit result", () => {
             journalEdited: 0,
             problemCount: 0,
             problems: [],
+            reconciled: [],
         });
     });
 

@@ -782,6 +782,8 @@ export interface QbPreview {
     readonly problemCount: number;
     /** The first of them, in file order. */
     readonly problems: readonly QbProblem[];
+    /** What the export says is reconciled and what the import does about it, a sentence or a few per account. */
+    readonly reconciled: readonly string[];
 }
 
 /** One record of a whole-book export that can't be read. */
@@ -824,6 +826,8 @@ export interface QbCommitResult {
     readonly problemCount: number;
     /** The first of them, in file order. */
     readonly problems: readonly QbProblem[];
+    /** What the export says is reconciled and what the import does about it, a sentence or a few per account. */
+    readonly reconciled: readonly string[];
     /** Review overrides applied to the written transactions. */
     readonly overrides: number;
     /** Existing journal transactions edited in the same write. */

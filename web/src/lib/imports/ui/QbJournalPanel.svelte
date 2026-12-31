@@ -189,6 +189,13 @@
     }
 </script>
 
+<!-- What the file says is reconciled, and what the import does about it. -->
+{#snippet reconciled(lines: readonly string[])}
+    {#each lines as line (line)}
+        <p class="text-sm" data-testid="qb-reconciled">{line}</p>
+    {/each}
+{/snippet}
+
 <!-- The preview is what the drop made appear: shown once it replaces its spinner. -->
 <div use:reveal={{arm, key: qbJournalStore.previewView}}>
     <AsyncSection
@@ -233,6 +240,7 @@
                         <p class="text-sm text-warning" role="status" data-testid="qb-date-notice">{dateFormatNotice(preview.dateFormat)}</p>
                     {/if}
                     <QbProblems problems={preview.problems} count={preview.problemCount} />
+                    {@render reconciled(preview.reconciled)}
                     {#if preview.canKeep}
                         <QbNameModeSwitch
                             mode={preview.mode}
@@ -372,6 +380,7 @@
                                         Imported {result.imported} transaction{result.imported === 1 ? "" : "s"}.
                                     </p>
                                     <QbProblems problems={result.problems} count={result.problemCount} imported />
+                                    {@render reconciled(result.reconciled)}
                                     <!-- Find Matches: a whole-book import inserts by date,
                                          so it offers the whole journal's pairs, not only the new ones. -->
                                     <ImportMatches since={null} imported={result.imported} />

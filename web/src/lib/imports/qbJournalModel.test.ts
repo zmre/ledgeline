@@ -189,6 +189,7 @@ describe("UNIT qbJournalModel — the commit gate", () => {
         idMatches: unmapped.length === 0 ? idMatches() : null,
         txns: [],
         problemCount: 0,
+        reconciled: [],
         problems: [],
     });
 
