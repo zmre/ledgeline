@@ -2674,6 +2674,41 @@ async fn a_back_dated_import_is_detected_and_can_be_re_sorted() {
     assert_eq!(response["moved"], json!(0));
 }
 
+/// A month that is already reconciled gets nothing new without being asked,
+/// and the question comes before the CSV is saved.
+#[tokio::test]
+async fn a_statement_for_a_reconciled_month_is_asked_about_first() {
+    require_hledger!();
+    let tree = Tree::with_rules();
+    let text = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    let closed = "\n2026-01-17 * Statement balance  ; assert:, reconciled:2026-01-17, \
+                  statement:1000.00\n    assets:bank:checking  $0.00 = $1000.00\n";
+    std::fs::write(tree.path("main.journal"), text + closed).expect("rewrite the journal");
+    let tree = Tree {
+        state: open_journal(tree.path("main.journal")).expect("reopens"),
+        dir: tree.dir,
+    };
+    let before = tree.snapshot();
+
+    let (_, staged) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+    let mut body = dry_run_body(id, "import/bank.csv.rules");
+    body["writeAssertion"] = json!(false);
+    let (status, question) = post(&tree, "/api/import/commit", body.clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{question}");
+    let question = question.to_string();
+    assert!(
+        question.contains("already reconciled: checking through Jan 17, 2026"),
+        "{question}"
+    );
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+
+    body["intoReconciled"] = json!(true);
+    let (status, response) = post(&tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(response["imported"], json!(3));
+}
+
 /// With `autoSortJournal` on, the same back-dated import lands in date order
 /// on its own, says how many rows the sort moved, and offers no re-sort.
 #[tokio::test]

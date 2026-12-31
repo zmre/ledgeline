@@ -2067,6 +2067,12 @@ pub struct CliImport {
     #[arg(long)]
     dry_run: bool,
 
+    /// Import even when some of the entries are dated in a period that is
+    /// already reconciled. Without it, nothing is written and the message says
+    /// which accounts and how many.
+    #[arg(long)]
+    into_reconciled: bool,
+
     /// QuickBooks Journal exports only: overwrite transactions already
     /// imported (matched by `id:`) that the export now shows differently,
     /// instead of only reporting them. Each keeps its own status, code,
@@ -2474,6 +2480,7 @@ fn cli_import_csv(
         plan: &request,
         root_journal: (root_id != request.journal_id).then_some(root_id),
         write_assertion: args.write_assertion,
+        into_reconciled: args.into_reconciled,
         sort: args.sort,
         dry_run: args.dry_run,
         reviewed_edits: 0,
@@ -2528,8 +2535,10 @@ fn cli_import_csv(
             plan: request,
             write_assertion: args.write_assertion,
             journal_edits: Vec::new(),
+            into_reconciled: args.into_reconciled,
         },
-    )?;
+    )
+    .map_err(|error| cli_asks(error.into()))?;
 
     // Only when it is both asked for and needed. `run_sort` is a no-op on a
     // journal already in order, but saying so costs a whole-file read. A sort
@@ -2562,6 +2571,16 @@ fn cli_import_csv(
             sorted,
         }),
     })
+}
+
+/// A question the screen would ask, as the refusal and the flag that answers it.
+fn cli_asks(error: AppError) -> AppError {
+    match error {
+        AppError::IntoReconciled(question) => AppError::BadRequest(format!(
+            "{question} Nothing was written. Give --into-reconciled to import anyway."
+        )),
+        other => other,
+    }
 }
 
 /// "`--output` is required" / "`--output` and `--rules` are required" — the
@@ -2665,6 +2684,7 @@ fn cli_import_qb_journal(
             sort: args.sort,
             dry_run: args.dry_run,
             update_changed: args.update_changed,
+            into_reconciled: args.into_reconciled,
             skip_problems: args.skip_problems,
             names: mode.as_str(),
             account_list: list.as_ref().map(|(shown, _)| shown.as_str()),
@@ -2742,8 +2762,12 @@ fn cli_import_qb_journal(
         Some(mode),
         &naming,
         args.update_changed,
-        &crate::qb_journal_api::QbReview::default(),
-    )?;
+        &crate::qb_journal_api::QbReview {
+            into_reconciled: args.into_reconciled,
+            ..Default::default()
+        },
+    )
+    .map_err(cli_asks)?;
     let journals: Vec<String> = commit
         .ordering
         .files
@@ -2832,6 +2856,7 @@ struct QbCliFlags<'a> {
     sort: bool,
     dry_run: bool,
     update_changed: bool,
+    into_reconciled: bool,
     skip_problems: bool,
     names: &'static str,
     account_list: Option<&'a str>,
@@ -2947,6 +2972,7 @@ fn qb_cli_invocation(
         sort,
         dry_run,
         update_changed,
+        into_reconciled,
         skip_problems,
         names,
         account_list,
@@ -2967,6 +2993,9 @@ fn qb_cli_invocation(
     }
     if update_changed {
         argv.push("--update-changed".to_string());
+    }
+    if into_reconciled {
+        argv.push("--into-reconciled".to_string());
     }
     if skip_problems {
         argv.push("--skip-problems".to_string());
@@ -4280,6 +4309,7 @@ mod tests {
             plan: &request,
             root_journal: None,
             write_assertion: false,
+            into_reconciled: false,
             sort: false,
             dry_run: false,
             reviewed_edits: 0,
@@ -4306,6 +4336,7 @@ mod tests {
                 plan: &request,
                 root_journal: None,
                 write_assertion: false,
+                into_reconciled: false,
                 sort: false,
                 dry_run: false,
                 reviewed_edits: 0,
@@ -4327,6 +4358,7 @@ mod tests {
             plan: &request,
             root_journal: Some("main.journal"),
             write_assertion: true,
+            into_reconciled: false,
             sort: true,
             dry_run: true,
             reviewed_edits: 0,
@@ -4368,6 +4400,7 @@ mod tests {
             plan: &request,
             root_journal: None,
             write_assertion: false,
+            into_reconciled: false,
             sort: false,
             dry_run: false,
             reviewed_edits: 0,
@@ -4399,6 +4432,7 @@ mod tests {
             plan: &request,
             root_journal: Some("main.journal"),
             write_assertion: true,
+            into_reconciled: false,
             sort: true,
             dry_run: false,
             reviewed_edits: 0,
@@ -4433,6 +4467,7 @@ mod tests {
                 plan: &request,
                 root_journal: parsed.root_journal.as_deref().and_then(Path::to_str),
                 write_assertion: parsed.write_assertion,
+                into_reconciled: parsed.into_reconciled,
                 sort: parsed.sort,
                 dry_run: parsed.dry_run,
                 reviewed_edits: 0,
@@ -4454,6 +4489,7 @@ mod tests {
             plan: &request,
             root_journal: None,
             write_assertion: false,
+            into_reconciled: false,
             sort: false,
             dry_run: false,
             reviewed_edits: 0,

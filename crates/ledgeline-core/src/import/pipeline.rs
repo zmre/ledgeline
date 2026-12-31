@@ -41,6 +41,7 @@ use crate::journals::JournalTarget;
 use crate::location::{JournalLocation, NoLocalPath};
 use crate::model::Status;
 use crate::qb_journal::{self, ImportSource, QbJournal};
+use crate::reconcile::{self, Checkpoints};
 use crate::redact::Redactor;
 use crate::reimport::{self, RowClassification};
 use crate::rules::exec::{Conversion, Dedup, ExecError, dedup};
@@ -553,6 +554,11 @@ pub struct WireCommitRequest {
     pub write_assertion: bool,
     #[serde(default)]
     pub journal_edits: Vec<BatchEditIn>,
+    /// Go ahead though some entries are dated in a period that is already
+    /// reconciled. Without it such a commit is refused
+    /// ([`ImportError::IntoReconciled`]) and writes nothing.
+    #[serde(default)]
+    pub into_reconciled: bool,
 }
 
 /// A short single-line field, bounded and free of anything that could not belong
@@ -2587,6 +2593,7 @@ pub fn run_dry_run(
             .root_journal_id()
             .filter(|id| id != &request.journal_id),
         write_assertion: false,
+        into_reconciled: false,
         sort: false,
         dry_run: false,
         reviewed_edits: request.overrides.len(),
@@ -3490,8 +3497,16 @@ pub fn run_commit(
     // overrides); the journal edits' fingerprints against the editor. Both are
     // checked again at the point of writing, under the locks that make it
     // stick — this is so a stale edit costs nothing, not what makes it safe.
-    if !request.plan.overrides.is_empty() {
-        preflight_overrides(state, &plan, &request.plan)?;
+    let asks = !request.into_reconciled && !Checkpoints::find(&state.books().raw).all().is_empty();
+    if asks || !request.plan.overrides.is_empty() {
+        let reviewed = preflight_overrides(state, &plan, &request.plan)?;
+        if asks
+            && let Some(staged) = reviewed.and_then(|reviewed| reviewed.staged)
+            && let Some(question) =
+                reconcile::into_reconciled(&state.books().raw, &staged.current().transactions)
+        {
+            return Err(ImportError::IntoReconciled(question));
+        }
     }
     if !request.journal_edits.is_empty() {
         preflight_journal_edits(state, &request.journal_edits)?;
@@ -3733,17 +3748,17 @@ pub fn check_journal_edit_indices(
 }
 
 /// The commit's override check, before anything is written: the proposal the
-/// dry run would regenerate right now, with the overrides applied (and
-/// discarded). See [`run_commit`].
+/// dry run would regenerate right now, with the overrides applied. `None` when
+/// there is no proposal. See [`run_commit`].
 pub fn preflight_overrides(
     state: &dyn ImportHost,
     plan: &Plan,
     request: &WireDryRunRequest,
-) -> Result<(), ImportError> {
+) -> Result<Option<Reviewed>, ImportError> {
     let proposed = propose(plan, Run::WithState, &plan.aliases.merged)?;
     // A refusal here is the real import's refusal too, and it says so better.
     if !proposed.ok {
-        return Ok(());
+        return Ok(None);
     }
     let proposal = proposed.entries;
     let bare = bare_proposal(plan)?;
@@ -3751,7 +3766,7 @@ pub fn preflight_overrides(
     let entries = outcome
         .matched()
         .map_or(proposal.as_str(), |ids| ids.entries.as_str());
-    reviewed(state, entries, 0, &request.overrides).map(|_| ())
+    reviewed(state, entries, 0, &request.overrides).map(Some)
 }
 
 /// The commit's journal-edit check, before anything is written: every
@@ -4296,6 +4311,7 @@ pub struct CliRun<'a> {
     /// 2026.journal` is noise, and because the flag's default is precisely that.
     pub root_journal: Option<&'a str>,
     pub write_assertion: bool,
+    pub into_reconciled: bool,
     pub sort: bool,
     pub dry_run: bool,
     /// How many review overrides the screen's import carries.
@@ -4340,6 +4356,7 @@ pub fn cli_argv(run: &CliRun<'_>) -> Vec<String> {
     }
     for (chosen, flag) in [
         (run.write_assertion, "--write-assertion"),
+        (run.into_reconciled, "--into-reconciled"),
         (run.sort, "--sort"),
         (run.dry_run, "--dry-run"),
     ] {
@@ -4574,6 +4591,9 @@ pub fn headless_commit(
             plan: headless_request(import),
             write_assertion: false,
             journal_edits: Vec::new(),
+            // Nobody is there to ask. The entries are the bank's, so they are
+            // recorded, and the changed period is a problem to look at.
+            into_reconciled: true,
         },
     )?
     .imported;

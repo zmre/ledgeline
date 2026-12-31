@@ -503,6 +503,10 @@ pub(crate) struct WireQbCommitRequest {
     /// route's `edits` — written in the same edit and save.
     #[serde(default)]
     journal_edits: Vec<BatchEditIn>,
+    /// Go ahead though it changes a period that is already reconciled. Without
+    /// it such a commit is a `422` that says which, and writes nothing.
+    #[serde(default)]
+    into_reconciled: bool,
 }
 
 /// What the user says one of the export's names is.
@@ -763,12 +767,14 @@ impl UpdateScope {
     }
 }
 
-/// The review that rides on a QuickBooks commit. Empty for the
-/// command line, which has no review step.
+/// What the person decided about a QuickBooks commit. The command line has no
+/// review step, so there it is only `into_reconciled`.
 #[derive(Default)]
 pub(crate) struct QbReview<'a> {
     pub(crate) overrides: &'a [WireQbOverride],
     pub(crate) journal_edits: &'a [BatchEditIn],
+    /// It may change a period that is already reconciled.
+    pub(crate) into_reconciled: bool,
 }
 
 // ===========================================================================
@@ -1836,6 +1842,7 @@ fn run_commit(state: &AppState, request: &WireQbCommitRequest) -> Result<WireQbC
         &QbReview {
             overrides: &request.overrides,
             journal_edits: &request.journal_edits,
+            into_reconciled: request.into_reconciled,
         },
     )
 }
@@ -1948,6 +1955,7 @@ fn commit_scoped(
     let mut not_remembered = Vec::new();
     let written = edit_api::write_import(
         state,
+        review.into_reconciled,
         review.journal_edits,
         InsertPosition::DateOrdered,
         &mut |editor, refused| {

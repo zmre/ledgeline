@@ -337,6 +337,7 @@ fn the_import_subcommand_documents_every_flag() {
         "--sort",
         "--dry-run",
         "--update-changed",
+        "--into-reconciled",
     ] {
         assert!(help.contains(flag), "`{flag}` must be documented:\n{help}");
     }
@@ -733,6 +734,38 @@ fn a_dry_run_writes_nothing_at_all() {
     // for and a snapshot comparison is easy to misread.
     assert!(!tree.path("import/bank.csv").exists());
     assert!(!tree.path("import/.latest.bank.csv").exists());
+}
+
+/// Entries for a month that is already reconciled are not slipped into it.
+#[test]
+fn a_reconciled_period_is_not_added_to_without_the_flag() {
+    require_hledger!();
+    let tree = Tree::split_year();
+    let target = tree.path("2026/2026.journal");
+    let text = std::fs::read_to_string(&target).expect("target");
+    let closed = "\n2026-12-31 * Statement balance  ; assert:, reconciled:2026-12-31, \
+                  statement:0.00\n    assets:bank:checking  $0.00 = $0.00\n";
+    std::fs::write(&target, text + closed).expect("write");
+    let before = tree.snapshot();
+
+    let refused = tree.import(&tree.standard_args());
+    assert!(!refused.status.success(), "{}", transcript(&refused));
+    let said = stderr(&refused);
+    assert!(
+        said.contains("2 of these entries are dated in a period you have already reconciled")
+            && said.contains("--into-reconciled"),
+        "{said}"
+    );
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+
+    let args = [&tree.standard_args()[..], &["--into-reconciled"]].concat();
+    let done = tree.import(&args);
+    assert!(done.status.success(), "{}", transcript(&done));
+    assert!(
+        stderr(&done).contains("--into-reconciled"),
+        "the echoed line does the same again:\n{}",
+        stderr(&done)
+    );
 }
 
 /// A back-dated import leaves the journal out of date order, and `--sort` puts

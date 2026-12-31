@@ -82,6 +82,7 @@
 //! redacted, what deliberately is not, and why.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::sync::MutexGuard;
 
 use axum::Json;
@@ -93,7 +94,7 @@ use ledgeline_core::model::{
     Amount, CostKind, Journal, Posting, PostingType, Status, Tindex, Transaction,
 };
 use ledgeline_core::periodic::MAX_ACCOUNT_BYTES;
-use ledgeline_core::reconcile::CheckpointSpec;
+use ledgeline_core::reconcile::{self, CheckpointSpec};
 use ledgeline_core::{EditError, JournalEditor};
 use serde::{Deserialize, Serialize};
 
@@ -640,6 +641,8 @@ pub(crate) struct ImportWritten {
     /// How many transactions the `autoSortJournal` preference moved.
     pub(crate) sorted: usize,
     pub(crate) imported: usize,
+    /// What it added.
+    added: Vec<Transaction>,
     pub(crate) replaced_ids: Vec<String>,
     pub(crate) declared: crate::qb_accounts_api::WireQbDeclared,
 }
@@ -670,10 +673,16 @@ pub(crate) struct ImportWritten {
 /// transactions it was. One that belongs to none of them says how many there
 /// were instead.
 ///
+/// # A period that is already reconciled
+///
+/// Without `into_reconciled`, an import that reaches one is refused with
+/// [`AppError::IntoReconciled`], which says what it would change.
+///
 /// On any failure the editor is re-synced from disk, so what it holds and what
 /// is served never diverge from the files.
 pub(crate) fn write_import(
     state: &AppState,
+    into_reconciled: bool,
     edits: &[crate::review_api::BatchEditIn],
     position: InsertPosition,
     plan: &mut PlanImport<'_>,
@@ -682,7 +691,13 @@ pub(crate) fn write_import(
     let mut refused = BTreeSet::new();
     let written = loop {
         let editor = bound(&mut guard)?;
-        match apply_import(state, editor, edits, position, plan, &refused) {
+        let before = (!into_reconciled).then(|| Arc::clone(editor.journal()));
+        let applied = apply_import(state, editor, edits, position, plan, &refused);
+        let applied = applied.and_then(|written| match &before {
+            Some(before) => ask_first(before, editor, &written).map(|()| written),
+            None => Ok(written),
+        });
+        match applied {
             Ok(written) => break written,
             Err(ImportFailure::Checkpoints(accounts))
                 if accounts.iter().any(|account| !refused.contains(account)) =>
@@ -706,6 +721,25 @@ pub(crate) fn write_import(
         save_change(state, &mut guard, what)?;
     }
     Ok(written)
+}
+
+/// An error with the question to ask, when what `editor` now holds changes a
+/// period that was reconciled `before`.
+fn ask_first(
+    before: &Journal,
+    editor: &JournalEditor,
+    written: &ImportWritten,
+) -> Result<(), ImportFailure> {
+    let affected = reconcile::affected(before, editor.journal()).map_err(AppError::from)?;
+    if affected.is_empty() {
+        return Ok(());
+    }
+    let question = reconcile::into_reconciled(before, &written.added)
+        .or_else(|| reconcile::changes_reconciled(&affected));
+    match question {
+        Some(question) => Err(AppError::IntoReconciled(question).into()),
+        None => Ok(()),
+    }
 }
 
 /// Why [`apply_import`] stopped.
@@ -793,6 +827,7 @@ fn apply_import(
             .collect(),
         sorted,
         imported: write.additions.len(),
+        added: write.additions,
         replaced_ids: write.replaced_ids,
         declared,
     })
@@ -1436,7 +1471,7 @@ mod tests {
             "QB-200 — 2024-02-02 Bad".to_string(),
         ];
 
-        let error = write_import(&state, &[], InsertPosition::Append, &mut |_, _| {
+        let error = write_import(&state, false, &[], InsertPosition::Append, &mut |_, _| {
             Ok(ImportWrite {
                 additions: vec![good.clone(), bad.clone()],
                 labels: labels.clone(),
@@ -1485,7 +1520,7 @@ mod tests {
             ],
         );
 
-        let error = write_import(&state, &[], InsertPosition::Append, &mut |_, _| {
+        let error = write_import(&state, false, &[], InsertPosition::Append, &mut |_, _| {
             Ok(ImportWrite {
                 additions: vec![bad.clone()],
                 ..ImportWrite::default()

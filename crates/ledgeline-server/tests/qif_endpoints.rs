@@ -1414,7 +1414,7 @@ async fn a_balance_check_passes_after_the_journal_is_sorted() {
 }
 
 #[tokio::test]
-async fn entries_added_before_a_reconciled_day_are_marked_and_warned_about() {
+async fn entries_added_before_a_reconciled_day_are_asked_about_first() {
     let tree = Tree::with_journal(RECONCILE_ALIASES);
     let stage_id = stage_text(&tree, &mostly_reconciled()).await;
     commit(&tree, &stage_id).await;
@@ -1434,7 +1434,22 @@ async fn entries_added_before_a_reconciled_day_are_marked_and_warned_about() {
          12, 2026, which the journal says is reconciled. The balance check of that day will fail, \
          and hledger won't read the journal until it is corrected."
     );
-    commit(&tree, &stage_id).await;
+    let before = tree.journal_text();
+    let mut request = json!({"stageId": stage_id});
+    let uri = "/api/import/qb-journal/commit";
+    let (status, question) = with_json(&tree, "POST", uri, request.clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{question}");
+    assert_eq!(
+        question,
+        "1 of these entries is dated in a period you have already reconciled: checking through \
+         Jan 12, 2026. Importing it changes what the books say about it, and hledger won't read \
+         the journal until you have put it right."
+    );
+    assert_eq!(tree.journal_text(), before, "asking writes nothing");
+
+    request["intoReconciled"] = json!(true);
+    let (status, result) = with_json(&tree, "POST", uri, request).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
     let text = tree.journal_text();
     assert!(text.contains("$30.00  ; reconciled:2025-06-01\n"), "{text}");
 }
