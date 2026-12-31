@@ -249,7 +249,7 @@ Some rows can't take the export's version, and say why:
 
 A difference usually means you edited the transaction after importing it, so Ledgeline keeps your version. That includes marking it cleared with `*`, and changing an account mapping after the first import. Both make the old transactions differ from what the export now produces. It also happens when the transaction changed in QuickBooks after you imported it, for example when someone added a line to a journal entry. Your journal keeps the old version until you update it.
 
-Two more things can happen when books and export overlap. **Fill in missing details** adds what the export has and an entry imported before doesn't, such as a memo, only where nothing is written. **Probably the same** lists new transactions that look like ones you typed yourself or read from the bank, and leaves them out unless you tick them. Both work [as they do for QIF](qif.md#fill-in-missing-details).
+Two more things can happen when books and export overlap. **Fill in missing details** adds what the export has and an entry imported before doesn't, such as a memo, only where nothing is written. **Probably the same** lists new transactions that look like ones you typed yourself or read from the bank, and leaves them out unless you tick them. Both work [as they do for QIF](qif.md#fill-in-missing-details). A number of up to seven digits in an `id:` tag is taken for a Trans #, so an entry with one is never in the second list. A bank's own reference numbers are longer.
 
 Matching by Trans # has one limit. QuickBooks numbers transactions per company, so the same Trans # can exist in two different companies. Import each company into its own journal.
 

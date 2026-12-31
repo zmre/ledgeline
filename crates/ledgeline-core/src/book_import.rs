@@ -98,11 +98,17 @@ impl ImportSource {
 
     /// Whether `id` can be one of this source's: an entry with it is one that
     /// an earlier import wrote. A journal printed as CSV has the ids of the
-    /// journal it was, and those can be any.
+    /// journal it was, and those can be any. QuickBooks counts a company's
+    /// transactions, so one of its ids is a short number. A bank's reference can
+    /// be all digits too, but it is a long one, or starts with a zero.
     #[must_use]
     pub fn can_have_made(self, id: &str) -> bool {
         match self {
-            Self::QuickBooks => id.bytes().all(|byte| byte.is_ascii_digit()),
+            Self::QuickBooks => {
+                (1..=7).contains(&id.len())
+                    && !id.starts_with('0')
+                    && id.bytes().all(|byte| byte.is_ascii_digit())
+            }
             Self::HledgerCsv => true,
             _ => id
                 .strip_prefix(crate::grouped_csv::prefix_of(self))
@@ -160,6 +166,9 @@ mod tests {
                 .collect()
         };
         assert_eq!(made_by("612"), [QuickBooks]);
+        // A bank's reference number, not a Trans #.
+        assert_eq!(made_by("20260105000123"), []);
+        assert_eq!(made_by("000612"), []);
         assert_eq!(made_by("qif-36df0b8a146cb0a4"), [Qif]);
         assert_eq!(made_by("gnucash-ab12"), [GnuCash]);
         assert_eq!(made_by("ynab-0011-0"), [Ynab]);
