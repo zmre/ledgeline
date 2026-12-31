@@ -72,7 +72,7 @@
 
             <UnusedByRules arrival={commit.arrival} saved />
 
-            {#each commit.corrected as period (period.account)}
+            {#each commit.corrected as period, at (at)}
                 <p class="text-sm" data-testid="imports-corrected">{period.message}</p>
             {/each}
 

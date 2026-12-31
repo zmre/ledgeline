@@ -81,8 +81,14 @@ describe("COMPONENT ResultPanel — what the rules file left out", () => {
 
 describe("COMPONENT ResultPanel — a reconciled period", () => {
     it("says what the import did to it", () => {
-        const message = "assets:checking: this adds entries from before Jan 17, 2026, when you last reconciled this account.";
+        const message = "assets:checking: this adds entries dated up to Jan 17, 2026, when you reconciled this account.";
         show({...commit({inOrder: true, moves: [], sorted: 0}), corrected: [{account: "assets:checking", date: "2026-01-17", message}]});
         expect(screen.getByTestId("imports-corrected").textContent).toBe(message);
+    });
+
+    it("names each statement of an account", () => {
+        const corrected = ["2026-01-17", "2026-02-17"].map((date) => ({account: "assets:checking", date, message: `Dated up to ${date}.`}));
+        show({...commit({inOrder: true, moves: [], sorted: 0}), corrected});
+        expect(screen.getAllByTestId("imports-corrected")).toHaveLength(2);
     });
 });

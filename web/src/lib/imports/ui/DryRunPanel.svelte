@@ -156,7 +156,7 @@
                     </div>
                 {/if}
 
-                {#each run.corrected as period (period.account)}
+                {#each run.corrected as period, at (at)}
                     <p class="text-sm" data-testid="imports-corrected">{period.message}</p>
                 {/each}
 
