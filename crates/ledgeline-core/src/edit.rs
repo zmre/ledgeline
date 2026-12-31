@@ -76,6 +76,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
 
+mod undo;
+pub use undo::{SavedChange, UndoError};
+
 /// Errors produced by the write path.
 ///
 /// Unlike [`ParseError`] this is intentionally not `Clone`/`PartialEq`: it wraps
@@ -597,6 +600,8 @@ struct FileBuf {
     /// is followed at write time.
     path: VaultPath,
     rope: Rope,
+    /// The text as last read or written: what an edit is undone to.
+    saved: Rope,
     /// What the file was when its text was read (or last written): content
     /// fingerprint plus identity. [`JournalEditor::save`] refuses to write over
     /// anything else — a swapped-in symlink above all — even when the bytes
@@ -607,8 +612,11 @@ struct FileBuf {
 
 impl FileBuf {
     fn new(path: VaultPath, text: &str, revision: Revision) -> Self {
+        let rope = Rope::from_str(text);
         Self {
-            rope: Rope::from_str(text),
+            // Shares the rope's text until one of them is edited.
+            saved: rope.clone(),
+            rope,
             path,
             revision,
             dirty: false,
@@ -3806,6 +3814,9 @@ impl JournalEditor {
                 // A rolled-back file is on disk as it was loaded (under a new
                 // revision), so the buffer's edit is still unsaved.
                 file.dirty = landed == Landed::RolledBack;
+                if landed == Landed::Written {
+                    file.saved = file.rope.clone();
+                }
             }
         })
     }

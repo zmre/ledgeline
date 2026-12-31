@@ -49,7 +49,7 @@
 
 use crate::edit_api::{
     MAX_DESCRIPTION_BYTES, TAB, bound, check_text, json_body, lock_editor, redacted,
-    resync_from_disk, save_and_publish,
+    resync_from_disk, save_change, save_more,
 };
 use crate::error::AppError;
 use crate::journal_api::{flags_of, position_of, to_bytes};
@@ -57,6 +57,7 @@ use crate::reports_api::{parse_date, today_utc};
 use crate::review_api::{
     MAX_BATCH, Picked, ReviewRow, ReviewTxn, answer, edited_txns, fingerprinted, stale,
 };
+use crate::undo_api::Undoable;
 use crate::{AppState, Snapshot, generation_of};
 use axum::Json;
 use axum::body::{Body, Bytes};
@@ -684,6 +685,8 @@ struct WriteBody<'a> {
     generation: &'a str,
     id: &'a str,
     edited: Vec<ReviewTxn<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    undo: Option<Undoable>,
 }
 
 /// `{generation, linked, matchIds}`.
@@ -695,6 +698,8 @@ struct LinkAllBody<'a> {
     linked: usize,
     /// Each pair's new `match` id, in request order.
     match_ids: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    undo: Option<Undoable>,
 }
 
 fn ok(body: Bytes) -> Response {
@@ -866,14 +871,16 @@ fn linked(journal: &Journal, id: &str, members: &[PostingRef]) -> bool {
 struct Written {
     id: String,
     indices: Vec<Tindex>,
+    undo: Option<Undoable>,
 }
 
 /// Lock the editor, resolve and fingerprint-check `halves`, build the ops
 /// with `build` (from the editor's journal, under the lock), add the halves'
 /// description edits, apply, `verify` the result, save, and answer with the
-/// touched transactions.
+/// touched transactions. `what` names the change, for undoing it.
 fn write_one(
     state: &AppState,
+    what: &str,
     halves: &[&HalfIn],
     build: impl FnOnce(&Journal, &[PostingRef]) -> Result<(String, TxnOps), AppError>,
     verify: impl FnOnce(&Journal, &str, &[PostingRef]) -> bool,
@@ -896,8 +903,8 @@ fn write_one(
             "the match write did not read back as asked; nothing was saved".to_string(),
         ));
     }
-    save_and_publish(state, &mut guard)?;
-    written_body(state, &mut guard, &Written { id, indices })
+    let undo = save_change(state, &mut guard, what.to_string())?;
+    written_body(state, &mut guard, Written { id, indices, undo })
 }
 
 /// The `200` body for a write: the touched transactions, re-read under the
@@ -905,7 +912,7 @@ fn write_one(
 fn written_body(
     state: &AppState,
     guard: &mut Option<JournalEditor>,
-    written: &Written,
+    written: Written,
 ) -> Result<Bytes, AppError> {
     let fingerprints: Vec<Option<String>> = bound(guard)?
         .transaction_fingerprints(&written.indices)
@@ -917,6 +924,7 @@ fn written_body(
         generation: generation_of(&snapshot.etag),
         id: &written.id,
         edited: edited_txns(&snapshot, &written.indices, fingerprints),
+        undo: written.undo,
     })
 }
 
@@ -943,6 +951,7 @@ pub(crate) async fn link(
         request.members().and_then(|members| {
             write_one(
                 &state,
+                "Transfer linked",
                 &members,
                 |journal, refs| {
                     let id = matching::new_match_id(journal);
@@ -968,6 +977,7 @@ pub(crate) async fn reject(
         &state,
         write_one(
             &state,
+            "Marked not a match",
             &pair_halves(&request),
             |journal, refs| {
                 let id = matching::new_match_id(journal);
@@ -1049,6 +1059,7 @@ pub(crate) async fn unlink(
             }
             write_one(
                 &state,
+                "Transfer unlinked",
                 &halves,
                 |journal, refs| removal(journal, refs, MATCH_TAG, &id, matching::unlink_ops),
                 |journal, id, _| removed(journal, MATCH_TAG, id),
@@ -1071,6 +1082,7 @@ pub(crate) async fn forget(
         tagged_halves(&request.halves, NOMATCH_TAG, &value).and_then(|halves| {
             write_one(
                 &state,
+                "Rejected match forgotten",
                 &halves,
                 |journal, refs| removal(journal, refs, NOMATCH_TAG, &value, matching::forget_ops),
                 |journal, value, _| removed(journal, NOMATCH_TAG, value),
@@ -1092,6 +1104,7 @@ pub(crate) async fn ignore(
         &state,
         write_one(
             &state,
+            "Side ignored in matching",
             &[&request.half],
             |journal, refs| {
                 let ops = matching::ignore_ops(journal, refs[0]).map_err(match_error)?;
@@ -1164,6 +1177,7 @@ fn link_all_locked(state: &AppState, pairs: &[PairIn]) -> Result<Bytes, AppError
         }
     }
 
+    let mut undo = None;
     let mut next = 0;
     while next < pairs.len() {
         let editor = bound(&mut guard)?;
@@ -1206,7 +1220,17 @@ fn link_all_locked(state: &AppState, pairs: &[PairIn]) -> Result<Bytes, AppError
                 pairs.len()
             )));
         }
-        save_and_publish(state, &mut guard)?;
+        undo = match undo {
+            None => save_change(
+                state,
+                &mut guard,
+                match pairs.len() {
+                    1 => "Transfer linked".to_string(),
+                    count => format!("{count} transfers linked"),
+                },
+            )?,
+            Some(first) => save_more(state, &mut guard, &first)?.or(Some(first)),
+        };
     }
     let snapshot = state.snapshot();
     drop(guard);
@@ -1214,6 +1238,7 @@ fn link_all_locked(state: &AppState, pairs: &[PairIn]) -> Result<Bytes, AppError
         generation: generation_of(&snapshot.etag),
         linked: pairs.len(),
         match_ids,
+        undo,
     })
 }
 

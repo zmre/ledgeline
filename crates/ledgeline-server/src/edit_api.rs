@@ -88,6 +88,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use ledgeline_core::edit::InsertPosition;
+use ledgeline_core::edit::SavedChange;
 use ledgeline_core::model::{
     Amount, CostKind, Journal, Posting, PostingType, Status, Tindex, Transaction,
 };
@@ -101,6 +102,7 @@ use crate::AppState;
 use crate::error::{AppError, editing_disabled};
 use crate::redact::Redactor;
 use crate::reports_api::WireDec;
+use crate::undo_api::{UndoLog, Undoable, counted, describe_edit, named};
 // The request wire, its checks and builders live in `ledgeline-core`, shared
 // with the import's review step; re-exported for this crate's other routes.
 pub(crate) use ledgeline_core::edit_wire::{
@@ -212,6 +214,9 @@ struct NativeTransaction {
 pub(crate) struct AddResponse {
     index: u32,
     transaction: NativeTransaction,
+    /// The change to undo; absent when nothing was written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    undo: Option<Undoable>,
 }
 
 /// The `DELETE /api/transactions/{index}` 200 response.
@@ -220,6 +225,8 @@ pub(crate) struct AddResponse {
 pub(crate) struct DeleteResponse {
     deleted_index: u32,
     remaining: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    undo: Option<Undoable>,
 }
 
 // ===========================================================================
@@ -368,7 +375,7 @@ fn add_transaction_locked(state: &AppState, request: &AddRequest) -> Result<AddR
     let insert_pos = insertion_index(editor.journal(), &transaction, position);
 
     editor.add_transaction(&transaction, position)?;
-    save_and_publish(state, &mut guard)?;
+    let undo = save_change(state, &mut guard, named("Added", &transaction))?;
 
     let editor = bound(&mut guard)?;
     let added = editor
@@ -381,17 +388,21 @@ fn add_transaction_locked(state: &AppState, request: &AddRequest) -> Result<AddR
     Ok(AddResponse {
         index: added.index.0,
         transaction: native_transaction(added),
+        undo,
     })
 }
 
 fn delete_transaction_locked(state: &AppState, index: u32) -> Result<DeleteResponse, AppError> {
     let mut guard = lock_editor(state)?;
-    bound(&mut guard)?.delete_transaction(Tindex(index))?;
-    save_and_publish(state, &mut guard)?;
+    let editor = bound(&mut guard)?;
+    let what = find_transaction(editor, index).map(|txn| named("Deleted", txn));
+    editor.delete_transaction(Tindex(index))?;
+    let undo = save_change(state, &mut guard, what.unwrap_or_default())?;
 
     Ok(DeleteResponse {
         deleted_index: index,
         remaining: bound(&mut guard)?.transaction_count(),
+        undo,
     })
 }
 
@@ -405,7 +416,10 @@ fn replace_transaction_locked(
     let editor = bound(&mut guard)?;
 
     let transaction = build_transaction(editor.journal(), request)?;
-    let redated = find_transaction(editor, index).is_some_and(|old| old.date != transaction.date);
+    let before = find_transaction(editor, index).cloned();
+    let redated = before
+        .as_ref()
+        .is_some_and(|old| old.date != transaction.date);
     if request.lots_as_sent {
         editor.replace_transaction_with_lots(Tindex(index), &transaction)?;
     } else {
@@ -420,7 +434,8 @@ fn replace_transaction_locked(
     } else {
         index
     };
-    save_and_publish(state, &mut guard)?;
+    let what = describe(state, editor, before.as_ref(), index);
+    let undo = save_change(state, &mut guard, what)?;
 
     let updated = find_transaction(bound(&mut guard)?, index).ok_or_else(|| {
         AppError::Internal("could not locate the replaced transaction after saving".to_string())
@@ -428,6 +443,7 @@ fn replace_transaction_locked(
     Ok(AddResponse {
         index: updated.index.0,
         transaction: native_transaction(updated),
+        undo,
     })
 }
 
@@ -452,7 +468,9 @@ fn patch_transaction_locked(
     };
     let changed =
         request.description.is_some() || request.status.is_some() || !request.postings.is_empty();
+    let mut undo = None;
     if changed {
+        let before = find_transaction(editor, index).cloned();
         // The surgical ops mutate the editor one at a time; if a later one fails
         // after an earlier one committed to memory, re-sync from disk so the
         // in-memory editor and the served snapshot never diverge from the file.
@@ -460,7 +478,8 @@ fn patch_transaction_locked(
             resync_from_disk(state, &mut guard)?;
             return Err(error.into());
         }
-        save_and_publish(state, &mut guard)?;
+        let what = describe(state, editor, before.as_ref(), index);
+        undo = save_change(state, &mut guard, what)?;
     }
 
     let updated =
@@ -468,7 +487,21 @@ fn patch_transaction_locked(
     Ok(AddResponse {
         index: updated.index.0,
         transaction: native_transaction(updated),
+        undo,
     })
+}
+
+/// What the edit pending in `editor` did to transaction `index`
+/// ([`describe_edit`]).
+pub(crate) fn describe(
+    state: &AppState,
+    editor: &JournalEditor,
+    before: Option<&Transaction>,
+    index: u32,
+) -> String {
+    let snapshot = state.snapshot();
+    let classes = snapshot.view.classes(&snapshot.journal);
+    describe_edit(editor, before, Tindex(index), &classes)
 }
 
 /// `transaction` with its lots settled for writing
@@ -681,7 +714,13 @@ pub(crate) fn add_and_replace_transactions(
         .map(std::path::Path::to_path_buf)
         .collect();
     if !touched.is_empty() {
-        save_and_publish(state, &mut guard)?;
+        let what = if transactions.is_empty() {
+            let updated = replacements.len() + edits.len();
+            counted(updated, "transaction", "updated by an import")
+        } else {
+            counted(transactions.len(), "transaction", "imported")
+        };
+        save_change(state, &mut guard, what)?;
     }
     Ok((touched, replacements.len()))
 }
@@ -800,7 +839,22 @@ fn apply_patch(
     Ok(())
 }
 
-/// Save the editor's pending edit and republish the read snapshot.
+/// [`save_change`] for a caller with nothing to say about what it changed.
+///
+/// `pub(crate)`: shared with `qb_journal_api`'s commit route, which needs the
+/// same discard-and-resync behavior after a save that did not land.
+pub(crate) fn save_and_publish(
+    state: &AppState,
+    slot: &mut Option<JournalEditor>,
+) -> Result<(), AppError> {
+    save_change(state, slot, "Journal changed".to_string()).map(drop)
+}
+
+/// Save the editor's pending edit, republish the read snapshot, and keep what
+/// the save changed so it can be undone ([`crate::undo_api`]), described as
+/// `what`. Answers the change to undo, or `None` when no file's text changed.
+///
+/// The one place an edit is written, so every edit can be undone.
 ///
 /// On success the snapshot is rebuilt from the edited journal. On ANY save
 /// failure (notably [`EditError::ExternalChange`]) the in-memory edit is
@@ -810,18 +864,39 @@ fn apply_patch(
 /// then returned (a `409` tells the client to re-fetch/retry), UNLESS the
 /// re-sync itself failed, in which case its `500` wins: that is the more serious
 /// condition and the one the user has to act on.
-///
-/// `pub(crate)`: shared with `qb_journal_api`'s commit route, which needs the
-/// same discard-and-resync behavior after a save that did not land.
-pub(crate) fn save_and_publish(
+pub(crate) fn save_change(
     state: &AppState,
     slot: &mut Option<JournalEditor>,
-) -> Result<(), AppError> {
+    what: String,
+) -> Result<Option<Undoable>, AppError> {
+    save_keeping(state, slot, |log, journal, change| {
+        log.record(journal, what, change)
+    })
+}
+
+/// [`save_change`] for a further save of the same action: undoing `onto` takes
+/// this one back too.
+pub(crate) fn save_more(
+    state: &AppState,
+    slot: &mut Option<JournalEditor>,
+    onto: &Undoable,
+) -> Result<Option<Undoable>, AppError> {
+    save_keeping(state, slot, |log, journal, change| {
+        log.extend(onto, journal, change)
+    })
+}
+
+fn save_keeping(
+    state: &AppState,
+    slot: &mut Option<JournalEditor>,
+    keep: impl FnOnce(&UndoLog, &std::path::Path, SavedChange) -> Undoable,
+) -> Result<Option<Undoable>, AppError> {
     let editor = bound(slot)?;
+    let change = editor.pending_change();
     match editor.save() {
         Ok(()) => {
             state.replace_journal(editor.journal());
-            Ok(())
+            Ok(change.map(|change| keep(&state.undo, editor.path(), change)))
         }
         Err(error) => {
             resync_from_disk(state, slot)?;
