@@ -582,6 +582,10 @@ jobs:
             runner: windows-11-arm
     env:
       CARGO_TERM_COLOR: always
+      # Full debug information for the ~150 test binaries fills the x64
+      # runner's disk ("no space on device" while compiling). Line tables keep
+      # file and line in backtraces.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     defaults:
       run:
         shell: pwsh
