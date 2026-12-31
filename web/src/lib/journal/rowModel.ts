@@ -8,6 +8,7 @@
 // (crates/ledgeline-core/src/view/filter.rs): the client holds only the rows
 // near the viewport.
 
+import {readComment} from "#lib/domain/comments.js";
 import {add, formatAmount, isZero, neg, type Dec, type MixedAmount} from "#lib/domain/money.js";
 import type {Amount, AmountStyle, ISODate, Posting, Transaction, TxnStatus} from "#lib/domain/types.js";
 import type {JournalAmounts, JournalRows} from "#lib/settings/uiPrefs.js";
@@ -148,12 +149,14 @@ export function txnFlowAmounts(txn: Transaction): Amount[] {
     return positive.length > 0 ? positive : sumWhere(txn, (qty) => qty.m < 0n, true);
 }
 
-/** Comment texts for the indicator tooltip: txn comment first, then posting comments prefixed with their account. */
+/** Comment texts for the indicator tooltip, as they are read: txn comment first, then posting comments prefixed with their account. */
 export function txnComments(txn: Transaction): string[] {
     const out: string[] = [];
-    if (txn.comment !== "") out.push(txn.comment);
+    const own = readComment(txn.comment);
+    if (own !== "") out.push(own);
     for (const posting of txn.postings) {
-        if (posting.comment !== "") out.push(`${posting.account}: ${posting.comment}`);
+        const comment = readComment(posting.comment);
+        if (comment !== "") out.push(`${posting.account}: ${comment}`);
     }
     return out;
 }

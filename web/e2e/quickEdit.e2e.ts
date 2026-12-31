@@ -159,3 +159,36 @@ test("undo leaves a file that something else has changed since, and says so", as
     expect(onDisk()).toBe(outside);
     writeFileSync(JOURNAL, before);
 });
+
+test("a bank's id is nowhere in the list, is in the editor, and outlives the list's edits", async ({page}) => {
+    // CHASE THING's whole comment is `id:FIT-0001`.
+    const row = rowOf(page, "CHASE THING");
+    await expect(row.getByRole("button", {name: "Show comments"})).toHaveCount(0);
+    await page.keyboard.press("d");
+    await expect(page.locator("tr[data-expanded]").first()).toBeVisible();
+    await expect(page.locator("tbody")).not.toContainText("FIT-0001");
+    await expect(row.getByTestId("header-facts")).toHaveCount(0);
+    await page.keyboard.press("d");
+
+    await row.getByTestId("row-description").click();
+    await page.keyboard.type("Chase Thing");
+    await page.keyboard.press("Enter");
+    await expect(bar(page)).toContainText("Renamed to Chase Thing");
+    expect(onDisk()).toMatch(/^2026-02-11 Chase Thing {2}; id:FIT-0001\b/m);
+
+    await rowOf(page, "Chase Thing").locator("td").first().dblclick();
+    const dialog = page.getByRole("dialog", {name: "Edit transaction"});
+    await expect(dialog).toContainText("FIT-0001");
+    await dialog.getByLabel("Date", {exact: true}).fill("2026-02-12");
+    await dialog.getByRole("button", {name: /^Save/}).click();
+    await expect(dialog).toHaveCount(0);
+    expect(onDisk()).toMatch(/^2026-02-12 Chase Thing {2}; id:FIT-0001\b/m);
+
+    // A card on a narrow screen opens the read-only sheet.
+    await page.setViewportSize({width: 390, height: 844});
+    await page.getByTestId("row-description").filter({hasText: "Chase Thing"}).click();
+    const sheet = page.getByRole("dialog").filter({has: page.getByTestId("detail-postings")});
+    await expect(sheet).toContainText("Chase Thing");
+    await expect(sheet).not.toContainText("FIT-0001");
+    writeFileSync(JOURNAL, before);
+});

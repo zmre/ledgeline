@@ -33,6 +33,8 @@ Each transaction is one row, or a header line and a line per posting when it isn
 | Amount | The size of the transaction: the sum of its positive postings, per commodity. |
 | Change, Balance | Only while an account is pinned: what the row did to that account, and its balance afterwards. See [Running balances](running-balances.md). |
 
+An `id:` tag, which imports write to recognize an entry they have already added, isn't shown anywhere in the list. It stays in the file, the [editor](#the-transaction-editor) shows it, and you can still search for it, such as `tag:id=st-1`.
+
 Hover the comment marker to read the comments. Hover a problem dot to read what the check found.
 
 A thin stripe on a row's left edge marks work left to do: amber for an uncategorized transaction, faint for one you haven't reviewed. Both mark only transactions inside the review window, the last 365 days unless you change it. See [Reviewing transactions](review.md#row-stripes-and-mark-reviewed).

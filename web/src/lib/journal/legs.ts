@@ -19,6 +19,7 @@
 // depth for a transaction's `lines.map((line) => line.account)`.
 
 import {commentFreeText, commentTagNames, isCardTag} from "#lib/api/editMapping.js";
+import {isReadTag} from "#lib/domain/comments.js";
 import {add, formatAmount, neg, type Dec} from "#lib/domain/money.js";
 import type {Amount, AmountLot, AmountStyle, BalanceAssertion, GeneratedBy, ISODate, Posting, PostingType, Transaction, TxnStatus} from "#lib/domain/types.js";
 import {DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
@@ -45,7 +46,7 @@ export interface LegHeader {
     /** The transaction code, `""` when it has none. Drawn before the description as `(1042)`. */
     code: string;
     date2: ISODate | null;
-    /** The transaction's written tags as `name:value`, space-separated; `""` when none. */
+    /** The transaction's written tags as `name:value`, space-separated, without any `id:`; `""` when none. */
     tagsText: string;
     /** `=date2` then the tags, two spaces apart: the cell's text and its full tooltip. */
     factsText: string;
@@ -108,15 +109,16 @@ export interface TransactionLegs {
 const NOTE_SEPARATOR = " · ";
 
 /**
- * Posting tags a note leaves out: what `isCardTag` leaves out, `--auto`'s
- * `generated-posting` (the `auto` badge says it), and `date` (the Date cell
- * shows it).
+ * Posting tags a note leaves out, beyond what {@link tagsText} does:
+ * `--auto`'s `generated-posting` (the `auto` badge says it), and `date` (the
+ * Date cell shows it).
  */
 const UNSHOWN_POSTING_TAGS: ReadonlySet<string> = new Set(["generated-posting", "date"]);
 
-function tagsText(tags: readonly (readonly [string, string])[], shown: (name: string) => boolean): string {
+/** The written tags a reader is shown, `id:` not among them, that `shown` agrees to. */
+function tagsText(tags: readonly (readonly [string, string])[], shown: (name: string) => boolean = () => true): string {
     return tags
-        .filter(([name]) => shown(name))
+        .filter(([name]) => isCardTag(name) && isReadTag(name) && shown(name))
         .map(([name, value]) => `${name}:${value}`)
         .join(" ");
 }
@@ -181,7 +183,7 @@ function postingNote(posting: Posting, style: JournalAmounts, styleOf: StyleOf):
     // Only tags written on the posting itself: `posting.tags` also carries the
     // ones inherited from the transaction and the account (`type:X`).
     const written = commentTagNames(posting.comment);
-    const tags = tagsText(posting.tags, (name) => written.has(name) && isCardTag(name) && !UNSHOWN_POSTING_TAGS.has(name));
+    const tags = tagsText(posting.tags, (name) => written.has(name) && !UNSHOWN_POSTING_TAGS.has(name));
     const parts = [
         posting.balanceAssertion === undefined ? "" : assertionText(posting.balanceAssertion),
         lotNote(posting, styleOf),
@@ -352,7 +354,7 @@ function ownStyles(txn: Transaction): StyleOf {
 /** The header line's facts: code, `=date2`, and the written transaction tags. */
 export function legHeader(txn: Transaction): LegHeader {
     const date2 = txn.date2 ?? null;
-    const tags = tagsText(txn.tags, isCardTag);
+    const tags = tagsText(txn.tags);
     return {
         code: txn.code,
         date2,

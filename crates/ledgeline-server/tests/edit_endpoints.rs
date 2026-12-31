@@ -448,6 +448,71 @@ async fn patch_posting_account_changes_only_the_account_on_disk() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// The journal's list doesn't show an `id:` tag, and no edit made from it may
+/// drop one: a rename, a category, a new date and a status, on one entry and
+/// on several at once.
+#[tokio::test]
+async fn edits_from_the_list_keep_every_id() {
+    const IMPORTED: &str = "\
+2026-01-05 * Harbor Market  ; Weekly shop, id: qif-3f1c0a9d2b7e4410
+    expenses:food     $4.00  ; id: split-1, apples
+    expenses:home     $2.00  ; id: split-2
+    assets:bank
+
+2026-01-06 HARBOR MKT  ; id: qif-42d7a0da2a5cea0f
+    ; id: st-9
+    expenses:unknown  $3.00
+    assets:bank
+";
+    let (state, path) = state_for(IMPORTED);
+    let on_disk = || std::fs::read_to_string(&path).expect("read");
+
+    let (status, answer) = request(
+        &state,
+        "PATCH",
+        "/api/transactions/1",
+        Some(json!({ "status": "pending" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let mut wanted = IMPORTED.replace("05 * Harbor", "05 ! Harbor");
+    assert_eq!(on_disk(), wanted);
+
+    let mut edits = Vec::new();
+    for (index, account) in [(1, "expenses:groceries"), (2, "expenses:food")] {
+        let uri = format!("/api/review/item/{index}");
+        let (_, item) = request(&state, "GET", &uri, None).await;
+        edits.push(json!({
+            "index": index,
+            "fingerprint": item["item"]["fingerprint"],
+            "ops": [
+                { "op": "setDescription", "description": "Harbour" },
+                { "op": "setPostingAccount", "posting": 0, "account": account },
+                { "op": "setDate", "date": "2026-01-07" },
+            ],
+        }));
+    }
+    let (status, answer) = request(
+        &state,
+        "POST",
+        "/api/transactions/batch",
+        Some(json!({ "edits": edits })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    for (from, to) in [
+        ("2026-01-05 ! Harbor Market", "2026-01-07 ! Harbour"),
+        ("2026-01-06 HARBOR MKT", "2026-01-07 Harbour"),
+        ("expenses:food     $4.00", "expenses:groceries     $4.00"),
+        ("expenses:unknown  $3.00", "expenses:food  $3.00"),
+    ] {
+        wanted = wanted.replace(from, to);
+    }
+    let squeezed = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(squeezed(&on_disk()), squeezed(&wanted));
+    let _ = std::fs::remove_file(&path);
+}
+
 /// With `autoSortJournal` on, a new date in the edit popup moves the
 /// transaction into date order, and the reply names it at its new index.
 /// Its own folder, so its `ledgeline.toml` reaches no other test.
