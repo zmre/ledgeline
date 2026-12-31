@@ -36,7 +36,9 @@
         {#each offers as offer, at (offer.text)}
             {#if offer.reason !== null && offer.reason !== offers[at - 1]?.reason}<span>{offer.reason}</span>{/if}
             <span class="inline-flex items-center gap-1">
-                <button type="button" class="btn btn-primary btn-xs" title={offer.text} onclick={() => onUse(offer.text)}>{offer.label}</button>
+                <button type="button" class={["btn btn-xs", at === 0 && "btn-primary"]} title={offer.text} onclick={() => onUse(offer.text)}>
+                    {offer.label}
+                </button>
                 <span class="text-xs text-muted">{counted(offer.transactions, "transaction")}</span>
             </span>
         {/each}

@@ -16,7 +16,7 @@
      It never clears: a key that silently throws away a typed query is not
      something to find out by accident. -->
 <script lang="ts">
-    import {tick, untrack} from "svelte";
+    import {flushSync, tick, untrack} from "svelte";
     import {decodeFilterExamples, decodeFilterSuggestions} from "#lib/api/filterDecode.js";
     import {LedgelineApi} from "#lib/api/native.js";
     import {settings} from "#lib/stores/settings.svelte.js";
@@ -39,6 +39,7 @@
         keyId,
         onInput,
         onApply,
+        onReveal,
         active = false,
         problem = false,
         describedBy,
@@ -56,6 +57,8 @@
         onInput: (text: string) => void;
         /** The text is meant: Enter, a chosen suggestion, the ✕, or leaving the field. */
         onApply: (text: string) => void;
+        /** About to take the keyboard: an owner that folds the field away shows it now. */
+        onReveal?: () => void;
         /** Something is filtered by it: the field says so with its border. */
         active?: boolean;
         /** The text can't be used. */
@@ -181,7 +184,7 @@
         onInput("");
         onApply("");
         await tick();
-        field?.focus();
+        focus();
     }
 
     async function highlight(at: number): Promise<void> {
@@ -268,6 +271,8 @@
 
     /** Focus with the text selected, so `/` then typing replaces the query, and `/` then Delete clears it. */
     export function focus(): void {
+        // Shown first, and at once: a hidden field takes no focus, and a phone opens its keyboard only for the tap itself.
+        if (onReveal !== undefined) flushSync(onReveal);
         field?.focus();
         field?.select();
     }
