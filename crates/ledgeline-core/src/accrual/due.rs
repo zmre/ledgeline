@@ -183,8 +183,7 @@ pub(crate) fn new_transaction(
     mut postings: Vec<Posting>,
 ) -> Transaction {
     for posting in &mut postings {
-        (posting.date, posting.date2) =
-            crate::journal_text::posting_dates(&posting.comment, date);
+        (posting.date, posting.date2) = crate::journal_text::posting_dates(&posting.comment, date);
     }
     let tags = crate::parse::parse_tags(&comment);
     Transaction {
