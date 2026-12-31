@@ -59,6 +59,8 @@
     const commodities = $derived(scope.commodities);
     const commodity = $derived(scope.commodity);
     const group = $derived(scope.group);
+    /** What the engine is asked for `group` by: nothing for every account. */
+    const category = $derived(group === "all" ? undefined : group);
     const style = $derived(scope.entry?.style ?? DEFAULT_AMOUNT_STYLE);
 
     // The other commodities with activity in the category on screen: what
@@ -82,7 +84,7 @@
             mode,
             commodity,
             depth,
-            category: group === "all" ? undefined : group,
+            category,
             interval: mode === "line" ? interval : undefined,
             max: MAX_GROUPS,
             group: scope.groupBy,
@@ -118,7 +120,12 @@
         const text = filters.value.query;
         try {
             const narrowed = decodeNarrowed(
-                await new LedgelineApi(target.serverUrl).filterNarrow(text, {by: bars.by, name: bar.name, similar: scope.byPayee && scope.similar})
+                await new LedgelineApi(target.serverUrl).filterNarrow(text, {
+                    by: bars.by,
+                    name: bar.name,
+                    similar: scope.byPayee && scope.similar,
+                    category,
+                })
             );
             narrowError = null;
             if (filters.value.query === text) filters.setQuery(narrowed);

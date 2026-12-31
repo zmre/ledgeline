@@ -420,10 +420,19 @@ async fn chart_groups_by_payee_or_tag_when_asked() {
     let there = json(&state, &format!("/api/journal/summary?q={query}")).await;
     assert_eq!(there["total"], 3, "{text}");
 
+    // The money without the tag, of the kind of account the chart is of.
+    let untagged = json(
+        &state,
+        "/api/filter/narrow?by=tag:tax-line&category=expense",
+    )
+    .await;
+    assert_eq!(untagged["text"], "any:'type:X and not tag:tax-line'");
+
     for uri in [
         "/api/journal/chart?commodity=%24&group=colour",
         "/api/journal/chart?commodity=%24&group=tag:",
         "/api/filter/narrow?by=account&name=x",
+        "/api/filter/narrow?by=tag:trip&category=trips",
     ] {
         let (status, _, _) = get_with(&state, uri, &[]).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");

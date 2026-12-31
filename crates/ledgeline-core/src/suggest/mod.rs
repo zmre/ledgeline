@@ -31,6 +31,7 @@ use crate::holdings::held_securities;
 use crate::lots::config::AcctType;
 use crate::model::Journal;
 use crate::query::{pattern, words};
+use crate::reports::RootCategory;
 use crate::reports::insights::payee_key;
 use crate::review::similarity_key;
 use crate::scope::{Filter, FilterError};
@@ -1266,10 +1267,13 @@ pub struct Bar<'a> {
     pub name: Option<&'a str>,
     /// Payees alike but for numbers and punctuation are one bar.
     pub similar: bool,
+    /// The kind of account the chart is of; `None` for every kind.
+    pub category: Option<RootCategory>,
 }
 
 impl Vocabulary {
-    /// The journal's search `text`, narrowed to what `bar` is of.
+    /// The journal's search `text`, narrowed to what `bar` is of: it finds
+    /// every transaction the bar counts, so the bar is the same after it.
     #[must_use]
     pub fn narrowed(&self, text: &str, bar: Bar<'_>) -> String {
         let text = text.trim();
@@ -1328,10 +1332,12 @@ impl Vocabulary {
             .find(|held| held.name == tag)
             .unwrap_or(&unused);
         let Some(value) = bar.name else {
-            return Term {
-                negated: true,
-                ..Term::new("tag", self.tag_pattern(tag, None))
-            };
+            // `not:tag:` alone finds no transaction that has the tag anywhere,
+            // on another posting even, and this money is of single postings.
+            let without = Term::new("tag", self.tag_pattern(tag, None)).write();
+            let kind = bar.category.and_then(type_letter);
+            let kind = kind.map_or(String::new(), |letter| format!("type:{letter} and "));
+            return Term::new("any", format!("{kind}not {}", without.unwrap_or_default()));
         };
         let wanted = payee_key(value);
         let spellings: BTreeSet<String> = tag
@@ -1348,6 +1354,18 @@ impl Vocabulary {
             "tag",
             format!("{}=^({})$", self.tag_pattern(tag, None), listed.join("|")),
         )
+    }
+}
+
+/// The letter `type:` takes for a kind of account, its subtypes included.
+fn type_letter(category: RootCategory) -> Option<char> {
+    match category {
+        RootCategory::Asset => Some('A'),
+        RootCategory::Liability => Some('L'),
+        RootCategory::Equity => Some('E'),
+        RootCategory::Revenue => Some('R'),
+        RootCategory::Expense => Some('X'),
+        RootCategory::Other => None,
     }
 }
 

@@ -2076,11 +2076,12 @@ export class LedgelineApi {
 
     /**
      * The journal's search `text` narrowed to one bar of its chart (decode with
-     * `decodeNarrowed`). A null `name` is the money with no payee, or without the tag.
+     * `decodeNarrowed`). A null `name` is the money with no payee, or without the
+     * tag; `category` is the chart's, left out when it is of every account.
      */
-    filterNarrow(text: string, bar: {by: string; name: string | null; similar: boolean}): Promise<unknown> {
+    filterNarrow(text: string, bar: {by: string; name: string | null; similar: boolean; category?: string}): Promise<unknown> {
         return this.getJson(
-            `/api/filter/narrow${queryString({text, by: bar.by, name: bar.name ?? undefined, similar: bar.similar ? "1" : undefined}, ["name"])}`
+            `/api/filter/narrow${queryString({text, by: bar.by, name: bar.name ?? undefined, similar: bar.similar ? "1" : undefined, category: bar.category}, ["name"])}`
         );
     }
 

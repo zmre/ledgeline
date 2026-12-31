@@ -33,8 +33,8 @@ use axum::response::Response;
 use ledgeline_core::journal_meta;
 use ledgeline_core::model::{AmountStyle, Commodity};
 use ledgeline_core::reports::{
-    Conversion, Interval, Money, ReportCommodities, ReportError, ReportMeta, ReportPrices, ShowIn,
-    main_money,
+    Conversion, Interval, Money, ReportCommodities, ReportError, ReportMeta, ReportPrices,
+    RootCategory, ShowIn, main_money,
 };
 use ledgeline_core::review::ReviewIndex;
 use ledgeline_core::scope::{Filter, Scope};
@@ -1914,6 +1914,16 @@ const MAX_GROUPS: usize = 50;
 /// Deepest clamp a chart honours (account names are not deeper in practice).
 const MAX_DEPTH: usize = 100;
 
+/// The kind of account a chart is of; `None` for every kind.
+pub(crate) fn chart_category(code: Option<&str>) -> Result<Option<RootCategory>, AppError> {
+    match code {
+        None | Some("" | "all") => Ok(None),
+        Some(code) => parse_category(code)
+            .map(Some)
+            .ok_or_else(|| AppError::BadRequest(format!("unknown category {code:?}"))),
+    }
+}
+
 fn chart_mode(mode: Option<&str>, interval: Option<&str>) -> Result<ChartMode, AppError> {
     match mode.unwrap_or("pie") {
         "pie" => Ok(ChartMode::Pie),
@@ -1972,13 +1982,7 @@ pub(crate) async fn chart_route(
         &today,
     )?;
     let mode = chart_mode(query.mode.as_deref(), query.interval.as_deref())?;
-    let category = match query.category.as_deref() {
-        None | Some("" | "all") => None,
-        Some(code) => Some(
-            parse_category(code)
-                .ok_or_else(|| AppError::BadRequest(format!("unknown category {code:?}")))?,
-        ),
-    };
+    let category = chart_category(query.category.as_deref())?;
     let spec = ChartSpec {
         depth: query.depth.unwrap_or(2).min(MAX_DEPTH),
         commodity: query.commodity,

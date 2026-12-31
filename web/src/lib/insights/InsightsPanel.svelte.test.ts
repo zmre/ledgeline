@@ -284,7 +284,7 @@ describe("COMPONENT InsightsPanel tabs", () => {
             await screen.findByTestId("insights-bars");
             screen.getByRole("button", {name: /^Corner Cafe/}).click();
             await vi.waitFor(() => expect(filters.value.query).toBe("coffee payee:'corner cafe'"));
-            expect(Object.fromEntries(narrowed[0])).toEqual({text: "coffee", by: "payee", name: "Corner Cafe"});
+            expect(Object.fromEntries(narrowed[0])).toEqual({text: "coffee", by: "payee", name: "Corner Cafe", category: "expense"});
         });
     });
 

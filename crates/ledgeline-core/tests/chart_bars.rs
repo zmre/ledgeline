@@ -21,6 +21,7 @@ use ledgeline_core::view::series::{
 };
 use ledgeline_core::view::wire::DeclaredStyles;
 use ledgeline_core::{Dec, Journal, parse_journal};
+use proptest::prelude::*;
 use serde_json::Value;
 
 const FIXTURE: &str = "scope/spending.journal";
@@ -485,8 +486,25 @@ fn a_bar_adds_the_query_that_comes_to_it() {
                 tag,
                 name: name.as_deref(),
                 similar,
+                category: Some(RootCategory::Expense),
             };
             let query = vocabulary.narrowed("type:x", bar);
+            if tag.is_some() && name.is_none() {
+                // Of transactions, some with the tag on another posting: a
+                // search finds them all, and the bar in them is the same.
+                let search = Asked {
+                    search: &query,
+                    ..Asked::default()
+                };
+                let was = bar_of(&chart["bars"], None);
+                let (found, listed) = drawn(&journal, Some(&by), &search);
+                assert_eq!(bar_of(&found["bars"], None), was, "{query}");
+                if let Some(hledger) = &hledger {
+                    let theirs: Vec<Value> = real(hledger, &format!("print {query}"));
+                    assert_eq!(listed["total"], theirs.len(), "print {query}");
+                }
+                continue;
+            }
             let (_, picked) = drawn(
                 &journal,
                 None,
@@ -552,6 +570,7 @@ fn a_bar_narrows_the_search_there_is() {
         tag: None,
         name: Some(name),
         similar: false,
+        category: None,
     };
     let narrowed = |text: &str, bar| vocabulary.narrowed(text, bar);
     assert_eq!(
@@ -569,12 +588,27 @@ fn a_bar_narrows_the_search_there_is() {
         tag: Some("trip"),
         name,
         similar: false,
+        category: Some(RootCategory::Expense),
     };
     assert_eq!(
         narrowed("type:x", trip(Some("Lisbon"))),
         "type:x tag:trip=Lisbon"
     );
-    assert_eq!(narrowed("type:x", trip(None)), "type:x not:tag:trip");
+    assert_eq!(
+        narrowed("type:x", trip(None)),
+        "type:x any:'type:X and not tag:trip'"
+    );
+    // Of every account: any posting without it.
+    assert_eq!(
+        narrowed(
+            "",
+            Bar {
+                category: None,
+                ..trip(None)
+            }
+        ),
+        "any:'not tag:trip'"
+    );
     assert_eq!(narrowed("", trip(Some(""))), "tag:'trip=^$'");
     assert_eq!(
         narrowed(
@@ -586,4 +620,99 @@ fn a_bar_narrows_the_search_there_is() {
         ),
         "payee:'^$'"
     );
+}
+
+/// The accounts invented books use. The cash one has a tag of its own.
+const ACCOUNTS: [&str; 5] = [
+    "expenses:food",
+    "expenses:travel",
+    "assets:cash",
+    "income:salary",
+    "liabilities:card",
+];
+
+/// Invented books whose tags are on transactions, on single postings and on an
+/// account: each transaction's tag, and its postings' account, cents and tag.
+type Entry = (
+    Option<&'static str>,
+    Vec<(usize, i64, Option<&'static str>)>,
+);
+
+fn entries() -> impl Strategy<Value = Vec<Entry>> {
+    let tag =
+        || prop::option::weighted(0.4, prop::sample::select(vec!["Rome", "rome", "Oslo", ""]));
+    let posting = (0..ACCOUNTS.len(), -9_000..9_000i64, tag());
+    let entry = (tag(), prop::collection::vec(posting, 1..5));
+    prop::collection::vec(entry, 1..10)
+}
+
+fn invented(entries: &[Entry]) -> Journal {
+    let tag =
+        |value: &Option<&str>| value.map_or(String::new(), |value| format!("  ; trip: {value}"));
+    let mut text = "account liabilities:card  ; trip: Bergen\n\n".to_string();
+    for (day, (on_all, postings)) in entries.iter().enumerate() {
+        text += &format!("2026-01-{:02} Shop{}\n", day + 1, tag(on_all));
+        for (account, cents, own) in postings {
+            let sign = if *cents < 0 { "-" } else { "" };
+            let (whole, part) = (cents.abs() / 100, cents.abs() % 100);
+            text += &format!(
+                "    {}  {sign}${whole}.{part:02}{}\n",
+                ACCOUNTS[*account],
+                tag(own)
+            );
+        }
+        text += "    equity:rest\n\n";
+    }
+    written(&text)
+}
+
+/// The bar of `name`: its value in cents and how many transactions it is of.
+fn bar_of(bars: &Value, name: Option<&str>) -> Option<(i64, u64)> {
+    ["rows", "rest"]
+        .iter()
+        .flat_map(|key| bars[key].as_array().into_iter().flatten())
+        .find(|bar| bar["name"].as_str().map(str::to_lowercase) == name.map(str::to_lowercase))
+        .map(|bar| {
+            let value = bar["value"].as_f64().expect("a number");
+            (cents(value), bar["transactions"].as_u64().expect("a count"))
+        })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(400))]
+
+    /// Clicking a bar puts text in the journal's search. Every entry of the bar
+    /// is found, so the bar is the same after it; and for the money without the
+    /// tag nothing else is.
+    #[test]
+    fn a_bar_is_the_same_once_the_search_is_narrowed_to_it(
+        entries in entries(),
+        category in prop::sample::select(vec![
+            Some(RootCategory::Expense),
+            Some(RootCategory::Asset),
+            Some(RootCategory::Liability),
+            Some(RootCategory::Revenue),
+            Some(RootCategory::Equity),
+            None,
+        ]),
+    ) {
+        let journal = invented(&entries);
+        let vocabulary = Vocabulary::of(&journal);
+        let asked = Asked { category, ..Asked::default() };
+        let (before, _) = drawn(&journal, Some("tag:trip"), &asked);
+        for (name, _) in all_bars(&before["bars"]) {
+            let bar = Bar { tag: Some("trip"), name: name.as_deref(), similar: false, category };
+            let search = vocabulary.narrowed("", bar);
+            let (after, listed) = drawn(
+                &journal,
+                Some("tag:trip"),
+                &Asked { search: &search, category, ..Asked::default() },
+            );
+            let was = bar_of(&before["bars"], name.as_deref());
+            prop_assert_eq!(bar_of(&after["bars"], name.as_deref()), was, "{:?}: {}", name, search);
+            if name.is_none() {
+                prop_assert_eq!(listed["total"].as_u64(), was.map(|(_, of)| of), "{}", search);
+            }
+        }
+    }
 }

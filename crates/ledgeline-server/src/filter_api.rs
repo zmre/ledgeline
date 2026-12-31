@@ -37,7 +37,9 @@ use ledgeline_core::view::series::GroupBy;
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
-use crate::journal_api::{conditional, conditional_tagged, dated_etag, group_by, to_bytes};
+use crate::journal_api::{
+    chart_category, conditional, conditional_tagged, dated_etag, group_by, to_bytes,
+};
 use crate::reports_api::{compute, parse_date, today_utc};
 use crate::{AppState, Snapshot};
 
@@ -640,17 +642,18 @@ pub(crate) async fn instead(
     .await
 }
 
-/// `?text=&by=payee|tag:NAME&name=&similar=1`: the journal's search, and a bar
-/// of its chart. No `name` is the money with no payee, or without the tag.
+/// `?text=&by=payee|tag:NAME&name=&similar=1&category=`: the journal's search,
+/// and a bar of its chart of that kind of account. No `name` is the money with no payee, or without the tag.
 #[derive(Debug, Deserialize)]
 pub(crate) struct NarrowQuery {
     text: Option<String>,
     by: String,
     name: Option<String>,
     similar: Option<String>,
+    category: Option<String>,
 }
 
-/// `GET /api/filter/narrow?text=&by=&name=&similar=` — the journal's search
+/// `GET /api/filter/narrow?text=&by=&name=&similar=&category=` — the journal's search
 /// `text`, narrowed to one bar of its chart: `{text}`.
 pub(crate) async fn narrow(
     State(state): State<AppState>,
@@ -670,11 +673,13 @@ pub(crate) async fn narrow(
             ));
         }
     };
+    let category = chart_category(query.category.as_deref())?;
     conditional(state.snapshot(), &headers, move |snapshot| {
         let bar = Bar {
             tag: tag.as_deref(),
             name: query.name.as_deref(),
             similar: query.similar.as_deref() == Some("1"),
+            category,
         };
         to_bytes(&Body {
             text: snapshot

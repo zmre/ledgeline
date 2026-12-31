@@ -48,7 +48,7 @@ Three more routes help with writing a filter, in the reports' field (`in=reports
 | --- | --- |
 | `GET /api/filter/suggest?before&after&in` | What the word at the cursor could be, with how much each picks and the field's text on both sides of the cursor once chosen. A payee's `spellings` are suggestions of their own. |
 | `GET /api/filter/instead?text&in&today` | Filters to offer where `text` finds nothing or can't be read. Every one finds something. |
-| `GET /api/filter/narrow?text&by&name&similar` | The journal's search `text` narrowed to one bar of its chart, `by` `payee` or `tag:NAME`. No `name` is the money with no payee, or without the tag. |
+| `GET /api/filter/narrow?text&by&name&similar&category` | The journal's search `text` narrowed to one bar of its chart, `by` `payee` or `tag:NAME`. No `name` is the money with no payee, or without the tag. `category` is the kind of account the chart is of, left out for every kind. |
 | `GET /api/filter/examples` | Queries over names these books have, for the syntax help. |
 
 Each suggestion's text is an hledger query that picks exactly what the suggestion names, or its count is of what the text really picks. `crates/ledgeline-core/tests/suggest_hledger.rs` checks that against hledger.
