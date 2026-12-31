@@ -1,0 +1,194 @@
+//! Which block of which report the Custom tab shows, per set of books, in the
+//! global `ui-prefs.toml`:
+//!
+//! ```toml
+//! [ledgers."/Users/me/books/main.journal"]
+//! customReport = { file = "reports/spending.md", block = "lr-top-payees", index = 2, of = 5, title = "Top payees" }
+//! ```
+//!
+//! Not one of the settings the page can save (`PATCH /api/ui-prefs` doesn't
+//! know the key): it names a file to read, and only this server decides those.
+//! The session keeps it instead when the file can't hold it: the browser
+//! harness, a settings file managed elsewhere (a symlink), no config folder.
+
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
+
+use toml_edit::{DocumentMut, InlineTable, Item, Table, TableLike, Value};
+
+use crate::AppState;
+use crate::error::AppError;
+use crate::ui_prefs;
+
+const LEDGERS: &str = "ledgers";
+const KEY: &str = "customReport";
+
+/// The block to show, by everything that could still find it later.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Choice {
+    /// The report: relative to the books' folder, or absolute when the user
+    /// browsed to one elsewhere.
+    pub file: String,
+    /// The block's id: its own, or one made from its text.
+    pub block: String,
+    /// Its place in the report, from 0.
+    pub index: usize,
+    /// How many blocks the report had.
+    pub of: usize,
+    pub title: String,
+}
+
+impl Choice {
+    fn from_toml(table: &dyn TableLike) -> Option<Self> {
+        let text = |key: &str| Some(table.get(key)?.as_str()?.to_string());
+        let number = |key: &str| usize::try_from(table.get(key)?.as_integer()?).ok();
+        Some(Self {
+            file: text("file")?,
+            block: text("block")?,
+            index: number("index").unwrap_or(0),
+            of: number("of").unwrap_or(0),
+            title: text("title").unwrap_or_default(),
+        })
+    }
+
+    fn to_toml(&self) -> InlineTable {
+        let number = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
+        InlineTable::from_iter([
+            ("file", Value::from(self.file.as_str())),
+            ("block", self.block.as_str().into()),
+            ("index", number(self.index).into()),
+            ("of", number(self.of).into()),
+            ("title", self.title.as_str().into()),
+        ])
+    }
+}
+
+/// `ledger`'s choice in a `ui-prefs.toml`; `None` for none, or one that can't
+/// be read.
+fn read(text: &str, ledger: &str) -> Option<Choice> {
+    let document = text.parse::<DocumentMut>().ok()?;
+    let ledgers = document.get(LEDGERS)?.as_table_like()?;
+    let mine = ledgers.get(ledger)?.as_table_like()?;
+    Choice::from_toml(mine.get(KEY)?.as_table_like()?)
+}
+
+/// `text` with `ledger`'s choice set, everything else kept as written.
+fn write(text: &str, ledger: &str, choice: &Choice) -> Result<String, AppError> {
+    let refuse = |what: &str| AppError::Conflict(format!("ui-prefs.toml {what}"));
+    let implicit = || {
+        let mut table = Table::new();
+        table.set_implicit(true);
+        Item::Table(table)
+    };
+    let mut document = text
+        .parse::<DocumentMut>()
+        .map_err(|_| refuse("is not valid TOML, so it is not overwritten"))?;
+    document
+        .entry(LEDGERS)
+        .or_insert_with(implicit)
+        .as_table_like_mut()
+        .ok_or_else(|| refuse("has a `ledgers` that is not a table"))?
+        .entry(ledger)
+        .or_insert_with(implicit)
+        .as_table_like_mut()
+        .ok_or_else(|| refuse("has an entry for these books that is not a table"))?
+        .insert(KEY, Item::Value(choice.to_toml().into()));
+    Ok(document.to_string())
+}
+
+/// The choices this session keeps, by books.
+#[derive(Debug, Default)]
+pub(super) struct Kept(Mutex<HashMap<String, Choice>>);
+
+impl Kept {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Choice>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The open books' choice.
+pub(super) fn current(state: &AppState) -> Option<Choice> {
+    let ledger = ui_prefs::ledger_id(state)?;
+    let kept = state.custom_report().kept.lock().get(&ledger).cloned();
+    if kept.is_some() || state.ui_prefs().is_browser() {
+        return kept;
+    }
+    let text = ui_prefs::global_text(state).ok()??;
+    read(&text, &ledger)
+}
+
+/// Remember `choice` for the open books: whether it was written to
+/// `ui-prefs.toml`, or why it lasts only until Ledgeline quits.
+pub(super) fn save(state: &AppState, choice: &Choice) -> Result<Option<String>, AppError> {
+    let ledger = ui_prefs::ledger_id(state)
+        .ok_or_else(|| AppError::Conflict("open a journal first".to_string()))?;
+    let kept = &state.custom_report().kept;
+    if state.ui_prefs().is_browser() {
+        kept.lock().insert(ledger, choice.clone());
+        return Ok(None);
+    }
+    match ui_prefs::edit_global_text(state, |text| write(text, &ledger, choice)) {
+        Ok(()) => {
+            kept.lock().remove(&ledger);
+            Ok(None)
+        }
+        Err(error) => {
+            kept.lock().insert(ledger, choice.clone());
+            Ok(Some(error.to_string()))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BOOKS: &str = "/Users/me/books/main.journal";
+
+    fn choice() -> Choice {
+        Choice {
+            file: "reports/spending.md".to_string(),
+            block: "top-payees".to_string(),
+            index: 2,
+            of: 5,
+            title: "Top \"payees\"".to_string(),
+        }
+    }
+
+    #[test]
+    fn a_choice_is_kept_for_its_own_books_beside_everything_else() {
+        let before = "# mine\ntheme = \"nord\" # dark\n\n[ledgers.\"/other.journal\"]\nlastProjectionId = \"a\"\n";
+        let after = write(before, BOOKS, &choice()).expect("writes");
+        assert!(after.starts_with(before), "{after}");
+        assert_eq!(read(&after, BOOKS), Some(choice()));
+        assert_eq!(read(&after, "/other.journal"), None);
+        // Another choice replaces it, and an empty file takes one too.
+        let next = Choice {
+            index: 0,
+            ..choice()
+        };
+        let again = write(&after, BOOKS, &next).expect("writes");
+        assert_eq!(read(&again, BOOKS), Some(next));
+        assert_eq!(again.matches(KEY).count(), 1);
+        let fresh = write("", BOOKS, &choice()).expect("writes");
+        assert!(
+            fresh.starts_with(&format!("[ledgers.\"{BOOKS}\"]\ncustomReport = {{ file = ")),
+            "{fresh}"
+        );
+    }
+
+    #[test]
+    fn what_a_person_broke_is_no_choice_and_is_not_overwritten() {
+        for text in [
+            "",
+            "not toml",
+            "ledgers = 3\n",
+            "[ledgers.\"/Users/me/books/main.journal\"]\ncustomReport = \"x.md\"\n",
+            "[ledgers.\"/Users/me/books/main.journal\"]\ncustomReport = { file = \"x.md\" }\n",
+        ] {
+            assert_eq!(read(text, BOOKS), None, "{text}");
+        }
+        assert!(write("not toml", BOOKS, &choice()).is_err());
+        assert!(write("ledgers = 3\n", BOOKS, &choice()).is_err());
+    }
+}

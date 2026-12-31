@@ -1,0 +1,10 @@
+; Invented: the allotment club's own books.
+2026-03-02 Seed swap
+    assets:club bank           $45.00
+    income:events
+2026-04-11 Compost
+    expenses:garden            $28.00
+    assets:club bank
+2026-05-09 New taps
+    expenses:plumbing          $61.50
+    assets:club bank
