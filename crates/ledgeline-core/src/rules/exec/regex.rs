@@ -23,8 +23,9 @@
 //! - A `{` that no digit follows (`x{,2}`, `{gift`) is literal. One that a
 //!   digit follows must open a well-formed bound: hledger refuses `x{2`.
 //! - Captures follow the POSIX rule: the whole match is the longest at the
-//!   leftmost position, then each group in order takes the earliest start and
-//!   the longest text left to it. `^(a|ab)` on `ab` captures `ab`.
+//!   leftmost position, then each group and each repetition in order takes the
+//!   earliest start and the longest text left to it. `^(a|ab)` on `ab` captures
+//!   `ab`, and `0*([0-9]+)` on `0012` captures `12`.
 //!
 //! Queries and depth options are read the same way ([`matcher`]).
 //!
@@ -84,7 +85,10 @@ pub struct HRegex {
     source: String,
     rust: regex::Regex,
     tree: Node,
-    groups: usize,
+    /// Which of the spans the matcher keeps is each match group's.
+    groups: Vec<usize>,
+    /// How many it keeps.
+    spans: usize,
 }
 
 /// A captured span, as byte offsets into the searched text.
@@ -155,12 +159,18 @@ impl HRegex {
     /// A [`RegexError`] for a pattern hledger refuses or one whose meaning this
     /// module does not reproduce (see the module docs).
     pub fn compile(pattern: &str) -> Result<Self, RegexError> {
-        let (tree, groups) = parsed(pattern)?;
+        let (mut tree, groups) = parsed(pattern)?;
+        let mut slots = Slots {
+            groups: vec![0; groups],
+            next: 1,
+        };
+        slots.number(&mut tree);
         Ok(Self {
             source: pattern.to_string(),
             rust: compiled(pattern, &tree, None)?,
             tree,
-            groups,
+            groups: slots.groups,
+            spans: slots.next,
         })
     }
 
@@ -173,7 +183,7 @@ impl HRegex {
     /// How many match groups the pattern has.
     #[must_use]
     pub fn group_count(&self) -> usize {
-        self.groups
+        self.groups.len()
     }
 
     /// Whether the pattern matches anywhere in `text`.
@@ -201,12 +211,7 @@ impl HRegex {
             depth: 0,
         };
         let mut all = AllEnds::default();
-        all.walk(
-            &mut matcher,
-            &[&self.tree],
-            start,
-            vec![None; self.groups + 1],
-        );
+        all.walk(&mut matcher, &[&self.tree], start, vec![None; self.spans]);
         if matcher.exhausted() {
             return Err(RegexError {
                 pattern: self.source.clone(),
@@ -222,7 +227,11 @@ impl HRegex {
                 caps[0] = Some((start, end));
                 caps
             })
-            .reduce(|best, caps| if better(&caps, &best) { caps } else { best }))
+            .reduce(|best, caps| if better(&caps, &best) { caps } else { best })
+            .map(|caps| {
+                let groups = self.groups.iter().map(|&slot| caps[slot]);
+                std::iter::once(caps[0]).chain(groups).collect()
+            }))
     }
 
     /// [`Self::captures_from`] from the start of `text`.
@@ -311,14 +320,55 @@ enum Node {
     NotWordBoundary,
     WordStart,
     WordEnd,
-    Group(usize, Box<Node>),
+    /// Which match group it is, from 0, and the span the matcher keeps for it.
+    Group {
+        index: usize,
+        slot: usize,
+        node: Box<Node>,
+    },
     Concat(Vec<Node>),
     Alternation(Vec<Node>),
     Repeat {
         node: Box<Node>,
         min: u32,
         max: Option<u32>,
+        /// The span the matcher keeps for it.
+        slot: usize,
     },
+}
+
+/// Gives each match group and each repetition a span to keep, in the order they
+/// begin in the pattern: what the POSIX rule compares two matches by. Span 0 is
+/// the whole match.
+struct Slots {
+    groups: Vec<usize>,
+    next: usize,
+}
+
+impl Slots {
+    fn number(&mut self, node: &mut Node) {
+        match node {
+            Node::Group { index, slot, node } => {
+                *slot = self.take();
+                self.groups[*index] = *slot;
+                self.number(node);
+            }
+            Node::Repeat { node, slot, .. } => {
+                *slot = self.take();
+                self.number(node);
+            }
+            Node::Concat(nodes) | Node::Alternation(nodes) => {
+                nodes.iter_mut().for_each(|node| self.number(node));
+            }
+            _ => {}
+        }
+    }
+
+    fn take(&mut self) -> usize {
+        let slot = self.next;
+        self.next += 1;
+        slot
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -394,8 +444,8 @@ impl Parser {
                 if self.peek() == Some('?') {
                     return Err("`(?` groups such as `(?i)` are not POSIX".into());
                 }
-                self.groups += 1;
                 let index = self.groups;
+                self.groups += 1;
                 self.nesting += 1;
                 if self.nesting > MAX_NESTING {
                     return Err("its groups are nested too deeply".into());
@@ -406,7 +456,11 @@ impl Parser {
                     return Err("a `(` is never closed".into());
                 }
                 self.at += 1;
-                Node::Group(index, Box::new(inner))
+                Node::Group {
+                    index,
+                    slot: 0,
+                    node: Box::new(inner),
+                }
             }
             '[' => Node::Class(self.bracket()?),
             '.' => Node::Any,
@@ -511,6 +565,7 @@ impl Parser {
                 node: Box::new(node),
                 min,
                 max,
+                slot: 0,
             };
         }
         Ok(node)
@@ -592,7 +647,7 @@ fn render(node: &Node, out: &mut String) {
         Node::NotWordBoundary => out.push_str(r"\B"),
         Node::WordStart => out.push_str(r"\b{start}"),
         Node::WordEnd => out.push_str(r"\b{end}"),
-        Node::Group(_, inner) => {
+        Node::Group { node: inner, .. } => {
             out.push('(');
             render(inner, out);
             out.push(')');
@@ -614,7 +669,7 @@ fn render(node: &Node, out: &mut String) {
             }
             out.push(')');
         }
-        Node::Repeat { node, min, max } => {
+        Node::Repeat { node, min, max, .. } => {
             out.push_str("(?:");
             render(node, out);
             out.push(')');
@@ -758,11 +813,11 @@ impl AllEnds {
                     self.walk(m, rest, at, caps);
                 }
             }
-            Node::Group(index, inner) => {
+            Node::Group { slot, node, .. } => {
                 let mut inside = AllEnds::default();
-                inside.walk(m, &[inner], at, caps);
+                inside.walk(m, &[node], at, caps);
                 for (end, mut caps) in inside.ends {
-                    caps[*index] = Some((at, end));
+                    caps[*slot] = Some((at, end));
                     self.walk(m, rest, end, caps);
                 }
             }
@@ -782,7 +837,8 @@ impl AllEnds {
                 node: inner,
                 min,
                 max,
-            } => self.repeat(m, inner, (*min, *max), rest, at, caps),
+                slot,
+            } => self.repeat(m, inner, (*min, *max), *slot, rest, at, caps),
         }
     }
 
@@ -790,15 +846,18 @@ impl AllEnds {
     /// repeated once the minimum is met: it could go on forever and changes
     /// nothing. A loop, not a recursion: a repetition takes an iteration for
     /// each character of a long field.
+    #[expect(clippy::too_many_arguments, reason = "each is a part of one step")]
     fn repeat(
         &mut self,
         m: &mut Matcher<'_>,
         inner: &Node,
         (min, max): (u32, Option<u32>),
+        slot: usize,
         rest: &[&Node],
         at: usize,
         caps: Vec<Span>,
     ) {
+        let start = at;
         // Each way to have matched `done` iterations so far.
         let mut pending = vec![(0u32, at, caps)];
         while let Some((done, at, caps)) = pending.pop() {
@@ -816,6 +875,8 @@ impl AllEnds {
                 );
             }
             if done >= min {
+                let mut caps = caps;
+                caps[slot] = Some((start, at));
                 self.walk(m, rest, at, caps);
             }
         }
@@ -933,6 +994,18 @@ mod tests {
             caps("(....-..)", "2024-01 SUB")[1].as_deref(),
             Some("2024-01")
         );
+    }
+
+    #[test]
+    fn a_repetition_outside_the_groups_takes_its_text_first() {
+        assert_eq!(
+            caps("^CHECK 0*([0-9]+)$", "CHECK 0001234")[1].as_deref(),
+            Some("1234")
+        );
+        assert_eq!(caps("a*(a*)", "aaa")[1].as_deref(), Some(""));
+        assert_eq!(caps("a*(a+)b?(b*)", "aabb")[1].as_deref(), Some("a"));
+        assert_eq!(caps("a*(a+)b?(b*)", "aabb")[2].as_deref(), Some("b"));
+        assert_eq!(caps(".*([0-9]+)", "ref 1234")[1].as_deref(), Some("4"));
     }
 
     #[test]
