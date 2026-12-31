@@ -62,6 +62,12 @@ impl OwnTag {
     }
 }
 
+/// The date in `posting`'s own tag `name`, if it holds one.
+pub(super) fn own_date(posting: &Posting, name: &str) -> Option<String> {
+    let tags = crate::parse::parse_tags(&posting.comment);
+    tag_value(&tags, name).and_then(date_of)
+}
+
 /// The ISO date `value` holds, if it holds one.
 fn date_of(value: &str) -> Option<String> {
     crate::parse::normalize_date(value, None).ok()

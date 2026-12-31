@@ -1139,7 +1139,7 @@ impl JournalEditor {
     /// [`Self::is_outside_folder`] for a source key the parse recorded. A key
     /// that names no vault path is treated as outside: refusing is the safe
     /// answer for a write.
-    fn key_outside_folder(&self, key: &Path) -> bool {
+    pub(crate) fn key_outside_folder(&self, key: &Path) -> bool {
         key != self.main_key
             && self
                 .vault
@@ -3471,7 +3471,7 @@ impl JournalEditor {
 
     /// [`apply_batch`](Self::apply_batch)'s body, with the fingerprint optional
     /// so the single-op methods share every line of it.
-    fn apply_entries(&mut self, entries: &[BatchEntry<'_>]) -> Result<(), EditError> {
+    pub(crate) fn apply_entries(&mut self, entries: &[BatchEntry<'_>]) -> Result<(), EditError> {
         let attributed = |index: usize, source: EditError| EditError::BulkTransaction {
             index,
             source: Box::new(source),
@@ -5371,7 +5371,7 @@ fn push_continuation_lines(out: &mut String, comment: &str) {
 
 /// One entry of a batch: the transaction, the fingerprint to check (none for
 /// the single-op methods), and its ops.
-type BatchEntry<'a> = (Tindex, Option<&'a Fingerprint>, &'a [EditOp]);
+pub(crate) type BatchEntry<'a> = (Tindex, Option<&'a Fingerprint>, &'a [EditOp]);
 
 /// One transaction's planned rewrite: its new source text, and what the
 /// reparse must read back from it.

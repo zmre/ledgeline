@@ -315,6 +315,7 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline-core --test reconcile
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline-core --test posting_status
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline-core --test reconcile_periods
+    LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline-core --test reconcile_finish
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline --test import_endpoints
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline --test import_cli
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline --test qif_endpoints
