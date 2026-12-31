@@ -164,6 +164,7 @@ export async function fetchSession(api: LedgelineApi, ask: SessionAsk): Promise<
             date: ask.date,
             inclusive: ask.inclusive === undefined ? undefined : String(ask.inclusive),
             reopen: ask.reopen ?? undefined,
+            today: localToday(),
         })
     );
 }
@@ -254,7 +255,7 @@ export function decodeFinished(raw: unknown): Finished {
 }
 
 export async function finish(api: LedgelineApi, from: Ticking, revision: string, markCleared: boolean): Promise<Finished> {
-    return decodeFinished(await api.reconcileWrite("POST", "finish", {...ticking(from), revision, markCleared}));
+    return decodeFinished(await api.reconcileWrite("POST", "finish", {...ticking(from), revision, markCleared, today: localToday()}));
 }
 
 export async function removeStatement(api: LedgelineApi, account: string, commodity: string, date: string): Promise<void> {

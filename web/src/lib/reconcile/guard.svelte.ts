@@ -33,7 +33,7 @@ import {
 import {decodeBatchResult, decodeReviewItem} from "#lib/api/reviewDecode.js";
 import type {Transaction} from "#lib/domain/types.js";
 import {ENTRY_MOVED, sameButMark} from "#lib/journal/sameEntry.js";
-import type {BatchResult} from "#lib/review/types.js";
+import type {BatchResult, QueueItem} from "#lib/review/types.js";
 import {localToday} from "#lib/stores/filters.svelte.js";
 import {journal} from "#lib/stores/journal.svelte.js";
 import type {Affected, Checked} from "./types";
@@ -148,11 +148,20 @@ function reachesBalance(op: WireEditOp): boolean {
     }
 }
 
+/** The entry at `index` now. The caller saw one there, so when there is none the books have changed since. */
+async function entryAt(api: LedgelineApi, index: number): Promise<QueueItem> {
+    try {
+        return decodeReviewItem(await api.reviewItem(index, localToday())).item;
+    } catch (error) {
+        throw error instanceof NotFoundError ? new ConflictError(ENTRY_MOVED) : error;
+    }
+}
+
 /** Whether any edit takes away the mark of an entry that is on a statement. */
 async function unmarksReconciled(api: LedgelineApi, edits: readonly WireBatchEdit[]): Promise<boolean> {
     for (const edit of edits) {
         if (!edit.ops.some((op) => op.op === "setStatus" && op.status !== "cleared")) continue;
-        const {item} = decodeReviewItem(await api.reviewItem(edit.index, localToday()));
+        const item = await entryAt(api, edit.index);
         if (item.reconciled === true && item.txn.status === "cleared") return true;
     }
     return false;
@@ -199,7 +208,7 @@ export async function fingerprintOf(api: LedgelineApi, seen: SeenEntry): Promise
     let fingerprint: string | null;
     if ("fingerprint" in seen) fingerprint = seen.fingerprint;
     else {
-        const {item} = decodeReviewItem(await api.reviewItem(seen.index, localToday()));
+        const item = await entryAt(api, seen.index);
         if (!sameButMark(seen, item.txn)) throw new ConflictError(ENTRY_MOVED);
         fingerprint = item.fingerprint;
     }

@@ -2683,7 +2683,10 @@ export class LedgelineApi {
      * similarity key and suggestions, for the card's single-transaction mode.
      */
     reviewItem(index: number, today: string): Promise<unknown> {
-        return this.getJson(`/api/review/item/${index}${queryString({today})}`);
+        // An engine without the route says nothing; one that has it says which transaction isn't there.
+        return this.getJson(`/api/review/item/${index}${queryString({today})}`, (message) =>
+            message === "" ? new NativeApiUnavailableError(NATIVE_UNAVAILABLE_MESSAGE) : new NotFoundError(message)
+        );
     }
 
     /**

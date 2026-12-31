@@ -66,12 +66,15 @@
 //! - The bank's own figure for a linked account is in `GET /api/sync`
 //!   (`journalAccount`, `bankBalance`).
 //!
-//! # `GET /api/reconcile/session?account=&commodity=&date=&inclusive=&reopen=`
+//! # `GET /api/reconcile/session?account=&commodity=&date=&inclusive=&reopen=&today=`
 //!
 //! What could be on the statement of `date`. `inclusive` (take in subaccounts)
 //! defaults to what the statement before did, else to whether there is money in
 //! one. `reopen` is the date of the newest statement, to do it over: its entries
-//! are ticked and `statement` is what it recorded. Nothing is written.
+//! are ticked and `statement` is what it recorded. `today` is the person's own
+//! day: a later `date` is refused, except the day after the newest statement,
+//! so that an account reconciled through today can still be opened. Nothing is
+//! written.
 //!
 //! ```json
 //! {

@@ -159,6 +159,8 @@ describe("COMPONENT a statement, from the keyboard alone", () => {
             ticked: ["grocer", "card", "fee"],
             revision: "r1",
             markCleared: true,
+            // By which "it hasn't come yet" is judged.
+            today: localToday(),
         });
         expect(text("reconcile-finished")).toContain("Checking is reconciled through March 31.");
     });
@@ -280,6 +282,7 @@ describe("COMPONENT what the statement says", () => {
         const asked: (string | null)[] = [];
         await open(CHECKING, {
             session: (query) => {
+                expect(query.get("today")).toBe(localToday());
                 asked.push(query.get("date"));
                 return sessionWire(MARCH, {date: query.get("date"), draft});
             },
@@ -415,6 +418,45 @@ describe("COMPONENT writing the difference off", () => {
         expect(text("reconcile-difference")).toBe("$510.00");
     });
 
+    it("can be undone, added and undone again, and is named once", async () => {
+        await open(CHECKING, writes);
+        await begin();
+        const undone = async (generation: string) => {
+            engine.session = () => sessionWire(MARCH, {revision: generation});
+            await engine.moveOn(generation);
+            await waitFor(() => expect(rowNames()).not.toContain("adjustment"));
+        };
+        const added = async () => {
+            await press("a");
+            screen.getByTestId("reconcile-adjust-write").click();
+            await waitFor(() => expect(ticks()).toEqual(["grocer", "adjustment"]));
+        };
+        await added();
+        await undone("fake-7");
+        expect(within(screen.getByTestId("reconcile-lost")).getAllByRole("listitem")).toHaveLength(1);
+        await added();
+        // It is back, so it isn't missing.
+        expect(screen.queryByTestId("reconcile-lost")).toBeNull();
+        await undone("fake-8");
+        expect(within(screen.getByTestId("reconcile-lost")).getAllByRole("listitem")).toHaveLength(1);
+    });
+
+    it("ticks nothing of another program's when the books turn out to have changed", async () => {
+        await open(CHECKING, {
+            adjust: () => {
+                engine.generation = "fake-9";
+                engine.session = () => sessionWire([...MARCH, rowWire("theirs", "2026-03-30", "Bakery", -500, {index: 20})], {revision: "r2"});
+                return {status: 409, message: "The entries changed."};
+            },
+        });
+        await begin();
+        await press("a");
+        screen.getByTestId("reconcile-adjust-write").click();
+        await waitFor(() => expect(rowNames()).toContain("theirs"));
+        await waitFor(() => expect(editing.busy).toBe(false));
+        expect(ticks()).toEqual(["grocer"]);
+    });
+
     it("writes one entry however often it is pressed, and a held Enter goes no further", async () => {
         await open(CHECKING, writes);
         await begin();
@@ -503,6 +545,18 @@ describe("COMPONENT writing the difference off", () => {
 });
 
 describe("COMPONENT keeping the ticks", () => {
+    it("says which ticks are lost apart from the ones there are", async () => {
+        await open(CHECKING);
+        await begin();
+        engine.session = () => sessionWire(MARCH.slice(1), {revision: "r2"});
+        await engine.moveOn("fake-9");
+        await screen.findByTestId("reconcile-lost");
+        sheet.replace(["card"]);
+        await waitFor(() => expect(engine.to("/api/reconcile/draft").at(-1)?.body).toMatchObject({ticked: ["card"], lost: ["grocer"]}), {
+            timeout: SAVE_AFTER_MS + 1000,
+        });
+    });
+
     it("saves them a moment after the last one, once", async () => {
         await open(CHECKING);
         await begin();
