@@ -1450,7 +1450,9 @@ async fn a_late_row_in_a_reconciled_month_is_a_problem_that_names_it() {
             .cloned()
             .collect()
     };
-    let (_, before) = tree.call("GET", "/api/diagnostics?today=2026-07-17", None).await;
+    let (_, before) = tree
+        .call("GET", "/api/diagnostics?today=2026-07-17", None)
+        .await;
     assert!(changed(&before).is_empty(), "{before}");
 
     tree.feed.edit(|batch| {
@@ -1473,7 +1475,9 @@ async fn a_late_row_in_a_reconciled_month_is_a_problem_that_names_it() {
         "{run}"
     );
 
-    let (status, after) = tree.call("GET", "/api/diagnostics?today=2026-07-17", None).await;
+    let (status, after) = tree
+        .call("GET", "/api/diagnostics?today=2026-07-17", None)
+        .await;
     assert_eq!(status, StatusCode::OK, "{after}");
     let [finding] = &changed(&after)[..] else {
         panic!("one problem: {after}")
