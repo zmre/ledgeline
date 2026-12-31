@@ -36,6 +36,7 @@
 //! | `prices/lookup_{early,late}_date` | PERF-5d | **the pair must converge** |
 //! | `accounts/resolve_account_type_sweep` | PERF-5e | memoization should make it ~free |
 //! | `scope/build_*` | — | the first request with a new filter: under ~15 ms at 15k |
+//! | `scope/vocabulary` + `scope/suggest_*` | — | suggestions while typing: under ~30 ms at 15k |
 //! | `scope/*_whole` against `scope/*_account` | — | a report with no filter pays nothing for there being one |
 //! | `aggregate/roll_up` | PERF-5f | in-place accumulate instead of clone-per-add — but see `docs/development/perf-baseline.md`: this one is FLAT in journal size, so the win is ~0.15 ms per call, not the 3–10× the framing implies |
 
@@ -71,6 +72,7 @@ use ledgeline_core::reports::{
     cash_flow_statement_converted, income_statement_converted,
 };
 use ledgeline_core::scope::{Entries, Filter, Scope};
+use ledgeline_core::suggest::{Place, Vocabulary};
 use ledgeline_core::view::running::RunningBalance;
 use ledgeline_core::{parse_journal, wire};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1170,6 +1172,17 @@ fn bench_scope(c: &mut Criterion, fixtures: &[Fixture]) {
             let filter = Filter::parse(text, AS_OF).unwrap().expect("a filter");
             group.bench_function(BenchmarkId::new(format!("build_{kind}"), &id), |b| {
                 b.iter(|| black_box(&filter).apply(black_box(journal)));
+            });
+        }
+
+        // Help with typing one: reading the names once, then each keystroke.
+        group.bench_function(BenchmarkId::new("vocabulary", &id), |b| {
+            b.iter(|| Vocabulary::of(black_box(journal)));
+        });
+        let vocabulary = Vocabulary::of(journal);
+        for typed in ["a", "co", "food"] {
+            group.bench_function(BenchmarkId::new(format!("suggest_{typed}"), &id), |b| {
+                b.iter(|| vocabulary.suggest(black_box(typed), "", Place::Reports));
             });
         }
 

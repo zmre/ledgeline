@@ -233,7 +233,7 @@ fn find(value: &str, today: Option<&str>) -> Result<Term, String> {
 /// hledger's query prefixes, as its boolean queries read a term's prefix
 /// (`queryprefixes`, in its order: `date:` before `date2:` is harmless,
 /// each has its colon).
-const PREFIXES: [&str; 23] = [
+pub(crate) const PREFIXES: [&str; 23] = [
     "inacctonly:",
     "inacct:",
     "amt:",
@@ -675,7 +675,7 @@ fn split_amount(text: &str) -> Option<(String, Option<String>)> {
 
 /// A case-insensitive infix regex in hledger's dialect, as every hledger
 /// query pattern is.
-fn pattern(text: &str) -> Result<Regex, String> {
+pub(crate) fn pattern(text: &str) -> Result<Regex, String> {
     crate::rules::exec::regex::matcher(text, REGEX_SIZE_LIMIT)
         .map_err(|_| format!("`{text}` is not a regular expression this engine reads"))
 }

@@ -1832,6 +1832,10 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/reports/networth", get(reports_api::networth))
         // What a report filter picks, for the line under the field.
         .route("/api/filter/preview", get(filter_api::preview))
+        // Help with writing one, there and in the journal's search.
+        .route("/api/filter/suggest", get(filter_api::suggest))
+        .route("/api/filter/instead", get(filter_api::instead))
+        .route("/api/filter/examples", get(filter_api::examples))
         .route("/api/insights", get(reports_api::insights_report))
         // The startup metrics under Insights' boxes: the same span,
         // fetched in parallel with `/api/insights`.

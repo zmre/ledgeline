@@ -16,6 +16,8 @@
 //! the field.
 //!
 //! `GET /api/filter/preview` answers what a filter picks without a report.
+//! `suggest`, `instead` and `examples` beside it help with writing one
+//! ([`ledgeline_core::suggest`]), here and in the journal's search.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
@@ -28,10 +30,11 @@ use axum::response::Response;
 use ledgeline_core::Journal;
 use ledgeline_core::reports::{Conversion, ShowIn};
 use ledgeline_core::scope::{Entries, Filter, Scope};
+use ledgeline_core::suggest::{Kind, Place, Suggestion};
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
-use crate::journal_api::{conditional_tagged, dated_etag, to_bytes};
+use crate::journal_api::{conditional, conditional_tagged, dated_etag, to_bytes};
 use crate::reports_api::{compute, parse_date, today_utc};
 use crate::{AppState, Snapshot};
 
@@ -347,6 +350,176 @@ pub(crate) async fn preview(
                     error: None,
                 }
             }
+        })
+    })
+    .await
+}
+
+/// `?before=&after=&text=&in=reports|journal&today=`: the field as it stands.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WritingQuery {
+    /// The text before the cursor (`/api/filter/suggest`).
+    before: Option<String>,
+    /// The text after it.
+    after: Option<String>,
+    /// The whole text (`/api/filter/instead`).
+    text: Option<String>,
+    /// The field: `reports` (the default) or `journal`.
+    #[serde(rename = "in")]
+    place: Option<String>,
+    /// The client's local date, for a `find:` that names a period.
+    today: Option<String>,
+}
+
+impl WritingQuery {
+    fn place(&self) -> Result<Place, AppError> {
+        match self.place.as_deref() {
+            None | Some("reports") => Ok(Place::Reports),
+            Some("journal") => Ok(Place::Journal),
+            Some(other) => Err(AppError::BadRequest(format!(
+                "in={other:?} is neither reports nor journal"
+            ))),
+        }
+    }
+}
+
+/// One suggestion: what it is, how much it picks, and the field once chosen.
+#[derive(Debug, Serialize)]
+struct WireSuggestion {
+    kind: &'static str,
+    label: String,
+    /// Transactions, or for `accounts` accounts; `null` when not counted.
+    count: Option<usize>,
+    /// The new text up to the cursor, and after it.
+    before: String,
+    after: String,
+    /// A payee's spellings, each a suggestion of its own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    spellings: Vec<WireSuggestion>,
+}
+
+impl From<Suggestion> for WireSuggestion {
+    fn from(suggestion: Suggestion) -> Self {
+        Self {
+            kind: match suggestion.kind {
+                Kind::Accounts => "accounts",
+                Kind::Account => "account",
+                Kind::Payee => "payee",
+                Kind::Tag => "tag",
+                Kind::Type => "type",
+                Kind::Commodity => "commodity",
+                Kind::Status => "status",
+                Kind::Text => "text",
+            },
+            label: suggestion.label,
+            count: suggestion.count,
+            before: suggestion.text.before,
+            after: suggestion.text.after,
+            spellings: suggestion.spellings.into_iter().map(Self::from).collect(),
+        }
+    }
+}
+
+/// `GET /api/filter/suggest?before=&after=&in=` — what the word at the cursor
+/// could be: `{suggestions}`.
+pub(crate) async fn suggest(
+    State(state): State<AppState>,
+    Query(query): Query<WritingQuery>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    #[derive(Serialize)]
+    struct Body {
+        suggestions: Vec<WireSuggestion>,
+    }
+    let place = query.place()?;
+    conditional(state.snapshot(), &headers, move |snapshot| {
+        let suggestions = snapshot.view.vocabulary(&snapshot.journal).suggest(
+            query.before.as_deref().unwrap_or_default(),
+            query.after.as_deref().unwrap_or_default(),
+            place,
+        );
+        to_bytes(&Body {
+            suggestions: suggestions.into_iter().map(WireSuggestion::from).collect(),
+        })
+    })
+    .await
+}
+
+/// `GET /api/filter/instead?text=&in=&today=` — filters to use where `text`
+/// finds nothing or can't be read: `{offers: [{reason, label, text,
+/// transactions}]}`, every one of which finds something.
+pub(crate) async fn instead(
+    State(state): State<AppState>,
+    Query(query): Query<WritingQuery>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    #[derive(Serialize)]
+    struct WireOffer {
+        /// What is wrong with the other filter, where there is something to say.
+        reason: Option<String>,
+        /// What choosing it does.
+        label: String,
+        text: String,
+        transactions: usize,
+    }
+    #[derive(Serialize)]
+    struct Body {
+        offers: Vec<WireOffer>,
+    }
+    let place = query.place()?;
+    let today = parse_date("today", query.today.clone(), today_utc)?;
+    let snapshot = state.snapshot();
+    let etag = dated_etag(&snapshot, &today);
+    conditional_tagged(snapshot, etag, &headers, move |snapshot| {
+        let journal = &snapshot.journal;
+        let offers = snapshot.view.vocabulary(journal).instead(
+            query.text.as_deref().unwrap_or_default(),
+            place,
+            journal,
+            &today,
+        );
+        to_bytes(&Body {
+            offers: offers
+                .into_iter()
+                .map(|offer| WireOffer {
+                    reason: offer.reason,
+                    label: offer.label,
+                    text: offer.text,
+                    transactions: offer.transactions,
+                })
+                .collect(),
+        })
+    })
+    .await
+}
+
+/// `GET /api/filter/examples` — filters over names these books have, for the
+/// syntax help: `{examples: [{text, means}]}`.
+pub(crate) async fn examples(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    #[derive(Serialize)]
+    struct WireExample {
+        text: String,
+        means: String,
+    }
+    #[derive(Serialize)]
+    struct Body {
+        examples: Vec<WireExample>,
+    }
+    conditional(state.snapshot(), &headers, |snapshot| {
+        to_bytes(&Body {
+            examples: snapshot
+                .view
+                .vocabulary(&snapshot.journal)
+                .examples()
+                .into_iter()
+                .map(|example| WireExample {
+                    text: example.text,
+                    means: example.means,
+                })
+                .collect(),
         })
     })
     .await

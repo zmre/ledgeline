@@ -77,7 +77,7 @@ mod tree;
 use crate::lots::config::AcctType;
 use crate::model::{Amount, Journal, Posting, Transaction};
 
-pub(crate) use parse::{ReportTerm, report_term, tokens, words};
+pub(crate) use parse::{PREFIXES, ReportTerm, pattern, report_term, tokens, words};
 pub use rows::RowQuery;
 pub(crate) use tree::Sight;
 use tree::{Node, Seen, Term};

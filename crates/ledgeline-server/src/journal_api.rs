@@ -37,6 +37,7 @@ use ledgeline_core::reports::{
 };
 use ledgeline_core::review::ReviewIndex;
 use ledgeline_core::scope::{Filter, Scope};
+use ledgeline_core::suggest::Vocabulary;
 use ledgeline_core::view::Classes;
 use ledgeline_core::view::cash::{CashBalancesView, cash_balances_view, cash_balances_view_shown};
 use ledgeline_core::view::checks::{
@@ -124,6 +125,8 @@ pub(crate) struct ViewCache {
     /// ([`SCOPE_CACHE`]). Each is built once: the reports on a page ask for
     /// the same one at the same time.
     scopes: Mutex<Vec<(Filter, ScopeSlot)>>,
+    /// The names a filter can pick by, for suggestions while one is typed.
+    vocabulary: OnceLock<Arc<Vocabulary>>,
     /// Every posting in hledger's evaluation order. Lazy, NOT
     /// prewarmed: most sessions never pin an account.
     posting_order: OnceLock<Arc<Vec<PostingRef>>>,
@@ -602,6 +605,14 @@ impl ViewCache {
             slot
         };
         Arc::clone(slot.get_or_init(|| Arc::new(filter.apply(journal))))
+    }
+
+    /// The names in `journal` that a filter can pick by.
+    pub(crate) fn vocabulary(&self, journal: &Journal) -> Arc<Vocabulary> {
+        Arc::clone(
+            self.vocabulary
+                .get_or_init(|| Arc::new(Vocabulary::of(journal))),
+        )
     }
 
     fn lock_filters(&self) -> std::sync::MutexGuard<'_, Vec<(JournalFilter, Arc<Filtered>)>> {

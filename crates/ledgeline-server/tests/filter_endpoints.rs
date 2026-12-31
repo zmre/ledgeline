@@ -685,6 +685,80 @@ async fn a_preview_needs_the_token() {
     }
 }
 
+/// Choosing a suggestion puts its text in the field, and that text picks as
+/// many transactions as the suggestion said.
+#[tokio::test]
+async fn a_suggestion_picks_what_it_says() {
+    let router = app(&two_lives());
+    let suggest = |before: &str, after: &str, place: &str| {
+        let encoded = |text: &str| asking("", text).replace("?q=", "");
+        format!(
+            "/api/filter/suggest?before={}&after={}&in={place}",
+            encoded(before),
+            encoded(after)
+        )
+    };
+    let answer = ok(&router, &suggest("pine", "", "reports")).await;
+    assert_eq!(
+        answer["suggestions"],
+        json!([
+            {"kind": "payee", "label": "Pine Street Studio", "count": 3,
+             "before": "payee:'pine street studio' ", "after": ""},
+            {"kind": "text", "label": "pine", "count": null, "before": "find:pine ", "after": ""},
+        ])
+    );
+    let mut checked = 0;
+    for typed in ["biz", "corner", "rental", "trip", "cur:e", "payee:h"] {
+        let answer = ok(&router, &suggest(typed, "", "reports")).await;
+        for suggestion in answer["suggestions"].as_array().expect("suggestions") {
+            let (Some(count), false) = (
+                suggestion["count"].as_u64(),
+                suggestion["kind"] == "accounts",
+            ) else {
+                continue;
+            };
+            let text = suggestion["before"].as_str().expect("text");
+            let preview = ok(&router, &asking("/api/filter/preview", text)).await;
+            assert_eq!(preview["transactions"], count, "{typed}: {text}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 8, "{checked}");
+    // The journal's plain words stay text beside it.
+    let answer = ok(&router, &suggest("logo pine", " x", "journal")).await;
+    assert_eq!(
+        answer["suggestions"][0]["before"],
+        "find:logo payee:'pine street studio' "
+    );
+    assert_eq!(answer["suggestions"][0]["after"], "find:x");
+    let got = get(&router, &suggest("pine", "", "holdings")).await;
+    assert_eq!(got.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_filter_that_finds_nothing_has_others_to_offer() {
+    let router = app(&two_lives());
+    let uri = asking("/api/filter/instead", "tenant").replace("q=", "text=");
+    let answer = ok(&router, &uri).await;
+    assert_eq!(
+        answer["offers"][0],
+        json!({
+            "reason": "No account is named “tenant”.",
+            "label": "Show the payee Tenant instead",
+            "text": "payee:tenant",
+            "transactions": 1,
+        })
+    );
+    let examples = ok(&router, "/api/filter/examples").await;
+    let examples = examples["examples"].as_array().expect("examples");
+    assert!(examples.len() > 4);
+    for example in examples {
+        let text = example["text"].as_str().expect("text");
+        let preview = ok(&router, &asking("/api/filter/preview", text)).await;
+        assert!(preview["transactions"].as_u64() > Some(0), "{text}");
+    }
+}
+
 /// `uri` within `text`, as a report's figure opens the journal.
 fn within(uri: &str, text: &str) -> String {
     asking(uri, text).replace("q=", "within=")
