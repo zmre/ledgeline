@@ -19,6 +19,7 @@
     import {journalSearch} from "#lib/filters/journalTarget.js";
     import type {AmountStyle} from "#lib/domain/types.js";
     import type {Cadence, CommodityCost, Subscription} from "#lib/reports/insightsTypes.js";
+    import {withinReport} from "#lib/stores/reportFilter.svelte.js";
     import {fmt, monthlyAverage} from "../insights/format";
 
     let {
@@ -49,7 +50,7 @@
      * drill-downs elsewhere.
      */
     function journalLink(payee: string): string {
-        return `${resolve("/")}?${journalSearch({query: payee, preset: "all"})}`;
+        return `${resolve("/")}?${journalSearch(withinReport({query: payee, preset: "all"}))}`;
     }
 </script>
 

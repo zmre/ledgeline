@@ -29,6 +29,7 @@ export function sameScope(a: HoldingsScope, b: HoldingsScope): boolean {
         a.asOf === b.asOf &&
         a.mode === b.mode &&
         a.gainPeriod === b.gainPeriod &&
+        a.q === b.q &&
         sameMembers(a.accounts, b.accounts) &&
         sameMembers(a.holdings, b.holdings) &&
         sameChoice(a.commodities, b.commodities)

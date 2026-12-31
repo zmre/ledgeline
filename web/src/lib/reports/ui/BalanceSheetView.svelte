@@ -58,10 +58,12 @@
      Total Assets to carry the per-column verdict. -->
 <script lang="ts">
     import HScroll from "#ui/components/HScroll.svelte";
+    import InfoTip from "#ui/components/InfoTip.svelte";
     import AccountRowLabel from "./AccountRowLabel.svelte";
+    import {scopeLineHelp} from "./scopeLines";
     import type {MixedAmount} from "#lib/domain/money.js";
     import type {AmountStyle} from "#lib/domain/types.js";
-    import {openJournal} from "#lib/journal/openJournal.js";
+    import {openFromReport} from "#lib/journal/openJournal.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import type {BalanceSheetColumns, BalanceSheetReport, BsSectionKind} from "#lib/reports/types.js";
@@ -205,7 +207,7 @@
         // here would read as data loss.
         if (row.account === null) return;
         if (onAccount !== undefined) onAccount(row.account);
-        else void openJournal({accounts: [row.account], preset: "all", pin: {account: row.account}});
+        else void openFromReport({accounts: [row.account], preset: "all", pin: {account: row.account}});
     }
 
     /** What Enter does on a row, as `?` lists it: where an account leads depends on the page. */
@@ -447,8 +449,10 @@
                                                     <!-- A computed group (Retained earnings, Valuation adjustment) has no
                                                  accounts to open. The spacer keeps its label on the same
                                                  left edge as the groups that do. -->
+                                                    {@const help = scopeLineHelp(row.label)}
                                                     <span class="flex items-center gap-1.5 font-medium">
                                                         <span class="inline-block w-3 shrink-0" aria-hidden="true"></span>{row.label}
+                                                        {#if help !== null}<InfoTip label={row.label} text={help} placement="bottom-start" />{/if}
                                                     </span>
                                                 {/if}
                                             {:else}

@@ -211,3 +211,17 @@ describe("UNIT cfDisplayModel — outline rows", () => {
         expect(new Set(open.map((row) => row.key)).size).toBe(open.length);
     });
 });
+
+describe("UNIT cash flow — a filtered statement's own lines", () => {
+    const filtered: CashFlowStatement = {...CASH_FLOW, fromStarting: flow([0, 0, 0]), fromRest: flow([100, 0, -50])};
+
+    it("names each line that isn't zero throughout, and has none without a filter", () => {
+        expect(cfDisplayModel(CASH_FLOW, defaults).scope).toEqual([]);
+        expect(cfDisplayModel(filtered, defaults).scope.map((line) => line.title)).toEqual(["From the rest of your books"]);
+    });
+
+    it("draws them, so the bars still add up to the change in cash", () => {
+        const accounts = (report: CashFlowStatement): string[] => cashFlowChartReport(report).rows.map((row) => row.account);
+        expect(accounts(filtered)).toEqual([...accounts(CASH_FLOW), "From the rest of your books"]);
+    });
+});

@@ -38,6 +38,9 @@
     import {formatAmount, toNumber, type Dec} from "#lib/domain/money.js";
     import {exportHoldingsXlsx} from "#lib/export/xlsx.js";
     import {styleOf} from "#lib/format/amounts.js";
+    import {filteredNames} from "#lib/export/filtered.js";
+    import FilterNotes from "#lib/filters/FilterNotes.svelte";
+    import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
     import GainersLosers from "#lib/holdings/ui/GainersLosers.svelte";
     import HoldingsPie from "#lib/holdings/ui/HoldingsPie.svelte";
     import HoldingsStats from "#lib/holdings/ui/HoldingsStats.svelte";
@@ -181,6 +184,8 @@
     // stays while the engine refuses the choice, saying why (`choiceOffer`).
     const openData = $derived(holdingsTab.value === "stocks" ? holdingsData : otherHoldingsData);
     const commoditiesOffer = $derived(choiceOffer(openData.report?.commodities, openData.status, openData.error));
+    /** The reports' filter, where it picks single transactions: a holding is all of its own, so there are no figures. */
+    const noFigures = $derived(openData.view === "data" && openData.report?.filter?.applied === false ? openData.report.filter : null);
     // Remember a choice made in the control, per ledger. A choice a link
     // carried is not remembered (the URL sync reads it into the scope only).
     let rememberedCommodities = untrack(() => settings.reportCommodities.holdings);
@@ -299,7 +304,14 @@
     function loadLots(): void {
         const {url, scope, changes} = lotsKey;
         if (url === null) return;
-        void holdingsLots.load(url, {asOf: scope.asOf, accounts: [...scope.accounts].join(","), mode: scope.mode, ...choiceParams(scope.commodities), changes});
+        void holdingsLots.load(url, {
+            asOf: scope.asOf,
+            accounts: [...scope.accounts].join(","),
+            mode: scope.mode,
+            ...choiceParams(scope.commodities),
+            ...reportFilter.param,
+            changes,
+        });
     }
     $effect(() => {
         void lotsKey;
@@ -379,7 +391,9 @@
          panel hears which tab produced it. Same flex/gap as the parent, so the
          wrapper adds no visual change. -->
     <div id="holdings-panel" role="tabpanel" aria-labelledby="holdings-tab-{holdingsTab.value}" class="flex flex-col gap-3">
-        {#if holdingsTab.value === "stocks"}
+        {#if noFigures !== null}
+            <FilterNotes filter={noFigures} />
+        {:else if holdingsTab.value === "stocks"}
             <!-- Error first — ordered once, inside <AsyncSection>: tested after the data
              branch and gated on `report === null`, it could never fire once a report
              had loaded, so moving the as-of and hitting a 500 kept the OLD date's
@@ -394,6 +408,7 @@
                 onRetry={() => void holdingsData.load(settings.serverUrl ?? "", holdingsScope.value)}
             >
                 {#snippet children(report)}
+                    <FilterNotes filter={report.filter} />
                     {#if positions.shown.length > 0}
                         <section class="collapse-arrow collapse bg-base-200" data-testid="holdings-insights">
                             <input type="checkbox" bind:checked={insightsOpen} aria-label="Toggle holdings insights" />
@@ -524,7 +539,13 @@
                             </button>
                             <!-- The export is the full engine report, short rows included: a spreadsheet whose rows sum to its own totals. -->
                             <ExportButton
-                                run={() => exportHoldingsXlsx(report, {title: "Holdings", params: `As of ${report.asOf}`}, `holdings-${report.asOf}.xlsx`)}
+                                run={() => {
+                                    const names = filteredNames(
+                                        {title: "Holdings", params: `As of ${report.asOf}`, filename: `holdings-${report.asOf}.xlsx`},
+                                        report.filter?.query
+                                    );
+                                    return exportHoldingsXlsx(report, names, names.filename);
+                                }}
                             />
                         </div>
                         <HoldingsTable
@@ -557,6 +578,7 @@
                 onRetry={() => void otherHoldingsData.load(settings.serverUrl ?? "", holdingsScope.value)}
             >
                 {#snippet children(report)}
+                    <FilterNotes filter={report.filter} />
                     {#if report.holdings.length > 0}
                         <!-- Chart ABOVE the table, matching Stocks. The two tabs sit one
                          click apart under one scope bar, so a reader moving between

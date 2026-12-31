@@ -22,7 +22,7 @@
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import type {MixedAmount} from "#lib/domain/money.js";
     import type {AmountStyle, ISODate} from "#lib/domain/types.js";
-    import {openJournal} from "#lib/journal/openJournal.js";
+    import {openFromReport} from "#lib/journal/openJournal.js";
     import {formatTotals} from "#lib/journal/rowModel.js";
     import type {BudgetGaps, GapRow} from "#lib/reports/types.js";
     import type {DataView} from "#lib/stores/loadState.js";
@@ -82,7 +82,7 @@
 
     /** Open the journal filtered to `account` (and its subaccounts) for the budget's period. */
     function openInJournal(account: string): void {
-        void openJournal({accounts: [account], from, to});
+        void openFromReport({accounts: [account], from, to});
     }
 </script>
 

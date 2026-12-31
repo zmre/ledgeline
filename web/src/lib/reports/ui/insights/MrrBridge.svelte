@@ -17,6 +17,7 @@
     import type {AmountStyle} from "#lib/domain/types.js";
     import {journalSearch} from "#lib/filters/journalTarget.js";
     import type {Bridge, BridgeCategory, BridgeCustomers} from "#lib/reports/saasTypes.js";
+    import {withinReport} from "#lib/stores/reportFilter.svelte.js";
     import {fmt, fmtSignedAmount} from "./format";
     import {METRIC_HELP} from "./metricHelp";
     import {bridgeModel} from "./startup";
@@ -45,7 +46,7 @@
     let open = $state<BridgeCategory | null>(null);
 
     function journalLink(name: string): string {
-        return `${resolve("/")}?${journalSearch({query: name, preset: "all"})}`;
+        return `${resolve("/")}?${journalSearch(withinReport({query: name, preset: "all"}))}`;
     }
 
     function toggle(category: BridgeCategory): void {

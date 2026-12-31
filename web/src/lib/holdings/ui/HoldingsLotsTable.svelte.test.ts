@@ -11,7 +11,7 @@ import {keymap} from "#ui/keys/keymap.svelte.js";
 import HoldingsLotsTable from "./HoldingsLotsTable.svelte";
 import TrackLotsDialog from "./TrackLotsDialog.svelte";
 
-vi.mock("#lib/journal/openJournal.js", () => ({openJournal: vi.fn(() => Promise.resolve())}));
+vi.mock("#lib/journal/openJournal.js", () => ({openFromReport: vi.fn(() => Promise.resolve())}));
 
 const MONEY: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
 const styleOf = (): AmountStyle => MONEY;

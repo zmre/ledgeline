@@ -687,6 +687,15 @@ describe("UNIT nativeDecode — the statement of cash flows over the cashflow go
         expect(report.exchange.total.get("$")).toEqual({m: -571n, p: 0});
     });
 
+    it("decodes a filtered statement's own lines, which an unfiltered one doesn't have", () => {
+        const raw = golden("cashflow") as Record<string, unknown>;
+        const filtered = decodeCashFlowStatement({...raw, fromStarting: raw.exchange, fromRest: raw.netChange});
+        expect(filtered.fromStarting).toEqual(filtered.exchange);
+        expect(filtered.fromRest).toEqual(filtered.netChange);
+        const whole = decodeCashFlowStatement(raw);
+        expect("fromStarting" in whole || "fromRest" in whole).toBe(false);
+    });
+
     it("decodes the single-column Total grain, whose balances take the first and last edge", () => {
         const total = decodeCashFlowStatement(golden("cashflow-total"));
         expect(total.buckets.map((b) => b.key)).toEqual(["2025-08-01..2026-07-08"]);

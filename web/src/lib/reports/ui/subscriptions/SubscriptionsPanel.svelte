@@ -21,7 +21,9 @@
     import ConversionNotices from "#lib/components/ConversionNotices.svelte";
     import {choiceOffer, commodityQuery, showsChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import type {AmountStyle} from "#lib/domain/types.js";
+    import FilterNotes from "#lib/filters/FilterNotes.svelte";
     import {today} from "#lib/reports/periods.js";
+    import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
     import {subscriptions, type SubscriptionsQuery} from "#lib/stores/subscriptions.svelte.js";
     import SubscriptionsBox from "./SubscriptionsBox.svelte";
 
@@ -39,7 +41,7 @@
         onCommodities: (choice: CommodityChoice) => void;
     } = $props();
 
-    const query = $derived<SubscriptionsQuery>({asOf: today(), ...commodityQuery(choice)});
+    const query = $derived<SubscriptionsQuery>({asOf: today(), ...commodityQuery(choice), ...reportFilter.param});
 
     // Refetched when the journal changes (a refresh, an edit on disk), too.
     $effect(() => {
@@ -75,6 +77,7 @@
         onRetry={() => void subscriptions.load(serverUrl ?? "", query)}
     >
         {#snippet children(report)}
+            <FilterNotes filter={report.filter} />
             <div class="text-xs text-muted">
                 Recurring charges detected in <span class="font-medium text-base-content/80">{report.lookbackStart} → {report.asOf}</span>
             </div>

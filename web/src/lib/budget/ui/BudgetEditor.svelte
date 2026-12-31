@@ -43,6 +43,7 @@
         onRemoveConfirm,
         onCreateFile,
         hidden,
+        filtered = false,
     }: {
         listing: BudgetListing;
         styles: ReadonlyMap<string, AmountStyle>;
@@ -63,6 +64,8 @@
         onCreateFile: () => void;
         /** `goalKey`s of goals shown elsewhere (the budget table) and so left out here. Absent: list everything. */
         hidden?: ReadonlySet<string>;
+        /** Some of `hidden` are there because the reports' filter leaves them out, so the list says so. */
+        filtered?: boolean;
     } = $props();
 
     /** Whether this row is the one awaiting a removal confirmation. */
@@ -204,7 +207,9 @@
         </div>
     {:else}
         {#if rows.length === 0}
-            <p class="text-sm text-muted" data-testid="budget-editor-all-in-table">Every goal is in the table above. Click a budgeted amount to change it.</p>
+            <p class="text-sm text-muted" data-testid="budget-editor-all-in-table">
+                {filtered ? "Every goal in this filter" : "Every goal"} is in the table above. Click a budgeted amount to change it.
+            </p>
         {:else if hidden !== undefined}
             <p class="text-sm text-muted">
                 Goals the table above can't show: on a parent account whose subaccounts have goals of their own, or on accounts with no row in this period.

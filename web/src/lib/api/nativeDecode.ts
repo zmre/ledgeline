@@ -2466,6 +2466,8 @@ interface RawCashFlowStatement {
     netIncome?: RawCfColumns;
     sections?: RawCfSection[];
     exchange?: RawCfColumns;
+    fromStarting?: RawCfColumns;
+    fromRest?: RawCfColumns;
     netChange?: RawCfColumns;
     cash?: RawCfCashLine[];
     beginningCash?: RawCfColumns;
@@ -2559,6 +2561,9 @@ export function decodeCashFlowStatement(raw: unknown): CashFlowStatement {
             })
         ),
         exchange: columns(report.exchange, "cash flow exchange"),
+        // Absent without a filter.
+        ...(report.fromStarting === undefined ? {} : {fromStarting: columns(report.fromStarting, "cash flow fromStarting")}),
+        ...(report.fromRest === undefined ? {} : {fromRest: columns(report.fromRest, "cash flow fromRest")}),
         netChange: columns(report.netChange, "cash flow netChange"),
         cash: frozen(
             decodeCfArray(report.cash, "cash flow cash").map((line, i): CfCashLine => {

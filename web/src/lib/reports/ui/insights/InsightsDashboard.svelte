@@ -15,6 +15,7 @@
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
     import ConversionNotices from "#lib/components/ConversionNotices.svelte";
     import {choiceOffer, commodityQuery, showsChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
+    import FilterNotes from "#lib/filters/FilterNotes.svelte";
     import {commodityName} from "#lib/format/amounts.js";
     import {maIsZero} from "#lib/domain/money.js";
     import type {AmountStyle} from "#lib/domain/types.js";
@@ -22,6 +23,7 @@
     import type {ReportParams} from "#lib/reports/ui/params.js";
     import {insights, type InsightsQueryParams} from "#lib/stores/insights.svelte.js";
     import {dataView} from "#lib/stores/loadState.js";
+    import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
     import {saas} from "#lib/stores/saas.svelte.js";
     import ChangeList from "./ChangeList.svelte";
     import {baseMetric, deltaLine, extras, fmt, fmtBase, fmtSignedAmount, fmtSignedPct, monthlyAverage, signClass} from "./format";
@@ -49,7 +51,7 @@
     } = $props();
 
     const choice = $derived(params.commodities.insights);
-    const query = $derived<InsightsQueryParams>({start: params.insStart, end: params.insEnd, ...commodityQuery(choice)});
+    const query = $derived<InsightsQueryParams>({start: params.insStart, end: params.insEnd, ...commodityQuery(choice), ...reportFilter.param});
 
     // Refetch whenever the span or the Commodities choice changes, the server
     // is first configured, or the journal changes (a refresh, an edit on disk).
@@ -61,7 +63,7 @@
         const current = query;
         if (url === null) return;
         void insights.load(url, current);
-        void saas.load(url, {start: current.start, end: current.end, asOf: today()});
+        void saas.load(url, {start: current.start, end: current.end, asOf: today(), ...reportFilter.param});
     });
 
     /** The held report's offer, so the control stays put while a choice loads, and while the engine refuses one (`choiceOffer`). */
@@ -164,6 +166,7 @@
                     </p>
                 {/if}
                 <ConversionNotices meta={report.meta} />
+                <FilterNotes filter={report.filter} />
 
                 {#if coverage !== null}
                     <div class="alert rounded-box px-3 py-2 text-sm alert-warning" role="alert" data-testid="insights-coverage-warning">

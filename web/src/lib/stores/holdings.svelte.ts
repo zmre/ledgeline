@@ -8,17 +8,20 @@
 /* eslint-disable svelte/prefer-svelte-reactivity -- the account Sets are
    immutable snapshots: every change replaces `value` wholesale, so plain Set
    is correct (and the contract exposes ReadonlySet). */
-import {LedgelineApi} from "#lib/api/native.js";
+import {withFilter} from "#lib/api/filterDecode.js";
+import {LedgelineApi, type ReportFilterQuery} from "#lib/api/native.js";
 import {AS_RECORDED, isOnly, type CommodityChoice} from "#lib/components/commodityChoice.js";
 import {decodeHoldingsReport, decodeHoldingsSeries, decodeOtherHoldingsReport} from "#lib/api/nativeDecode.js";
 import type {ISODate} from "#lib/domain/types.js";
 import {toggleSubtreeRoot} from "#lib/filters/treeSelect.js";
+import type {Filtered} from "#lib/filters/types.js";
 import {DEFAULT_CHART_VIEW, TAB_ORDER, type ChartView, type HoldingsTab} from "#lib/holdings/params.js";
 import type {GainPeriod, HoldingsReport, HoldingsScope, HoldingsSeries, OtherHoldingsReport} from "#lib/holdings/types.js";
 import {DEFAULT_GAIN_PERIOD, anchorFor, gainSinceFor, isIntradayWindow, trendWindowFor} from "#lib/holdings/ui/gainPeriod.js";
 import {filterParam, sameScope, toggledSelection} from "#lib/holdings/ui/selection.js";
 import {holdingsChoice, type HoldingsUrlState} from "#lib/holdings/ui/urlCodec.js";
 import {localToday} from "./filters.svelte";
+import {reportFilter} from "./reportFilter.svelte";
 import {settings} from "./settings.svelte";
 import type {DataView, LoadStatus} from "./loadState";
 import {createResource} from "./resource.svelte";
@@ -40,6 +43,11 @@ export function choiceParams(choice: CommodityChoice): HoldingsChoiceParams {
     return params;
 }
 
+/** What `scope` asks besides its accounts and dates: its Commodities choice and the reports' filter. */
+function viewParams(scope: HoldingsScope): HoldingsChoiceParams & ReportFilterQuery {
+    return {...choiceParams(scope.commodities), ...(scope.q === undefined ? {} : {q: scope.q})};
+}
+
 /**
  * The value-over-time query for `scope`: its accounts, mode and asOf, the
  * window its GAIN PERIOD names (`trendWindowFor`), and its Commodities
@@ -54,9 +62,10 @@ export function trendQuery(scope: HoldingsScope): {
     mode: HoldingsScope["mode"];
     interval: string;
     since: string;
-} & HoldingsChoiceParams {
+} & HoldingsChoiceParams &
+    ReportFilterQuery {
     const window = trendWindowFor(scope.gainPeriod, scope.asOf);
-    return {asOf: scope.asOf, accounts: [...scope.accounts].join(","), mode: scope.mode, ...window, ...choiceParams(scope.commodities)};
+    return {asOf: scope.asOf, accounts: [...scope.accounts].join(","), mode: scope.mode, ...window, ...viewParams(scope)};
 }
 
 /**
@@ -131,10 +140,13 @@ export const holdingsChartView = {
  * The scope as `forTab`'s report should be fetched for it: the holdings filter
  * belongs to the tab on screen, so the other tab's report is asked for with
  * none. Applied inside each resource's `load`, so every caller (the page, the
- * global Refresh, Update prices) gets it right without knowing the rule.
+ * global Refresh, Update prices) gets it right without knowing the rule. The
+ * reports' filter goes in here for the same reason.
  */
 function scopeForTab(scope: HoldingsScope, forTab: HoldingsTab): HoldingsScope {
-    return tab === forTab || scope.holdings.size === 0 ? scope : {...scope, holdings: new Set<string>()};
+    const own = tab === forTab || scope.holdings.size === 0 ? scope : {...scope, holdings: new Set<string>()};
+    const {q} = reportFilter.param;
+    return own.q === q ? own : {...own, q};
 }
 
 /** The last scope `holdingsScope.forTab` returned per tab, so an unchanged one keeps its identity. */
@@ -244,7 +256,7 @@ export const holdingsScope = {
  */
 interface HoldingsPayload {
     /** EVERY row in scope — the table, pie and gainers/losers, whatever the holdings filter says. */
-    report: HoldingsReport;
+    report: Filtered<HoldingsReport>;
     /**
      * The same report narrowed to the holdings filter, for the stat tiles; null
      * when there is no filter (the tiles then read `report`). A second request
@@ -283,14 +295,14 @@ const resource = createResource<HoldingsScope, HoldingsPayload>(async (serverUrl
     const gainSince = gainSinceFor(scope.gainPeriod, scope.asOf);
     const live = liveFor(scope);
     const holdings = filterParam(scope.holdings);
-    const view = choiceParams(scope.commodities);
+    const view = viewParams(scope);
     const [rawReport, rawFiltered, rawSeries] = await Promise.all([
         api.holdings({asOf: scope.asOf, accounts, mode: scope.mode, gainSince, live, ...view}),
         holdings === undefined ? Promise.resolve(null) : api.holdings({asOf: scope.asOf, accounts, mode: scope.mode, gainSince, live, holdings, ...view}),
         api.holdingsSeries(seriesQuery(scope)),
     ]);
     return {
-        report: decodeHoldingsReport(rawReport),
+        report: withFilter(rawReport, decodeHoldingsReport(rawReport)),
         filtered: rawFiltered === null ? null : decodeHoldingsReport(rawFiltered),
         trend: decodeHoldingsSeries(rawSeries),
     };
@@ -298,7 +310,7 @@ const resource = createResource<HoldingsScope, HoldingsPayload>(async (serverUrl
 
 export const holdingsData = {
     /** The decoded holdings report for the last loaded scope, or null before the first load. */
-    get report(): HoldingsReport | null {
+    get report(): Filtered<HoldingsReport> | null {
         return resource.value?.report ?? null;
     },
     /** The report narrowed to the holdings filter (the stat tiles), or null when no filter was set. */
@@ -333,7 +345,7 @@ export const holdingsData = {
 
 /** The Other tab's payload. One value for the same reason `HoldingsPayload` is one — see its comment. */
 interface OtherHoldingsPayload {
-    report: OtherHoldingsReport;
+    report: Filtered<OtherHoldingsReport>;
     trend: HoldingsSeries;
 }
 
@@ -357,16 +369,16 @@ const otherResource = createResource<HoldingsScope, OtherHoldingsPayload>(async 
     const gainSince = gainSinceFor(scope.gainPeriod, scope.asOf);
     // The holdings filter narrows the chart only: the table keeps every row.
     const [rawReport, rawSeries] = await Promise.all([
-        api.otherHoldings({asOf: scope.asOf, accounts, mode: scope.mode, gainSince, live: liveFor(scope), ...choiceParams(scope.commodities)}),
+        api.otherHoldings({asOf: scope.asOf, accounts, mode: scope.mode, gainSince, live: liveFor(scope), ...viewParams(scope)}),
         api.otherHoldingsSeries(seriesQuery(scope)),
     ]);
     // The series wire shape is the stock series', byte for byte — hence no second decoder.
-    return {report: decodeOtherHoldingsReport(rawReport), trend: decodeHoldingsSeries(rawSeries)};
+    return {report: withFilter(rawReport, decodeOtherHoldingsReport(rawReport)), trend: decodeHoldingsSeries(rawSeries)};
 });
 
 export const otherHoldingsData = {
     /** The decoded other-holdings report for the last loaded scope, or null before the first load. */
-    get report(): OtherHoldingsReport | null {
+    get report(): Filtered<OtherHoldingsReport> | null {
         return otherResource.value?.report ?? null;
     },
     /** The value-over-time series for the last loaded scope, or null before the first load. */

@@ -156,3 +156,13 @@ describe("UNIT budget/rowGoals — periodLabel", () => {
         expect(periodLabel({...rule(0, "monthly", []), period: {raw: "every 2 weeks", simple: null}})).toBe("every 2 weeks");
     });
 });
+
+describe("UNIT budget/rowGoals — under a filter", () => {
+    it("puts only the goals the figures count behind a row, and leaves the rest out of the editor", () => {
+        const l = listing([file("main", [rule(0, "monthly", [goal(0, "expenses:js:software"), goal(1, "expenses:food"), goal(2, "expenses:js")])])]);
+        const result = rowGoals(l, ["expenses"], 1, ["expenses:js:software"]);
+        expect(accountsBehind(result, "expenses")).toEqual(["expenses:js:software@monthly"]);
+        expect(result.unmatched).toEqual([]);
+        expect(result.represented.size).toBe(3);
+    });
+});

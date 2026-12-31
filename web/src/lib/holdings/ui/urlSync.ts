@@ -13,6 +13,7 @@ import {browser} from "$app/env";
 import {afterNavigate} from "$app/navigation";
 import {localToday} from "#lib/stores/filters.svelte.js";
 import {holdingsChartView, holdingsScope, holdingsTab, subscribeHoldingsUrlState} from "#lib/stores/holdings.svelte.js";
+import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
 import {startSearchSync} from "#lib/url/searchSync.js";
 import {searchToState, stateToSearch} from "./urlCodec";
@@ -67,5 +68,5 @@ export function startHoldingsUrlSync(): () => void {
     // works, and it unregisters itself when this page is destroyed.
     afterNavigate(restore);
 
-    return startSearchSync(subscribeHoldingsUrlState, (state) => stateToSearch(state, today));
+    return startSearchSync(subscribeHoldingsUrlState, (state) => reportFilter.inSearch(stateToSearch(state, today)));
 }
