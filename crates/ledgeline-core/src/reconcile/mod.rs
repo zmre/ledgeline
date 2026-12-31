@@ -19,12 +19,15 @@
 //! else dated by then is on the statement.
 //!
 //! [`checkpoint`] reads and builds these; [`flags`] works out what to write for
-//! the reconciled marks another app exported.
+//! the reconciled marks another app exported; [`periods`] tells whether each
+//! still matches its statement.
 //!
 //! The tags are named here and nowhere else.
 
 pub mod checkpoint;
 pub mod flags;
+pub mod periods;
+pub mod words;
 
 pub use checkpoint::{Checkpoint, CheckpointSpec, Checkpoints, checkpoint_entry};
 pub use flags::{

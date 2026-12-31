@@ -64,6 +64,9 @@
         "future-date": "Future date",
         // A posting dated after its account's `closed:` date.
         "posted-after-closed": "Posting to a closed account",
+        // A reconciled period that no longer adds up to its statement
+        // (anchored to its `Statement balance` entry).
+        "reconciled-changed": "Reconciled period changed",
         // Engine-computed, and the only rule anchored to an ACCOUNT rather than
         // a transaction: an `account` directive whose type:/issection:/bsterm:/
         // holdings:/valuation: value is outside its closed vocabulary. The tag

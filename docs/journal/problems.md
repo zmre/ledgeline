@@ -113,6 +113,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Broken match](#broken-match) | `broken-match` |
 | [Unusual clearing posting](#unusual-clearing-posting) | `unusual-clearing` |
 | [Posting to a closed account](#posting-to-a-closed-account) | `posted-after-closed` |
+| [Reconciled period changed](#reconciled-period-changed) | `reconciled-changed` |
 | [Recognition file included](#recognition-file-included) | `recognition-file-included` |
 | [Duplicate recognition entry](#duplicate-recognition-entry) | `recognition-duplicate` |
 | [Schedule total mismatch](#schedule-total-mismatch) | `recognition-sum` |
@@ -151,6 +152,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Broken match](#broken-match) | warning | transaction |
 | [Unusual clearing posting](#unusual-clearing-posting) | info | transaction |
 | [Posting to a closed account](#posting-to-a-closed-account) | warning | transaction |
+| [Reconciled period changed](#reconciled-period-changed) | warning | transaction |
 | [Recognition file included](#recognition-file-included) | warning | transaction |
 | [Duplicate recognition entry](#duplicate-recognition-entry) | warning | transaction |
 | [Schedule total mismatch](#schedule-total-mismatch) | warning | transaction |
@@ -453,6 +455,22 @@ account assets:bank:old  ; closed: 2026-06-30
 ```
 
 A posting on the closing date itself is fine. The transaction may be a late entry for the wrong account, or the account isn't really closed yet. Move the posting to the account that replaced it, or change or remove the `closed:` tag in [Settings → Accounts](../settings/accounts.md). A closed account also no longer appears in account pickers and autocomplete after its date.
+
+### Reconciled period changed
+
+A `Statement balance` entry records what your statement said (`statement:995.00`), and the entries on that statement no longer add up to it. The problem is on that entry, and the message says how far off it is:
+
+> March 31 no longer matches your checking statement. It's off by $7.50 since you reconciled it. “Bookshop” on March 20 isn't cleared, so it may be new.
+
+Something dated by that day was added, deleted, or given another amount, date or account since you reconciled. When one entry is exactly the difference and either isn't cleared or looks like a copy of another, the message names it. That is a likely cause, not a certain one: the journal keeps no copy of what it said before, so a deleted or edited entry can't be named.
+
+- If it is a duplicate, delete it.
+- If it is real but wasn't on that statement, tag its line for the account `outstanding:` with the statement's date. Then correct the balance asserted by that `Statement balance` entry and by later ones, or hledger refuses the journal.
+- If the statement was reconciled wrongly, delete its `Statement balance` entry and reconcile again.
+
+A change carries into every later statement, so only the first period it touches is listed. Changing a payee, a category or a note never causes this. If the entry's `statement:` value isn't a plain number, the message says the period can't be checked.
+
+This check counts everything through the end of the statement's day. hledger's [balance assertion](#balance-assertion) stops at the entry's place in the file, so an entry of the same day further down is caught here and not by hledger. See [Reconciled entries](../imports/qif.md#reconciled-entries) for how the tags work.
 
 The next six checks run only when the [revenue and expense recognition](accrual-recognition.md) helpers are on. They compare the journal with the schedules in the recognition file.
 
