@@ -412,6 +412,9 @@ pub fn plan_flags_with(
 struct Before {
     /// Their balance check fails already, so it stays as it is.
     failing: HashSet<usize>,
+    /// Those of `failing` whose check is corrected all the same: their
+    /// statement matches with the new lines.
+    righted: HashSet<usize>,
     /// They don't match what their entries come to.
     off: HashSet<usize>,
     /// Those that the new lines put right.
@@ -426,8 +429,8 @@ impl Before {
     ) -> Result<Self, DecError> {
         let all = checkpoints.all();
         let failures = check_balance_assertions(journal)?;
-        let fails = |checkpoint: &Checkpoint| {
-            failures.iter().any(|failure| {
+        let failure = |checkpoint: &Checkpoint| {
+            failures.iter().find(|failure| {
                 failure.transaction_index == checkpoint.position
                     && failure.account == checkpoint.account
                     && failure.commodity == checkpoint.commodity
@@ -441,22 +444,38 @@ impl Before {
         // What replaces an entry of a statement changes it, and isn't added.
         lines.retain(|line| {
             let checkpoint = &all[line.on];
-            !groups.values().any(|group| {
-                !group.replaced.is_empty()
-                    && checkpoint.commodity == *group.commodity
-                    && covers(
-                        &checkpoint.account.0,
-                        checkpoint.inclusive,
-                        &group.account.0,
-                    )
-            })
+            !groups
+                .values()
+                .any(|group| !group.replaced.is_empty() && group.is_in(checkpoint))
         });
+        let completed = completed(all, &totals, &lines)?;
+        let mut righted = HashSet::new();
+        for (&at, added) in &completed.restated {
+            let (checkpoint, Some(total)) = (&all[at], totals[at]) else {
+                continue;
+            };
+            let Some(failure) = failure(checkpoint) else {
+                continue;
+            };
+            let held = groups
+                .values()
+                .filter(|group| group.is_in(checkpoint))
+                .try_fold(failure.calculated, |held, group| {
+                    held.add(group.change_before(&checkpoint.date)?)
+                })?;
+            if Some(total.add(*added)?) == checkpoint.statement && held != failure.asserted {
+                righted.insert(at);
+            }
+        }
         Ok(Self {
-            failing: (0..all.len()).filter(|&at| fails(&all[at])).collect(),
+            failing: (0..all.len())
+                .filter(|&at| failure(&all[at]).is_some())
+                .collect(),
+            righted,
             off: (0..all.len())
                 .filter(|&at| totals[at].is_none() || totals[at] != all[at].statement)
                 .collect(),
-            completed: completed(all, &totals, &lines)?,
+            completed,
         })
     }
 }
@@ -850,16 +869,17 @@ impl<'a> Group<'a> {
             .all()
             .iter()
             .enumerate()
-            .filter(|(_, checkpoint)| {
-                checkpoint.commodity == *self.commodity
-                    && covers(&checkpoint.account.0, checkpoint.inclusive, &self.account.0)
-            })
+            .filter(|(_, checkpoint)| self.is_in(checkpoint))
             .collect();
         let mut effects = Vec::with_capacity(closed.len());
         for &(at, checkpoint) in &closed {
             let day = checkpoint.date.as_str();
-            let differs = self.differs(checkpoint)?;
-            let moves = differs && !standing.failing.contains(&at);
+            let differs = !self.change_before(day)?.is_zero();
+            let moves = if standing.failing.contains(&at) {
+                standing.righted.contains(&at)
+            } else {
+                differs
+            };
             let claimed = new
                 .iter()
                 .filter(|(date, tag)| *date <= day && tag.name == RECONCILED)
@@ -889,10 +909,15 @@ impl<'a> Group<'a> {
             .collect())
     }
 
-    /// Whether what the balance check of `checkpoint` finds is another once the
-    /// import is in. Lines of its own day go below it, so they don't count.
-    fn differs(&self, checkpoint: &Checkpoint) -> Result<bool, DecError> {
-        let date = checkpoint.date.as_str();
+    /// Whether the balance of `checkpoint` counts this account's lines.
+    fn is_in(&self, checkpoint: &Checkpoint) -> bool {
+        checkpoint.commodity == *self.commodity
+            && covers(&checkpoint.account.0, checkpoint.inclusive, &self.account.0)
+    }
+
+    /// How much more a balance check on `date` finds once the import is in.
+    /// Lines of its own day go below it, so they don't count.
+    fn change_before(&self, date: &str) -> Result<Dec, DecError> {
         let added = self
             .lines
             .iter()
@@ -904,6 +929,6 @@ impl<'a> Group<'a> {
             .iter()
             .filter(|(on, _)| *on < date)
             .try_fold(Dec::zero(), |sum, (_, quantity)| sum.add(*quantity))?;
-        Ok(added != removed)
+        added.sub(removed)
     }
 }

@@ -372,7 +372,7 @@ pub(super) fn completed(
 
 /// [`settle`] for the entries at `added`, which an import put in `editor`. The
 /// ones a statement was missing are on it: they aren't tagged, and only its
-/// balance check moves.
+/// balance check moves, to what the books hold, also when it failed before.
 ///
 /// With `unattended` nobody is there to correct a balance they wrote, so one
 /// that fails afterwards is no reason to refuse.
@@ -441,8 +441,7 @@ pub fn settle_added(
 /// one that leaves every statement as it was: a line now dated in a reconciled
 /// period, and not in it before, was not on that statement, and the balances
 /// asserted from there on are what the books hold now. One that was wrong
-/// already stays as it is, unless a change to an entry that was there makes its
-/// statement match again.
+/// already stays as it is, unless the change makes its statement match again.
 ///
 /// # Errors
 /// [`ReconcileError::Refused`] when it changes what was on a statement. That
@@ -501,7 +500,7 @@ fn settle_but(
     let was = Closed::all(before)?;
     let mut leave = leave.clone();
     // What is on a statement now says whether it matches again.
-    let changes = touched.iter().any(|touched| touched.old.is_some());
+    let changes = !complete.is_empty() || touched.iter().any(|touched| touched.old.is_some());
     if changes {
         let tags = unlocked(&scratch, std::mem::take(&mut edits))?;
         apply(&mut scratch, &tags)?;

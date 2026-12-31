@@ -229,9 +229,11 @@ exception is a statement that doesn't match and does with the new rows: they sta
 they are on it.
 
 The balance check of that day, and each later one the rows change, is corrected when it passed
-before. One that failed before is never moved, even when the same import corrects another. It is
-set to what the books hold once a person makes the statement match again, by setting an entry aside
-(`set_aside`) or by changing or deleting one (`settle`). Only the
+before. One that failed before is left alone, even when the same import corrects another, until a
+change makes its statement match that didn't. It is then set to what the books hold. An import
+does that with the rows the statement was missing. A person does it by setting an entry
+aside (`set_aside`), or by changing or deleting one (`settle`). `corrected` says that a statement
+matches only when its balance check passes too. Only the
 figure changes (`EditOp::SetAssertedQuantity`), in the number style it had. When that can't be read
 back, the amount is written as a new one would be.
 
@@ -1307,10 +1309,11 @@ A failing balance assertion makes hledger refuse the whole journal, so a checkpo
 Later imports add entries before earlier checkpoints: people export one file per account or per year. `reconcile/keep.rs` takes the `Standing` of every checkpoint before the edits and puts them right after the new entries are in, before the new checkpoints:
 
 - One tagged `from-import:` was worked out from entries, so both its figures are worked out again.
+- A balance check that failed before is left alone, unless its statement matches with the new entries and didn't before. It is then set to what the books hold.
 - Without the tag, a person's `statement:` figure is the bank's and never changes. `plan_flags` tags the new lines so that they aren't on that statement (`reconciled:` the day after it, or `outstanding:`), and only the asserted balance moves. An import that changes an entry on that statement leaves it not matching, so the commit answers `422` with a question until it is sent `intoReconciled`. New entries never cause the question.
 - If every balance assertion passed before and one doesn't at the end, the import is refused. That covers assertions which are not checkpoints.
 
-A CSV or OFX file doesn't say what is reconciled, so its new rows are never put on a closed statement. `statement::require_room` tries the import on a copy before anything is written, and `statement::land` makes the same change once the rows are in: `reconcile::settle` tags them `outstanding:` and moves the asserted balances. A period that didn't match before is left alone, because the rows may be what it was missing. A sync has nobody to refuse to, so it adds the rows and logs a hand-written balance that they make wrong.
+A CSV or OFX file doesn't say what is reconciled, so its new rows go on a closed statement only when they are what it was missing. `statement::require_room` tries the import on a copy before anything is written, and `statement::land` makes the same change once the rows are in: `reconcile::settle_added` tags the others `outstanding:` and moves the asserted balances. A sync has nobody to refuse to, so it adds the rows and logs a hand-written balance that they make wrong.
 
 A line added on the statement's own day goes below the checkpoint. It counts towards the statement, not the asserted balance.
 

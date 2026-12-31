@@ -2045,6 +2045,32 @@ async fn a_record_a_statement_was_missing_is_on_it() {
     assert!(text.contains("= $530.00\n"), "{text}");
 }
 
+/// The same when the balance check failed: the record was there when it was
+/// written, and was taken out in another editor.
+#[tokio::test]
+async fn a_record_that_comes_back_puts_a_failing_check_right() {
+    let january = closed_at("2026-01-31", "530.00", "= $530.00");
+    let february = closed_at("2026-02-28", "530.00", "= $530.00");
+    let late = "\n2026-01-12 Late\n    assets:bank:checking  $-10.00  ; outstanding:2026-01-31\n    \
+                expenses:food\n";
+    for (books, day, now) in [
+        (january.clone(), "1/31/26", "= $500.00\n"),
+        (format!("{january}{february}"), "1/31/26", "= $500.00\n"),
+        (format!("{late}{january}"), "1/20/26", "= $520.00\n"),
+    ] {
+        let (said, text) = late_record(&format!("{CLOSED_AT_500}{books}"), day, "30.00").await;
+        assert!(
+            said.ends_with(
+                "this adds the entries your statement of Jan 31, 2026 was missing, so it matches \
+                 now, and the balance check of that day is corrected."
+            ),
+            "{said}"
+        );
+        assert!(text.contains(now), "{text}");
+        sound(&Tree::with_journal(&text));
+    }
+}
+
 const CLOSED_AT_500: &str = "2026-01-01 Open\n    assets:bank:checking  $500.00\n    \
     equity:opening\n";
 
