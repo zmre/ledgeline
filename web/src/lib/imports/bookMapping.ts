@@ -112,6 +112,26 @@ function kindAfter(account: string, was: SourceKind | null): SourceKind | null {
     return was !== null && KINDS_UNDER[now]?.includes(was) === true ? was : now;
 }
 
+/**
+ * The answers once `names` are given `answer`. A picked kind asks for an
+ * account again. A typed account can say that the name isn't the kind it was
+ * taken for (`expenses:fees` for what looked like a transfer), and then the
+ * kind is said with it: the engine declares the account by its kind.
+ */
+export function answeredWith(answers: Answers, sources: readonly BookSource[], names: readonly string[], answer: Answer): Answers {
+    const {account} = answer;
+    if (answer.kind !== undefined || account === undefined) return {...answers, ...Object.fromEntries(names.map((name) => [name, answer]))};
+    const kinds = new Map(sources.map(({name, kind}) => [name, kind]));
+    const given = names.map((name): readonly [string, Answer] => {
+        const picked = answers[name]?.kind;
+        const was = picked ?? kinds.get(name) ?? null;
+        const now = kindAfter(account, was);
+        const said = now !== null && was !== null && (picked !== undefined || now !== was);
+        return [name, said ? {account, kind: now} : {account}];
+    });
+    return {...answers, ...Object.fromEntries(given)};
+}
+
 // ---------------------------------------------------------------------------
 // Rows
 // ---------------------------------------------------------------------------

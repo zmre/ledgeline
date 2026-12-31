@@ -24,7 +24,19 @@ import {
     decodeSortResult,
     decodeSourceExamples,
 } from "#lib/api/nativeDecode.js";
-import {counted, keptMapping, openChecks, mapRows, previewMapping, withoutAccount, writtenMapping, type Answer, type Answers, type MapRow} from "./bookMapping";
+import {
+    answeredWith,
+    counted,
+    keptMapping,
+    openChecks,
+    mapRows,
+    previewMapping,
+    withoutAccount,
+    writtenMapping,
+    type Answer,
+    type Answers,
+    type MapRow,
+} from "./bookMapping";
 import {problemRows, withListed, type ProblemRow} from "./bookProblems";
 import {headerFilename, isInFlight} from "./importModel";
 import {canFill} from "./bookFill";
@@ -119,6 +131,8 @@ let typePicks = $state<Record<string, string>>({});
 let listBusy = $state(false);
 let listError = $state<string | null>(null);
 
+/** `Import` was pressed and waits for the answers to be checked. */
+let starting = $state(false);
 /** `Import` was pressed, so a commit exists or is running. */
 let commitRequested = $state(false);
 
@@ -180,6 +194,19 @@ function dropCheck(): void {
     if (checkTimer !== null) clearTimeout(checkTimer);
     checkTimer = null;
     releaseCheck();
+}
+
+/** Let `work` answer for the answers so far, in place of a check that is waiting or running: `settled` waits for it. */
+async function inPlaceOfCheck(work: () => Promise<void>): Promise<void> {
+    checkRun += 1;
+    const run = checkRun;
+    dropCheck();
+    checking = true;
+    const done = work().finally(() => {
+        if (run === checkRun) checking = false;
+    });
+    checked = done.catch(() => {});
+    await done;
 }
 
 /** The parts of a request that say what the user answered. Empty parts are left out. */
@@ -332,6 +359,42 @@ function resetForNewStage(): void {
     found = null;
 }
 
+/** Write what the preview on screen shows, with everything the user decided about it. */
+async function writeStage(serverUrl: string, stageId: string): Promise<void> {
+    const built = preview.value;
+    if (preview.status === "error" || (built !== null && (built.unmappedAccounts.length > 0 || answerError !== null))) return;
+    commitRequested = true;
+    sortMoved = {};
+    sortErrors = {};
+    const overrides = edits.qbOverrides();
+    const journalEdits = edits.journalEdits;
+    const chosen = [...updateIds];
+    const body: QbJournalCommitBody = {
+        stageId,
+        // The mode the preview on screen was built in, so the write names accounts the way the preview showed.
+        ...(built === null ? {} : {mode: built.mode, ...answered(mappingFor(built))}),
+        // Only when some row takes the export's, so a commit that keeps every row is the body it always was.
+        ...(chosen.length === 0 ? {} : {updateIds: chosen}),
+        // Only when there are some, so a commit without review is the body it always was.
+        ...(overrides.length === 0 ? {} : {overrides}),
+        ...(journalEdits.length === 0 ? {} : {journalEdits: [...journalEdits]}),
+        ...(qbJournalStore.filling ? {fillDetails: true} : {}),
+    };
+    await commit.load(serverUrl, body);
+    if (commit.error === null && commit.query === body) {
+        edits.clear();
+        updateIds = new Set();
+        // The write moved the journal on: the conflicts (and their indices) are re-read.
+        const written = commit.value;
+        if (written !== null && (written.imported + written.updated + written.journalEdited > 0 || canFill(written.filled)))
+            await qbJournalStore.refreshPreviewQuietly(serverUrl, stageId);
+    } else if (commit.error !== null && classify(commit.error).kind === "conflict" && (overrides.length > 0 || chosen.length > 0)) {
+        // An override or a row choice went stale: rebuild the preview and
+        // replay against it (a choice for a row that no longer conflicts drops).
+        await qbJournalStore.refreshPreview(serverUrl, stageId);
+    }
+}
+
 /* eslint-disable svelte/prefer-svelte-reactivity -- `updateIds` is an immutable
    snapshot replaced wholesale (`$state.raw`), never mutated in place. */
 export const qbJournalStore = {
@@ -358,8 +421,10 @@ export const qbJournalStore = {
 
     /** Re-fetch the SAME stage's preview unconditionally — after a mapping save, or a Retry. */
     async refreshPreview(serverUrl: string, stageId: string): Promise<void> {
-        await preview.load(serverUrl, stageId);
-        await afterRebuild(serverUrl, stageId);
+        await inPlaceOfCheck(async () => {
+            await preview.load(serverUrl, stageId);
+            await afterRebuild(serverUrl, stageId);
+        });
     },
 
     /**
@@ -368,14 +433,22 @@ export const qbJournalStore = {
      * error. Its indices may then be stale, which Open in journal checks.
      */
     async refreshPreviewQuietly(serverUrl: string, stageId: string): Promise<void> {
-        let fresh: QbPreview;
-        try {
-            fresh = await readPreview(serverUrl, stageId);
-        } catch {
+        for (;;) {
+            await this.settled();
+            const [run, before] = [checkRun, preview.value];
+            let fresh: QbPreview;
+            try {
+                fresh = await readPreview(serverUrl, stageId);
+            } catch {
+                return;
+            }
+            if (previewKey !== null && previewKey !== stageId) return;
+            // An answer given meanwhile isn't in it: ask again, with that.
+            if (run !== checkRun || preview.value !== before) continue;
+            await preview.run(() => Promise.resolve({query: stageId, value: fresh}));
+            await afterRebuild(serverUrl, stageId);
             return;
         }
-        await preview.run(() => Promise.resolve({query: stageId, value: fresh}));
-        await afterRebuild(serverUrl, stageId);
     },
 
     /**
@@ -423,7 +496,8 @@ export const qbJournalStore = {
     },
     async loadSample(serverUrl: string): Promise<void> {
         const built = preview.value;
-        if (built === null || sample?.built === built) return;
+        if (built === null || (sample?.built === built && sample.entries !== "failed")) return;
+        if (sample?.entries === "failed") sample = null;
         const body: QbEntriesBody = {mode: built.mode, ...answered(mappingFor(built)), show: "all", offset: 0, limit: SAMPLE_ENTRIES};
         const entries = await new LedgelineApi(serverUrl)
             .qbJournalEntries(built.stageId, body)
@@ -472,7 +546,7 @@ export const qbJournalStore = {
     },
     /** Switch between renaming and keeping QuickBooks' names: the same stage, read again in the other mode. */
     async setMode(serverUrl: string, stageId: string, mode: QbNameMode): Promise<void> {
-        if (preview.value?.mode === mode) return;
+        if ((requestedMode ?? preview.value?.mode) === mode) return;
         requestedMode = mode;
         typePicks = {};
         answerError = null;
@@ -497,9 +571,7 @@ export const qbJournalStore = {
     },
     /** Say what `names` are. A new kind asks the engine for an account again, unless one is given with it. */
     answer(serverUrl: string, stageId: string, names: readonly string[], answer: Answer): void {
-        const next = {...answers};
-        for (const name of names) next[name] = answer.kind !== undefined ? answer : {...next[name], ...answer};
-        answers = next;
+        answers = answeredWith(answers, preview.value?.sources ?? [], names, answer);
         this.check(serverUrl, stageId);
     },
     /** Take the answers for `names` back: the suggestion is asked about again. */
@@ -774,7 +846,7 @@ export const qbJournalStore = {
     },
     /** The write is running right now — the one thing the Import button must not be pressed twice during. */
     get committing(): boolean {
-        return isInFlight(commit.status);
+        return starting || isInFlight(commit.status);
     },
 
     /** Whether conflict `id` is set to take the export's version. */
@@ -809,42 +881,18 @@ export const qbJournalStore = {
     /**
      * Write the import: THE commit call, and the only one. It waits for the
      * latest answers to be checked, and does nothing when a name still has no
-     * account.
+     * account. A second press before the first is done is none.
      */
     async commitStage(serverUrl: string, stageId: string): Promise<void> {
-        await this.settled();
-        const built = preview.value;
-        if (built !== null && (built.unmappedAccounts.length > 0 || answerError !== null)) return;
-        commitRequested = true;
-        sortMoved = {};
-        sortErrors = {};
-        const overrides = edits.qbOverrides();
-        const journalEdits = edits.journalEdits;
-        const chosen = [...updateIds];
-        const body: QbJournalCommitBody = {
-            stageId,
-            // The mode the preview on screen was built in, so the write names accounts the way the preview showed.
-            ...(built === null ? {} : {mode: built.mode, ...answered(mappingFor(built))}),
-            // Only when some row takes the export's, so a commit that keeps every row is the body it always was.
-            ...(chosen.length === 0 ? {} : {updateIds: chosen}),
-            // Only when there are some, so a commit without review is the body it always was.
-            ...(overrides.length === 0 ? {} : {overrides}),
-            ...(journalEdits.length === 0 ? {} : {journalEdits: [...journalEdits]}),
-            ...(this.filling ? {fillDetails: true} : {}),
-        };
-        await commit.load(serverUrl, body);
-        if (commit.error === null && commit.query === body) {
-            edits.clear();
-            updateIds = new Set();
-            // The write moved the journal on: the conflicts (and their indices) are re-read.
-            const written = commit.value;
-            if (written !== null && (written.imported + written.updated + written.journalEdited > 0 || canFill(written.filled)))
-                await this.refreshPreviewQuietly(serverUrl, stageId);
-        } else if (commit.error !== null && classify(commit.error).kind === "conflict" && (overrides.length > 0 || chosen.length > 0)) {
-            // An override or a row choice went stale: rebuild the preview and
-            // replay against it (a choice for a row that no longer conflicts drops).
-            await this.refreshPreview(serverUrl, stageId);
+        if (this.committing) return;
+        starting = true;
+        try {
+            await this.settled();
+        } finally {
+            starting = false;
         }
+        // From here to the end of the write, `commit` itself says that it is under way.
+        if (previewKey === null || previewKey === stageId) await writeStage(serverUrl, stageId);
     },
 
     // --- the post-commit re-sort, per touched file ------------------------------

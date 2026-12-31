@@ -1,6 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {
     accountProblem,
+    answeredWith,
     findRows,
     groupDigits,
     heldAlready,
@@ -176,6 +177,21 @@ describe("UNIT bookMapping — words", () => {
 
 describe("UNIT bookMapping — what is sent", () => {
     const sources = [source("Garden"), source("Rent", {answeredBy: "alias"}), source("Odd", {account: null})];
+
+    it("lets a typed account correct the kind that was picked or guessed, and says so", () => {
+        const names = [source("Fees", {kind: "transfers"}), source("Garden"), source("Plain", {kind: null})];
+        const given = (answers: Parameters<typeof answeredWith>[0], name: string, account: string): unknown =>
+            answeredWith(answers, names, [name], {account})[name];
+        expect(given({Garden: {kind: "transfers"}}, "Garden", "expenses:fees")).toEqual({account: "expenses:fees", kind: "expense"});
+        expect(given({}, "Fees", "expenses:fees")).toEqual({account: "expenses:fees", kind: "expense"});
+        // One that fits stays as it was picked.
+        expect(given({Garden: {kind: "transfers"}}, "Garden", "equity:between")).toEqual({account: "equity:between", kind: "transfers"});
+        // Nothing to correct: the account is all there is to say.
+        expect(given({}, "Garden", "expenses:beds")).toEqual({account: "expenses:beds"});
+        expect(given({}, "Plain", "expenses:beds")).toEqual({account: "expenses:beds"});
+        // Another kind asks for an account again.
+        expect(answeredWith({Garden: {account: "expenses:beds"}}, names, ["Garden"], {kind: "income"})).toEqual({Garden: {kind: "income"}});
+    });
 
     it("asks a preview with the answers alone, less any name the file has lost", () => {
         const answers = {Garden: {kind: "income" as const}, Gone: {account: "expenses:gone"}};

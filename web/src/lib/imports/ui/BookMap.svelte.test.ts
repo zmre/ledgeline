@@ -130,6 +130,23 @@ describe("COMPONENT BookMap: from the first question to Import, by keyboard", ()
         });
     });
 
+    it("answers a row too tall to be seen whole, once its beginning is on screen", async () => {
+        const {asked} = await mount("map-tall");
+        const row = document.activeElement as HTMLElement;
+        const box = {top: 8, bottom: 8 + window.innerHeight * 2, height: window.innerHeight * 2} as DOMRect;
+        vi.spyOn(row, "getBoundingClientRect").mockReturnValue(box);
+        await press("y");
+        await qbJournalStore.settled();
+        expect(asked.at(-1)?.body.mapping).toHaveProperty("Tinkering");
+    });
+
+    it("writes once when the import key is held or pressed again", async () => {
+        const {asked} = await mount("map-twice");
+        await press("mod+Enter", "mod+Enter", "mod+Enter");
+        await screen.findByTestId("qb-result");
+        expect(asked.filter(({path}) => path.endsWith("/commit"))).toHaveLength(1);
+    });
+
     it("leaves the arrow keys to a control that uses them", async () => {
         await mount("own-1", {canKeep: true, source: "qb-journal-xlsx"});
         const before = current();
