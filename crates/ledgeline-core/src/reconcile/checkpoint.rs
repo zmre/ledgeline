@@ -88,9 +88,22 @@ pub(super) fn is_on(
     covering: impl FnOnce() -> Option<bool>,
 ) -> bool {
     match own {
-        OwnTag::Reconciled(reconciled) => reconciled.as_str() <= on,
-        OwnTag::Outstanding => false,
-        OwnTag::None => date <= on && !covering().unwrap_or(false),
+        OwnTag::None if date > on => false,
+        _ => on_from(own, date, covering).is_some_and(|from| from <= on),
+    }
+}
+
+/// [`is_on`] for every statement at once: the first day whose statement the
+/// posting is on. It is on every later one too, or on none.
+pub(super) fn on_from<'a>(
+    own: &'a OwnTag,
+    date: &'a str,
+    covering: impl FnOnce() -> Option<bool>,
+) -> Option<&'a str> {
+    match own {
+        OwnTag::Reconciled(reconciled) => Some(reconciled),
+        OwnTag::Outstanding => None,
+        OwnTag::None => (!covering().unwrap_or(false)).then_some(date),
     }
 }
 
@@ -101,6 +114,8 @@ pub struct Checkpoints {
     all: Vec<Checkpoint>,
     /// Indices into `all`, by the account named.
     by_account: HashMap<String, Vec<usize>>,
+    /// One of them is [`Checkpoint::only_tagged`].
+    some_only_tagged: bool,
 }
 
 impl Checkpoints {
@@ -142,7 +157,11 @@ impl Checkpoints {
                 .or_default()
                 .push(at);
         }
-        Self { all, by_account }
+        Self {
+            some_only_tagged: all.iter().any(|checkpoint| checkpoint.only_tagged),
+            all,
+            by_account,
+        }
     }
 
     /// Every checkpoint, oldest first.
@@ -151,31 +170,49 @@ impl Checkpoints {
         &self.all
     }
 
-    /// The checkpoints that cover `account` in `commodity`: its own, and those
-    /// of a parent whose statement includes its subaccounts.
-    pub(super) fn covering<'a, 'k>(
-        &'a self,
-        account: &'k str,
-        commodity: &'k Commodity,
-    ) -> impl Iterator<Item = &'a Checkpoint> + use<'a, 'k> {
+    /// The accounts whose checkpoints can cover `account`, each with its
+    /// checkpoints in date order: itself, then its parents.
+    fn covering<'a>(&'a self, account: &'a str) -> impl Iterator<Item = (&'a str, &'a [usize])> {
         let parents = account.match_indices(':').map(|(at, _)| &account[..at]);
         std::iter::once(account)
             .chain(parents)
-            .filter_map(|name| Some((name, self.by_account.get(name)?)))
-            .flat_map(move |(name, indices)| {
-                indices
-                    .iter()
-                    .map(|&at| &self.all[at])
-                    .filter(move |checkpoint| checkpoint.inclusive || name == account)
-            })
-            .filter(move |checkpoint| checkpoint.commodity == *commodity)
+            .filter_map(|name| Some((name, self.by_account.get(name)?.as_slice())))
+    }
+
+    /// Whether the checkpoint at `at`, of `name`, covers `account` in
+    /// `commodity`: a parent's only when its statement takes in subaccounts.
+    fn applies(&self, at: usize, name: &str, account: &str, commodity: &Commodity) -> bool {
+        let checkpoint = &self.all[at];
+        checkpoint.commodity == *commodity && (checkpoint.inclusive || name == account)
     }
 
     /// The newest checkpoint that covers `account` in `commodity`.
     #[must_use]
     pub fn latest(&self, account: &str, commodity: &Commodity) -> Option<&Checkpoint> {
-        self.covering(account, commodity)
-            .max_by(|a, b| a.date.cmp(&b.date))
+        self.covering(account)
+            .filter_map(|(name, all)| {
+                let mut newest = all.iter().rev().copied();
+                newest.find(|&at| self.applies(at, name, account, commodity))
+            })
+            .max()
+            .map(|at| &self.all[at])
+    }
+
+    /// The newest one with a person's figures ([`Checkpoint::computed`]).
+    pub(super) fn latest_theirs(
+        &self,
+        account: &str,
+        commodity: &Commodity,
+    ) -> Option<&Checkpoint> {
+        self.covering(account)
+            .filter_map(|(name, all)| {
+                let mut newest = all.iter().rev().copied();
+                newest.find(|&at| {
+                    !self.all[at].computed && self.applies(at, name, account, commodity)
+                })
+            })
+            .max()
+            .map(|at| &self.all[at])
     }
 
     /// The first checkpoint on or after `date` that covers `account` in
@@ -187,9 +224,29 @@ impl Checkpoints {
         commodity: &Commodity,
         date: &str,
     ) -> Option<&Checkpoint> {
-        self.covering(account, commodity)
-            .filter(|checkpoint| checkpoint.date.as_str() >= date)
-            .min_by(|a, b| a.date.cmp(&b.date))
+        self.first_at(account, commodity, date)
+            .map(|at| &self.all[at])
+    }
+
+    /// [`first_from`](Self::first_from), as its place in [`all`](Self::all).
+    fn first_at(&self, account: &str, commodity: &Commodity, date: &str) -> Option<usize> {
+        self.covering(account)
+            .filter_map(|(name, all)| {
+                let from = all.partition_point(|&at| self.all[at].date.as_str() < date);
+                let mut later = all[from..].iter().copied();
+                later.find(|&at| self.applies(at, name, account, commodity))
+            })
+            .min()
+    }
+
+    /// Whether only tagged postings are on the first statement on or after
+    /// `date`. Most books have none like that, and then nothing is searched.
+    fn only_tagged(&self, account: &str, commodity: &Commodity, date: &str) -> Option<bool> {
+        if !self.some_only_tagged {
+            return None;
+        }
+        self.first_from(account, commodity, date)
+            .map(|checkpoint| checkpoint.only_tagged)
     }
 
     /// Whether `posting` of `txn` is on its account's statement of `on`, in
@@ -210,8 +267,7 @@ impl Checkpoints {
     ) -> bool {
         let date = effective_date(txn, posting);
         is_on(&OwnTag::of(posting), date, on, || {
-            self.first_from(&posting.account.0, commodity, date)
-                .map(|checkpoint| checkpoint.only_tagged)
+            self.only_tagged(&posting.account.0, commodity, date)
         })
     }
 
@@ -231,8 +287,95 @@ impl Checkpoints {
                 .is_some_and(|newest| self.on_statement(txn, posting, commodity, &newest.date))
     }
 
+    /// [`statement_total`](Self::statement_total) of every checkpoint, in the
+    /// order of [`all`](Self::all), from one pass over `journal`. `None` where
+    /// the sum overflows.
+    #[must_use]
+    pub fn statement_totals(&self, journal: &Journal) -> Vec<Option<Dec>> {
+        let mut totals = vec![Some(Dec::zero()); self.all.len()];
+        if self.all.is_empty() {
+            return totals;
+        }
+        let add = |total: &mut Option<Dec>, moved: Dec| {
+            *total = total.and_then(|total| total.add(moved).ok());
+        };
+        let runs = self.runs();
+        // By account name: which runs cover it.
+        let mut covering: HashMap<&str, Vec<usize>> = HashMap::new();
+        for txn in &journal.transactions {
+            for posting in txn.postings.iter().filter(|p| p.generated.is_none()) {
+                let account = posting.account.0.as_str();
+                let covering = covering.entry(account).or_insert_with(|| {
+                    (0..runs.len())
+                        .filter(|&at| {
+                            let first = &self.all[runs[at][0]];
+                            covers(&first.account.0, first.inclusive, account)
+                        })
+                        .collect()
+                });
+                if covering.is_empty() {
+                    continue;
+                }
+                let own = OwnTag::of(posting);
+                if own == OwnTag::Outstanding {
+                    continue;
+                }
+                let date = effective_date(txn, posting);
+                for run in covering.iter().map(|&at| &runs[at]) {
+                    let commodity = &self.all[run[0]].commodity;
+                    let moved = match quantity_in(posting, commodity) {
+                        Ok(moved) if moved.mantissa == 0 => continue,
+                        moved => moved.ok(),
+                    };
+                    let from = on_from(&own, date, || self.only_tagged(account, commodity, date));
+                    let Some(from) = from else { continue };
+                    let first = run.partition_point(|&at| self.all[at].date.as_str() < from);
+                    // In the first statement it is on; the rest add up below.
+                    if let Some(&at) = run.get(first) {
+                        match moved {
+                            Some(moved) => add(&mut totals[at], moved),
+                            None => totals[at] = None,
+                        }
+                    }
+                }
+            }
+        }
+        for run in &runs {
+            for pair in run.windows(2) {
+                let before = totals[pair[0]];
+                match before {
+                    Some(before) => add(&mut totals[pair[1]], before),
+                    None => totals[pair[1]] = None,
+                }
+            }
+        }
+        totals
+    }
+
+    /// The checkpoints that cover the same postings, oldest first: one run per
+    /// account, commodity and whether they take in subaccounts.
+    fn runs(&self) -> Vec<Vec<usize>> {
+        let mut runs: Vec<Vec<usize>> = Vec::new();
+        let mut found: HashMap<(&str, &str, bool), usize> = HashMap::new();
+        for (at, checkpoint) in self.all.iter().enumerate() {
+            let key = (
+                checkpoint.account.0.as_str(),
+                checkpoint.commodity.0.as_str(),
+                checkpoint.inclusive,
+            );
+            let run = *found.entry(key).or_insert_with(|| {
+                runs.push(Vec::new());
+                runs.len() - 1
+            });
+            runs[run].push(at);
+        }
+        runs
+    }
+
     /// What the rule says is on `checkpoint`'s statement, added up. When it is
-    /// not [`Checkpoint::statement`], the period has changed since.
+    /// not [`Checkpoint::statement`], the period has changed since. What an
+    /// `=` rule generates is left out: no bank has seen it, and it has no line
+    /// to tag.
     ///
     /// # Errors
     /// [`DecError`] when the sum overflows.
@@ -246,11 +389,8 @@ impl Checkpoints {
             .iter()
             .flat_map(|txn| txn.postings.iter().map(move |posting| (txn, posting)))
             .filter(|(_, posting)| {
-                covers(
-                    &checkpoint.account.0,
-                    checkpoint.inclusive,
-                    &posting.account.0,
-                )
+                let (account, inclusive) = (&checkpoint.account.0, checkpoint.inclusive);
+                posting.generated.is_none() && covers(account, inclusive, &posting.account.0)
             })
             .filter(|(txn, posting)| {
                 self.on_statement(txn, posting, &checkpoint.commodity, &checkpoint.date)

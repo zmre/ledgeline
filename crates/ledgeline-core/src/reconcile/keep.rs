@@ -18,9 +18,9 @@ use super::checkpoint::{Checkpoint, Checkpoints};
 use crate::assertions::{AssertionFailure, check_balance_assertions};
 use crate::decimal::{Dec, DecError};
 use crate::edit::{EditError, EditOp, JournalEditor, render_amount, render_dec, upsert_tag};
-use crate::model::{Amount, AmountStyle, Commodity, Journal, Transaction};
+use crate::model::{AccountName, Amount, AmountStyle, Commodity, Journal, Transaction};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Why an import can't go in without making the books wrong.
@@ -68,6 +68,56 @@ impl From<DecError> for KeepError {
 pub struct Standing {
     periods: Vec<Period>,
     passes: bool,
+    /// Every balance the journal gives, in its order.
+    balances: Vec<Given>,
+}
+
+/// A balance the journal gives, and where: a person who is told of it looks for
+/// it in the file as it was.
+#[derive(Debug, Clone)]
+struct Given {
+    file: PathBuf,
+    account: AccountName,
+    commodity: Commodity,
+    /// Its entry's.
+    date: String,
+    asserted: Dec,
+    line: u32,
+}
+
+impl Given {
+    fn all(journal: &Journal) -> impl DoubleEndedIterator<Item = Self> {
+        journal.transactions.iter().flat_map(|txn| {
+            txn.postings.iter().filter_map(|posting| {
+                let given = posting.balance_assertion.as_ref()?;
+                Some(Self {
+                    file: txn.source_file.clone(),
+                    account: posting.account.clone(),
+                    commodity: given.amount.commodity.clone(),
+                    date: txn.date.clone(),
+                    asserted: given.amount.quantity,
+                    line: given.position.line,
+                })
+            })
+        })
+    }
+
+    /// Whether it is this one, wherever its line is now.
+    fn is(&self, other: &Self) -> bool {
+        (
+            &self.file,
+            &self.account,
+            &self.commodity,
+            &self.date,
+            self.asserted,
+        ) == (
+            &other.file,
+            &other.account,
+            &other.commodity,
+            &other.date,
+            other.asserted,
+        )
+    }
 }
 
 /// One closed period.
@@ -79,8 +129,8 @@ struct Period {
     asserted: Dec,
     /// What the books hold there.
     held: Dec,
-    /// What is on its statement, added up.
-    total: Dec,
+    /// What is on its statement, added up, or `None` when that overflows.
+    total: Option<Dec>,
 }
 
 impl Standing {
@@ -92,7 +142,8 @@ impl Standing {
         let failures = check_balance_assertions(journal)?;
         let checkpoints = Checkpoints::find(journal);
         let mut periods = Vec::with_capacity(checkpoints.all().len());
-        for checkpoint in checkpoints.all() {
+        let totals = checkpoints.statement_totals(journal);
+        for (checkpoint, total) in checkpoints.all().iter().zip(totals) {
             let postings = &journal.transactions[checkpoint.position].postings;
             let asserts = postings.iter().enumerate().find_map(|(at, posting)| {
                 let assertion = posting.balance_assertion.as_ref()?;
@@ -112,13 +163,14 @@ impl Standing {
                 posting,
                 asserted,
                 held: failure.map_or(asserted, |failure| failure.calculated),
-                total: checkpoints.statement_total(journal, checkpoint)?,
+                total,
                 checkpoint: checkpoint.clone(),
             });
         }
         Ok(Self {
             periods,
             passes: failures.is_empty(),
+            balances: Given::all(journal).collect(),
         })
     }
 
@@ -141,16 +193,20 @@ impl Standing {
             if !old.is(new) {
                 continue;
             }
-            let matched = old.checkpoint.statement == Some(old.total);
-            let restated = matched && new.total != old.total;
-            if restated && !checkpoint.computed {
+            // One that didn't match before is for a person to look at.
+            let matched =
+                old.checkpoint.statement.is_some() && old.checkpoint.statement == old.total;
+            let restated = new
+                .total
+                .filter(|total| matched && Some(*total) != old.total);
+            if restated.is_some() && !checkpoint.computed {
                 return Err(KeepError::Reconciled {
                     account: checkpoint.account.0.clone(),
                     date: readable_date(&checkpoint.date),
                 });
             }
             let off = old.held == old.asserted && new.held != new.asserted;
-            if !restated && !off {
+            if restated.is_none() && !off {
                 continue;
             }
             let entry = &journal.transactions[checkpoint.position];
@@ -164,8 +220,8 @@ impl Standing {
             let entry = changed
                 .entry(checkpoint.position)
                 .or_insert_with(|| entry.clone());
-            if restated {
-                entry.comment = with_statement(&entry.comment, new.total);
+            if let Some(total) = restated {
+                entry.comment = with_statement(&entry.comment, total);
                 entry.tags = entry
                     .comment
                     .lines()
@@ -204,9 +260,28 @@ impl Standing {
             return Ok(());
         }
         match check_balance_assertions(after)?.first() {
-            Some(failure) => Err(broken(failure)),
+            Some(failure) => Err(broken(failure, self.line_before(failure, after))),
             None => Ok(()),
         }
+    }
+
+    /// The line the balance that fails was on before the entries of `after`
+    /// that aren't kept.
+    fn line_before(&self, failure: &AssertionFailure, after: &Journal) -> u32 {
+        let now = failure.position.line;
+        let given: Vec<Given> = Given::all(after).collect();
+        let at = given.iter().position(|given| {
+            given.line == now
+                && given.file == failure.source_file
+                && given.account == failure.account
+        });
+        at.and_then(|at| {
+            // The same balance can be given twice in a day.
+            let nth = given[..at].iter().filter(|it| it.is(&given[at])).count();
+            let mut same = self.balances.iter().filter(|it| it.is(&given[at]));
+            same.nth(nth)
+        })
+        .map_or(now, |before| before.line)
     }
 }
 
@@ -218,7 +293,7 @@ impl Period {
     }
 }
 
-fn broken(failure: &AssertionFailure) -> KeepError {
+fn broken(failure: &AssertionFailure, line: u32) -> KeepError {
     let money = |quantity| written(&failure.commodity, &failure.style, quantity);
     KeepError::Balance {
         account: failure.account.0.clone(),
@@ -226,7 +301,7 @@ fn broken(failure: &AssertionFailure) -> KeepError {
         asserted: money(failure.asserted),
         calculated: money(failure.calculated),
         file: file_name(&failure.source_file),
-        line: failure.position.line,
+        line,
     }
 }
 

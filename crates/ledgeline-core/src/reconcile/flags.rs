@@ -394,13 +394,10 @@ impl<'a> Group<'a> {
         };
         // What a person reconciled is the statement's own figure: no line added
         // since was on it, whatever the source says.
-        let last_theirs = |date: &str| {
-            let theirs = checkpoints.covering(account, self.commodity);
-            theirs
-                .filter(|checkpoint| !checkpoint.computed && checkpoint.date.as_str() >= date)
-                .map(|checkpoint| checkpoint.date.as_str())
-                .max()
-        };
+        let theirs = checkpoints
+            .latest_theirs(account, self.commodity)
+            .map(|checkpoint| checkpoint.date.as_str());
+        let last_theirs = |date: &str| theirs.filter(|theirs| *theirs >= date);
         let has_record =
             previous.is_some() || self.lines.iter().any(|line| line.own != OwnTag::None);
         let adds = pending.iter().any(|line| match line.place {

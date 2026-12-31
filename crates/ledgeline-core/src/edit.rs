@@ -4283,20 +4283,26 @@ fn checkpoints_hold(journal: &Journal, specs: &[CheckpointSpec]) -> Result<(), E
         return Ok(());
     }
     let checkpoints = Checkpoints::find(journal);
+    let totals = checkpoints.statement_totals(journal);
     let failures = crate::assertions::check_balance_assertions(journal)?;
     let mut refused = Vec::new();
     for spec in specs {
-        let written = checkpoints.all().iter().rev().find(|checkpoint| {
-            checkpoint.account == spec.account
-                && checkpoint.commodity == spec.commodity
-                && checkpoint.date == spec.date
-        });
+        let written = checkpoints
+            .all()
+            .iter()
+            .zip(&totals)
+            .rev()
+            .find(|(checkpoint, _)| {
+                checkpoint.account == spec.account
+                    && checkpoint.commodity == spec.commodity
+                    && checkpoint.date == spec.date
+            });
         let holds = match written {
-            Some(checkpoint) => {
+            Some((checkpoint, total)) => {
                 !failures.iter().any(|failure| {
                     failure.transaction_index == checkpoint.position
                         && failure.account == checkpoint.account
-                }) && checkpoints.statement_total(journal, checkpoint)? == spec.statement
+                }) && *total == Some(spec.statement)
             }
             None => false,
         };
