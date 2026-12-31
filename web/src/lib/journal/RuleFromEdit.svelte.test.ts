@@ -7,6 +7,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import type {EditResult} from "#lib/api/editFailure.js";
 import {decodeReviewItem} from "#lib/api/reviewDecode.js";
 import {ruleChoice} from "#lib/review/journalRules.js";
+import {unsavedNow} from "#ui/lockedBooks/unsaved.js";
 import {lastChange} from "#lib/stores/lastChange.svelte.js";
 import {queueItemWire, txnFixture} from "#lib/testing/reviewFixture.js";
 import type {RuleDraft} from "./followUps.svelte";
@@ -60,6 +61,13 @@ describe("COMPONENT RuleFromEdit", () => {
         // The other offer outlives the dialog.
         expect(lastChange.notice?.offers).toEqual([offer]);
         expect(lastChange.notice?.undo).toBeNull();
+    });
+
+    it("is asked about before the books are locked, for as long as it is open", () => {
+        const {unmount} = render(RuleFromEdit, {draft: draftWith(false), onClose: () => {}});
+        expect(unsavedNow().map((edit) => edit.what)).toEqual(["the rule"]);
+        unmount();
+        expect(unsavedNow()).toEqual([]);
     });
 
     it("asks for the file first when it is not known", async () => {

@@ -32,6 +32,7 @@
     import {importStore} from "../importStore.svelte";
     import {isBookImportStage} from "../qbJournalModel";
     import type {StagedRef} from "../reviewTypes";
+    import "../unsavedImport";
     import {stagedRunCounts, stagedRunItems, type StagedReviewProps, type StagedRunKind} from "../stagedReview";
     import DropTarget from "./DropTarget.svelte";
     import DryRunPanel from "./DryRunPanel.svelte";

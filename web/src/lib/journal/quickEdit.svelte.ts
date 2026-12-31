@@ -18,6 +18,7 @@ import {LedgelineApi} from "#lib/api/native.js";
 import {decodeReviewItem} from "#lib/api/reviewDecode.js";
 import type {Transaction} from "#lib/domain/types.js";
 import type {QueueItem, ReviewForm} from "#lib/review/types.js";
+import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
 import {editing} from "#lib/stores/editing.svelte.js";
 import {localToday} from "#lib/stores/filters.svelte.js";
 import {journal} from "#lib/stores/journal.svelte.js";
@@ -56,8 +57,8 @@ let saving = $state.raw<{before: Transaction; after: Transaction} | null>(null);
 let waiting: QuickTarget | null = null;
 /** The open entry's fingerprint and similarity key, asked for as its fields open. */
 let entry: Promise<QueueItem> | null = null;
-/** The write under way, if one is. */
-let writing: Promise<void> | null = null;
+/** The write under way, if one is, and whether it lands. */
+let writing: Promise<boolean> | null = null;
 
 async function fetchEntry(index: number): Promise<QueueItem> {
     const url = settings.serverUrl;
@@ -145,9 +146,10 @@ function save(): void {
     saving = pending;
     const done = write(from, made.form, made.change, opened).then((landed) => {
         if (writing === done) writing = null;
-        if (landed || saving !== pending) return;
+        if (landed || saving !== pending) return landed;
         saving = null;
         waiting = null;
+        return landed;
     });
     writing = done;
 }
@@ -225,6 +227,16 @@ export const quickEdit = {
         writing = null;
     },
 };
+
+holdUnsaved({
+    what: "the transaction",
+    dirty: () => quickEdit.changed || writing !== null,
+    save: async () => {
+        save();
+        return (await writing) ?? true;
+    },
+    discard: () => quickEdit.cancel(),
+});
 
 /**
  * What a row drawn like this lets you edit in place. A transaction showing its
