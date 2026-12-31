@@ -31,10 +31,11 @@
 use crate::model::{Posting, Transaction};
 use crate::qb_journal::{IgnoredLines, QbJournal};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 /// How many missing things are listed. All of them are counted.
-const LISTED: usize = 200;
+pub(super) const LISTED: usize = 200;
 
 /// A file's lines, as counted without its reader.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -542,7 +543,7 @@ struct Squeezed {
     edges: Vec<usize>,
 }
 
-fn squeeze(text: &str) -> String {
+pub(super) fn squeeze(text: &str) -> String {
     let kept = text.chars().filter(|c| !is_blank(*c));
     kept.map(|c| if c == ';' { ',' } else { c }).collect()
 }
@@ -724,13 +725,18 @@ impl Section {
     }
 }
 
+/// UTF-8, or the Windows encoding everything older is in.
+pub(super) fn decoded(bytes: &[u8]) -> Cow<'_, str> {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.into(),
+        Err(_) => encoding_rs::WINDOWS_1252.decode(bytes).0,
+    }
+}
+
 /// Count what a QIF file's own lines hold.
 #[must_use]
 pub fn count_qif(bytes: &[u8]) -> RawFile {
-    let text = match std::str::from_utf8(bytes) {
-        Ok(text) => text.into(),
-        Err(_) => encoding_rs::WINDOWS_1252.decode(bytes).0,
-    };
+    let text = decoded(bytes);
     let mut file = RawFile::default();
     let mut section = Section::Unknown;
     let mut header = String::new();
@@ -768,6 +774,12 @@ fn is_switch(line: &str) -> bool {
 
 /// A byte order mark in a file that is read as Windows-1252.
 const MISREAD_MARK: &str = "ï»¿";
+
+/// `text` without its byte order mark.
+pub(super) fn without_mark(text: &str) -> &str {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    text.strip_prefix(MISREAD_MARK).unwrap_or(text)
+}
 
 /// `line` from its first character that shows.
 fn visible(line: &str) -> &str {

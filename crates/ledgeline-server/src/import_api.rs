@@ -2142,6 +2142,11 @@ pub struct CliImportReport {
     pub count: usize,
     /// The statement-balance reconciliation, when one was asked for.
     pub balance: Option<String>,
+    /// The check numbers and memos in the file's own lines, and which of them
+    /// the rules file uses, a line each. Empty when the file has none.
+    pub arrival: Vec<String>,
+    /// As [`CliQbReport::incomplete`].
+    pub incomplete: Option<String>,
     /// `None` on `--dry-run`, where the whole point is that there is nothing to
     /// report because nothing was written.
     pub written: Option<CliImportWritten>,
@@ -2474,6 +2479,15 @@ fn cli_import_csv(
         .statement
         .map_or(0, |n| usize::try_from(n - 1).unwrap_or(usize::MAX));
     let staged = stage_upload(state, name, bytes, statement)?;
+    if args.strict
+        && ledgeline_core::convert::detect(name, bytes).is_ok_and(SourceFormat::is_spreadsheet)
+    {
+        return Err(AppError::BadRequest(
+            "--strict compares the journal with the file's own lines, and a spreadsheet has none; \
+             save it as a CSV, or leave --strict out."
+                .to_string(),
+        ));
+    }
     let chosen = (!staged.statements.is_empty()).then_some(staged.statement_index);
 
     let request = WireDryRunRequest {
@@ -2487,7 +2501,7 @@ fn cli_import_csv(
         overrides: Vec::new(),
         private_dir: None,
     };
-    let command = cli_invocation(&CliRun {
+    let mut command = cli_invocation(&CliRun {
         input: name,
         statement: chosen,
         plan: &request,
@@ -2497,8 +2511,11 @@ fn cli_import_csv(
         dry_run: args.dry_run,
         reviewed_edits: 0,
     });
+    if args.strict {
+        command.push_str(" --strict");
+    }
 
-    let (count, status, balance) = match run_dry_run(state, &request)? {
+    let (count, status, balance, arrival) = match run_dry_run(state, &request)? {
         WireDryRun::Failed(failed) => {
             return Err(AppError::BadRequest(format!(
                 "the import preview failed and nothing was written:\n{}",
@@ -2522,11 +2539,21 @@ fn cli_import_csv(
                     balance.difference.as_deref().unwrap_or("not a number"),
                 )));
             }
+            if let Some(check) = proposal.arrival.as_ref().filter(|_| args.strict)
+                && !check.is_complete()
+            {
+                return Err(AppError::BadRequest(format!(
+                    "the rules file {} doesn't use everything in this file, so nothing was \
+                     written:\n{}",
+                    quoted(&request.rules_id),
+                    check.missing_report().join("\n")
+                )));
+            }
             let balance = proposal
                 .balance
                 .as_ref()
                 .map(|balance| format!("{} matches the journal", balance.computed));
-            (proposal.count, proposal.status, balance)
+            (proposal.count, proposal.status, balance, proposal.arrival)
         }
     };
 
@@ -2536,6 +2563,8 @@ fn cli_import_csv(
             status,
             count,
             balance,
+            arrival: told(arrival.as_ref(), false),
+            incomplete: None,
             written: None,
         });
     }
@@ -2573,6 +2602,12 @@ fn cli_import_csv(
         status,
         count,
         balance,
+        // A file with nothing to count, or whose rows were all there already,
+        // is as complete as it can be.
+        incomplete: (args.strict && arrival.is_some())
+            .then(|| incomplete(&commit.arrival))
+            .flatten(),
+        arrival: told(commit.arrival.as_ref(), true),
         written: Some(CliImportWritten {
             csv: commit.csv_written,
             journal: commit.journal_written,
@@ -2580,6 +2615,14 @@ fn cli_import_csv(
             in_order: commit.ordering.in_order || sorted.is_some(),
             sorted,
         }),
+    })
+}
+
+/// [`audit_rows::report`](ledgeline_core::import::audit_rows::report) of a check
+/// there may not be.
+fn told(check: Option<&ledgeline_core::import::audit::Check>, saved: bool) -> Vec<String> {
+    check.map_or_else(Vec::new, |check| {
+        ledgeline_core::import::audit_rows::report(check, saved)
     })
 }
 

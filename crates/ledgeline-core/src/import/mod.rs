@@ -12,6 +12,7 @@
 //! build) every step that would run it answers that this build cannot.
 
 pub mod audit;
+pub mod audit_rows;
 pub mod engine;
 pub mod error;
 pub mod handles;
