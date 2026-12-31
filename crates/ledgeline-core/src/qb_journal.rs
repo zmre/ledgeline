@@ -182,6 +182,7 @@ use crate::convert::spreadsheet::{
 };
 use crate::decimal::Dec;
 use crate::edit::render_dec;
+use crate::import::audit::RawFile;
 use crate::rules::generate::{DateFormatGuess, guess_date_format};
 use calamine::{Data, Ods, Range, Reader, Xls, Xlsx, open_workbook_from_rs};
 use serde::{Deserialize, Serialize};
@@ -286,6 +287,22 @@ impl QbPosting {
             misread_as: None,
         }
     }
+
+    /// Every class it has.
+    pub fn classes(&self) -> impl Iterator<Item = &str> {
+        self.class
+            .iter()
+            .chain(&self.more_classes)
+            .map(String::as_str)
+    }
+
+    /// Give it `class` as well.
+    pub fn add_class(&mut self, class: &str) {
+        match self.class {
+            None => self.class = Some(class.to_string()),
+            Some(_) => self.more_classes.push(class.to_string()),
+        }
+    }
 }
 
 /// Units of a commodity, written as `quantity COMMODITY @ price` (or
@@ -379,6 +396,36 @@ pub struct QbJournal {
     /// nothing in, so there is no line to say it on.
     #[serde(default)]
     pub unplaced_marks: Vec<UnplacedMark>,
+    /// Which transaction each record of the file went into. Only for a source
+    /// whose lines are counted ([`QbJournal::raw`]).
+    #[serde(default)]
+    pub places: Vec<RecordPlace>,
+    /// What the file's own lines hold, counted without the reader. See
+    /// [`crate::import::audit`].
+    #[serde(default)]
+    pub raw: Option<RawFile>,
+}
+
+/// Where one record of the file went.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordPlace {
+    /// The record's first line in the file, 1-based.
+    pub line: usize,
+    /// [`QbTransaction::id`] of the transaction that has it.
+    pub id: String,
+    /// It is the second copy of a transfer the transaction already is.
+    pub copy: bool,
+}
+
+/// A correction to a record that can't be read, made without changing the file.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RecordFix {
+    /// [`ImportProblem::line`], or any other line of the record.
+    pub line: usize,
+    /// The date it should have, `YYYY-MM-DD`.
+    pub date: Option<String>,
+    /// The amount it should have, with a `.` as its decimal mark.
+    pub amount: Option<String>,
 }
 
 /// A record marked reconciled in an account it moves no money or shares in: a
@@ -435,6 +482,8 @@ impl QbJournal {
             ignored: Vec::new(),
             earlier_names: BTreeMap::new(),
             unplaced_marks: Vec::new(),
+            places: Vec::new(),
+            raw: None,
         }
     }
 }
@@ -492,6 +541,28 @@ pub enum ProblemReason {
     AmountOverflow,
 }
 
+/// The part of a record a [`RecordFix`] has to give for it to be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FixablePart {
+    Date,
+    Amount,
+}
+
+impl ProblemReason {
+    /// What would settle it, or `None` when only the file can be corrected.
+    #[must_use]
+    pub fn fixable(&self) -> Option<FixablePart> {
+        match self {
+            Self::MissingDate | Self::UnreadableDate { .. } | Self::DateOrder { .. } => {
+                Some(FixablePart::Date)
+            }
+            Self::MissingAmount | Self::UnreadableAmount { .. } => Some(FixablePart::Amount),
+            Self::AmountOverflow => None,
+        }
+    }
+}
+
 /// Lines of one kind that the reader does not use: an address, a budget
 /// figure, a section it skips.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -519,6 +590,17 @@ pub struct SourceAccount {
     pub tax_related: bool,
     /// The tax schedule line the source gives the category, as written.
     pub tax_schedule: Option<String>,
+    /// The balance the file itself gives the account.
+    #[serde(default)]
+    pub stated: Option<StatedBalance>,
+}
+
+/// A balance the file gives for an account: its last statement's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatedBalance {
+    /// `YYYY-MM-DD`.
+    pub date: String,
+    pub amount: Dec,
 }
 
 impl SourceAccount {
@@ -531,6 +613,7 @@ impl SourceAccount {
             description: None,
             tax_related: false,
             tax_schedule: None,
+            stated: None,
         }
     }
 }

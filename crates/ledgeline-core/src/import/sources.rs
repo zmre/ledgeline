@@ -34,6 +34,8 @@ pub enum Check {
     File(CheckReason),
     /// These accounts all have an `original:` tag for it.
     Claimed(Vec<String>),
+    /// Nothing suggests an account for it.
+    NoAccount,
 }
 
 impl Check {
@@ -49,6 +51,7 @@ impl Check {
             Self::File(CheckReason::MixedSigns) => "mixed-signs",
             Self::File(CheckReason::FewEntries) => "few-entries",
             Self::Claimed(_) => "claimed-twice",
+            Self::NoAccount => "no-account",
         }
     }
 
@@ -81,6 +84,7 @@ impl Check {
                 "More than one of your accounts is marked as this name: {}.",
                 accounts.join(", ")
             ),
+            Self::NoAccount => "Nothing in the file says which account this is.".to_string(),
         }
     }
 }
@@ -187,7 +191,13 @@ fn describe<'a>(
     let kind = chosen.or_else(|| source.map(|source| source.kind));
     let answer = known.names.answer(name);
     let contested = known.names.contested(name);
-    let check = if answer.is_some() || chosen.is_some() {
+    let account = answer
+        .as_ref()
+        .map(|answer| answer.account.clone())
+        .or_else(|| suggester.suggest(&qb_import::mapping_name(name), kind));
+    let check = if account.is_none() {
+        Some(Check::NoAccount)
+    } else if answer.is_some() || chosen.is_some() {
         None
     } else if contested.is_empty() {
         source.and_then(|source| source.check).map(Check::File)
@@ -211,9 +221,7 @@ fn describe<'a>(
         first_date: tally.first,
         last_date: tally.last,
         total: tally.total,
-        account: answer
-            .map(|answer| answer.account)
-            .or_else(|| suggester.suggest(&qb_import::mapping_name(name), kind)),
+        account,
         answered_by,
     }
 }

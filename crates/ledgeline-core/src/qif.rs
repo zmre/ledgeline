@@ -79,7 +79,7 @@
 
 use crate::convert::MAX_INPUT_BYTES;
 use crate::decimal::Dec;
-use crate::qb_journal::{IgnoredLines, ImportProblem, ProblemReason};
+use crate::qb_journal::{FixablePart, IgnoredLines, ImportProblem, ProblemReason, RecordFix};
 use crate::rules::generate::DateFormatGuess;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -120,6 +120,10 @@ pub struct QifAccount {
     /// The `T` line as written (`Bank`, `CCard`, `Oth A`, `Invst` …).
     pub kind: Option<String>,
     pub description: Option<String>,
+    /// The `$` line: its balance on its last statement.
+    pub balance: Option<Dec>,
+    /// The `/` line: that statement's date, as written.
+    pub balance_date: Option<String>,
 }
 
 /// One `!Type:Cat` record.
@@ -373,6 +377,16 @@ struct Field<'a> {
 /// [`QifError::Empty`], [`QifError::TooLarge`], or [`QifError::NotQif`] when no
 /// QIF header is found.
 pub fn parse(bytes: &[u8]) -> Result<QifFile, QifError> {
+    parse_with(bytes, &[])
+}
+
+/// [`parse`], with `fixes` standing in for what can't be read in the records
+/// they name.
+///
+/// # Errors
+///
+/// As [`parse`].
+pub fn parse_with(bytes: &[u8], fixes: &[RecordFix]) -> Result<QifFile, QifError> {
     if bytes.is_empty() {
         return Err(QifError::Empty);
     }
@@ -382,7 +396,7 @@ pub fn parse(bytes: &[u8]) -> Result<QifFile, QifError> {
         });
     }
     let text = decode(bytes);
-    let mut reader = Reader::new(&text);
+    let mut reader = Reader::new(&text, fixes);
     let mut at = 0;
     for (index, raw) in text.split_inclusive('\n').enumerate() {
         reader.line(index + 1, at, raw);
@@ -421,6 +435,23 @@ fn is_invisible(c: char) -> bool {
         )
 }
 
+/// A byte order mark in a file that isn't UTF-8 throughout, and so is read as
+/// Windows-1252.
+const MISREAD_MARK: &str = "ï»¿";
+
+/// `line` from its first character that shows.
+fn visible(line: &str) -> &str {
+    let shows = |line: &'_ str| -> usize {
+        let rest = line.trim_start_matches(|c: char| c.is_whitespace() || is_invisible(c));
+        line.len() - rest.len()
+    };
+    let mut line = &line[shows(line)..];
+    while let Some(rest) = line.strip_prefix(MISREAD_MARK) {
+        line = &rest[shows(rest)..];
+    }
+    line
+}
+
 /// The headers QIF defines, as they start.
 const HEADERS: [&str; 4] = ["!type:", "!account", "!option:", "!clear:"];
 
@@ -436,10 +467,11 @@ struct Reader<'a> {
     saw_header: bool,
     /// The current register has had no record yet, good or bad.
     register_is_new: bool,
+    fixes: &'a [RecordFix],
 }
 
 impl<'a> Reader<'a> {
-    fn new(text: &'a str) -> Self {
+    fn new(text: &'a str, fixes: &'a [RecordFix]) -> Self {
         Self {
             text,
             file: QifFile::default(),
@@ -450,12 +482,13 @@ impl<'a> Reader<'a> {
             fields: Vec::new(),
             saw_header: false,
             register_is_new: false,
+            fixes,
         }
     }
 
     fn line(&mut self, number: usize, at: usize, raw: &'a str) {
         let line = raw.trim();
-        let text = line.trim_start_matches(|c: char| c.is_whitespace() || is_invisible(c));
+        let text = visible(line);
         let mut chars = text.chars();
         let Some(code) = chars.next() else {
             return;
@@ -606,19 +639,33 @@ impl<'a> Reader<'a> {
     }
 
     fn account(&mut self, fields: &[Field<'a>]) {
-        let Some([name, kind, description]) = self.pick(fields, ['N', 'T', 'D']) else {
+        let codes = ['N', 'T', 'D', '$', '/'];
+        let Some([name, kind, description, balance, balance_date]) = self.pick(fields, codes)
+        else {
             return;
         };
         let account = QifAccount {
             name: name.unwrap_or_default().to_string(),
             kind: kind.and_then(non_empty),
             description: description.and_then(non_empty),
+            balance: balance.and_then(|value| amount(value).ok().flatten()),
+            balance_date: balance_date.and_then(non_empty),
         };
         if !self.autoswitch {
             self.current_account = Some(account.clone());
         }
-        if !self.file.accounts.iter().any(|a| a.name == account.name) {
-            self.file.accounts.push(account);
+        match self
+            .file
+            .accounts
+            .iter_mut()
+            .find(|a| a.name == account.name)
+        {
+            None => self.file.accounts.push(account),
+            Some(known) if known.balance.is_none() => {
+                known.balance = account.balance;
+                known.balance_date = account.balance_date;
+            }
+            Some(_) => {}
         }
     }
 
@@ -683,7 +730,17 @@ impl<'a> Reader<'a> {
 
     /// One register record: into its register, or the problem list.
     fn record(&mut self, kind: RegisterKind, fields: &[Field<'a>]) {
-        let read = read_record(kind, fields);
+        let mut read = read_record(kind, fields);
+        let fixed;
+        let mut fields = fields;
+        let lines = fields.first().map_or(0, |f| f.line)..=fields.last().map_or(0, |f| f.line);
+        if let Some(fix) = self.fixes.iter().find(|fix| lines.contains(&fix.line)) {
+            let span = read.record.span.clone();
+            fixed = with_fix(kind, fields, &read, fix);
+            fields = &fixed;
+            read = read_record(kind, fields);
+            read.record.span = span;
+        }
         let first_of_register = std::mem::take(&mut self.register_is_new);
         let Some(register) = self.file.registers.last_mut() else {
             return;
@@ -713,6 +770,67 @@ impl<'a> Reader<'a> {
             }
         }
     }
+}
+
+/// `fields` with what `fix` says in place of what `read`, their first reading,
+/// couldn't use.
+///
+/// A record that reads well but is named by a fix has a date that means
+/// nothing in the order the file's other dates are in ([`resolve_dates`]).
+fn with_fix<'a>(
+    kind: RegisterKind,
+    fields: &[Field<'a>],
+    read: &ReadRecord,
+    fix: &'a RecordFix,
+) -> Vec<Field<'a>> {
+    let mut fields = fields.to_vec();
+    let mut problem = read.problem.clone();
+    if problem.is_none()
+        && let (Some(date), Some(field)) = (
+            fix.date.as_deref(),
+            fields.iter_mut().find(|field| {
+                field.code == 'D' && Some(field.value) == read.record.date.as_deref()
+            }),
+        )
+    {
+        field.value = date;
+    }
+    // Each pass settles one part of the record.
+    while let Some((line, reason)) = problem.take() {
+        let (code, value) = match (reason.fixable(), &fix.date, &fix.amount) {
+            (Some(FixablePart::Date), Some(date), _) => ('D', date.as_str()),
+            (Some(FixablePart::Amount), _, Some(amount)) => ('T', amount.as_str()),
+            _ => break,
+        };
+        let wrong = match reason {
+            ProblemReason::UnreadableDate { .. } | ProblemReason::UnreadableAmount { .. } => {
+                fields.iter().position(|field| field.line == line)
+            }
+            _ => None,
+        };
+        match wrong {
+            Some(at) => fields[at].value = value,
+            None => {
+                let Some(first) = fields.first().copied() else {
+                    break;
+                };
+                fields.insert(
+                    0,
+                    Field {
+                        code,
+                        value,
+                        text: value,
+                        hidden: false,
+                        ..first
+                    },
+                );
+            }
+        }
+        problem = read_record(kind, &fields)
+            .problem
+            .filter(|next| *next != (line, reason));
+    }
+    fields
 }
 
 /// The account `record` opens, when it is an opening balance: `L[Checking]`.
@@ -992,9 +1110,10 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>]) -> ReadRecord {
             Use::Instead(old) => spare.push(old),
             Use::Unused => unused.push(at),
         }
-        // Whether one of these was the note going on is known only if the
-        // field turns up again, so a third line may still belong to the note.
-        if matches!(field.code, 'L' | 'N') {
+        // Whether one of these was the note going on is known only once the
+        // record is read, so a third line may still belong to the note.
+        let unsettled = not_a_total.is_some_and(|bad| bad.at == at);
+        if matches!(field.code, 'L' | 'N') || unsettled {
             above = wraps;
         }
     }
@@ -1346,6 +1465,16 @@ fn is_date(raw: &str) -> bool {
     })
 }
 
+/// `raw` as `YYYY-MM-DD` when it is a real date in `order`.
+#[must_use]
+pub fn date_in(raw: &str, order: DateOrder) -> Option<String> {
+    date_parts(raw)?.read(order).map(iso)
+}
+
+fn iso((year, month, day): Ymd) -> String {
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
 /// The whole file's dates, read under one order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedDates {
@@ -1406,7 +1535,7 @@ pub fn resolve_dates(dates: &[(&str, usize)]) -> Result<ResolvedDates, QifError>
         DateOrder::DayFirst => &day_first,
     }
     .iter()
-    .map(|date| date.map(|(y, m, d)| format!("{y:04}-{m:02}-{d:02}")))
+    .map(|date| date.map(iso))
     .collect();
     let known = || parts.iter().flatten();
     Ok(ResolvedDates {
