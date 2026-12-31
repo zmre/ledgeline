@@ -10,7 +10,7 @@
 //! The parts that need hledger run with `LEDGELINE_HLEDGER_SYNC_CHECK=1`, as in
 //! `sync_sources.rs`.
 
-#![cfg(feature = "ai")]
+#![cfg(all(feature = "ai", unix))]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -118,13 +118,11 @@ fn left_after_a_session(ordinary: bool) -> Vec<PathBuf> {
         .collect()
 }
 
-#[cfg(unix)]
 #[test]
 fn nothing_in_protected_books_is_found_outside_them_after_a_session() {
     assert_eq!(left_after_a_session(false), Vec::<PathBuf>::new());
 }
 
-#[cfg(unix)]
 #[test]
 fn the_search_finds_what_ordinary_books_leave() {
     let left = left_after_a_session(true);

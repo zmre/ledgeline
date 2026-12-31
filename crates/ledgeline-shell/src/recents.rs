@@ -211,33 +211,35 @@ pub fn away(dirs: &AppDirs) -> Option<PathBuf> {
 
 /// Whether `path` is on a drive that comes and goes, and it has gone.
 fn drive_is_away(path: &Path) -> bool {
-    #[cfg(windows)]
-    {
-        // A share that doesn't answer is not a drive, and asking can take long.
-        path.to_str()
-            .and_then(drive_and_rest)
-            .is_some_and(|(drive, _)| !Path::new(&format!("{drive}:\\")).exists())
-    }
-    #[cfg(not(windows))]
-    {
-        // Where each system puts them: `/Volumes/Backup`, `/media/ann/Backup`.
-        const DRIVES: [(&str, usize); 4] = [
-            ("/Volumes", 1),
-            ("/run/media", 2),
-            ("/media", 2),
-            ("/mnt", 1),
-        ];
-        DRIVES
-            .iter()
-            .find(|(all, _)| path.starts_with(all))
-            .and_then(|(all, below)| {
-                let rest = path.strip_prefix(all).ok()?;
-                // The journal is further down than the drive.
-                (rest.components().count() > *below)
-                    .then(|| Path::new(all).join(rest.iter().take(*below).collect::<PathBuf>()))
-            })
-            .is_some_and(|drive| !drive.exists())
-    }
+    let drive = if cfg!(windows) {
+        lettered_drive_of(path)
+    } else {
+        attached_drive_of(path)
+    };
+    drive.is_some_and(|drive| !drive.exists())
+}
+
+/// The drive `path` is on, on Windows: `E:\`. A share is none: asking one that
+/// doesn't answer can take long.
+fn lettered_drive_of(path: &Path) -> Option<PathBuf> {
+    let (drive, _) = path.to_str().and_then(drive_and_rest)?;
+    Some(PathBuf::from(format!("{drive}:\\")))
+}
+
+/// The drive `path` is on, if it is where macOS and Linux put those that come
+/// and go: `/Volumes/Backup`, `/media/ann/Backup`.
+fn attached_drive_of(path: &Path) -> Option<PathBuf> {
+    const DRIVES: [(&str, usize); 4] = [
+        ("/Volumes", 1),
+        ("/run/media", 2),
+        ("/media", 2),
+        ("/mnt", 1),
+    ];
+    let (all, below) = DRIVES.iter().find(|(all, _)| path.starts_with(all))?;
+    let rest = path.strip_prefix(all).ok()?;
+    // The journal is further down than the drive.
+    (rest.components().count() > *below)
+        .then(|| Path::new(all).join(rest.iter().take(*below).collect::<PathBuf>()))
 }
 
 /// The recently-opened journals that still exist on disk, most-recent-first.
@@ -484,6 +486,31 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::TempDir;
+
+    /// Each system's rule on every one of them: only Windows would run its own.
+    #[test]
+    fn the_drive_books_are_on() {
+        let lettered = |path: &str| lettered_drive_of(Path::new(path));
+        let drive = Some(PathBuf::from(r"E:\"));
+        assert_eq!(lettered(r"E:\Books\main.journal"), drive);
+        assert_eq!(lettered(r"\\?\e:\Our Books.dmg"), drive);
+        assert_eq!(lettered(r"\\server\books\main.journal"), None);
+        assert_eq!(lettered(r"\\?\UNC\server\books\main.journal"), None);
+        assert_eq!(lettered("main.journal"), None);
+
+        let attached = |path: &str| attached_drive_of(Path::new(path));
+        assert_eq!(
+            attached("/Volumes/Backup/b/main.journal"),
+            Some("/Volumes/Backup".into())
+        );
+        assert_eq!(
+            attached("/run/media/ann/Backup/main.journal"),
+            Some("/run/media/ann/Backup".into())
+        );
+        assert_eq!(attached("/media/ann/main.journal"), None);
+        assert_eq!(attached("/Volumes/main.journal"), None);
+        assert_eq!(attached("/home/ann/main.journal"), None);
+    }
 
     /// Only the last books, and only when their whole drive is gone.
     #[cfg(not(windows))]
