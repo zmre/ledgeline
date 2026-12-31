@@ -130,6 +130,18 @@ describe("COMPONENT BookMap: from the first question to Import, by keyboard", ()
         });
     });
 
+    it("leaves the arrow keys to a control that uses them", async () => {
+        await mount("own-1", {canKeep: true, source: "qb-journal-xlsx"});
+        const before = current();
+        const radio = screen.getByTestId("qb-mode-rename");
+        const arrow = (): boolean => radio.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp", bubbles: true, cancelable: true}));
+        radio.focus();
+        expect(arrow()).toBe(true);
+        expect(current()).toBe(before);
+        await press("j");
+        expect(current()).not.toBe(before);
+    });
+
     it("imports without an answer to every question, and says that they go in as shown", async () => {
         const {asked} = await mount("walk-2");
         expect(screen.getByTestId<HTMLButtonElement>("qb-commit").disabled).toBe(false);
@@ -416,9 +428,12 @@ describe("COMPONENT BookMap: after Import", () => {
             balances: [
                 {names: ["Everyday"], account: "assets:bank:everyday", balance: "$1,200.00", cashOnly: false},
                 {names: ["Fund", "Old Fund"], account: "assets:fund", balance: "$50.00", cashOnly: true},
+                {names: ["Visa"], account: "liabilities:cards:visa", balance: "$29885.00", cashOnly: false},
+                {names: ["Store Card"], account: "liabilities:cards:store", balance: "$-40.00", cashOnly: false},
             ],
         });
-        await mount("done-1", {arrival: bookArrival()}, {commit});
+        const cards = ["Visa", "Store Card"].map((name) => bookSource(name, {role: "account", kind: "credit-card", group: "accounts"}));
+        await mount("done-1", {arrival: bookArrival(), sources: [...SOURCES, ...cards]}, {commit});
         expect(screen.getByTestId("arrival-headline").textContent).toContain("Everything in the file will arrive");
         await press("mod+Enter");
         const result = await screen.findByTestId("qb-result");
@@ -431,6 +446,9 @@ describe("COMPONENT BookMap: after Import", () => {
         const balances = within(result).getAllByTestId("book-balance");
         expect(balances[0].textContent).toContain("$1,200.00");
         expect(balances[1].textContent).toContain("Fund + Old Fund");
+        // In the words the names above used.
+        expect(balances[2].textContent).toContain("$29,885.00 in credit");
+        expect(balances[3].textContent).toContain("you owe $40.00");
         expect(result.textContent).toContain("compare with their sum");
 
         await fireEvent.click(screen.getByTestId("book-back"));

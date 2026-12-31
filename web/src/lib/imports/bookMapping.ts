@@ -8,7 +8,7 @@
 
 import type {QbMapping} from "#lib/api/native.js";
 import {validateName} from "#ui/accounts/model.js";
-import type {BookSource, QbIdMatches, QbKeepPlan, QbReconciled, SourceKind} from "./importTypes";
+import type {BookBalance, BookSource, QbIdMatches, QbKeepPlan, QbReconciled, SourceKind} from "./importTypes";
 
 /** What the user said a name is. A kind alone asks for another suggestion. */
 export interface Answer {
@@ -227,8 +227,11 @@ export function sameAmount(a: string, b: string): boolean {
     return bare(a) === bare(b);
 }
 
+/** An amount's minus sign, before its currency (`-$40.00`) or after it (`$-40.00`). */
+const MINUS = /-(?=\D{0,4}\d)/;
+
 function unsigned(amount: string): string {
-    return groupDigits(amount.replace(/^-/, ""));
+    return groupDigits(amount.replace(MINUS, ""));
 }
 
 function isZero(amount: string): boolean {
@@ -239,7 +242,7 @@ function isZero(amount: string): boolean {
 export function totalWords(row: Pick<MapRow, "kind"> & {readonly source: Pick<BookSource, "total">}): string {
     const {total} = row.source;
     if (total === null) return "";
-    const negative = total.startsWith("-") && !isZero(total);
+    const negative = MINUS.test(total) && !isZero(total);
     switch (row.kind) {
         case "credit-card":
         case "other-liability":
@@ -254,6 +257,12 @@ export function totalWords(row: Pick<MapRow, "kind"> & {readonly source: Pick<Bo
         default:
             return groupDigits(total);
     }
+}
+
+/** An account's balance after the import, in the words its name's row used. */
+export function balanceWords({names, balance}: Pick<BookBalance, "names" | "balance">, rows: readonly MapRow[]): string {
+    const kind = rows.find((row) => names.includes(row.source.name))?.kind;
+    return kind === undefined ? groupDigits(balance) : totalWords({kind, source: {total: balance}});
 }
 
 export function counted(count: number, one: string, many = `${one}s`): string {

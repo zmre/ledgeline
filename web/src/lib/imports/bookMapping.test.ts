@@ -126,6 +126,8 @@ describe("UNIT bookMapping — words", () => {
         expect(said("credit-card", "-1234.50")).toBe("you owe 1,234.50");
         expect(said("credit-card", "0.00")).toBe("nothing owed");
         expect(said("other-liability", "20.00")).toBe("20.00 in credit");
+        expect(said("credit-card", "$-1234.50")).toBe("you owe $1,234.50");
+        expect(said("credit-card", "-1234.50 EUR")).toBe("you owe 1,234.50 EUR");
         expect(said("income", "-88000.00")).toBe("88,000.00");
         expect(said("transfers", "0.00")).toBe("adds up to 0");
         expect(said("bank", "-12.00")).toBe("-12.00");

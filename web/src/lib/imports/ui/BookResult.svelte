@@ -7,7 +7,7 @@
     import {reveal, revealArm} from "#ui/ui/reveal.js";
     import ImportMatches from "#lib/matching/ui/ImportMatches.svelte";
     import {settings} from "#lib/stores/settings.svelte.js";
-    import {counted, groupDigits, reconciledResult} from "../bookMapping";
+    import {balanceWords, counted, reconciledResult} from "../bookMapping";
     import {problemsAsText} from "../bookProblems";
     import type {QbCommitResult} from "../importTypes";
     import {filesNeedingSort, qbIdMatchesSummary, qbReorderOffer} from "../qbJournalModel";
@@ -128,7 +128,9 @@
                         {#each result.balances as balance (balance.account)}
                             <tr data-testid="book-balance">
                                 <th class="font-medium" scope="row">{balance.names.join(" + ")}</th>
-                                <td class="text-right whitespace-nowrap tabular-nums">{groupDigits(balance.balance)}{balance.cashOnly ? "*" : ""}</td>
+                                <td class="text-right whitespace-nowrap tabular-nums">
+                                    {balanceWords(balance, qbJournalStore.rows)}{balance.cashOnly ? "*" : ""}
+                                </td>
                                 <td class="font-mono text-xs [overflow-wrap:anywhere] text-muted">{balance.account}</td>
                             </tr>
                         {/each}
