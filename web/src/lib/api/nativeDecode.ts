@@ -5331,7 +5331,7 @@ export function decodeFoundPage(raw: unknown): FoundPage {
     });
 }
 
-const ALIKE = ["payee", "date", "amount"] as const;
+const ALIKE = ["payee", "date", "amount", "transfer"] as const;
 
 function decodeSimilar(raw: unknown, context: string): readonly SimilarEntry[] {
     return frozen(
@@ -5350,6 +5350,7 @@ function decodeSimilar(raw: unknown, context: string): readonly SimilarEntry[] {
                 account: str(entry.account, `${at} account`),
                 existing: Object.freeze({index: num(existing.index, `${at} existing index`), ...side(existing, `${at} existing`)}),
                 same: frozen(qbArray(entry.same, `${at} same`).map((part, n) => decodeEnum(ALIKE, part as string, `${at} same[${n}]`))),
+                replaces: entry.replaces === true,
             });
         })
     );

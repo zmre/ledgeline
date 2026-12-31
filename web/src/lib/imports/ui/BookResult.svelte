@@ -11,7 +11,7 @@
     import {arrivalFailedWords} from "../bookArrival";
     import {filledWords, leftWords} from "../bookFill";
     import {problemsAsText} from "../bookProblems";
-    import {sameResult} from "../bookSame";
+    import {isTransfer, joinedResult, sameResult} from "../bookSame";
     import type {QbCommitResult} from "../importTypes";
     import {filesNeedingSort, qbIdMatchesSummary, qbReorderOffer} from "../qbJournalModel";
     import {qbJournalStore} from "../qbJournalStore.svelte";
@@ -42,6 +42,9 @@
         if (result.imported > 0 || result.updated > 0) return `Imported ${counted(result.imported, "transaction")}`;
         return filled === null ? "There was nothing new to import" : "Missing details filled in";
     });
+    const leftOutAsSame = $derived(result.leftOut.filter((entry) => !isTransfer(entry)));
+    const joined = $derived(result.leftOut.length - leftOutAsSame.length);
+    const same = $derived(sameResult(result.same - joined));
     const merged = $derived(result.balances.some((balance) => balance.names.length > 1));
     const cashOnly = $derived(result.balances.some((balance) => balance.cashOnly));
 
@@ -89,14 +92,15 @@
             {#each result.filled === null ? [] : leftWords(result.filled) as words (words)}<p class="text-muted">{words}</p>{/each}
         </div>
     {/if}
-    {#if sameResult(result.same) !== null}
+    {#if joined > 0}<p class="text-sm" data-testid="qb-joined">{joinedResult(joined)}</p>{/if}
+    {#if same !== null}
         <section class="flex flex-col gap-2 rounded-box border border-base-content/10 p-3 text-sm" aria-label="Matched to yours" data-testid="qb-same">
-            <p>{sameResult(result.same)}</p>
-            {#if result.leftOut.length > 0}
-                <details open={result.leftOut.length <= 10}>
+            <p>{same}</p>
+            {#if leftOutAsSame.length > 0}
+                <details open={leftOutAsSame.length <= 10}>
                     <summary class="cursor-pointer">Show what was left out</summary>
                     <ul class="mt-2 max-h-96 divide-y divide-base-content/10 overflow-auto" data-testid="same-left-out">
-                        {#each result.leftOut as entry (entry.id)}
+                        {#each leftOutAsSame as entry (entry.id)}
                             <li class="flex flex-col gap-1 py-2">
                                 <SamePair {entry} muted />
                                 <span class="font-mono text-xs [overflow-wrap:anywhere] text-muted">id:{entry.id}</span>

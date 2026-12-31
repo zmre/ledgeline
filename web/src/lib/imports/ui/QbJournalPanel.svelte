@@ -251,7 +251,7 @@
                     </section>
 
                     {#if preview.arrival !== null}<ArrivalCount
-                            arrival={withMatched(preview.arrival, qbJournalStore.sameCount)}
+                            arrival={withMatched(preview.arrival, qbJournalStore.matchedCount)}
                             saved={false}
                             fillable={canFill(preview.fill)}
                         />{/if}

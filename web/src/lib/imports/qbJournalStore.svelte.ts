@@ -38,6 +38,7 @@ import {
     type Answers,
     type MapRow,
 } from "./bookMapping";
+import {isTransfer} from "./bookSame";
 import {problemRows, withListed, type ProblemRow} from "./bookProblems";
 import {headerFilename, isInFlight} from "./importModel";
 import {canFill} from "./bookFill";
@@ -185,8 +186,11 @@ let foundReading: {built: QbPreview; kept: boolean} | null = null;
 let similar = $state.raw<{built: QbPreview; entries: readonly SimilarEntry[] | "failed"} | null>(null);
 /** The preview they are being read for: never twice at once. */
 let similarReading: {built: QbPreview; done: Promise<void>} | null = null;
-/** The ones the user says are other transactions, by id: they are added. */
-let addedAnyway = $state.raw<ReadonlySet<string>>(new Set());
+/** The ones the user ticked or cleared, by `pairKeys`: whether they are added. */
+let addPicks = $state.raw<ReadonlyMap<string, boolean>>(new Map());
+const similarKeys = $derived(similar === null || similar.entries === "failed" ? null : pairKeys(similar.entries));
+/** What `addPicks` calls one of `similar`. */
+const pickKey = (entry: SimilarEntry): string => similarKeys?.get(entry) ?? "";
 /** Import was pressed, and stopped: the list has an entry that wasn't in it then. */
 let sameMoved = $state(false);
 
@@ -243,7 +247,7 @@ async function readPreview(serverUrl: string, stageId: string, said: Answers = a
 function adopt(fresh: QbPreview | null): void {
     if (fresh === null) return;
     reopened = new Set();
-    fillAtFirst ??= fresh.idMatches === null ? null : fresh.idMatches.new === fresh.similar;
+    fillAtFirst ??= fresh.idMatches === null ? null : fresh.idMatches.new === leftOutAtFirst(fresh);
     // Keeping the names lists none of them to answer for.
     if (fresh.keep === null) known = new Set(fresh.sources.map((source) => source.name));
     const checks = fresh.sources.filter((source) => source.group === "check" && !asked.has(source.name));
@@ -368,7 +372,7 @@ function resetForNewStage(): void {
     fillAtFirst = null;
     found = null;
     similar = null;
-    addedAnyway = new Set();
+    addPicks = new Map();
     sameMoved = false;
 }
 
@@ -385,17 +389,36 @@ async function readSimilar(serverUrl: string, built: QbPreview): Promise<readonl
     }
 }
 
-/** What makes one line of the list the same line in a later one. */
-const pairKey = ({id, existing}: SimilarEntry): string => JSON.stringify([id, existing.date, existing.description, existing.amount]);
+/** How many new entries aren't added until the user has said anything. */
+const leftOutAtFirst = (built: QbPreview): number => built.arrival?.transactions.matched ?? built.similar;
 
-/** Whether the user has seen, in `shown`, every entry that Import would leave out now. */
+/**
+ * What makes each line of the list the same line in a later one. Not the place
+ * of the journal's entry, which moves: lines that are alike are told apart by
+ * their order.
+ */
+function pairKeys(entries: readonly SimilarEntry[]): ReadonlyMap<SimilarEntry, string> {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- never leaves this call
+    const count = new Map<string, number>();
+    return new Map(
+        entries.map((entry) => {
+            const {id, existing} = entry;
+            const key = JSON.stringify([id, existing.date, existing.description, existing.amount]);
+            const n = count.get(key) ?? 0;
+            count.set(key, n + 1);
+            return [entry, `${key}${n}`] as const;
+        })
+    );
+}
+
+/** Whether the user has seen, in `shown`, every entry of the list there is now. */
 async function hasSeenSame(serverUrl: string, shown: readonly SimilarEntry[] | "failed" | null): Promise<boolean> {
     if ((preview.value?.similar ?? 0) === 0) return true;
     await qbJournalStore.loadSimilar(serverUrl);
     const now = qbJournalStore.similar;
     if (now === null || now === "failed" || shown === null || shown === "failed") return false;
-    const seen = new Set(shown.map(pairKey));
-    return now.every((entry) => seen.has(pairKey(entry)));
+    const seen = new Set(pairKeys(shown).values());
+    return [...pairKeys(now).values()].every((key) => seen.has(key));
 }
 
 /** Write what the preview on screen shows, with everything the user decided about it. */
@@ -898,11 +921,16 @@ export const qbJournalStore = {
     /** The ones Import leaves out. */
     get leftOutAsSame(): readonly SimilarEntry[] {
         const list = this.similar;
-        return list === null || list === "failed" ? [] : list.filter(({id}) => !this.isAddedAnyway(id));
+        return list === null || list === "failed" ? [] : list.filter((entry) => !this.isAddedAnyway(entry));
     },
-    /** How many that is; all of them until they are read. */
+    /** How many new entries aren't added, because the journal has them. */
     get sameCount(): number {
-        return Array.isArray(this.similar) ? this.leftOutAsSame.length : (this.preview?.similar ?? 0);
+        if (!Array.isArray(this.similar)) return this.preview === null ? 0 : leftOutAtFirst(this.preview);
+        return new Set(this.leftOutAsSame.filter(({replaces}) => !replaces).map(({id}) => id)).size;
+    },
+    /** How many of those are matched to an entry from somewhere else, rather than joined with a transfer's other side. */
+    get matchedCount(): number {
+        return Array.isArray(this.similar) ? this.leftOutAsSame.filter((entry) => !isTransfer(entry)).length : this.sameCount;
     },
     /** There are some that the user hasn't been shown, so nothing can be imported yet. */
     get sameUnread(): boolean {
@@ -916,12 +944,13 @@ export const qbJournalStore = {
     isReviewed(id: string): boolean {
         return edits.overrideFor({kind: "qb", id}) !== null;
     },
-    isAddedAnyway(id: string): boolean {
-        return addedAnyway.has(id) || this.isReviewed(id);
+    /** A transfer that may be there already is added unless the user clears it; anything else isn't unless it is ticked. */
+    isAddedAnyway(entry: SimilarEntry): boolean {
+        return this.isReviewed(entry.id) || (addPicks.get(pickKey(entry)) ?? isTransfer(entry));
     },
-    /** Add `id` after all: it is another transaction. */
-    setAddedAnyway(id: string, add: boolean): void {
-        addedAnyway = new Set(add ? [...addedAnyway, id] : [...addedAnyway].filter((held) => held !== id));
+    /** Whether to add it: it is another transaction. */
+    setAddedAnyway(entry: SimilarEntry, add: boolean): void {
+        addPicks = new Map([...addPicks, [pickKey(entry), add]]);
     },
     /** Read them for the preview on screen, unless they have been. */
     async loadSimilar(serverUrl: string): Promise<void> {

@@ -84,6 +84,47 @@ describe("COMPONENT SameEntries", () => {
         expect(sent(asked, "/commit")[0]).not.toHaveProperty("same");
     });
 
+    it("adds a transfer whose other side may be there, unless its tick is cleared", async () => {
+        const transfer = (id: string, index: number, replaces: boolean) => ({
+            ...similar(id),
+            existing: {index, date: "2024-02-03", description: "Savings", amount: "$-12.00"},
+            same: ["transfer"],
+            replaces,
+        });
+        // One new split may be the other side of two transfers.
+        const entries = [similar("a"), transfer("b", 5, false), transfer("c", 6, true), transfer("c", 7, true)];
+        const none = {inFile: 0, inBooks: 0, joined: 0, matched: 0, skipped: 0, missing: 0};
+        const transactions = {...none, inFile: 9, inBooks: 8, matched: 1};
+        const arrival = {transactions, notes: none, checkNumbers: none, classes: none, missing: [], missingTotal: 0, missingEarlier: 0, leftOut: []};
+        const idMatches = {new: 9, unchanged: 3, conflicting: [], conflictingTotal: 0};
+        const result = bookCommit({imported: 7, same: 3, leftOut: [similar("a"), entries[1], entries[2]]});
+        const asked = await mount("same-transfer", {"/similar": {total: 4, entries}}, {similar: 4, idMatches, arrival}, result);
+        // Before the list has come, too.
+        expect(qbJournalStore.sameCount).toBe(1);
+        const rows = await screen.findAllByTestId("same-entry");
+        expect(text("same-offer")).toContain("One new entry looks like one you have already");
+        expect(text("same-transfers")).toContain("3 new entries may be the other side of a transfer you have already.");
+        expect(rows[1].textContent).toContain("Perhaps the two sides of one transfer, in assets:bank");
+        expect(rows.map((row) => within(row).getByRole<HTMLInputElement>("checkbox").checked)).toEqual([false, true, true, true]);
+        expect(text("qb-summary")).toContain("so 8 new ones would be added");
+
+        await fireEvent.click(within(rows[1]).getByRole("checkbox"));
+        await fireEvent.click(within(rows[2]).getByRole("checkbox"));
+        // The split takes the place of the entry it is joined with, so it is still added.
+        expect(text("qb-summary")).toContain("so 7 new ones would be added");
+        expect(qbJournalStore.matchedCount).toBe(1);
+        await fireEvent.click(importButton());
+        await screen.findByTestId("qb-result");
+        expect(sent(asked, "/commit")[0].same).toEqual([
+            {id: "a", index: 4},
+            {id: "b", index: 5},
+            {id: "c", index: 6},
+        ]);
+        expect(text("qb-joined")).toBe("2 transfers were joined with their other sides.");
+        expect(text("qb-same")).toContain("1 entry wasn't added");
+        expect(within(screen.getByTestId("same-left-out")).getAllByRole("listitem")).toHaveLength(1);
+    });
+
     it("reads all of a long list before Import can be pressed", async () => {
         const held = {preview: bookPreview("same-more", {similar: 2, sources: [bookSource("Garden")]})};
         const engine = bookEngine(held, {"/version": "1.52"});

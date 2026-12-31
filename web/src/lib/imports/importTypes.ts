@@ -496,8 +496,10 @@ export interface SimilarEntry {
     /** The account both move. */
     readonly account: string;
     readonly existing: {readonly index: number; readonly date: string; readonly description: string; readonly amount: string};
-    /** What the two have in common. */
-    readonly same: readonly ("payee" | "date" | "amount")[];
+    /** What the two have in common. `transfer`: they may be the two sides of one. */
+    readonly same: readonly ("payee" | "date" | "amount" | "transfer")[];
+    /** The new one takes the place of the journal's when they are the same, so it is added all the same. */
+    readonly replaces: boolean;
 }
 
 /** `POST /api/import/qb-journal/{stageId}/similar`: one page of them. */

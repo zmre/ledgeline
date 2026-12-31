@@ -1,16 +1,18 @@
 <script lang="ts">
     // "Probably the same": new entries of the file that look like ones the
     // journal has already, each beside the one it looks like. They aren't added;
-    // a tick says that one is another transaction after all.
+    // a tick says that one is another transaction after all. A transfer whose
+    // other side may be there is ticked to begin with.
     import {untrack} from "svelte";
     import {settings} from "#lib/stores/settings.svelte.js";
-    import {alikeWords, sameOffer} from "../bookSame";
+    import {alikeWords, isTransfer, sameOffer, transferOffer} from "../bookSame";
     import {qbJournalStore} from "../qbJournalStore.svelte";
     import SamePair from "./SamePair.svelte";
 
     let {count, disabled = false}: {count: number; disabled?: boolean} = $props();
 
     const list = $derived(qbJournalStore.similar);
+    const transfers = $derived(Array.isArray(list) ? list.filter(isTransfer).length : 0);
 
     function read(): void {
         const url = settings.serverUrl;
@@ -26,7 +28,8 @@
 
 <section class="flex flex-col gap-2 rounded-box border border-warning/50 p-3 text-sm" aria-label="Probably the same" data-testid="same">
     <h3 class="font-semibold tracking-tight">Probably the same</h3>
-    <p data-testid="same-offer">{sameOffer(count)}</p>
+    {#if count > transfers}<p data-testid="same-offer">{sameOffer(count - transfers)}</p>{/if}
+    {#if transfers > 0}<p data-testid="same-transfers">{transferOffer(transfers)}</p>{/if}
     {#if list === "failed"}
         <p class="text-error-text" role="alert">
             These entries couldn't be read.
@@ -43,13 +46,13 @@
                         <input
                             type="checkbox"
                             class="checkbox checkbox-sm"
-                            checked={qbJournalStore.isAddedAnyway(entry.id)}
+                            checked={qbJournalStore.isAddedAnyway(entry)}
                             disabled={disabled || reviewed}
                             aria-label={`Add ${entry.description} of ${entry.date} too`}
-                            onchange={(event) => qbJournalStore.setAddedAnyway(entry.id, event.currentTarget.checked)}
+                            onchange={(event) => qbJournalStore.setAddedAnyway(entry, event.currentTarget.checked)}
                         />
                         <span class="flex min-w-0 grow flex-col gap-1">
-                            <SamePair {entry} muted={!qbJournalStore.isAddedAnyway(entry.id)} />
+                            <SamePair {entry} muted={!qbJournalStore.isAddedAnyway(entry)} />
                             <span class="text-xs text-muted">
                                 {alikeWords(entry.same)}, in {entry.account}{reviewed ? ". You changed it in the review, so it is added." : ""}
                             </span>

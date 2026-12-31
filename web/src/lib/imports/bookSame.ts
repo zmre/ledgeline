@@ -1,6 +1,8 @@
 // "Probably the same": new entries of a file that look like ones the journal
 // has from somewhere else, typed by hand or read from a bank. They aren't added
-// unless the user says that one is another transaction.
+// unless the user says that one is another transaction. And new entries that may
+// be the other side of a transfer the journal has: those are added unless the
+// user says that they are the same.
 
 import {counted} from "./bookMapping";
 import type {SimilarEntry} from "./importTypes";
@@ -12,11 +14,26 @@ export function sameOffer(count: number): string {
         : `${counted(count, "new entry", "new entries")} look like ones you have already, so they aren't added. Yours stay, and the next import will know them. Tick any that is a different transaction to add it.`;
 }
 
-const ALIKE: Readonly<Record<SimilarEntry["same"][number], string>> = Object.freeze({payee: "payee", date: "date", amount: "amount"});
+/** The two may be one transfer, seen from each of its accounts. */
+export const isTransfer = ({same}: Pick<SimilarEntry, "same">): boolean => same.includes("transfer");
+
+/** What it means that some of them may be the other side of a transfer. */
+export function transferOffer(count: number): string {
+    return count === 1
+        ? "One new entry may be the other side of a transfer you have already. It is added, because the file doesn't show that they are the same. If they are, clear its tick, and the two become one entry."
+        : `${counted(count, "new entry", "new entries")} may be the other side of a transfer you have already. They are added, because the file doesn't show that they are the same. Clear the tick of any that is, and the two become one entry.`;
+}
+
+const ALIKE: Readonly<Record<Exclude<SimilarEntry["same"][number], "transfer">, string>> = Object.freeze({
+    payee: "payee",
+    date: "date",
+    amount: "amount",
+});
 
 /** What the two have in common: `Same date and amount`. */
 export function alikeWords(same: SimilarEntry["same"]): string {
-    const parts = same.map((part) => ALIKE[part]);
+    if (isTransfer({same})) return "Perhaps the two sides of one transfer";
+    const parts = same.filter((part) => part !== "transfer").map((part) => ALIKE[part]);
     return `Same ${parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`}`;
 }
 
@@ -26,4 +43,10 @@ export function sameResult(count: number): string | null {
     return count === 1
         ? "1 entry wasn't added, because you had it already. Yours now has the file's id."
         : `${counted(count, "entry", "entries")} weren't added, because you had them already. Yours now have the file's ids.`;
+}
+
+/** After an import that joined transfers the user said are the same. */
+export function joinedResult(count: number): string | null {
+    if (count === 0) return null;
+    return count === 1 ? "1 transfer was joined with its other side." : `${counted(count, "transfer")} were joined with their other sides.`;
 }
