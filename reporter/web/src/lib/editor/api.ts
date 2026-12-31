@@ -11,6 +11,7 @@ import {
     isInspected,
     isNewOptions,
     isPivots,
+    isReadyBlocks,
     isReportSource,
     isSaved,
     isSchema,
@@ -24,6 +25,7 @@ import {
     type Inspected,
     type NewOptions,
     type Pivots,
+    type ReadyBlocks,
     type ReportSource,
     type Saved,
     type Schema,
@@ -92,6 +94,9 @@ export const duplicateReport = (path: string): Promise<{path: string}> => reques
 
 export const fetchTrackerBlocks = (path: string | null): Promise<TrackerBlock[]> =>
     requestJson("GET", path === null ? "/api/editor/trackers" : `/api/editor/trackers?path=${q(path)}`, isTrackerBlocks);
+
+export const fetchReadyBlocks = (path: string | null): Promise<ReadyBlocks> =>
+    requestJson("GET", path === null ? "/api/editor/ready" : `/api/editor/ready?path=${q(path)}`, isReadyBlocks);
 
 export const fetchPivots = (path: string): Promise<Pivots> => requestJson("GET", `/api/editor/pivots?path=${q(path)}`, isPivots);
 

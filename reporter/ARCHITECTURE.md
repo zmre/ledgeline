@@ -575,7 +575,9 @@ registry), period and begin presets.
 KPI row + charts, hero + 2, slides) with blocks chosen from `Found` (the
 books' expense and revenue roots by declared type, trackers, repo-journal
 prefixes; a plain `bal` when there is nothing); `starters` and
-`starter_text` (money, trackers, repo); `tracker_block` per kind (sum: Bar;
+`starter_text` (money, trackers, repo); `ready::ready_blocks` (top payees and
+categories, biggest transactions, spending by a tag, from `Spending`);
+`tracker_block` per kind (sum: Bar;
 level: ValueChange + Line; check: Streak + Calendar; duration: Bar in
 hours; score: Line of the register; money: monthly Bar); `GALLERY` (re-exported
 from `reporter_core::samples`: every sample folder's report; MERGE

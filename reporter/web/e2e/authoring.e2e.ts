@@ -91,7 +91,7 @@ test("a tracker's block added from the filtered list appears at once", async ({p
     await expect(filter).toBeFocused();
     // Typing filters the trackers and picks the first match.
     await page.keyboard.type("nothing like it");
-    await expect(page.getByTestId("add-block")).toContainText("No tracker matches");
+    await expect(page.getByTestId("add-block")).toContainText("Nothing matches");
     await page.keyboard.press(`${mod}+a`);
     await page.keyboard.type("run");
     await expect(page.getByTestId("add-tracker-fitness:run")).toBeVisible();
@@ -99,6 +99,40 @@ test("a tracker's block added from the filtered list appears at once", async ({p
     await expect(page.getByTestId("notice")).toContainText("Added the block");
     await expect(reportFrame(page).locator(".lr-block")).toHaveCount(before + 1);
     expect(file(WALK)).toContain("fitness:run");
+});
+
+test("ready-made blocks: one in two keys, and Spending by tag asks which", async ({page}) => {
+    await openApp(page, EDITOR_SERVER_URL, WALK);
+    await blocksRendered(page);
+    const before = await reportFrame(page).locator(".lr-block").count();
+    await page.keyboard.press("n");
+    await expect(page.getByTestId("add-ready-top-payees")).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("notice")).toContainText("Added the block");
+    await expect(reportFrame(page).locator(".lr-block")).toHaveCount(before + 1);
+    await blocksRendered(page);
+    expect(file(WALK)).toContain('bal type:X -b "this year" --pivot payee\n\nTop\n');
+
+    await page.keyboard.press("n");
+    const dialog = page.getByTestId("add-block");
+    await expect(page.getByTestId("add-filter")).toBeFocused();
+    await expect(page.getByTestId("add-ready-spending-by-tag")).toBeVisible();
+    await page.keyboard.type("by tag");
+    await page.keyboard.press("Enter");
+    await expect(dialog).toContainText("Spending by which tag?");
+    await expect(page.getByTestId("add-tag-color")).toBeVisible();
+    // Escape goes back to the blocks, and then closes.
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("add-ready-top-payees")).toBeVisible();
+    await page.keyboard.type("by tag");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("col");
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(reportFrame(page).locator(".lr-block")).toHaveCount(before + 2);
+    await blocksRendered(page);
+    expect(file(WALK)).toContain('bal type:X tag:^color$ -b "this year" --pivot color\n\nTop\n');
 });
 
 test("the focus ring shows only while navigating by keyboard", async ({page}) => {

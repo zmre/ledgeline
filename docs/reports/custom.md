@@ -31,7 +31,7 @@ A report says which journal it reads. When that isn't the journal you have open,
 
 The block is drawn again when your journal changes. After you edit the report in Reporter, press **Refresh**.
 
-The [filter](filtering.md) above the tabs doesn't apply here, and a line says so while one is on. A report picks its own accounts and dates.
+The [filter](filtering.md) above the tabs doesn't apply here, and a line says so while one is on. A report picks its own accounts and dates, and its own money: the tab has no **Commodities** button, and a block isn't converted to your books' main currency unless its source says so, with `-X $` for example.
 
 ### Exporting it
 

@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {defaultFolder, fileNameFor, filterJournals, filterTrackers, initialTicks, joinPath, shortFolder, splitPath, toggleTick, withMd} from "./authoring";
+import {defaultFolder, fileNameFor, filterJournals, initialTicks, joinPath, matching, shortFolder, splitPath, toggleTick, withMd} from "./authoring";
 
 describe("report authoring helpers", () => {
     it("derive a file name from the title, as the server would", () => {
@@ -27,9 +27,10 @@ describe("report authoring helpers", () => {
             {account: "fitness:run", kind: "sum"},
             {account: "habits:read", kind: "check"},
         ];
-        expect(filterTrackers(trackers, "stars").map((t) => t.account)).toEqual(["github:me:repo:stars"]);
-        expect(filterTrackers(trackers, "CHECK").map((t) => t.account)).toEqual(["habits:read"]);
-        expect(filterTrackers(trackers, "")).toHaveLength(3);
+        const find = (query: string): typeof trackers => matching(trackers, query, (t) => `${t.account} ${t.kind}`);
+        expect(find("stars").map((t) => t.account)).toEqual(["github:me:repo:stars"]);
+        expect(find("CHECK").map((t) => t.account)).toEqual(["habits:read"]);
+        expect(find("")).toHaveLength(3);
     });
 
     it("put a new report beside the current one, else in reports/", () => {
