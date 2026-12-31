@@ -35,6 +35,8 @@
 //! | `reports/income_statement_flows` on `v2dfx` | — | a price-graph miss per transaction; must not rebuild the graph per call |
 //! | `prices/lookup_{early,late}_date` | PERF-5d | **the pair must converge** |
 //! | `accounts/resolve_account_type_sweep` | PERF-5e | memoization should make it ~free |
+//! | `scope/build_*` | — | the first request with a new filter: under ~15 ms at 15k |
+//! | `scope/*_whole` against `scope/*_account` | — | a report with no filter pays nothing for there being one |
 //! | `aggregate/roll_up` | PERF-5f | in-place accumulate instead of clone-per-add — but see `docs/development/perf-baseline.md`: this one is FLAT in journal size, so the win is ~0.15 ms per call, not the 3–10× the framing implies |
 
 #[path = "corpus.rs"]
@@ -64,6 +66,11 @@ use ledgeline_core::reports::{
 use ledgeline_core::reports::{
     COVERAGE_MIN_DEFAULT, DIMENSION_KEYS_DEFAULT, SaasOpts, TOP_N_DEFAULT, saas_metrics,
 };
+use ledgeline_core::reports::{
+    Conversion, ReportPrices, StatementShape, balance_sheet_converted,
+    cash_flow_statement_converted, income_statement_converted,
+};
+use ledgeline_core::scope::{Entries, Filter, Scope};
 use ledgeline_core::view::running::RunningBalance;
 use ledgeline_core::{parse_journal, wire};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1133,6 +1140,125 @@ fn bench_running(c: &mut Criterion, fixtures: &[Fixture]) {
 
 // ---------------------------------------------------------------------------
 
+// scope — building a report filter, and the statements read through one
+// ---------------------------------------------------------------------------
+
+/// The kinds of filter that cost differently: by account name, the opposite
+/// (which keeps nearly everything, a posting short), by text of the
+/// transaction, by tag (every posting's inherited tags are gathered), by
+/// account type, by commodity (postings can be cut down), by the siblings of a
+/// posting, and by text anywhere.
+const FILTERS: [(&str, &str); 9] = [
+    ("account", ":bank"),
+    ("not_account", "not::bank"),
+    ("accounts_4", "chase wise food groceries"),
+    ("payee", "payee:market"),
+    ("tag", "tag:trip"),
+    ("type", "type:RX"),
+    ("commodity", "cur:EUR"),
+    ("any", "any::bank"),
+    ("find", "find:market"),
+];
+
+fn bench_scope(c: &mut Criterion, fixtures: &[Fixture]) {
+    let mut group = c.benchmark_group("scope");
+    heavy(&mut group);
+    for fixture in fixtures {
+        let id = fixture.id();
+        let journal = &fixture.journal;
+        for (kind, text) in FILTERS {
+            let filter = Filter::parse(text, AS_OF).unwrap().expect("a filter");
+            group.bench_function(BenchmarkId::new(format!("build_{kind}"), &id), |b| {
+                b.iter(|| black_box(&filter).apply(black_box(journal)));
+            });
+        }
+
+        // The three statements on the whole books, and through a filter.
+        let shape = StatementShape::of(journal);
+        let prices = ReportPrices::of(journal).unwrap();
+        let conversion = Conversion::default();
+        let tags = CfTags::from_journal(journal);
+        let scopes: Vec<(&str, Option<Scope>)> = std::iter::once(("whole", None))
+            .chain(
+                [("account", ":bank"), ("not_account", "not::bank")].map(|(kind, text)| {
+                    let filter = Filter::parse(text, AS_OF).unwrap().expect("a filter");
+                    (kind, Some(filter.apply(journal)))
+                }),
+            )
+            .collect();
+        for (kind, scope) in &scopes {
+            let entries = || match scope {
+                Some(scope) => scope.entries(journal),
+                None => Entries::from(&journal.transactions),
+            };
+            group.bench_function(
+                BenchmarkId::new(format!("balance_sheet_{kind}"), &id),
+                |b| {
+                    b.iter(|| {
+                        balance_sheet_converted(
+                            entries(),
+                            &prices,
+                            &conversion,
+                            AS_OF,
+                            None,
+                            &shape.declared,
+                            &shape.bs_groups,
+                            &shape.bs_terms,
+                        )
+                        .unwrap()
+                    });
+                },
+            );
+            group.bench_function(
+                BenchmarkId::new(format!("income_statement_{kind}"), &id),
+                |b| {
+                    b.iter(|| {
+                        income_statement_converted(
+                            entries(),
+                            &prices,
+                            &conversion,
+                            &IsOpts {
+                                from: INSIGHTS_START,
+                                to: AS_OF,
+                                value: Valuation::None,
+                                value_in: None,
+                                compare: false,
+                                depth: None,
+                                names: &shape.names,
+                                budget: None,
+                            },
+                            &shape.declared,
+                            &shape.is_sections,
+                            &shape.is_groups,
+                        )
+                        .unwrap()
+                    });
+                },
+            );
+            group.bench_function(BenchmarkId::new(format!("cash_flow_{kind}"), &id), |b| {
+                b.iter(|| {
+                    cash_flow_statement_converted(
+                        entries(),
+                        &prices,
+                        &conversion,
+                        &CfOpts {
+                            from: INSIGHTS_START,
+                            to: AS_OF,
+                            interval: Some(Interval::Monthly),
+                            depth: 2,
+                        },
+                        &tags,
+                    )
+                    .unwrap()
+                });
+            });
+        }
+    }
+    group.finish();
+}
+
+// ---------------------------------------------------------------------------
+
 fn all(c: &mut Criterion) {
     let fixtures = fixtures();
     bench_parse(c, &fixtures);
@@ -1143,6 +1269,7 @@ fn all(c: &mut Criterion) {
     bench_holdings(c, &fixtures);
     bench_projections(c, &fixtures);
     bench_running(c, &fixtures);
+    bench_scope(c, &fixtures);
 }
 
 criterion_group!(benches, all);
