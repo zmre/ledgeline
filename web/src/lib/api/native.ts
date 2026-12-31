@@ -109,6 +109,18 @@ function unmappedFailure(status: number, message: string, statusLine: string): E
 export {ConflictError, NotFoundError, ValidationError};
 
 /**
+ * 422 on an import's commit: some entries are dated in a period that is already
+ * reconciled, and the message says which. Nothing was written; the same body
+ * with `intoReconciled` writes it.
+ */
+export class IntoReconciledError extends Error {
+    constructor(message: string, options?: ErrorOptions) {
+        super(message, options);
+        this.name = "IntoReconciledError";
+    }
+}
+
+/**
  * Bank sync: the engine REFUSED, and said why in a structured
  * `WireProblem` (HTTP 422 `{problem}`), so the wizard can show the plan's
  * wording and its one action — "This token was already used…" with Open
@@ -663,6 +675,8 @@ export interface WireQbOverride {
 /** `POST /api/import/commit` — the dry-run body plus whether to write the balance assertion. */
 export interface ImportCommitBody extends ImportRunBody {
     writeAssertion: boolean;
+    /** Write entries into a period that is already reconciled. Without it the engine asks first ({@link IntoReconciledError}). */
+    intoReconciled?: boolean;
     /**
      * Edits to similar EXISTING journal transactions, applied under the
      * same lock and in the same write as the append. Omitted when none.
@@ -783,6 +797,8 @@ export interface PrefsBody {
  */
 export interface QbJournalCommitBody {
     stageId: string;
+    /** As on {@link ImportCommitBody}. */
+    intoReconciled?: boolean;
     /** `rename` or `keep`: how accounts are named. Omitted means the journal's default (`QbPreview.defaultMode`). */
     mode?: "rename" | "keep";
     /** Replace transactions the journal already holds differently with the export's version. Omitted means off. */
@@ -2755,7 +2771,7 @@ export class LedgelineApi {
 
     /** Write the CSV, run the real import, report ordering. */
     importCommit(body: ImportCommitBody): Promise<unknown> {
-        return this.mutate<unknown>("POST", "/api/import/commit", 200, body);
+        return this.mutate<unknown>("POST", "/api/import/commit", 200, body, {422: (message) => new IntoReconciledError(message)});
     }
 
     /**
@@ -2823,7 +2839,7 @@ export class LedgelineApi {
      * remain, refusing to write anything.
      */
     qbJournalCommit(body: QbJournalCommitBody): Promise<unknown> {
-        return this.mutate<unknown>("POST", "/api/import/qb-journal/commit", 200, body);
+        return this.mutate<unknown>("POST", "/api/import/qb-journal/commit", 200, body, {422: (message) => new IntoReconciledError(message)});
     }
 
     /**

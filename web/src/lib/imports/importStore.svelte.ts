@@ -42,6 +42,7 @@ import type {RulesDraft} from "./types";
 import type {FormItem, RulesForm} from "./model";
 import {baseName, importPrefill} from "./ruleBuilder";
 import {appendRuleTo} from "./ruleSave";
+import {importAsking} from "#lib/reconcile/guard.svelte.js";
 import {dataView, type DataView} from "#lib/stores/loadState.js";
 import {createResource} from "#lib/stores/resource.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
@@ -109,7 +110,10 @@ export const dryRun = createResource<ImportRunBody, DryRunResult>(async (serverU
  */
 export const committed = createResource<WriteRequest, CommitResult>(async (serverUrl, request) => {
     const api = new LedgelineApi(serverUrl);
-    const raw = request.kind === "import" ? await api.importCommit(request.body) : await api.importSaveCsv(request.body);
+    const raw =
+        request.kind === "import"
+            ? await importAsking((intoReconciled) => api.importCommit({...request.body, ...intoReconciled}))
+            : await api.importSaveCsv(request.body);
     // Both responses decode as a `CommitResult`: save-csv sends `{csvWritten}`
     // and the decoder already reads an absent `journalWritten` as "no journal
     // was touched", which is exactly what happened.

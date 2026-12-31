@@ -33,6 +33,8 @@
     function choicesOf(asked: GuardQuestion): Choice[] {
         if (asked.kind === "status")
             return [{answer: "save", key: "c", label: "Change it anyway", note: "The statement still matches. Only the mark changes."}];
+        if (asked.kind === "import")
+            return [{answer: "save", key: "i", label: "Import them anyway", note: "Then put the statement right on the Reconcile page."}];
         const choices: Choice[] = [];
         const again = reopenable(asked.affected);
         if (asked.canSetAside) {
@@ -80,7 +82,13 @@
         bindings: [
             {keys: "n", label: "It wasn’t on that statement", group: "Reconcile", enabled: () => has("setAside"), run: () => answer("setAside")},
             {keys: "y", label: "Check the statement again", group: "Reconcile", enabled: () => has("reopen"), run: () => answer("reopen")},
-            {keys: question.kind === "status" ? "c" : "s", label: "Save it anyway", group: "Reconcile", enabled: () => has("save"), run: () => answer("save")},
+            {
+                keys: choices.find((choice) => choice.answer === "save")?.key ?? "s",
+                label: "Save it anyway",
+                group: "Reconcile",
+                enabled: () => has("save"),
+                run: () => answer("save"),
+            },
             {keys: "Escape", label: "Don’t save", group: "Reconcile", run: () => answer("cancel")},
         ],
     });
@@ -107,6 +115,9 @@
                 <p id="guard-body" class="text-sm text-base-content/80">
                     Its mark says the bank has seen it, and it is on a statement that matched. Take the mark off?
                 </p>
+            {:else if question.kind === "import"}
+                <h2 id="guard-title" class="text-lg font-semibold">Some of this is already reconciled</h2>
+                <p id="guard-body" class="text-sm text-base-content/80">{question.message}</p>
             {:else}
                 {@const period = first(question)}
                 <h2 id="guard-title" class="text-lg font-semibold">
@@ -151,7 +162,8 @@
         </div>
         <div class="flex justify-end">
             <button type="button" class="btn btn-ghost btn-sm" data-testid="guard-cancel" onclick={() => answer("cancel")}>
-                {question.kind === "status" ? "Leave it" : "Don’t save"} <kbd class="font-sans text-xs opacity-60" aria-hidden="true">esc</kbd>
+                {question.kind === "status" ? "Leave it" : question.kind === "import" ? "Don’t import" : "Don’t save"}
+                <kbd class="font-sans text-xs opacity-60" aria-hidden="true">esc</kbd>
             </button>
         </div>
     </div>

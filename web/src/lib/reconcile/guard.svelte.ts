@@ -21,7 +21,7 @@
 // caller. A second question waits for the first.
 
 import {ChangeCancelled} from "#lib/api/editFailure.js";
-import {NativeApiUnavailableError, NotFoundError, type LedgelineApi, type WireBatchEdit, type WireEditOp} from "#lib/api/native.js";
+import {IntoReconciledError, NativeApiUnavailableError, NotFoundError, type LedgelineApi, type WireBatchEdit, type WireEditOp} from "#lib/api/native.js";
 import {decodeBatchResult, decodeReviewItem} from "#lib/api/reviewDecode.js";
 import type {BatchResult} from "#lib/review/types.js";
 import {localToday} from "#lib/stores/filters.svelte.js";
@@ -37,7 +37,9 @@ export type GuardAnswer = "setAside" | "reopen" | "save" | "cancel";
 export type GuardQuestion =
     | {kind: "period"; change: ChangeKind; affected: Affected[]; canSetAside: boolean; why: string | null}
     /** The mark of an entry that is on a statement: nothing breaks, but it says the bank has seen it. */
-    | {kind: "status"};
+    | {kind: "status"}
+    /** An import with entries in a reconciled period; `message` is the engine's own. */
+    | {kind: "import"; message: string};
 
 let question = $state.raw<GuardQuestion | null>(null);
 let answered: ((answer: GuardAnswer) => void) | null = null;
@@ -158,6 +160,20 @@ export async function saveBatch(api: LedgelineApi, edits: WireBatchEdit[]): Prom
     if ((await unmarksReconciled(api, edits)) && !(await confirmStatus())) throw new ChangeCancelled();
     const moves = edits.some((edit) => edit.ops.some(reachesBalance));
     return guarded(api, "edit", moves ? {change: {edits}} : null, save, (answer) => decodeBatchResult(answer.raw));
+}
+
+/**
+ * Commit an import, asking first when some of its entries fall in a period that
+ * is already reconciled. `commit` is called again with the answer.
+ */
+export async function importAsking<T>(commit: (answer: {intoReconciled?: true}) => Promise<T>): Promise<T> {
+    try {
+        return await commit({});
+    } catch (error) {
+        if (!(error instanceof IntoReconciledError)) throw error;
+        if ((await ask({kind: "import", message: error.message})) !== "save") throw new ChangeCancelled("Nothing was imported.");
+        return commit({intoReconciled: true});
+    }
 }
 
 /** The text transaction `index` is at now, for the question about it: null when it can't be edited, or when there is nothing to ask. */

@@ -5,14 +5,14 @@
 import {render, screen, waitFor} from "@testing-library/svelte";
 import {tick} from "svelte";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
-import type {WireEditOp} from "#lib/api/native.js";
+import {LedgelineApi, type WireEditOp} from "#lib/api/native.js";
 import {editing} from "#lib/stores/editing.svelte.js";
 import {journal} from "#lib/stores/journal.svelte.js";
-import {connectFakeEngine, journalInfoBody} from "#lib/testing/fakeEngine.js";
+import {connectFakeEngine, FAKE_ENGINE, journalInfoBody} from "#lib/testing/fakeEngine.js";
 import {affectedWire} from "#lib/testing/reconcileFixture.js";
 import {queueItemWire, reviewTxnWire, txnFixture} from "#lib/testing/reviewFixture.js";
 import {keymap} from "#ui/keys/keymap.svelte.js";
-import {guard} from "./guard.svelte";
+import {guard, importAsking} from "./guard.svelte";
 import ChangeGuard from "./ui/ChangeGuard.svelte";
 
 const goto = vi.fn();
@@ -189,5 +189,45 @@ describe("COMPONENT the mark of a reconciled entry", () => {
         await press("c");
         expect((await saving).ok).toBe(true);
         expect(written()).toEqual(["POST /api/transactions/batch"]);
+    });
+});
+
+describe("COMPONENT an import into a reconciled period", () => {
+    const QUESTION = "1 of these entries is dated in a period you have already reconciled: checking through Jan 12, 2026.";
+
+    /** A whole-book import's commit, refused until it says `intoReconciled`. */
+    async function connectImport(): Promise<unknown[]> {
+        await connectFakeEngine();
+        const bodies: unknown[] = [];
+        vi.stubGlobal("fetch", (_input: RequestInfo | URL, init?: RequestInit) => {
+            const body = JSON.parse(String(init?.body)) as {intoReconciled?: boolean};
+            bodies.push(body);
+            return Promise.resolve(
+                body.intoReconciled === true ? new Response(JSON.stringify({done: true}), {status: 200}) : new Response(QUESTION, {status: 422})
+            );
+        });
+        return bodies;
+    }
+    const importing = () => {
+        const api = new LedgelineApi(FAKE_ENGINE);
+        return importAsking((intoReconciled) => api.qbJournalCommit({stageId: "s1", ...intoReconciled}));
+    };
+
+    it("asks in the engine's words, and imports once told to", async () => {
+        const bodies = await connectImport();
+        const done = importing();
+        expect((await dialog()).textContent).toContain(QUESTION);
+        await press("i");
+        expect(await done).toEqual({done: true});
+        expect(bodies).toEqual([{stageId: "s1"}, {stageId: "s1", intoReconciled: true}]);
+    });
+
+    it("imports nothing when the user backs out, and says so", async () => {
+        const bodies = await connectImport();
+        const done = importing().catch((error: Error) => error.message);
+        await dialog();
+        await press("Escape");
+        expect(await done).toBe("Nothing was imported.");
+        expect(bodies).toHaveLength(1);
     });
 });

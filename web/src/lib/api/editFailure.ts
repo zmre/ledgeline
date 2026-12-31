@@ -20,8 +20,8 @@ export type EditFailureKind = "conflict" | "validation" | "notFound" | "unavaila
 
 /** Thrown when the user backs out of a change: nothing was written, and there is nothing to report. */
 export class ChangeCancelled extends Error {
-    constructor() {
-        super("Nothing was saved. The entry is as it was.");
+    constructor(message = "Nothing was saved. The entry is as it was.") {
+        super(message);
         this.name = "ChangeCancelled";
     }
 }
