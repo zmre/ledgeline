@@ -31,6 +31,6 @@ export const homeSummary = createResource<HomeSummaryQuery, JournalSummary>(asyn
  * answers. The account set is spelled out: JSON writes a `Set` as `{}`.
  */
 export function homeSummaryKey(query: HomeSummaryQuery): string {
-    const {from, to, accounts, query: text} = query.filter;
-    return JSON.stringify([query.generation, from, to, [...accounts].sort(), text, query.commodity]);
+    const {from, to, accounts, query: text, within} = query.filter;
+    return JSON.stringify([query.generation, from, to, [...accounts].sort(), text, within ?? null, query.commodity]);
 }

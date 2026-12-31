@@ -17,7 +17,8 @@
 // disagrees with its bottom half about what the budget is.
 
 import {classify, type EditFailure} from "#lib/api/editFailure.js";
-import {LedgelineApi, NativeApiUnavailableError, type BudgetChange, type SaveBudgetLinesBody} from "#lib/api/native.js";
+import {withFilter} from "#lib/api/filterDecode.js";
+import {LedgelineApi, NativeApiUnavailableError, type BudgetChange, type ReportFilterQuery, type SaveBudgetLinesBody} from "#lib/api/native.js";
 import {
     decodeAccountReference,
     decodeBudgetFileResponse,
@@ -27,6 +28,7 @@ import {
     decodeCreatedBudgetFile,
 } from "#lib/api/nativeDecode.js";
 import type {CommodityQuery} from "#lib/components/commodityChoice.js";
+import type {Filtered} from "#lib/filters/types.js";
 import type {BudgetGaps, BudgetReport} from "#lib/reports/types.js";
 import {commodityApiParams} from "#lib/stores/reports.svelte.js";
 import {createResource} from "#lib/stores/resource.svelte.js";
@@ -34,7 +36,7 @@ import {settings} from "#lib/stores/settings.svelte.js";
 import type {AccountReference, BudgetFile, BudgetListing, BudgetPeriod, CreatedBudgetFile} from "./types";
 
 /** The exact query the budget report is fetched for — always monthly buckets, under the page's Commodities choice. */
-export interface BudgetReportQuery extends CommodityQuery {
+export interface BudgetReportQuery extends CommodityQuery, ReportFilterQuery {
     /** Carried so `sameBudgetQuery` can tell one span from another; the fetch uses `end`+`count`. */
     from: string;
     end: string;
@@ -64,18 +66,18 @@ export interface ReferenceQuery {
  */
 export const REFERENCE_PERIODS = 5;
 
-const report = createResource<BudgetReportQuery, BudgetReport>(async (serverUrl, query) =>
-    decodeBudgetReport(
-        await new LedgelineApi(serverUrl).budget({
-            end: query.end,
-            interval: "monthly",
-            count: query.count,
-            depth: query.depth,
-            asOf: query.asOf,
-            ...commodityApiParams(query),
-        })
-    )
-);
+const report = createResource<BudgetReportQuery, Filtered<BudgetReport>>(async (serverUrl, query) => {
+    const raw = await new LedgelineApi(serverUrl).budget({
+        end: query.end,
+        interval: "monthly",
+        count: query.count,
+        depth: query.depth,
+        asOf: query.asOf,
+        q: query.q,
+        ...commodityApiParams(query),
+    });
+    return withFilter(raw, decodeBudgetReport(raw));
+});
 
 /**
  * The unbudgeted categories under the bars.
@@ -93,6 +95,7 @@ const gaps = createResource<BudgetReportQuery, BudgetGaps>(async (serverUrl, que
             interval: "monthly",
             count: query.count,
             depth: query.depth,
+            q: query.q,
             ...commodityApiParams(query),
         })
     )
@@ -112,6 +115,7 @@ export function sameBudgetQuery(a: BudgetReportQuery, b: BudgetReportQuery): boo
         a.count === b.count &&
         a.depth === b.depth &&
         a.asOf === b.asOf &&
+        a.q === b.q &&
         a.value === b.value &&
         a.valueIn === b.valueIn &&
         a.atCost === b.atCost &&

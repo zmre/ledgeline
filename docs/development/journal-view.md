@@ -40,7 +40,17 @@ The reports take a filter as `q=`, an hledger query that picks postings, as `hle
 
 Without `within` nothing changes. A filter that can't be read is a `400` with `x-ledgeline-error: filter`. `crates/ledgeline-core/tests/scope_journal.rs` holds the rows, totals, charts and balances to hledger's `register`. The balance line (`running/series`) takes neither `q` nor `within`: it is always the account's own balance.
 
-`GET /api/filter/preview?q&today` counts what a filter picks, and says what is wrong with one that can't be read. A report with a filter carries a `filter` object: `applied` is `false` when its figures are still for the whole books, and `notes` holds the sentences the page should show.
+`GET /api/filter/preview?q&today` counts what a filter picks, and says what is wrong with one that can't be read. A report with a filter carries a `filter` object: `applied` is `false` when the report can't follow the filter and so has no figures, and `notes` holds the sentences the page should show.
+
+Three more routes help with writing a filter, in the reports' field (`in=reports`, where a bare word is part of an account's name) and in the journal's search (`in=journal`, where it is text). `core/src/suggest/` answers all of them from the names in the books, read once per snapshot:
+
+| Route | Serves |
+| --- | --- |
+| `GET /api/filter/suggest?before&after&in` | What the word at the cursor could be, with how much each picks and the field's text on both sides of the cursor once chosen. A payee's `spellings` are suggestions of their own. |
+| `GET /api/filter/instead?text&in&today` | Filters to offer where `text` finds nothing or can't be read. Every one finds something. |
+| `GET /api/filter/examples` | Queries over names these books have, for the syntax help. |
+
+Each suggestion's text is an hledger query that picks exactly what the suggestion names, or its count is of what the text really picks. `crates/ledgeline-core/tests/suggest_hledger.rs` checks that against hledger.
 
 ### Running balances
 

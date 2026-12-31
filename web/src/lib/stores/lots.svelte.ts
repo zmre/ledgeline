@@ -7,8 +7,10 @@
 // The status is read once per journal generation (the layout asks): a
 // `lots:` tag or a lot annotation can appear with any edit.
 
-import {LedgelineApi} from "#lib/api/native.js";
+import {withFilter} from "#lib/api/filterDecode.js";
+import {LedgelineApi, type ReportFilterQuery} from "#lib/api/native.js";
 import {decodeHoldingsLots, decodeLotsStatus} from "#lib/api/lotsDecode.js";
+import type {Filtered} from "#lib/filters/types.js";
 import type {HoldingsLots, LotsStatus} from "#lib/holdings/lots.js";
 import type {HoldingsChoiceParams} from "./holdings.svelte";
 import {createResource} from "./resource.svelte";
@@ -21,25 +23,25 @@ export interface LotsStatusQuery {
 export const lotsStatus = createResource<LotsStatusQuery, LotsStatus>(async (serverUrl) => decodeLotsStatus(await new LedgelineApi(serverUrl).lotsStatus()));
 
 /** The holdings lots view's query: the Stocks scope and its Commodities choice, as `/api/holdings` takes them. */
-export interface HoldingsLotsQuery extends HoldingsChoiceParams {
+export interface HoldingsLotsQuery extends HoldingsChoiceParams, ReportFilterQuery {
     asOf: string;
     accounts: string;
     mode: "include" | "exclude";
     changes: number;
 }
 
-export const holdingsLots = createResource<HoldingsLotsQuery, HoldingsLots>(async (serverUrl, query) =>
-    decodeHoldingsLots(
-        await new LedgelineApi(serverUrl).holdingsLots({
-            asOf: query.asOf,
-            accounts: query.accounts,
-            mode: query.mode,
-            valueIn: query.valueIn,
-            only: query.only,
-            except: query.except,
-        })
-    )
-);
+export const holdingsLots = createResource<HoldingsLotsQuery, Filtered<HoldingsLots>>(async (serverUrl, query) => {
+    const raw = await new LedgelineApi(serverUrl).holdingsLots({
+        asOf: query.asOf,
+        accounts: query.accounts,
+        mode: query.mode,
+        valueIn: query.valueIn,
+        only: query.only,
+        except: query.except,
+        q: query.q,
+    });
+    return withFilter(raw, decodeHoldingsLots(raw));
+});
 
 /**
  * Track `commodity`'s lots by `method`, or stop (`null`): writes the `lots:`

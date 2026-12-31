@@ -52,6 +52,16 @@ The search box matches text anywhere in a transaction:
 
 Matching is case-insensitive and finds the text inside longer words. Press <kbd>/</kbd> to jump to the search box. The table updates once you pause typing. <kbd>Esc</kbd> leaves the box and keeps the query.
 
+### Suggestions
+
+As you type, a list under the box suggests what your books hold: accounts, payees, tags, currencies and account types, with how many transactions each one finds. <kbd>↓</kbd> and <kbd>↑</kbd> choose, and <kbd>Enter</kbd> or <kbd>Tab</kbd> puts the suggestion in the box as an [hledger query](#hledger-queries). If you choose nothing, <kbd>Enter</kbd> searches for what you typed.
+
+A payee entered several ways is one suggestion that finds them all. Press <kbd>→</kbd> to list its spellings and pick just one. A second payee joins the first, so `payee:acme` becomes `payee:'acme|globex'` and finds either. Words you typed before choosing a suggestion become `find:` terms, so they still mean text.
+
+The **?** in the box, or typing <kbd>?</kbd> while it is empty, shows examples made from your own accounts, payees and tags. Choose one to put it in.
+
+When a search finds nothing, Ledgeline offers what you may have meant. `acme or globex`, `acme|globex` and two `payee:` words get **Match either**, which writes the query that finds both.
+
 If nothing matches in the date range, the table offers **Search all time**. It sets the date range to all time and keeps the accounts and the search.
 
 ### hledger queries

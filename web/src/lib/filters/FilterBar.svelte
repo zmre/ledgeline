@@ -10,10 +10,12 @@
     import {settings} from "#lib/stores/settings.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {defaultFilter, filters} from "#lib/stores/filters.svelte.js";
+    import {journalView} from "#lib/stores/journalView.svelte.js";
     import {effectivePin} from "#lib/journal/runningBalance.js";
     import {toggleSubtreeRoot} from "./treeSelect";
     import AccountTreeSelect from "./AccountTreeSelect.svelte";
     import DateRangePicker from "./DateRangePicker.svelte";
+    import FilterOffers from "./FilterOffers.svelte";
     import RunningPinChip from "./RunningPinChip.svelte";
     import SearchInput from "./SearchInput.svelte";
 
@@ -123,6 +125,9 @@
     );
     const selectedAccounts = $derived([...accounts].sort());
 
+    /** The search finds nothing, or isn't one: time to offer what might have been meant. */
+    const searchFails = $derived(filters.value.query !== "" && (journalView.total === 0 || journalView.rowsRefused));
+
     // How the journal shows posted recognition entries — one row
     // per month (Grouped), left out of the rows (Hidden; every total and chart
     // still counts them), or every entry a row (Shown). Remembered as the
@@ -161,6 +166,9 @@
             <SearchInput />
         </div>
     </div>
+    {#if searchFails}
+        <div class="text-sm"><FilterOffers text={filters.value.query} place="journal" onUse={(text) => filters.setQuery(text)} /></div>
+    {/if}
     {#if hasChips}
         <div class="flex flex-wrap items-center gap-1">
             {#if rangeChanged}

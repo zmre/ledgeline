@@ -5,7 +5,8 @@
 // network answers; the last good report stays visible across a refetch (only
 // the very first load shows a spinner).
 
-import {LedgelineApi, type CommodityParams} from "#lib/api/native.js";
+import {withFilter} from "#lib/api/filterDecode.js";
+import {LedgelineApi, type CommodityParams, type ReportFilterQuery} from "#lib/api/native.js";
 import {commodityQuery, parseList, type CommodityChoice, type CommodityQuery} from "#lib/components/commodityChoice.js";
 import {
     decodeAccountReport,
@@ -15,6 +16,7 @@ import {
     decodeIncomeStatementReport,
     decodePeriodReport,
 } from "#lib/api/nativeDecode.js";
+import type {Filtered} from "#lib/filters/types.js";
 import type {
     AccountReport,
     BalanceSheetColumns,
@@ -44,7 +46,9 @@ export type AnyReport = SectionedReport | PeriodReport | BalanceSheetReport | Ba
  * The balance sheet, P&L and Accounts carry their tab's Commodities choice as
  * flat `CommodityQuery` fields, so `sameReportQuery` still compares primitives.
  */
-export type ReportQuery =
+export type ReportQuery = TabQuery & ReportFilterQuery;
+
+type TabQuery =
     // Insights and Subscriptions are served by their own stores
     // (insights.svelte.ts / subscriptions.svelte.ts); these inert variants only
     // keep the tab switches exhaustive — neither is ever fetched here.
@@ -67,7 +71,7 @@ export type ReportQuery =
     | ({tab: "accounts"; from: string; to: string; interval: ReportInterval; depth: number; empty: boolean} & CommodityQuery);
 
 /** Map ReportParams → the active tab's endpoint query (drives both the fetch and the refetch key). */
-export function buildReportQuery(params: ReportParams): ReportQuery {
+export function buildReportQuery(params: ReportParams): TabQuery {
     switch (params.tab) {
         case "insights":
             return {tab: "insights"};
@@ -141,14 +145,15 @@ export function commodityApiParams(query: CommodityQuery): CommodityParams {
  * request (FE-1). Both are flat records of primitives.
  */
 export function sameReportQuery(a: ReportQuery, b: ReportQuery): boolean {
-    const left = a as Record<string, unknown>;
-    const right = b as Record<string, unknown>;
+    const left: Record<string, unknown> = {...a};
+    const right: Record<string, unknown> = {...b};
     const keys = Object.keys(left);
     if (keys.length !== Object.keys(right).length) return false;
     return keys.every((key) => left[key] === right[key]);
 }
 
-async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<AnyReport> {
+async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<Filtered<AnyReport>> {
+    const {q} = query;
     switch (query.tab) {
         case "insights":
         case "subs":
@@ -168,11 +173,11 @@ async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<AnyRe
             // Multi-period: the same sheet at each period end, pivoted by the
             // engine into one tree with a figure per column.
             if ("interval" in query) {
-                return decodeBalanceSheetColumns(
-                    await api.balanceSheetColumns({from: query.from, to: query.asOf, interval: query.interval, ...commodityApiParams(query)})
-                );
+                return api
+                    .balanceSheetColumns({from: query.from, to: query.asOf, interval: query.interval, q, ...commodityApiParams(query)})
+                    .then((raw) => withFilter(raw, decodeBalanceSheetColumns(raw)));
             }
-            return decodeBalanceSheetReport(await api.balanceSheetGrouped({asOf: query.asOf, ...commodityApiParams(query)}));
+            return api.balanceSheetGrouped({asOf: query.asOf, q, ...commodityApiParams(query)}).then((raw) => withFilter(raw, decodeBalanceSheetReport(raw)));
         case "is":
             // The GROUPED endpoint: ladder-ordered boxes beside the prior
             // period's, as recorded unless the Commodities choice converts.
@@ -182,41 +187,43 @@ async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<AnyRe
             // No `compare` control: on Total the engine's default (the previous
             // equal-length window) is what the comparison column shows. Any other interval is one column per bucket with NO
             // comparison, which the engine requires be said out loud.
-            return decodeIncomeStatementReport(
-                await api.incomeStatementGrouped({
+            return api
+                .incomeStatementGrouped({
                     from: query.from,
                     to: query.to,
                     interval: query.interval,
                     compare: query.interval === "total" ? undefined : "none",
                     depth: query.depth ?? undefined,
                     budget: query.budget,
+                    q,
                     ...commodityApiParams(query),
                 })
-            );
+                .then((raw) => withFilter(raw, decodeIncomeStatementReport(raw)));
         case "cf":
             // The statement of cash flows: net income, adjusted by every
             // non-cash balance-sheet change, reconciled to cash.
-            return decodeCashFlowStatement(
-                await api.cashFlow({from: query.from, to: query.to, interval: query.interval, depth: query.depth, ...commodityApiParams(query)})
-            );
+            return api
+                .cashFlow({from: query.from, to: query.to, interval: query.interval, depth: query.depth, q, ...commodityApiParams(query)})
+                .then((raw) => withFilter(raw, decodeCashFlowStatement(raw)));
         case "nw": {
             // No `value`: net worth's default is market value, and it refuses "none".
             const {valueIn, atCost, only, except} = commodityApiParams(query);
-            return decodePeriodReport(
-                await api.netWorth({end: query.end, interval: query.interval, count: query.count, depth: query.depth, valueIn, atCost, only, except})
-            );
+            return api
+                .netWorth({end: query.end, interval: query.interval, count: query.count, depth: query.depth, q, valueIn, atCost, only, except})
+                .then((raw) => withFilter(raw, decodePeriodReport(raw)));
         }
         case "accounts":
-            return decodeAccountReport(
-                await api.accounts({
+            return api
+                .accounts({
                     from: query.from,
                     to: query.to,
                     interval: query.interval,
                     depth: query.depth,
                     empty: query.empty,
+                    q,
                     ...commodityApiParams(query),
                 })
-            );
+                .then((raw) => withFilter(raw, decodeAccountReport(raw)));
     }
 }
 
@@ -240,11 +247,11 @@ async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<AnyRe
  * `report` is the historical name for the payload; the underlying resource
  * calls it `value`.
  */
-const resource = createResource<ReportQuery, AnyReport>((serverUrl, query) => fetchReport(new LedgelineApi(serverUrl), query));
+const resource = createResource<ReportQuery, Filtered<AnyReport>>((serverUrl, query) => fetchReport(new LedgelineApi(serverUrl), query));
 
 export const reports = {
     /** The last successfully decoded report, or null before the first load. */
-    get report(): AnyReport | null {
+    get report(): Filtered<AnyReport> | null {
         return resource.value;
     },
     /** The query `report` came from — compare against the live one before rendering or exporting it. */

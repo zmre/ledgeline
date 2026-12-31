@@ -15,7 +15,7 @@ You can use all of Ledgeline from the keyboard. The keys follow vim where vim ha
 
 ![The keyboard shortcuts sheet on the Journal tab, with Global, Navigation, Journal and Filters groups](images/keyboard-help.png)
 
-Shortcuts are ignored while you type in a text field, date field or dropdown, so <kbd>j</kbd> in the search box types a "j". Click outside the field to get the shortcuts back. In the search box, <kbd>Esc</kbd> does the same.
+Shortcuts are ignored while you type in a text field, date field or dropdown, so <kbd>j</kbd> in the search box types a "j". Click outside the field to get the shortcuts back. In the search box, <kbd>Esc</kbd> does the same. While its [suggestions](filtering.md#suggestions) show, <kbd>↓</kbd> and <kbd>↑</kbd> choose one, <kbd>→</kbd> lists a payee's spellings, and <kbd>Enter</kbd> or <kbd>Tab</kbd> puts it in.
 
 ## Sequences
 

@@ -9,6 +9,7 @@ import type {DiscoverInput as AiDiscoverInput, ProfileInput as AiProfileInput} f
 import type {WireAutoRuleFormIn} from "#lib/autoRules/ruleForm.js";
 import type {SaveAutoRuleBody} from "#lib/autoRules/types.js";
 import type {BudgetPeriod} from "#lib/budget/types.js";
+import type {FilterPlace} from "#lib/filters/types.js";
 import type {CreateLedgerBody} from "#lib/onboarding/types.js";
 import type {SaveHledgerConfBody} from "#lib/settings/hledgerConfTypes.js";
 import type {PinnableUiPrefKey, UiPrefsPatch} from "#lib/settings/uiPrefs.js";
@@ -72,8 +73,29 @@ export class CommodityChoiceError extends EngineRefusalError {
     }
 }
 
-/** Whether a 400 is the engine refusing a Commodities choice. */
-const refusesChoice = (response: Response): boolean => response.headers.get(ERROR_KIND_HEADER) === "unconvertible";
+/**
+ * 400 for a report filter the engine can't read or won't use here (`date:`,
+ * an open quote), which it marks with `x-ledgeline-error: filter`. Its remedy
+ * is the filter field, so the page says so there instead of in the report.
+ */
+export class FilterError extends EngineRefusalError {
+    constructor(message: string, options?: ErrorOptions) {
+        super(message, options);
+        this.name = "FilterError";
+    }
+}
+
+/** The refusal a 400's kind header names, or null for one without a kind this page treats differently. */
+function namedRefusal(response: Response, message: string): EngineRefusalError | null {
+    switch (response.headers.get(ERROR_KIND_HEADER)) {
+        case "unconvertible":
+            return new CommodityChoiceError(message);
+        case "filter":
+            return new FilterError(message);
+        default:
+            return null;
+    }
+}
 
 /**
  * A 5xx the engine answered WITH a sentence: it was reachable, it tried, and
@@ -896,11 +918,12 @@ const proposalRoute = (sessionId: string, proposalId: string): string =>
 const liveParam = (live: boolean | undefined): string | undefined => (live === true ? "1" : undefined);
 
 /**
- * The Commodities control's params on a holdings route. Never `atCost`: a
- * holding's basis is its cost already, and the engine refuses the view.
+ * The Commodities control's params on a holdings route, and the reports'
+ * filter. Never `atCost`: a holding's basis is its cost already, and the
+ * engine refuses the view.
  */
 function holdingsViewParams(query: HoldingsQuery): Record<string, QueryValue> {
-    return commodityParams({...query, atCost: false});
+    return {...commodityParams({...query, atCost: false}), ...reportFilterParams(query)};
 }
 
 /** The window + scope every holdings series route (and the benchmark overlay drawn over one) shares, the Commodities choice included. */
@@ -930,6 +953,19 @@ export interface JournalQueryFilter {
     to: string | null;
     accounts: ReadonlySet<string>;
     query: string;
+    /** A report's filter to list inside, applied before `query`: every entry with a posting the report counted. */
+    within?: string;
+}
+
+/** What every report, holdings and budget route takes besides its own query. */
+export interface ReportFilterQuery {
+    /** The reports' filter: an hledger query. Absent or blank = the whole books. */
+    q?: string;
+}
+
+/** `q`, with the local `today` a filter naming a period is read against. Nothing without a filter, so the request is the one it always was. */
+export function reportFilterParams({q}: ReportFilterQuery): Record<string, QueryValue> {
+    return q === undefined || q.trim() === "" ? {} : {q, today: localToday()};
 }
 
 /**
@@ -966,7 +1002,7 @@ export function recognitionParams(recognition: RecognitionRowsQuery | null | und
  * `from`/`to`/`accounts`/`q`, empty parts dropped; accounts sorted so equal
  * filters build equal URLs. A search also sends the local `today`: a search
  * can be an hledger query, whose relative dates (`date:lastmonth`) the engine
- * reads against it.
+ * reads against it. `within` (a report's filter) is read the same way.
  */
 export function filterParams(filter: JournalQueryFilter): Record<string, QueryValue> {
     return {
@@ -974,7 +1010,8 @@ export function filterParams(filter: JournalQueryFilter): Record<string, QueryVa
         to: filter.to ?? undefined,
         accounts: [...filter.accounts].sort().join(","),
         q: filter.query,
-        today: filter.query.trim() === "" ? undefined : localToday(),
+        within: filter.within,
+        today: filter.query.trim() === "" && filter.within === undefined ? undefined : localToday(),
     };
 }
 
@@ -1035,7 +1072,7 @@ export function commodityParams(query: CommodityParams): Record<string, QueryVal
  * The grouped balance sheet's query. The commodity params come from the
  * Commodities control; with none the engine reads as recorded.
  */
-export interface GroupedBalanceSheetQuery extends CommodityParams {
+export interface GroupedBalanceSheetQuery extends CommodityParams, ReportFilterQuery {
     asOf?: string;
     /**
      * Account-depth clamp for the rows inside an expanded group. OMIT IT for no
@@ -1066,7 +1103,7 @@ export interface IncomeStatementQuery {
  * because the engine's default (the previous equal-length window) is what the
  * Total statement shows.
  */
-export interface GroupedIncomeStatementQuery extends CommodityParams {
+export interface GroupedIncomeStatementQuery extends CommodityParams, ReportFilterQuery {
     from?: string;
     to?: string;
     compare?: "previous" | "none";
@@ -1087,7 +1124,7 @@ export interface GroupedIncomeStatementQuery extends CommodityParams {
  * decompose the figures in the boxes below them. No `compare`: neither graph
  * has a comparison column.
  */
-export interface IncomeStatementFlowsQuery extends CommodityParams {
+export interface IncomeStatementFlowsQuery extends CommodityParams, ReportFilterQuery {
     from?: string;
     to?: string;
 }
@@ -1096,7 +1133,7 @@ export interface IncomeStatementFlowsQuery extends CommodityParams {
  * "total"` is one column over the range) OR the legacy `end`/`count`, never
  * both — the engine refuses the mix.
  */
-export interface CashFlowQuery {
+export interface CashFlowQuery extends ReportFilterQuery {
     from?: string;
     to?: string;
     end?: string;
@@ -1108,14 +1145,14 @@ export interface CashFlowQuery {
  * Net worth's query. It always values: with no commodity params it is market
  * value (hledger `-V`), and `value: "none"` is refused.
  */
-export interface NetWorthQuery extends Omit<CommodityParams, "value"> {
+export interface NetWorthQuery extends Omit<CommodityParams, "value">, ReportFilterQuery {
     end?: string;
     interval?: string;
     count?: number;
     depth?: number;
     value?: "market" | "cost";
 }
-export interface BudgetQuery extends CommodityParams {
+export interface BudgetQuery extends CommodityParams, ReportFilterQuery {
     end?: string;
     interval?: string;
     count?: number;
@@ -1135,7 +1172,7 @@ export interface BudgetQuery extends CommodityParams {
  * a description filter over the rules cannot narrow "what does my budget not
  * mention".
  */
-export interface BudgetGapsQuery extends CommodityParams {
+export interface BudgetGapsQuery extends CommodityParams, ReportFilterQuery {
     end?: string;
     interval?: string;
     count?: number;
@@ -1381,7 +1418,7 @@ export interface BudgetReferenceQuery {
     count?: number;
     asOf?: string;
 }
-export interface InsightsQuery extends CommodityParams {
+export interface InsightsQuery extends CommodityParams, ReportFilterQuery {
     /** Inclusive comparison-span start (YYYY-MM-DD). */
     start?: string;
     /** Inclusive comparison-span end (YYYY-MM-DD). */
@@ -1390,7 +1427,7 @@ export interface InsightsQuery extends CommodityParams {
     exclude?: string;
 }
 /** `GET /api/saas`: the startup metrics for an Insights span. */
-export interface SaasQuery {
+export interface SaasQuery extends ReportFilterQuery {
     /** Inclusive comparison-span start (YYYY-MM-DD), as `/api/insights`. */
     start?: string;
     /** Inclusive comparison-span end (YYYY-MM-DD). */
@@ -1405,7 +1442,7 @@ export interface SaasQuery {
      */
     asOf?: string;
 }
-export interface SubscriptionsQuery extends CommodityParams {
+export interface SubscriptionsQuery extends CommodityParams, ReportFilterQuery {
     asOf?: string;
     /** Months of history to scan (default 24). */
     lookback?: number;
@@ -1420,7 +1457,7 @@ export interface SubscriptionsQuery extends CommodityParams {
  * is quoted in) unless `valueIn` names one to convert everything to, and
  * `only`/`except` keep holdings by that currency. `atCost` is never sent.
  */
-export interface HoldingsQuery extends CommodityParams {
+export interface HoldingsQuery extends CommodityParams, ReportFilterQuery {
     asOf?: string;
     /** Comma-separated subtree roots; empty = all accounts. */
     accounts?: string;
@@ -1547,7 +1584,7 @@ export class LedgelineApi {
                 // 5xx) still does mean the engine cannot usefully be reached
                 // from here.
                 if (response.status === 400) {
-                    throw refusesChoice(response) ? new CommodityChoiceError(message) : new EngineRefusalError(message);
+                    throw namedRefusal(response, message) ?? new EngineRefusalError(message);
                 }
                 if (response.status >= 500 && message !== fallbackLine(response, `GET ${url}`)) {
                     throw new EngineError(message, response.status);
@@ -1778,7 +1815,7 @@ export class LedgelineApi {
     /** The grouped, market-valued balance sheet the Balance Sheet tab renders (decode with `decodeBalanceSheetReport`). */
     balanceSheetGrouped(query: GroupedBalanceSheetQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/balancesheet/grouped${queryString({asOf: query.asOf, depth: query.depth, ...commodityParams(query)}, COMMODITY_LIST_KEYS)}`
+            `/api/reports/balancesheet/grouped${queryString({asOf: query.asOf, depth: query.depth, ...commodityParams(query), ...reportFilterParams(query)}, COMMODITY_LIST_KEYS)}`
         );
     }
 
@@ -1792,6 +1829,7 @@ export class LedgelineApi {
                     interval: query.interval,
                     depth: query.depth,
                     ...commodityParams(query),
+                    ...reportFilterParams(query),
                 },
                 COMMODITY_LIST_KEYS
             )}`
@@ -1819,6 +1857,7 @@ export class LedgelineApi {
                     interval: query.interval,
                     depth: query.depth,
                     budget: query.budget === true ? "1" : undefined,
+                    ...reportFilterParams(query),
                 },
                 COMMODITY_LIST_KEYS
             )}`
@@ -1828,7 +1867,7 @@ export class LedgelineApi {
     /** The two money-flow graphs the P&L tab draws above its boxes (decode with `decodeFlowReport`). */
     incomeStatementFlows(query: IncomeStatementFlowsQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/reports/incomestatement/flows${queryString({from: query.from, to: query.to, ...commodityParams(query)}, COMMODITY_LIST_KEYS)}`
+            `/api/reports/incomestatement/flows${queryString({from: query.from, to: query.to, ...commodityParams(query), ...reportFilterParams(query)}, COMMODITY_LIST_KEYS)}`
         );
     }
 
@@ -1846,6 +1885,7 @@ export class LedgelineApi {
                     depth: query.depth,
                     empty: query.empty === true ? "1" : undefined,
                     ...commodityParams(query),
+                    ...reportFilterParams(query),
                 },
                 COMMODITY_LIST_KEYS
             )}`
@@ -1864,6 +1904,7 @@ export class LedgelineApi {
                     count: query.count,
                     depth: query.depth,
                     ...commodityParams(query),
+                    ...reportFilterParams(query),
                 },
                 COMMODITY_LIST_KEYS
             )}`
@@ -1874,7 +1915,7 @@ export class LedgelineApi {
     netWorth(query: NetWorthQuery = {}): Promise<unknown> {
         return this.getJson(
             `/api/reports/networth${queryString(
-                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query)},
+                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query), ...reportFilterParams(query)},
                 COMMODITY_LIST_KEYS
             )}`
         );
@@ -1892,6 +1933,7 @@ export class LedgelineApi {
                     budgetDesc: query.budgetDesc,
                     asOf: query.asOf,
                     ...commodityParams(query),
+                    ...reportFilterParams(query),
                 },
                 COMMODITY_LIST_KEYS
             )}`
@@ -1902,7 +1944,7 @@ export class LedgelineApi {
     budgetGaps(query: BudgetGapsQuery = {}): Promise<unknown> {
         return this.getJson(
             `/api/budget/gaps${queryString(
-                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query)},
+                {end: query.end, interval: query.interval, count: query.count, depth: query.depth, ...commodityParams(query), ...reportFilterParams(query)},
                 COMMODITY_LIST_KEYS
             )}`
         );
@@ -1994,23 +2036,52 @@ export class LedgelineApi {
         return this.mutate<unknown>("PUT", "/api/projections/default", 200, {id});
     }
 
+    /** How much a filter picks, or why it can't be read: an answer, not a failure (decode with `decodeFilterPreview`). */
+    filterPreview(q: string): Promise<unknown> {
+        return this.getJson(`/api/filter/preview${queryString({q, today: localToday()})}`);
+    }
+
+    /** What the word at the cursor could be, given the field's text on each side of it (decode with `decodeFilterSuggestions`). */
+    filterSuggest(place: FilterPlace, before: string, after: string): Promise<unknown> {
+        return this.getJson(`/api/filter/suggest${queryString({in: place, before, after})}`);
+    }
+
+    /** Filters to use where `text` finds nothing or can't be read (decode with `decodeFilterOffers`). */
+    filterInstead(place: FilterPlace, text: string): Promise<unknown> {
+        return this.getJson(`/api/filter/instead${queryString({in: place, text, today: localToday()})}`);
+    }
+
+    /** Filters over names these books have, for the syntax help (decode with `decodeFilterExamples`). */
+    filterExamples(): Promise<unknown> {
+        return this.getJson("/api/filter/examples");
+    }
+
     /** Insights dashboard (period-over-period core metrics). */
     insights(query: InsightsQuery = {}): Promise<unknown> {
         return this.getJson(
-            `/api/insights${queryString({start: query.start, end: query.end, exclude: query.exclude, ...commodityParams(query)}, COMMODITY_LIST_KEYS)}`
+            `/api/insights${queryString({start: query.start, end: query.end, exclude: query.exclude, ...commodityParams(query), ...reportFilterParams(query)}, COMMODITY_LIST_KEYS)}`
         );
     }
 
     /** Startup metrics for an Insights span (decode with `decodeSaasReport`). */
     saas(query: SaasQuery = {}): Promise<unknown> {
-        return this.getJson(`/api/saas${queryString({start: query.start, end: query.end, dims: query.dims, detail: query.detail, asOf: query.asOf})}`);
+        return this.getJson(
+            `/api/saas${queryString({start: query.start, end: query.end, dims: query.dims, detail: query.detail, asOf: query.asOf, ...reportFilterParams(query)})}`
+        );
     }
 
     /** Recurring monthly/annual charges inferred from expense history. */
     subscriptions(query: SubscriptionsQuery = {}): Promise<unknown> {
         return this.getJson(
             `/api/subscriptions${queryString(
-                {asOf: query.asOf, lookback: query.lookback, minMonthly: query.minMonthly, minAnnual: query.minAnnual, ...commodityParams(query)},
+                {
+                    asOf: query.asOf,
+                    lookback: query.lookback,
+                    minMonthly: query.minMonthly,
+                    minAnnual: query.minAnnual,
+                    ...commodityParams(query),
+                    ...reportFilterParams(query),
+                },
                 COMMODITY_LIST_KEYS
             )}`
         );
@@ -2039,7 +2110,7 @@ export class LedgelineApi {
      * account, in the currencies the Commodities choice shows the Stocks tab
      * in. Decode with `decodeHoldingsLots` (`./lotsDecode.ts`).
      */
-    holdingsLots(query: Pick<HoldingsQuery, "asOf" | "accounts" | "mode" | "valueIn" | "only" | "except"> = {}): Promise<unknown> {
+    holdingsLots(query: Pick<HoldingsQuery, "asOf" | "accounts" | "mode" | "valueIn" | "only" | "except" | "q"> = {}): Promise<unknown> {
         return this.getJson(
             `/api/holdings/lots${queryString({asOf: query.asOf, accounts: query.accounts, mode: query.mode, ...holdingsViewParams(query)}, COMMODITY_LIST_KEYS)}`
         );
@@ -3275,8 +3346,7 @@ export class LedgelineApi {
                 case 400:
                     // A projection run's Commodities choice is refused the way
                     // a report's is, and kept usable the same way.
-                    if (refusesChoice(response)) throw new CommodityChoiceError(message);
-                    throw new ValidationError(message || "The transaction is invalid.");
+                    throw namedRefusal(response, message) ?? new ValidationError(message || "The transaction is invalid.");
                 case 404:
                     throw new NotFoundError(message || "That transaction no longer exists — refresh the journal.");
                 case 409:
