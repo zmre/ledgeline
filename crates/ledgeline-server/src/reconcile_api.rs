@@ -272,7 +272,8 @@
 //!       "date": "2026-02-28",
 //!       "statementOff": {"mantissa": "-900", "places": 2},
 //!       "bookOff": {"mantissa": "-900", "places": 2},
-//!       "removed": false
+//!       "removed": false,
+//!       "newest": true
 //!     }
 //!   ],
 //!   "canSetAside": true,
@@ -283,7 +284,9 @@
 //! - `affected`: the first period of each account it reaches. Empty: save as
 //!   usual. With `statementOff` not zero the statement would no longer match;
 //!   with `bookOff` not zero hledger would refuse the journal; `removed`: the
-//!   change deletes the entry that closed it.
+//!   change deletes the entry that closed it. `newest`: it is the account's
+//!   newest statement, so it can be reopened. A change after which the period
+//!   matches, such as deleting what broke it, reaches nothing.
 //! - `canSetAside`: `absorb` can take the same body. When it can't, `why` says
 //!   why, and the way out is to reopen the statement or to change nothing.
 //!
@@ -1480,6 +1483,7 @@ struct AffectedOut {
     statement_off: WireDec,
     book_off: WireDec,
     removed: bool,
+    newest: bool,
 }
 
 /// `POST /api/reconcile/check`.
@@ -1537,6 +1541,7 @@ fn checked(state: &AppState, request: &AbsorbIn) -> Result<CheckBody, AppError> 
                 statement_off: one.statement.into(),
                 book_off: one.book.into(),
                 removed: one.removed,
+                newest: one.newest,
             })
             .collect(),
         can_set_aside: outcome.is_ok(),

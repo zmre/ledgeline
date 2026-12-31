@@ -726,6 +726,7 @@ async fn a_late_entry_is_asked_about_and_set_aside() {
             "affected": [{
                 "account": CHECKING, "commodity": "$", "date": "2026-03-31",
                 "statementOff": cents(-900), "bookOff": cents(-900), "removed": false,
+                "newest": true,
             }],
             "canSetAside": true,
             "why": null,
@@ -899,6 +900,66 @@ async fn an_entry_that_broke_a_period_is_named_and_set_aside() {
     assert!(words.contains("none of these"), "{words}");
     books.undo(&done["undo"]).await;
     assert_eq!(books.text(), broken);
+
+    // Taking out what broke it is putting it right, so nobody is asked. Taking
+    // out anything else is still a change.
+    for (name, reached) in [("Pier 9", 0), ("Pay", 1)] {
+        let delete = json!({ "change": { "delete": books.entry(name).await } });
+        let checked = books.ok("POST", "/api/reconcile/check", Some(delete)).await;
+        let affected = checked["affected"].as_array().map(Vec::len);
+        assert_eq!(affected, Some(reached), "{name}: {checked}");
+    }
+}
+
+/// The flag every row carries, and the queue that leaves such rows out, agree,
+/// before and after an edit.
+#[tokio::test]
+async fn rows_say_what_is_reconciled() {
+    let books = Books::open();
+    let request = books
+        .ticking(CHECKING, "2026-03-31", MARCH_CENTS, &MARCH)
+        .await;
+    books.finish(&request).await;
+    let rows = books
+        .ok("GET", "/api/journal/rows?offset=0&limit=50", None)
+        .await;
+    let marked: Vec<(&str, bool)> = rows["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .map(|row| {
+            (
+                row["description"].as_str().expect("a name"),
+                row["reconciled"].as_bool().expect("a flag"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        marked,
+        [
+            ("Cafe", false),
+            ("Statement balance", true),
+            ("Bookshop", true),
+            ("Tailor", false),
+            ("Landlord", false),
+            ("Corner Shop", true),
+            ("Bistro", false),
+            ("Pay", true),
+        ]
+    );
+    let recents = "/api/review/queue?kind=recents&today=2026-04-03";
+    let queue = books.ok("GET", recents, None).await;
+    assert_eq!(queue["total"], 4, "{queue}");
+
+    let shop = books.entry("Corner Shop").await;
+    let edit = json!({ "edits": [{
+        "index": shop["index"], "fingerprint": shop["fingerprint"],
+        "ops": [{ "op": "setDescription", "description": "Corner Shop Ltd" }],
+    }] });
+    let edited = books
+        .ok("POST", "/api/transactions/batch", Some(edit))
+        .await;
+    assert_eq!(edited["edited"][0]["reconciled"], true, "{edited}");
 }
 
 /// Files kept in date order: the entry that closes a period is where hledger

@@ -38,6 +38,8 @@ pub struct Affected {
     pub book: Dec,
     /// The change takes out the entry that closed it.
     pub removed: bool,
+    /// It is the account's newest statement, so it can be reopened.
+    pub newest: bool,
 }
 
 /// What each checkpoint of a journal says and is checked against.
@@ -94,6 +96,14 @@ impl Closed {
         Ok(all)
     }
 
+    /// Whether it says what its statement said, and hledger's check of it
+    /// passes.
+    fn holds(&self) -> bool {
+        self.held == self.asserted
+            && self.total.is_some()
+            && self.total == self.checkpoint.statement
+    }
+
     fn is(&self, other: &Self) -> bool {
         let (a, b) = (&self.checkpoint, &other.checkpoint);
         a.account == b.account
@@ -104,7 +114,9 @@ impl Closed {
 }
 
 /// The reconciled periods that differ between `before` and `after` a change,
-/// the first of each account. Later ones carry the same difference.
+/// the first of each account. Later ones carry the same difference. One that
+/// matches its statement afterwards is not among them: whatever the change is,
+/// it put the period right.
 ///
 /// # Errors
 /// [`ReconcileError::Edit`] when a sum overflows.
@@ -123,6 +135,12 @@ pub fn affected(before: &Journal, after: &Journal) -> Result<Vec<Affected>, Reco
         {
             continue;
         }
+        let newest = !was.iter().any(|other| {
+            let other = &other.checkpoint;
+            other.account == checkpoint.account
+                && other.commodity == checkpoint.commodity
+                && other.date > checkpoint.date
+        });
         let affected = |statement, book, removed| Affected {
             account: checkpoint.account.0.clone(),
             commodity: checkpoint.commodity.clone(),
@@ -130,11 +148,15 @@ pub fn affected(before: &Journal, after: &Journal) -> Result<Vec<Affected>, Reco
             statement,
             book,
             removed,
+            newest,
         };
         let Some(new) = is.iter().find(|new| new.is(old)) else {
             found.push(affected(Dec::zero(), Dec::zero(), true));
             continue;
         };
+        if new.holds() {
+            continue;
+        }
         let statement = match (old.total, new.total) {
             (Some(old), Some(new)) => new.sub(old)?,
             _ => Dec::zero(),
@@ -149,6 +171,84 @@ pub fn affected(before: &Journal, after: &Journal) -> Result<Vec<Affected>, Reco
         }
     }
     Ok(found)
+}
+
+/// What to ask before `added` go into `journal`, when some of them are dated in
+/// a period that is already reconciled. `None` when none are, and there is
+/// nothing to ask.
+#[must_use]
+pub fn into_reconciled<'a>(
+    journal: &Journal,
+    added: impl IntoIterator<Item = &'a Transaction>,
+) -> Option<String> {
+    let checkpoints = Checkpoints::find(journal);
+    if checkpoints.all().is_empty() {
+        return None;
+    }
+    let mut entries = 0;
+    let mut accounts: BTreeMap<String, String> = BTreeMap::new();
+    for txn in added {
+        let mut reaches = false;
+        for posting in &txn.postings {
+            for amount in posting.amounts.iter().filter(|a| !a.quantity.is_zero()) {
+                let account = posting.account.0.as_str();
+                let date = effective_date(txn, posting);
+                if checkpoints
+                    .first_from(account, &amount.commodity, date)
+                    .is_none()
+                {
+                    continue;
+                }
+                reaches = true;
+                if let Some(newest) = checkpoints.latest(account, &amount.commodity) {
+                    accounts.insert(newest.account.0.clone(), newest.date.clone());
+                }
+            }
+        }
+        entries += usize::from(reaches);
+    }
+    (entries > 0).then(|| {
+        let (are, them) = if entries == 1 {
+            ("is", "it")
+        } else {
+            ("are", "them")
+        };
+        format!(
+            "{entries} of these entries {are} dated in a period you have already reconciled: {}. \
+             Importing {them} changes what the books say about it, and hledger won't read the \
+             journal until you have put it right.",
+            through(&accounts)
+        )
+    })
+}
+
+/// The same question for a change that isn't only new entries.
+#[must_use]
+pub fn changes_reconciled(affected: &[Affected]) -> Option<String> {
+    let accounts = affected
+        .iter()
+        .map(|one| (one.account.clone(), one.date.clone()))
+        .collect();
+    (!affected.is_empty()).then(|| {
+        format!(
+            "This changes entries in a period you have already reconciled: {}. hledger won't \
+             read the journal until you have put it right.",
+            through(&accounts)
+        )
+    })
+}
+
+/// `checking through Mar 31, 2026 and visa through Mar 28, 2026`
+fn through(accounts: &BTreeMap<String, String>) -> String {
+    let mut named: Vec<String> = accounts
+        .iter()
+        .map(|(account, date)| format!("{} through {}", words::name(account), words::date(date)))
+        .collect();
+    match named.pop() {
+        Some(last) if !named.is_empty() => format!("{} and {last}", named.join(", ")),
+        Some(only) => only,
+        None => String::new(),
+    }
 }
 
 /// A transaction a change touched: where it was before, and where it is after.
