@@ -1792,6 +1792,41 @@ fn correcting_a_balance_changes_only_its_figure() {
     }
 }
 
+/// However the figure is written, it can be corrected.
+#[test]
+fn a_balance_is_corrected_whatever_marks_its_digits_are_grouped_with() {
+    for (directive, wrote, reads) in [
+        ("", "1'000.00 CHF", "995.00 CHF"),
+        ("commodity 1'000.00 CHF\n\n", "1'000.00 CHF", "995.00 CHF"),
+        ("", "1_000.00 CHF", "995.00 CHF"),
+        ("", "1\u{a0}000.00 CHF", "995.00 CHF"),
+        ("", "1 000.00 CHF", "995.00 CHF"),
+        ("commodity 1.000,00 CHF\n\n", "1.000,00 CHF", "995,00 CHF"),
+        ("", "1E3 CHF", "995 CHF"),
+        ("decimal-mark ,\n\n", "1000 CHF", "994,5 CHF"),
+        ("decimal-mark ,\n\n", "1000 CHF @ $2", "994,5 CHF @ $2"),
+    ] {
+        let late = if directive.starts_with("decimal") {
+            "-5,50"
+        } else {
+            "-5"
+        };
+        let books = Folder::one(&format!(
+            "{directive}2026-03-01 Opening\n    assets:bank:checking  1000 CHF\n    \
+             equity:opening\n\n\
+             2026-03-31 * Statement balance  ; assert:, reconciled:2026-03-31, statement:1000\n    \
+             assets:bank:checking  0 CHF = {wrote}\n\n\
+             2026-04-02 Late\n    assets:bank:checking  {late} CHF\n    expenses:food\n"
+        ));
+        let to_march = EditOp::SetDate("2026-03-12".into());
+        let (mut editor, before, touched) = setting(&books, "Late", to_march);
+        settle(&mut editor, &before, &[touched], PLAIN).expect(wrote);
+        assert_true(editor.journal());
+        let text = editor.text();
+        assert!(text.contains(&format!("= {reads}\n")), "{text}");
+    }
+}
+
 #[test]
 fn a_change_to_what_was_on_a_statement_is_not_settled() {
     let books = two_months_and("");

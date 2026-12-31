@@ -2500,6 +2500,22 @@ impl JournalEditor {
         self.insert_placed(transactions, &placements, &|_| Ok(()))
     }
 
+    /// How the journal would read with `transactions` at the end of its main
+    /// file, whether or not hledger would accept that: to say what is wrong
+    /// when [`add_transactions`](Self::add_transactions) refuses them.
+    ///
+    /// # Errors
+    /// [`EditError::ParseInvalidAfterEdit`] when it wouldn't parse.
+    pub fn read_with(&self, transactions: &[Transaction]) -> Result<Journal, EditError> {
+        let mut texts = self.rope_texts();
+        let text = texts.entry(self.main.clone()).or_default();
+        for txn in transactions {
+            text.push_str("\n\n");
+            text.push_str(&format_transaction(&*balancing_leg_written(txn)?));
+        }
+        self.reparse(&texts)
+    }
+
     /// Steps 3 to 6 of [`add_transactions`](Self::add_transactions): write each
     /// of `transactions` where its placement says, in one edit. `check` has the
     /// last word on the journal that makes; when it refuses, `self` is
@@ -3624,6 +3640,24 @@ impl JournalEditor {
     /// [`apply_batch`](Self::apply_batch)'s body, with the fingerprint optional
     /// so the single-op methods share every line of it.
     pub(crate) fn apply_entries(&mut self, entries: &[BatchEntry<'_>]) -> Result<(), EditError> {
+        let mut ops = entries.iter().flat_map(|(_, _, ops)| ops.iter());
+        let asserts = ops.any(|op| matches!(op, EditOp::SetAssertedQuantity { .. }));
+        let done = self.apply_entries_with(entries, Figures::AsThere);
+        if done.is_ok() || !asserts {
+            return done;
+        }
+        // A figure's style is never why an edit fails.
+        [Figures::AsNew, Figures::Marked('.'), Figures::Marked(',')]
+            .into_iter()
+            .find_map(|figures| self.apply_entries_with(entries, figures).ok())
+            .map_or(done, Ok)
+    }
+
+    fn apply_entries_with(
+        &mut self,
+        entries: &[BatchEntry<'_>],
+        figures: Figures,
+    ) -> Result<(), EditError> {
         let attributed = |index: usize, source: EditError| EditError::BulkTransaction {
             index,
             source: Box::new(source),
@@ -3697,7 +3731,7 @@ impl JournalEditor {
                     _ => ops,
                 };
                 let rewrite =
-                    rewrite_transaction(&self.journal, txn, &old, ops, terminator, &types)
+                    rewrite_transaction(&self.journal, txn, &old, ops, terminator, &types, figures)
                         .map_err(|error| attributed(at, error))?;
                 if rewrite.text != old {
                     splices.push((start, end, rewrite.text.clone()));
@@ -5910,7 +5944,8 @@ fn stored_comment(lines: &[String]) -> String {
 /// `ops` in order, and record what the reparse must show. `terminator` is the
 /// file's line ending, for the lines a replace renders and a comment op adds.
 /// `journal` is the books `txn` is in, for the balance check of a replaced body,
-/// and `types` says which of its accounts a bank keeps a record of.
+/// `types` says which of its accounts a bank keeps a record of, and `figures`
+/// how a balance it asserts is written.
 fn rewrite_transaction(
     journal: &Journal,
     txn: &Transaction,
@@ -5918,6 +5953,7 @@ fn rewrite_transaction(
     ops: &[EditOp],
     terminator: &str,
     types: &MoneyAccounts<'_>,
+    figures: Figures,
 ) -> Result<Rewrite, EditError> {
     let mut text = old.to_string();
     let mut expected = Expected {
@@ -6153,7 +6189,7 @@ fn rewrite_transaction(
                 let amount = &mut assertion.amount;
                 let places = amount.style.precision.max(quantity.normalized().places);
                 amount.quantity = quantity.rounded(places)?;
-                text = rewrite_asserted_quantity(&text, *posting, amount)?;
+                text = rewrite_asserted_quantity(&text, *posting, amount, figures)?;
             }
             EditOp::SetTxnTag { name, value } => {
                 check_tag(name, value.as_deref())?;
@@ -6981,12 +7017,25 @@ fn rewrite_posting_assertion(text: &str, posting: usize) -> Result<String, EditE
     Ok(join_span(&lines))
 }
 
+/// How [`EditOp::SetAssertedQuantity`] writes its figure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Figures {
+    /// As the one there is written.
+    AsThere,
+    /// As a new amount is written.
+    AsNew,
+    /// The same with this decimal mark, for a file that reads the other as a
+    /// thousands separator.
+    Marked(char),
+}
+
 /// `text` with the figure the `posting`-th posting asserts replaced by
-/// `amount`'s, in the style of the one there.
+/// `amount`'s.
 fn rewrite_asserted_quantity(
     text: &str,
     posting: usize,
     amount: &Amount,
+    figures: Figures,
 ) -> Result<String, EditError> {
     let mut lines = span_lines(text);
     let at = posting_line_at(&lines, posting)?;
@@ -6997,13 +7046,36 @@ fn rewrite_asserted_quantity(
     let written = &content[asserts.clone()];
     let sign = written.len() - written.trim_start_matches(['=', '*']).len();
     let (op, old) = written.split_at(sign);
-    let new = with_figure(old, amount).unwrap_or_else(|| format!(" {}", render_amount(amount)));
+    let new = match figures {
+        Figures::AsThere => with_figure(old, amount),
+        Figures::AsNew => None,
+        Figures::Marked(mark) => Some(format!(" {}", render_amount(&marked(amount, mark)))),
+    }
+    .unwrap_or_else(|| format!(" {}", render_amount(amount)));
     lines[at].content = format!(
         "{}{op}{new}{}",
         &content[..asserts.start],
         &content[asserts.end..]
     );
     Ok(join_span(&lines))
+}
+
+/// `amount` and its cost with `mark` as their decimal mark.
+fn marked(amount: &Amount, mark: char) -> Amount {
+    let style = |style: &AmountStyle| AmountStyle {
+        decimal_mark: Some(mark),
+        ..style.clone()
+    };
+    Amount {
+        style: style(&amount.style),
+        cost: amount.cost.as_ref().map(|cost| {
+            Box::new(crate::model::Cost {
+                amount: marked(&cost.amount, mark),
+                ..cost.as_ref().clone()
+            })
+        }),
+        ..amount.clone()
+    }
 }
 
 /// The amount written as `old` with `amount`'s quantity in place of its first
@@ -7018,17 +7090,9 @@ fn with_figure(old: &str, amount: &Amount) -> Option<String> {
         }
         (!quoted && c.is_ascii_digit()).then_some(at)
     })?;
-    let bytes = old.as_bytes();
-    let digit = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_digit);
-    let end = (start..old.len()).find(|&at| match bytes[at] {
-        b'0'..=b'9' | b'.' | b',' => false,
-        // Some write 1 000,00.
-        b' ' => !(digit(at - 1) && digit(at + 1)),
-        _ => true,
-    });
-    let end = end.unwrap_or(old.len());
+    let end = start + crate::parse::numeric_prefix_len(&old[start..]);
     let (before, figure, after) = (&old[..start], &old[start..end], &old[end..]);
-    if after.starts_with(['e', 'E']) || before.ends_with(['.', ',']) {
+    if figure.contains(['e', 'E']) || before.ends_with(['.', ',']) {
         return None;
     }
 
@@ -7075,9 +7139,11 @@ fn with_figure(old: &str, amount: &Amount) -> Option<String> {
                 sizes,
             };
             let number = grouped(plain, mark, &groups);
-            // One alone could be read as the decimal mark, unless the one
-            // there was read right.
-            let alone = |figure: &str| figure.matches(mark_between).count() == 1;
+            // One alone could be read as the decimal mark, unless it can't be
+            // one or the one there was read right.
+            let could_be_decimal = matches!(mark_between, '.' | ',');
+            let alone =
+                |figure: &str| could_be_decimal && figure.matches(mark_between).count() == 1;
             if places == 0 && (is_mark || alone(&number) && !alone(figure)) {
                 format!("{number}{mark}")
             } else {
@@ -8943,6 +9009,12 @@ mod tests {
             (" $5.00", &us, "-7", " $-7.00"),
             (" \"A-1 X\" 5.00", &us, "-7", " \"A-1 X\" -7.00"),
             (" 10 AAA @ $5.00", &us, "12", " 12 AAA @ $5.00"),
+            // Every mark the parser reads between digits.
+            (" 1'000.00 CHF", &plain, "987.5", " 987.50 CHF"),
+            (" 1'000.00 CHF", &plain, "2000", " 2'000.00 CHF"),
+            (" 1'000 CHF", &plain, "2000", " 2'000 CHF"),
+            (" 1_000.00 CHF", &plain, "2000", " 2_000.00 CHF"),
+            (" 1\u{a0}000.00 CHF", &plain, "2000", " 2\u{a0}000.00 CHF"),
         ] {
             let amount = Amount {
                 commodity: Commodity("$".to_string()),
