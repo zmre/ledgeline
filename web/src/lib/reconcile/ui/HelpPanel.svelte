@@ -3,12 +3,12 @@
     // said as it is; everything else is a question with a button that acts on
     // it. A search that stopped early says so. Last, and apart from the rest,
     // the way out that hides the difference rather than finding it.
+    import type {Snippet} from "svelte";
     import type {Dec} from "#lib/domain/money.js";
     import {localToday} from "#lib/stores/filters.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
-    import AccountInput from "#ui/components/AccountInput.svelte";
     import {sheet} from "../sheet.svelte";
-    import type {Explained, Explanation} from "../types";
+    import type {Explanation} from "../types";
     import {longDay, moneyOf, size} from "../words";
 
     let {
@@ -16,15 +16,16 @@
         difference,
         canEdit,
         onFix,
-        onAdjust,
         onClose,
+        adjust,
     }: {
         commodity: string;
         difference: Dec;
         canEdit: boolean;
         onFix: (explanation: Explanation) => void;
-        onAdjust: (adjustment: NonNullable<Explained["adjustment"]>, account: string) => void;
         onClose: () => void;
+        /** The button that writes the difference off instead. */
+        adjust: Snippet;
     } = $props();
 
     const today = localToday();
@@ -32,9 +33,6 @@
     const explained = $derived(sheet.explained);
     /** What can be done about it here: a read-only journal's entries can still be looked at. */
     const ideas = $derived((explained?.explanations ?? []).filter((idea) => canEdit || (idea.fix.type !== "delete" && idea.fix.type !== "add")));
-
-    let stuck = $state(false);
-    let account = $state<string | null>(null);
 
     function labelOf({fix}: Explanation): string {
         switch (fix.type) {
@@ -87,41 +85,5 @@
             There was too much to look through in time, so this may not be everything. Tick what you are sure of and it looks again.
         </p>
     {/if}
-    {#if canEdit && explained !== null && explained.adjustment !== null}
-        {@const adjustment = explained.adjustment}
-        <div class="text-sm" data-testid="reconcile-adjust">
-            {#if !stuck}
-                <button type="button" class="link text-muted link-hover" onclick={() => ((stuck = true), (account = adjustment.account))}>Still stuck?</button>
-            {:else}
-                <div class="flex flex-col gap-2 rounded-box border border-base-300 p-3">
-                    <p class="max-w-prose">
-                        You can write the difference down instead of finding it: an entry of {money(size(adjustment.quantity))} on {longDay(
-                            adjustment.date,
-                            today
-                        )}, named “Balance adjustment”, so you can see later what was never explained.
-                    </p>
-                    <div class="flex flex-wrap items-end gap-3">
-                        <label class="flex w-72 max-w-full flex-col gap-1">
-                            <span class="text-xs text-muted">Category</span>
-                            <AccountInput
-                                bind:value={() => account ?? adjustment.account, (next) => (account = next)}
-                                accountNames={journal.openAccountNames}
-                                label="Category"
-                            />
-                        </label>
-                        <button
-                            type="button"
-                            class="btn btn-sm"
-                            disabled={(account ?? "").trim() === ""}
-                            onclick={() => onAdjust(adjustment, (account ?? adjustment.account).trim())}
-                            data-testid="reconcile-adjust-write"
-                        >
-                            Write the {money(size(adjustment.quantity))} entry
-                        </button>
-                        <button type="button" class="btn btn-ghost btn-sm" onclick={() => (stuck = false)}>Keep looking</button>
-                    </div>
-                </div>
-            {/if}
-        </div>
-    {/if}
+    <div>{@render adjust()}</div>
 </section>

@@ -117,6 +117,70 @@ test("what is off is named, and one key puts it right", async ({page}) => {
     await expect(row(page, "Bank fee").getByRole("checkbox")).toBeChecked();
 });
 
+test("a difference is written off from the keyboard, and each undo takes one step back", async ({page}) => {
+    // What is on the statement comes to $2,000.00.
+    await begin(page, "1987.66");
+    for (const key of ["Space", "Space", "Space", "j", "Space"]) await page.keyboard.press(key);
+    await expect(standing(page)).toContainText("Still off by $12.34.");
+    await page.keyboard.press("a");
+    const form = page.getByTestId("reconcile-adjust");
+    await expect(form).toContainText("your books show $12.34 more than the statement.");
+    await expect(form.getByRole("combobox")).toHaveValue("equity:balance adjustments");
+    await expect(page.getByTestId("reconcile-adjust-write")).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    await expect(finish(page)).toBeFocused();
+    await expect(page.getByTestId("reconcile-difference")).toHaveText("$0.00");
+    await expect(row(page, "Balance adjustment").getByRole("checkbox")).toBeChecked();
+    const adjusted = onDisk();
+    expect(adjusted).toContain("2026-11-30 * Balance adjustment\n    assets:bank:checking        $-12.34\n    equity:balance adjustments  $12.34\n");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("reconcile-finished")).toContainText("Checking is reconciled through November 30.");
+    expect(onDisk()).toContain("statement:1987.66\n    assets:bank:checking  $0.00  = $837.66");
+
+    await page.keyboard.press("z");
+    await expect(page.getByTestId("change-bar")).toContainText("Undone: Reconciled checking");
+    expect(onDisk()).toBe(adjusted);
+    await expect(finish(page)).toBeEnabled();
+    await page.keyboard.press("z");
+    await expect(page.getByTestId("change-bar")).toContainText("Undone: Added Balance adjustment");
+    expect(onDisk()).toBe(before);
+    await expect(standing(page)).toContainText("Still off by $12.34.");
+});
+
+test("on a card the difference is said as what you owe, and can go to an expense", async ({page}) => {
+    await page.setViewportSize({width: 390, height: 844});
+    await page.goto("/reconcile?account=liabilities:cards:visa");
+    await expect(page.getByTestId("statement-balance")).toBeFocused();
+    // The books have $138.60 owed.
+    await page.keyboard.type("150.94");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("reconcile-bar")).toBeVisible();
+    for (const box of await page.locator("[data-row]").getByRole("checkbox").all()) await box.check();
+    await expect(standing(page)).toContainText("Still off by $12.34.");
+
+    await page.getByTestId("reconcile-adjust-open").click();
+    const form = page.getByTestId("reconcile-adjust");
+    await expect(form).toContainText("your books show you owing $12.34 less than the statement.");
+    await expect(page.getByTestId("reconcile-adjust-write")).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await page.keyboard.press("Shift+Tab");
+    await expect(form.getByRole("combobox")).toBeFocused();
+    await page.keyboard.type("expenses:unknown");
+    await page.keyboard.press("Enter");
+
+    await expect(finish(page)).toBeFocused();
+    expect(onDisk()).toContain("2026-11-30 * Balance adjustment\n    liabilities:cards:visa  $-12.34\n    expenses:unknown        $12.34\n");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("reconcile-finished")).toContainText("Visa is reconciled through November 30.");
+    expect(onDisk()).toContain("statement:-150.94\n    liabilities:cards:visa  $0.00  = $-150.94");
+    await page.keyboard.press("z");
+    await expect(page.getByTestId("change-bar")).toContainText("Undone: Reconciled visa");
+    await page.keyboard.press("z");
+    await expect(page.getByTestId("change-bar")).toContainText("Undone: Added Balance adjustment");
+    expect(onDisk()).toBe(before);
+});
+
 test("ticks outlast a reload and a journal changed on disk, and a lost one is named", async ({page}) => {
     await begin(page, "2000");
     for (const key of ["Space", "Space", "Space"]) await page.keyboard.press(key);

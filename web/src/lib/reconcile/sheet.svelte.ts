@@ -4,8 +4,8 @@
 // A tick is local and instant; the sum is worked out here and nothing waits for
 // the engine. A moment later the ticks are kept on this device (the engine's
 // draft), so leaving, reloading, or another program writing to the journal
-// loses none of them. Only `finish` writes to the books, and the engine works
-// everything out again before it does.
+// loses none of them. Only `adjust` and `finish` write to the books, and the
+// engine works everything out again before it does.
 //
 // Every read of the session is numbered: an answer that a newer one has
 // overtaken is dropped.
@@ -19,7 +19,8 @@ import {settings} from "#lib/stores/settings.svelte.js";
 import {accounts} from "./accounts.svelte.js";
 import {carry, differenceOf, exactly, tickable, withTicks, type Expected} from "./tally";
 import type {Explained, Finished, LostTick, Session, Ticking} from "./types";
-import {discardDraft, explain as askWhy, fetchSession, finish as writeStatement, saveDraft, ticking as wireTicking} from "./wire";
+import {adjust as writeAdjustment, discardDraft, explain as askWhy, fetchSession, finish as writeStatement, saveDraft, ticking as wireTicking} from "./wire";
+import {asSentence} from "./words";
 
 /** How long after the last tick they are kept, in milliseconds. */
 export const SAVE_AFTER_MS = 800;
@@ -372,6 +373,25 @@ export const sheet = {
     },
     closeHelp(): void {
         helpOpen = false;
+    },
+    /**
+     * Write the difference off, against `against`, and tick the entry that does
+     * it. Answers why it wasn't written, or null.
+     */
+    async adjust(against: string): Promise<string | null> {
+        const asked = onSheet();
+        if (asked === null || session === null) return null;
+        if (editing.busy) return "Another change is still being saved. Try again in a moment.";
+        const {revision} = session;
+        expected = {tickNew: true};
+        const result = await editing.write((client) => writeAdjustment(client, asked, revision, against));
+        if (result.ok) return null;
+        expected = null;
+        if (result.failure.kind !== "conflict") return asSentence(result.failure.message);
+        // Said here, not in the journal's banner.
+        editing.clearConflict();
+        await sheet.refresh();
+        return "Your books changed meanwhile, so nothing was written. Check the difference and try again.";
     },
     /**
      * Write it. Anything that changed since the ticks were made stops it before

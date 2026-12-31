@@ -301,8 +301,7 @@ describe("COMPONENT what the statement says", () => {
 });
 
 describe("COMPONENT when it is off", () => {
-    const fifty = (explanations: Record<string, unknown>[], overrides: Record<string, unknown> = {}) =>
-        explainedWire(-20000, {explanations, adjustment: {account: "equity:balance adjustments", quantity: cents(-20000), date: "2026-03-31"}, ...overrides});
+    const fifty = (explanations: Record<string, unknown>[], overrides: Record<string, unknown> = {}) => explainedWire(-20000, {explanations, ...overrides});
     const UNTICKED = {kind: "unticked", fact: false, message: "Is “Card payment” on your statement?", entries: [], fix: {type: "tick", ids: ["card", "fee"]}};
 
     it("opens the help with f, and a number takes the suggestion", async () => {
@@ -341,23 +340,134 @@ describe("COMPONENT when it is off", () => {
         expect(ticks()).toEqual(["grocer", "card", "fee"]);
         expect(engine.to("/api/reconcile/finish")).toEqual([]);
     });
+});
 
-    it("keeps the balancing entry behind Still stuck?, and names the amount and the category", async () => {
-        await open(CHECKING, {explain: () => fifty([])});
+describe("COMPONENT writing the difference off", () => {
+    const ADJUSTED = rowWire("adjustment", "2026-03-31", "Balance adjustment", -21000, {index: 14, status: "cleared", others: ["equity:balance adjustments"]});
+    /** The books have the entry once it is asked for. */
+    const writes = {
+        adjust: () => {
+            engine.session = () => sessionWire([...MARCH, ADJUSTED], {revision: "r2"});
+            return {generation: "fake-2", undo: {id: 8, what: "Added Balance adjustment"}};
+        },
+    };
+    const asked = () => engine.to("/api/reconcile/adjust");
+
+    it("opens with a, says what it will do without the search, and leaves only Finish", async () => {
+        await open(CHECKING, {...writes, explain: () => ({status: 500, message: "the search is down"})});
+        await begin();
+        await press("a");
+        expect(text("reconcile-adjust")).toContain(
+            "your books show $210.00 more than the statement. An entry of $210.00, dated March 31 and named “Balance adjustment”, will bring the difference to zero"
+        );
+        const write = screen.getByTestId("reconcile-adjust-write");
+        expect(document.activeElement).toBe(write);
+        // What a screen reader says of the button is all of it.
+        const described = (write.getAttribute("aria-describedby") ?? "").split(" ");
+        expect(described.map((id) => document.getElementById(id)?.textContent?.trim())).toEqual([
+            expect.stringContaining("more than the statement"),
+            "It goes against equity:balance adjustments.",
+            expect.stringContaining("keeps it out of your income and spending"),
+        ]);
+
+        write.click();
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("reconcile-finish")));
+        expect(asked().map(({body}) => [body.against, body.revision, body.ticked])).toEqual([["equity:balance adjustments", "r1", ["grocer"]]]);
+        expect(ticks()).toEqual(["grocer", "adjustment"]);
+        expect(screen.queryByTestId("reconcile-adjust")).toBeNull();
+        expect(text("reconcile-difference")).toBe("$0.00");
+
+        // Ticks that change afterwards leave the entry as it is.
+        await press("A", {shiftKey: true});
+        expect(asked()).toHaveLength(1);
+        expect(screen.queryByTestId("reconcile-adjust")).toBeNull();
+        expect(text("reconcile-difference")).toBe("$510.00");
+    });
+
+    it("writes one entry however often it is pressed, and a held Enter goes no further", async () => {
+        await open(CHECKING, writes);
+        await begin();
+        await press("a");
+        const write = screen.getByTestId("reconcile-adjust-write");
+        write.click();
+        write.click();
+        await press("Enter", {repeat: true});
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("reconcile-finish")));
+        await press("Enter", {repeat: true});
+        await press(" ", {repeat: true});
+        expect(asked()).toHaveLength(1);
+        expect(engine.to("/api/reconcile/finish")).toEqual([]);
+        await press("Enter");
+        await waitFor(() => expect(engine.to("/api/reconcile/finish")).toHaveLength(1));
+    });
+
+    it("takes another account, and Escape goes back without writing", async () => {
+        await open(CHECKING, writes);
+        await begin();
+        screen.getByTestId("reconcile-adjust-open").click();
+        await tick();
+        const field = () => screen.getByRole("combobox", {name: "Against this account"});
+        field().focus();
+        await press("Escape");
+        expect(screen.queryByTestId("reconcile-adjust")).toBeNull();
+        await waitFor(() => expect(document.activeElement?.closest("[data-row]")).not.toBeNull());
+
+        await press("a");
+        field().focus();
+        await type("");
+        expect(screen.getByTestId<HTMLButtonElement>("reconcile-adjust-write").disabled).toBe(true);
+        await type("expenses:unknown");
+        await enterInForm();
+        await waitFor(() => expect(asked()[0]?.body.against).toBe("expenses:unknown"));
+    });
+
+    it("is offered in the help too, with the same form", async () => {
+        await open(CHECKING, writes);
         await begin();
         await press("f");
-        const help = await screen.findByTestId("reconcile-help");
-        expect(screen.queryByTestId("reconcile-adjust-write")).toBeNull();
-        within(help).getByText("Still stuck?").click();
-        const write = await screen.findByTestId("reconcile-adjust-write");
-        expect(write.textContent).toContain("200.00");
-        expect(help.querySelector<HTMLInputElement>("input")?.value).toBe("equity:balance adjustments");
-        const add = vi.spyOn(editing, "add").mockResolvedValue({ok: true, value: 20});
-        write.click();
-        expect(add.mock.calls[0][0]).toMatchObject({
-            date: "2026-03-31",
-            postings: [{account: "assets:bank:checking", amount: {commodity: "$"}}, {account: "equity:balance adjustments"}],
+        within(await screen.findByTestId("reconcile-help"))
+            .getByTestId("reconcile-adjust-open")
+            .click();
+        await tick();
+        expect(screen.getAllByTestId("reconcile-adjust")).toHaveLength(1);
+        expect(screen.queryByTestId("reconcile-help")).toBeNull();
+        await press("Escape");
+        expect(screen.getByTestId("reconcile-help")).toBeTruthy();
+    });
+
+    it("says why it was refused, in the form", async () => {
+        const message = "nothing was written: checking is the account you are reconciling, so choose another one";
+        await open(CHECKING, {adjust: () => ({status: 400, message})});
+        await begin();
+        await press("a");
+        screen.getByTestId("reconcile-adjust-write").click();
+        expect((await screen.findByTestId("reconcile-adjust-refused")).textContent).toBe("Checking is the account you are reconciling, so choose another one.");
+        expect(ticks()).toEqual(["grocer"]);
+    });
+
+    it.each([
+        ["100.00", "less", "$100.00"],
+        ["-50.00", "more", "$50.00"],
+    ])("counts what is owed the way a card's statement does: %s", async (owed, way, off) => {
+        // Nothing is ticked, so nothing is owed yet.
+        await open("/reconcile?account=liabilities:visa&commodity=$", {
+            session: () =>
+                sessionWire([rowWire("shop", "2026-03-10", "Tailor", -900)], {account: "liabilities:visa", owed: true, previous: null, opening: cents(0)}),
         });
+        await begin(owed);
+        await press("a");
+        expect(text("reconcile-adjust")).toContain(`your books show you owing ${off} ${way} than the statement.`);
+    });
+
+    it.each([
+        ["it matches", "900", true],
+        ["nothing can be written", "690", false],
+    ])("isn't there when %s", async (_when, balance, canFinish) => {
+        await open(CHECKING, {...writes, accounts: accountsWire([accountWire()], {canFinish})});
+        await begin(balance);
+        await press("a");
+        expect(screen.queryByTestId("reconcile-adjust-open")).toBeNull();
+        expect(screen.queryByTestId("reconcile-adjust")).toBeNull();
     });
 });
 

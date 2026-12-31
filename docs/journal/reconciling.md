@@ -64,7 +64,19 @@ When the difference isn't zero, click **Help me find it** or press <kbd>f</kbd>.
 
 Each comes with a button that puts it right, and a number key that does the same. These are possibilities and not answers, so check each against the statement. If there were too many entries to search in time, the page says the list may not be complete. Tick what you're sure of and it looks again.
 
-As a last resort, **Still stuck?** writes the difference down as an entry named "Balance adjustment", in `equity:balance adjustments` unless you choose another account. You can finish, and see later what was never explained.
+### Writing the difference off
+
+Some differences aren't worth the time. **Add an adjustment…** (<kbd>a</kbd>) adds one entry for exactly the difference, dated the statement's last day and named "Balance adjustment". It is ticked for you, the difference is then zero, and you can finish. **Undo**, or <kbd>z</kbd>, takes it out again.
+
+The entry goes against the account your last adjustment used, or `equity:balance adjustments` the first time. You can type another. An equity account keeps the amount out of your income and spending, and an expense or income account counts it there.
+
+```journal
+2026-10-31 * Balance adjustment
+    assets:bank:checking        $-12.34
+    equity:balance adjustments  $12.34
+```
+
+If you tick or untick something afterwards, the entry stays as it is and the difference shows again. Delete the entry if you find the real cause. Ledgeline won't add one that would make a balance assertion elsewhere in your journal fail, and says which.
 
 ## 5. Finish
 

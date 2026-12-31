@@ -69,6 +69,7 @@ export function sessionWire(rows: Record<string, unknown>[], overrides: Record<s
         opening: cents(100000),
         statement: null,
         revision: "r1",
+        adjustAgainst: "equity:balance adjustments",
         rows,
         draft: null,
         ...overrides,
@@ -76,5 +77,5 @@ export function sessionWire(rows: Record<string, unknown>[], overrides: Record<s
 }
 
 export function explainedWire(difference: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {
-    return {difference: cents(difference), explanations: [], partial: false, exact: null, adjustment: null, revision: "r1", ...overrides};
+    return {difference: cents(difference), explanations: [], partial: false, exact: null, revision: "r1", ...overrides};
 }

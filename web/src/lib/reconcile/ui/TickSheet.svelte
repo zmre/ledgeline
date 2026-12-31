@@ -6,8 +6,8 @@
     // The cursor is a row, and its checkbox has the focus, so a screen reader
     // follows it. With the find field in use the list is what was found.
     import {tick, untrack} from "svelte";
-    import {decToInput, encodeDec, markFor, parseAmountInput} from "#lib/api/editMapping.js";
-    import {dec, isZero, neg, type Dec} from "#lib/domain/money.js";
+    import {decToInput, markFor, parseAmountInput} from "#lib/api/editMapping.js";
+    import {dec, isZero, type Dec} from "#lib/domain/money.js";
     import {shortDay} from "#lib/format/dates.js";
     import {txnModal} from "#lib/journal/edit/modalState.svelte.js";
     import {editing} from "#lib/stores/editing.svelte.js";
@@ -18,10 +18,12 @@
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {listCursor} from "#ui/ui/listCursor.svelte.js";
+    import {ignoreRepeats} from "../keys";
     import {sheet} from "../sheet.svelte";
     import {balancesOf, find, SHOW_STEP, sectionsOf, sumTicked, tickable, WAITING_SHOWN, type Section, type SectionKey, type Shown} from "../tally";
     import type {Explained, Explanation, Session, SessionRow} from "../types";
     import {accountName, asPrinted, longDay, moneyOf, plural, size} from "../words";
+    import AdjustForm from "./AdjustForm.svelte";
     import HelpPanel from "./HelpPanel.svelte";
     import TickRow from "./TickRow.svelte";
 
@@ -59,6 +61,9 @@
     /** One line for a screen reader and for the eye: what a key press couldn't do. */
     let said = $state<string | null>(null);
     let sure = $state(false);
+    /** Writing the difference off, in place of the help. */
+    let adjusting = $state(false);
+    let finishButton = $state<HTMLButtonElement | null>(null);
 
     const searching = $derived(query.trim() !== "");
     const found = $derived(searching ? find(session.rows, query, parseAmountInput(query.replace(session.commodity, "").trim(), mark)) : []);
@@ -266,19 +271,38 @@
         editing.reportFailure(result.failure);
     }
 
-    async function adjust(adjustment: NonNullable<Explained["adjustment"]>, account: string): Promise<void> {
-        sheet.expect({tickNew: true});
-        const amount = (quantity: Dec) => ({commodity: session.commodity, quantity: encodeDec(quantity)});
-        const result = await editing.add({
-            date: adjustment.date,
-            status: "cleared",
-            description: "Balance adjustment",
-            postings: [
-                {account: session.account, amount: amount(adjustment.quantity)},
-                {account, amount: amount(neg(adjustment.quantity))},
-            ],
-        });
-        if (!result.ok) editing.reportFailure(result.failure);
+    /** The session a difference was written off in: once it has been read again, all that is left is Finish. */
+    let wroteOff = $state.raw<Session | null>(null);
+
+    async function writeOff(against: string): Promise<string | null> {
+        wroteOff = session;
+        const refused = await sheet.adjust(against);
+        if (refused === null) {
+            sheet.closeHelp();
+            adjusting = false;
+        } else wroteOff = null;
+        return refused;
+    }
+
+    $effect(() => {
+        if (wroteOff === null || session === wroteOff) return;
+        wroteOff = null;
+        if (sheet.matches) finishButton?.focus({preventScroll: true});
+    });
+
+    // Matched some other way: the form is not to come back with the next untick.
+    $effect(() => {
+        if (!off) adjusting = false;
+    });
+
+    function openAdjust(): void {
+        said = null;
+        adjusting = true;
+    }
+
+    function closeAdjust(): void {
+        adjusting = false;
+        focusRow();
     }
 
     function apply({fix, entries}: Explanation): void {
@@ -320,13 +344,21 @@
         else sheet.openHelp();
     }
 
+    function toggleHelp(): void {
+        if (sheet.helpOpen && !adjusting) sheet.closeHelp();
+        else sheet.openHelp();
+        adjusting = false;
+    }
+
     function escape(): void {
-        if (sheet.helpOpen) sheet.closeHelp();
+        if (adjusting) closeAdjust();
+        else if (sheet.helpOpen) sheet.closeHelp();
         else if (searching) query = "";
         else onLeave();
     }
 
-    const ideaAt = (position: number) => (sheet.helpOpen && off ? sheet.explained?.explanations[position] : undefined);
+    const canAdjust = $derived(canFinish && editing.canEdit);
+    const ideaAt = (position: number) => (sheet.helpOpen && off && !adjusting ? sheet.explained?.explanations[position] : undefined);
 
     registerKeys({
         id: "reconcile-sheet",
@@ -364,7 +396,15 @@
                 once: true,
                 run: () => void redate(drawn[at]),
             },
-            {keys: "f", label: "Find what is off", group: "Reconcile", enabled: () => off, run: () => (sheet.helpOpen ? sheet.closeHelp() : sheet.openHelp())},
+            {keys: "f", label: "Find what is off", group: "Reconcile", enabled: () => off, run: toggleHelp},
+            {
+                keys: "a",
+                label: "Add an adjustment for the difference",
+                group: "Reconcile",
+                enabled: () => off && canAdjust,
+                once: true,
+                run: () => (adjusting ? closeAdjust() : openAdjust()),
+            },
             {keys: "o", label: "Show or fold older entries", group: "Reconcile", run: toggleFolds},
             {keys: "b", label: "Change the statement's date or balance", group: "Reconcile", run: () => sheet.restate()},
             {
@@ -432,6 +472,14 @@
     </div>
 {/snippet}
 
+{#snippet adjustButton()}
+    {#if canAdjust}
+        <button type="button" class="btn btn-ghost btn-xs" onclick={openAdjust} data-testid="reconcile-adjust-open">
+            Add an adjustment… <kbd class="kbd kbd-xs">a</kbd>
+        </button>
+    {/if}
+{/snippet}
+
 <!-- The bar sticks under the header as measured, or the iOS app's native bar. On a phone what it started at and what the
      statement says scroll away above it (its `top` is that much higher), and the row with the buttons doesn't stick: the
      difference and Finish are what must stay in sight. The page's scroll padding covers the header, so a row's scroll
@@ -496,11 +544,13 @@
                     </button>
                     {#if canFinish}
                         <button
+                            bind:this={finishButton}
                             type="button"
                             class={["btn btn-sm", sheet.matches ? "btn-success" : ""]}
                             disabled={!sheet.matches || sheet.finishing}
                             aria-describedby="reconcile-standing"
                             onclick={finish}
+                            onkeydown={ignoreRepeats}
                             data-testid="reconcile-finish"
                         >
                             {#if sheet.finishing}<span class="loading loading-xs loading-spinner"></span>{/if}
@@ -519,7 +569,7 @@
                 id="reconcile-standing"
                 class={[
                     "flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-base-300 px-4 py-2 text-sm",
-                    sheet.helpOpen && off && exact === null && "hidden",
+                    off && (adjusting || (sheet.helpOpen && exact === null)) && "hidden",
                 ]}
                 data-testid="reconcile-standing"
             >
@@ -548,27 +598,27 @@
                         Tick {exact.ids.length === 1 ? "it" : `those ${exact.ids.length.toLocaleString("en-US")}`}
                         <kbd class="font-sans opacity-80" aria-hidden="true">y</kbd>
                     </button>
+                    {@render adjustButton()}
                 {:else if difference !== null}
                     <span class="grow">{count === 0 ? "Tick each entry that is on the statement." : `Still off by ${money(size(difference))}.`}</span>
-                    <button
-                        type="button"
-                        class="btn btn-ghost btn-xs"
-                        aria-expanded={sheet.helpOpen}
-                        onclick={() => sheet.openHelp()}
-                        data-testid="reconcile-why"
-                    >
-                        Help me find it <kbd class="kbd kbd-xs">f</kbd>
-                    </button>
+                    <div class="flex flex-wrap items-center gap-1">
+                        <button type="button" class="btn btn-xs" aria-expanded={sheet.helpOpen} onclick={() => sheet.openHelp()} data-testid="reconcile-why">
+                            Help me find it <kbd class="kbd kbd-xs">f</kbd>
+                        </button>
+                        {@render adjustButton()}
+                    </div>
                 {/if}
             </div>
-            {#if sheet.helpOpen && off && difference !== null}
+            {#if adjusting && off && difference !== null}
+                <AdjustForm {session} {difference} onWrite={writeOff} onClose={closeAdjust} />
+            {:else if sheet.helpOpen && off && difference !== null}
                 <HelpPanel
                     commodity={session.commodity}
                     {difference}
-                    canEdit={canFinish && editing.canEdit}
+                    canEdit={canAdjust}
                     onFix={apply}
-                    onAdjust={(adjustment, account) => void adjust(adjustment, account)}
                     onClose={() => sheet.closeHelp()}
+                    adjust={adjustButton}
                 />
             {/if}
         </div>

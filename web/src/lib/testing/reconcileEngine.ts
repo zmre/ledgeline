@@ -21,6 +21,7 @@ export interface ReconcileEngine {
     /** What `session` answers, for the query it was asked with. */
     session: (query: URLSearchParams) => Answer;
     explain: (body: Record<string, unknown>) => Answer;
+    adjust: (body: Record<string, unknown>) => Answer;
     finish: (body: Record<string, unknown>) => Answer;
     changed: Record<string, unknown>[];
     draft: () => Answer;
@@ -39,6 +40,7 @@ export async function connectReconcileEngine(overrides: Partial<ReconcileEngine>
         accounts: accountsWire([]),
         session: () => ({status: 404, message: "no session"}),
         explain: () => explainedWire(0),
+        adjust: () => ({generation: "fake-2", undo: {id: 8, what: "Added Balance adjustment"}}),
         finish: (body) => ({
             generation: "fake-2",
             account: body.account,
@@ -84,8 +86,9 @@ export async function connectReconcileEngine(overrides: Partial<ReconcileEngine>
                 return reply({...engine.session(url.searchParams), generation: engine.generation});
             case "/api/reconcile/explain":
                 return reply(engine.explain(body));
+            case "/api/reconcile/adjust":
             case "/api/reconcile/finish": {
-                const answer = engine.finish(body);
+                const answer = url.pathname.endsWith("adjust") ? engine.adjust(body) : engine.finish(body);
                 if (typeof answer.generation === "string") engine.generation = answer.generation;
                 return reply(answer);
             }

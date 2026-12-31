@@ -73,6 +73,8 @@ export interface Session {
     opening: Dec;
     statement: Dec | null;
     revision: string;
+    /** The account to offer an adjustment against. */
+    adjustAgainst: string;
     rows: SessionRow[];
     draft: {date: ISODate; reopen: ISODate | null; statement: Dec | null; ticked: string[]; lost: LostTick[]} | null;
 }
@@ -112,7 +114,6 @@ export interface Explained {
     /** The search stopped early: say so, rather than that nothing was found. */
     partial: boolean;
     exact: {which: "cleared" | "fromBank" | "clearedOrFromBank" | "all"; ids: string[]} | null;
-    adjustment: {account: string; quantity: Dec; date: ISODate} | null;
     revision: string;
 }
 

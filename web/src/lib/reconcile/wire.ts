@@ -131,6 +131,7 @@ export function decodeSession(raw: unknown): Session {
         opening: dec(value.opening, "session.opening"),
         statement: decOrNull(value.statement, "session.statement"),
         revision: str(value.revision, "session.revision"),
+        adjustAgainst: str(value.adjustAgainst, "session.adjustAgainst"),
         rows: list(value.rows, "session.rows", decodeRow),
         draft: maybe(value.draft, "session.draft", (draft, at) => ({
             date: str(draft.date, `${at}.date`),
@@ -224,17 +225,17 @@ export function decodeExplained(raw: unknown): Explained {
             which: word(exact.which, ["cleared", "fromBank", "clearedOrFromBank", "all"], `${at}.which`),
             ids: strings(exact.ids, `${at}.ids`),
         })),
-        adjustment: maybe(value.adjustment, "explain.adjustment", (adjustment, at) => ({
-            account: str(adjustment.account, `${at}.account`),
-            quantity: dec(adjustment.quantity, `${at}.quantity`),
-            date: str(adjustment.date, `${at}.date`),
-        })),
         revision: str(value.revision, "explain.revision"),
     };
 }
 
 export async function explain(api: LedgelineApi, from: Ticking): Promise<Explained> {
     return decodeExplained(await api.reconcileWrite("POST", "explain", {...ticking(from), today: localToday()}));
+}
+
+/** Write the difference off, against another account. */
+export async function adjust(api: LedgelineApi, from: Ticking, revision: string, against: string): Promise<void> {
+    await api.reconcileWrite("POST", "adjust", {...ticking(from), revision, against});
 }
 
 export function decodeFinished(raw: unknown): Finished {

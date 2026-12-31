@@ -147,11 +147,12 @@ While you type the statement's date and balance, <kbd>Enter</kbd> starts and <kb
 | <kbd>d</kbd> | Date an entry onto the statement, on one dated just after it |
 | <kbd>f</kbd> | Find what is off, or close the suggestions |
 | <kbd>1</kbd> to <kbd>5</kbd> | Take the suggestion with that number |
+| <kbd>a</kbd> | Add an adjustment for the difference, or close it again |
 | <kbd>y</kbd> | Tick the entries offered, when some add up exactly |
 | <kbd>o</kbd> | Show or fold older entries |
 | <kbd>b</kbd> | Change the statement's date or balance |
 | <kbd>Cmd</kbd>+<kbd>Enter</kbd> | Finish. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> on Linux and Windows. |
-| <kbd>Esc</kbd> | Close the suggestions, or save for later and leave |
+| <kbd>Esc</kbd> | Close the suggestions or the adjustment, or save for later and leave |
 | <kbd>z</kbd> | [Undo](index.md#undo) the last change to the journal |
 
 When a reconciled statement [no longer matches](problems.md#reconciled-period-changed):
