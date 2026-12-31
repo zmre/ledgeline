@@ -161,12 +161,25 @@ pub(crate) struct WireFilter {
     notes: Vec<FilterNote>,
 }
 
-/// A report, with what the request's filter did to it.
+/// A report, with what the request's filter did to it, and the money it chose
+/// to be shown in when the request left that to it.
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub(crate) enum Answer<T> {
-    /// No filter: the report alone.
+    /// No filter, and nothing left to the report: the report alone.
     Whole(T),
+    /// Asked for in the books' main money ([`Asked::MainMoney`]): the report's
+    /// own fields, `mainMoney`, and `filter` when there is one.
+    #[serde(rename_all = "camelCase")]
+    InMainMoney {
+        #[serde(flatten)]
+        report: T,
+        /// What it is shown in; `null` when it is as recorded, because the
+        /// books have no money or nothing here converts to it.
+        main_money: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        filter: Option<WireFilter>,
+    },
     /// The report's own fields, and `filter`.
     Filtered {
         #[serde(flatten)]
@@ -175,11 +188,30 @@ pub(crate) enum Answer<T> {
     },
 }
 
+/// What a request asks a report to be shown in.
+#[derive(Debug, Clone)]
+pub(crate) enum Asked {
+    /// Exactly this.
+    Exactly(Conversion),
+    /// `value=main`: the money the books mostly use
+    /// ([`ledgeline_core::reports::main_money`]), whatever it is, with the rest
+    /// of this conversion as it is.
+    MainMoney(Conversion),
+}
+
+impl From<Conversion> for Asked {
+    fn from(conversion: Conversion) -> Self {
+        Self::Exactly(conversion)
+    }
+}
+
 impl<T> Answer<T> {
     /// The report alone, for a route that answers with something made of it.
     pub(crate) fn into_report(self) -> T {
         match self {
-            Self::Whole(report) | Self::Filtered { report, .. } => report,
+            Self::Whole(report)
+            | Self::InMainMoney { report, .. }
+            | Self::Filtered { report, .. } => report,
         }
     }
 }
@@ -283,54 +315,78 @@ impl Reading {
         self.notes.borrow_mut().push(note);
     }
 
-    fn answer<T>(self, report: T) -> Answer<T> {
-        match self.picked {
-            None => Answer::Whole(report),
-            Some((filter, scope)) => Answer::Filtered {
+    /// `report` as the request gets it. `main_money` is `Some` when it asked
+    /// for the books' main money.
+    fn answer<T>(self, report: T, main_money: Option<Option<String>>) -> Answer<T> {
+        let filter = self.picked.map(|(filter, scope)| WireFilter {
+            query: filter.text().to_string(),
+            applied: self.applied.get(),
+            transactions: scope.transactions(),
+            postings: scope.postings(),
+            goals: self.goals.into_inner(),
+            notes: self.notes.into_inner(),
+        });
+        match (main_money, filter) {
+            (Some(main_money), filter) => Answer::InMainMoney {
                 report,
-                filter: WireFilter {
-                    query: filter.text().to_string(),
-                    applied: self.applied.get(),
-                    transactions: scope.transactions(),
-                    postings: scope.postings(),
-                    goals: self.goals.into_inner(),
-                    notes: self.notes.into_inner(),
-                },
+                main_money,
+                filter,
             },
+            (None, Some(filter)) => Answer::Filtered { report, filter },
+            (None, None) => Answer::Whole(report),
         }
     }
 }
 
-/// Run `job` on the blocking pool over what `filter` picks, shown as
-/// `conversion` says. A filter can leave only money that `conversion` can't
-/// show in the commodity it names, though the whole books can be: the report
-/// then comes back as recorded, with a note, where without a filter it is
-/// refused.
+/// Run `job` on the blocking pool over what `filter` picks, shown as `asked`.
+///
+/// A filter can leave only money that the conversion can't show in the
+/// commodity it names, though the whole books can be: the report then comes
+/// back as recorded, with a note, where without a filter it is refused. The
+/// main money is nobody's choice, so it is never refused: the report comes
+/// back as recorded, filtered or not.
 pub(crate) async fn filtered<T, F>(
     snapshot: Arc<Snapshot>,
     filter: Option<Filter>,
-    conversion: Conversion,
+    asked: impl Into<Asked>,
     job: F,
 ) -> Result<Json<Answer<T>>, AppError>
 where
     F: Fn(&Reading, &Conversion) -> Result<T, AppError> + Send + 'static,
     T: Send + 'static,
 {
+    let asked = asked.into();
     compute(move || {
         let reading = Reading::new(snapshot, filter);
-        let report = match (job(&reading, &conversion), &conversion.show_in) {
-            (Err(AppError::Unconvertible(_)), ShowIn::In(target)) if reading.filter().is_some() => {
+        let (conversion, by_default) = match asked {
+            Asked::Exactly(conversion) => (conversion, false),
+            Asked::MainMoney(conversion) => {
+                let main = reading.snapshot().view.main_money(reading.journal())?;
+                let show_in = main.map_or(ShowIn::AsRecorded, ShowIn::In);
+                (
+                    Conversion {
+                        show_in,
+                        ..conversion
+                    },
+                    true,
+                )
+            }
+        };
+        let (report, shown_in) = match (job(&reading, &conversion), &conversion.show_in) {
+            (Err(AppError::Unconvertible(_)), ShowIn::In(target))
+                if by_default || reading.filter().is_some() =>
+            {
                 reading.notes.take();
                 reading.note(FilterNote::as_recorded(&target.0));
                 let recorded = Conversion {
                     show_in: ShowIn::AsRecorded,
                     ..conversion.clone()
                 };
-                job(&reading, &recorded)?
+                (job(&reading, &recorded)?, None)
             }
-            (report, _) => report?,
+            (report, _) => (report?, conversion.target().map(|target| target.0.clone())),
         };
-        Ok(reading.answer(report))
+        Ok(reading.answer(report, by_default.then_some(shown_in)))
     })
     .await
 }
