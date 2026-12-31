@@ -276,6 +276,28 @@ async fn a_mapped_qif_commits_once_and_reimports_as_unchanged() {
     assert_eq!(body["idMatches"]["unchanged"], 10, "{body}");
 }
 
+/// Import pressed twice, or in two windows: each is prepared against the
+/// journal as it was, and the later ones find the entries there when they come
+/// to write.
+#[tokio::test]
+async fn imports_made_at_once_write_each_entry_once() {
+    let tree = Tree::bare();
+    map(&tree, &BANKTIVITY_MAPPING).await;
+    let stage_id = staged(&tree, "banktivity.qif").await;
+    let all = tokio::join!(
+        commit(&tree, &stage_id),
+        commit(&tree, &stage_id),
+        commit(&tree, &stage_id),
+        commit(&tree, &stage_id),
+    );
+    let imported: Vec<u64> = [all.0, all.1, all.2, all.3]
+        .iter()
+        .map(|body| body["imported"].as_u64().expect("a count"))
+        .collect();
+    assert_eq!(imported.iter().sum::<u64>(), 10, "{imported:?}");
+    assert_eq!(tree.journal_text().matches("id: qif-").count(), 10);
+}
+
 #[tokio::test]
 async fn a_check_number_becomes_the_transaction_code() {
     let tree = Tree::bare();
