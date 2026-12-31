@@ -503,6 +503,10 @@
                 cursorSeen = false;
                 return;
             }
+            // A resize can scroll the page too (Insights is shorter in a
+            // shorter window), and says so before the new sizes are in. The
+            // effect above still needs to know what was on screen before it.
+            if (scroller?.clientHeight !== viewportHeight || document.body.clientHeight !== pageLength) return;
             // The row's first line: a tall band counts from its header.
             const top = Math.max(topCover(), box.top + headroom);
             const bottom = Math.min(window.innerHeight, box.bottom);

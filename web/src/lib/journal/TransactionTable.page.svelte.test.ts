@@ -31,6 +31,10 @@ const TXNS: Transaction[] = Array.from({length: 60}, (_, i) => ({
 
 const WINDOW = 800;
 const LIST_HEIGHT = 600;
+const ROW_HEIGHT = 40;
+/** The list's height now, and what watches the boxes' sizes: each for a test to call. */
+let listHeight = LIST_HEIGHT;
+let watchers: (() => void)[] = [];
 /** Where the list starts on the page, and how far down the page is. */
 let listTop = 0;
 let page = 0;
@@ -41,18 +45,28 @@ beforeEach(async () => {
     vi.stubGlobal(
         "ResizeObserver",
         class {
-            observe(): void {}
+            constructor(private readonly callback: ResizeObserverCallback) {}
+            observe(target: Element): void {
+                watchers.push(() => this.callback([{target} as ResizeObserverEntry], this as unknown as ResizeObserver));
+            }
             unobserve(): void {}
             disconnect(): void {}
         }
     );
     page = 0;
+    listHeight = LIST_HEIGHT;
+    watchers = [];
     scrollBy.mockClear();
     vi.stubGlobal("innerHeight", WINDOW);
     vi.stubGlobal("scrollBy", scrollBy);
     Object.defineProperty(HTMLElement.prototype, "clientWidth", {configurable: true, get: () => 1024});
-    Object.defineProperty(HTMLElement.prototype, "clientHeight", {configurable: true, get: () => LIST_HEIGHT});
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, listTop - page, 1024, LIST_HEIGHT));
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+        configurable: true,
+        get(this: HTMLElement) {
+            return this.closest("table") === null ? listHeight : ROW_HEIGHT;
+        },
+    });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, listTop - page, 1024, listHeight));
 });
 
 afterEach(() => {
@@ -91,6 +105,28 @@ describe("COMPONENT TransactionTable in a scrolling page", () => {
         await tick();
 
         expect(scrollBy).not.toHaveBeenCalled();
+    });
+
+    it("REGRESSION: keeps the cursor on screen when a resize also scrolls the page", async () => {
+        listTop = 100;
+        render(TransactionTable);
+        watchers.forEach((run) => run());
+        for (let i = 0; i < 10; i += 1) press("j");
+        await tick();
+        expect(scroller().scrollTop).toBe(0);
+
+        // A shorter window, a shorter panel above the list, and so a page the
+        // browser scrolls back a little: it says so before the sizes are read.
+        vi.stubGlobal("innerHeight", 400);
+        listHeight = 200;
+        vi.stubGlobal("scrollY", 3);
+        window.dispatchEvent(new Event("resize"));
+        window.dispatchEvent(new Event("scroll"));
+        await tick();
+        watchers.forEach((run) => run());
+        await tick();
+
+        expect(scroller().scrollTop).toBeGreaterThan(0);
     });
 
     it("REGRESSION: G reaches the end though the browser cut the scroll while the rows were swapped", async () => {
