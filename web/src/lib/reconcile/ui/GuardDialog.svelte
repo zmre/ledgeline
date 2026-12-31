@@ -14,7 +14,7 @@
     import {PRIORITY} from "#ui/keys/types.js";
     import {guard, reopenable, type GuardAnswer, type GuardQuestion} from "../guard.svelte";
     import type {Affected} from "../types";
-    import {accountName, longDay, moneyOf, periodInline, periodName, size} from "../words";
+    import {accountName, asSentence, longDay, moneyOf, periodInline, periodName, size} from "../words";
 
     let {question}: {question: GuardQuestion} = $props();
 
@@ -46,7 +46,7 @@
             choices.push({
                 answer: "reopen",
                 key: "y",
-                label: `Yes, check ${periodInline(again.date, today)} again`,
+                label: `${asked.canSetAside ? "Yes, check" : "Check"} ${periodInline(again.date, today)} again`,
                 note: `${save}, then go through the statement once more.`,
             });
         }
@@ -125,8 +125,10 @@
                 </h2>
                 <div id="guard-body" class="flex flex-col gap-1.5 text-sm text-base-content/80">
                     <p>
-                        {#if question.why !== null}
-                            {question.why}
+                        {#if !question.canSetAside && reopenable(question.affected) !== null}
+                            {question.change === "delete" ? "Without this" : "With this change"}, the entries you ticked no longer add up to the statement.
+                        {:else if !question.canSetAside && question.why !== null}
+                            {asSentence(question.why)}
                         {:else if question.change === "delete"}
                             Deleting this changes what was on the statement. Was it really on it?
                         {:else}

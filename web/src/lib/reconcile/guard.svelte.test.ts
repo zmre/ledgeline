@@ -144,6 +144,17 @@ describe("COMPONENT the guard on a reconciled period", () => {
         expect(editing.notice).toBeNull();
     });
 
+    it("says what goes wrong, not the engine's refusal, when the statement can be checked again", async () => {
+        await connect(reaches({canSetAside: false, why: "nothing was written: it would have changed what is on the checking statement of Mar 31, 2026"}));
+        const deleting = editing.remove(5);
+        const box = await dialog();
+        expect(box.textContent).toContain("Without this, the entries you ticked no longer add up to the statement.");
+        expect(box.textContent).not.toContain("nothing was written");
+        expect([...box.querySelectorAll("[data-choice]")].map((choice) => choice.getAttribute("data-choice"))).toEqual(["reopen"]);
+        await press("Escape");
+        await deleting;
+    });
+
     it("says why when neither can be done, and still lets the user save", async () => {
         await connect(reaches({canSetAside: false, why: "This entry closed the statement."}, {newest: false}));
         const deleting = editing.remove(5);

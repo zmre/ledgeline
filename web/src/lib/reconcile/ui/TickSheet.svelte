@@ -605,7 +605,7 @@
                     )}
                 data-testid="reconcile-from-bank"
             >
-                Tick the {fromBank.length.toLocaleString("en-US")} that came from your bank
+                Tick the {fromBank.length === 1 ? "one" : fromBank.length.toLocaleString("en-US")} that came from your bank
             </button>
         {/if}
         <button

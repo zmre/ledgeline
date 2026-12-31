@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from "vitest";
 import {cmp, dec, type Dec} from "#lib/domain/money.js";
 import {bankBalanceOf} from "./bank";
 import {readTarget, reconcileHref} from "./href";
-import {accountName, asPrinted, longDay, periodInline, periodName, plural, size} from "./words";
+import {accountName, asPrinted, asSentence, longDay, periodInline, periodName, plural, size} from "./words";
 
 vi.mock("$app/paths", () => ({resolve: (path: string) => path}));
 
@@ -33,6 +33,13 @@ describe("how the page says things", () => {
         expect(asPrinted(dec(0n, 2), true).m).toBe(0n);
         expect(eq(asPrinted(dec(-500n, 2), false), dec(-500n, 2))).toBe(true);
         expect(size(dec(-500n, 2)).m).toBe(500n);
+    });
+});
+
+describe("the engine's reasons", () => {
+    it("become sentences of their own", () => {
+        expect(asSentence("nothing was written: it takes out the entry that closed it")).toBe("It takes out the entry that closed it.");
+        expect(asSentence("This entry closed the statement.")).toBe("This entry closed the statement.");
     });
 });
 

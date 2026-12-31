@@ -52,3 +52,9 @@ export const moneyOf =
 
 /** Without the sign, for "off by $5.00". */
 export const size = (quantity: Dec): Dec => (quantity.m < 0n ? neg(quantity) : quantity);
+
+/** The engine's reason for refusing, which it writes to follow a colon, as a sentence of its own. */
+export function asSentence(reason: string): string {
+    const said = reason.replace(/^nothing was written: /, "");
+    return `${said.slice(0, 1).toUpperCase()}${said.slice(1)}${/[.!?]$/.test(said) ? "" : "."}`;
+}

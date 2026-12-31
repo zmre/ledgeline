@@ -81,7 +81,7 @@ Reconciling writes plain hledger. The ticked entries are marked cleared (`*`), a
     assets:bank:checking    $0.00  = $2165.80
 ```
 
-`statement:` is the balance on the statement. The [balance assertion](../accounting/reconciliation-and-closing.md#balance-assertions-recording-a-reconciled-balance-in-hledger) after it is what the whole account held that day, which here includes $1,150 of checks that hadn't cleared. Each of those is tagged `outstanding:` with the statement's date. An entry dated after the statement that you ticked anyway is tagged `reconciled:`.
+`statement:` is the balance on the statement. The [balance assertion](../accounting/reconciliation-and-closing.md#balance-assertions-recording-a-reconciled-balance-in-hledger) after it is what the whole account held that day, which here includes $1,150 of checks that hadn't cleared. Each of those is tagged `outstanding:` with the statement's date. When one arrives on a later statement, the tag becomes `reconciled:` with that date. On a transfer between two of your accounts, only the line of the account you reconciled is marked cleared, because the other one has its own statement.
 
 If you use the cleared mark for something else, turn off **When I finish reconciling, mark entries cleared** in Settings → Journal. The statement is recorded either way.
 
@@ -93,8 +93,8 @@ In the journal, a reconciled entry has a tick in a green circle. You can still c
 
 If you change its amount, date or account, delete it, or add an entry to a period that's already reconciled, Ledgeline asks before saving, because the statement would stop adding up:
 
-- **No, it wasn't on that statement** saves the change and corrects the record. The entry waits for the next statement.
-- **Yes, check it again** saves the change and opens that statement so you can go through it again.
+- **No, it wasn't on that statement** saves the change and corrects the record. The entry waits for the next statement. It's offered when the statement still adds up that way, such as for an entry you're adding.
+- **Yes, check March again** saves the change and opens that statement so you can go through it again.
 - **Save it anyway** appears when neither of those can be done, for example when a later statement was reconciled too. The statement stops matching, hledger may refuse the journal, and [Problems](problems.md#reconciled-period-changed) lists it until you put it right.
 - **Don't save** leaves everything as it was.
 
