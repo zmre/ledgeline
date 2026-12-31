@@ -185,6 +185,7 @@ use crate::edit::render_dec;
 use crate::rules::generate::{DateFormatGuess, guess_date_format};
 use calamine::{Data, Ods, Range, Reader, Xls, Xlsx, open_workbook_from_rs};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::Cursor;
 use thiserror::Error;
 
@@ -238,6 +239,48 @@ pub struct QbPosting {
     /// QuickBooks, which reports money only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub units: Option<Units>,
+    /// Notes the source holds besides [`QbPosting::memo`]: a second or wrapped
+    /// note line, or the note on the dropped copy of a transfer. They are
+    /// written after the memo. Kept apart from it because a transaction with no
+    /// payee is described by its memo, and an entry imported before these were
+    /// read must not look changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_notes: Vec<String>,
+    /// Classes besides [`QbPosting::class`], for a source that lets a line
+    /// have several.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_classes: Vec<String>,
+    /// This line's own clearing mark, when the source marks lines apart: the
+    /// two sides of a transfer clear on two statements. `None` follows
+    /// [`QbTransaction::status`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<ImportStatus>,
+    /// The source says this line is reconciled: matched to a statement, not
+    /// only cleared. It is always a claim about this line's own account, so a
+    /// category line never carries it.
+    #[serde(default)]
+    pub reconciled: bool,
+}
+
+impl QbPosting {
+    /// `amount` posted to `account`, with nothing else known about it.
+    #[must_use]
+    pub fn new(account: impl Into<String>, amount: Dec) -> Self {
+        Self {
+            account: account.into(),
+            amount,
+            memo: None,
+            class: None,
+            customer: None,
+            vendor: None,
+            name: None,
+            units: None,
+            more_notes: Vec::new(),
+            more_classes: Vec::new(),
+            status: None,
+            reconciled: false,
+        }
+    }
 }
 
 /// Units of a commodity, written as `quantity COMMODITY @ price` (or
@@ -308,13 +351,157 @@ pub struct QbJournal {
     /// sets it, so labels and `id:` prefixes can follow the source.
     #[serde(default)]
     pub source: ImportSource,
-    /// What kind of account each source account name is, where the export
-    /// says (QIF register types and income categories) or the importer can
-    /// tell (a single-entry export's tracked accounts against its categories).
-    /// Empty for QuickBooks. Feeds the mapping step's suggested journal
-    /// accounts ([`crate::qb_import::suggest_accounts`]); never used to write.
+    /// What each source account name is, as far as the export says or the
+    /// importer can tell. Empty for QuickBooks. Feeds the mapping step's
+    /// suggested journal accounts ([`crate::qb_import::suggest_accounts`]);
+    /// never used to write.
     #[serde(default)]
-    pub account_kinds: std::collections::BTreeMap<String, SourceAccountKind>,
+    pub sources: BTreeMap<String, SourceAccount>,
+    /// The records that could not be read and are not in
+    /// [`QbJournal::transactions`], in file order. Whoever writes the rest
+    /// must show these first.
+    #[serde(default)]
+    pub problems: Vec<ImportProblem>,
+    /// The lines the reader does not use, by section and code.
+    #[serde(default)]
+    pub ignored: Vec<IgnoredLines>,
+    /// Source names that earlier versions imported under another name: this
+    /// version's name, then theirs. See
+    /// [`crate::qb_import::under_earlier_names`].
+    #[serde(default)]
+    pub earlier_names: BTreeMap<String, String>,
+}
+
+impl QbJournal {
+    /// `transactions` from `source`, with nothing said about its accounts and
+    /// nothing left out.
+    #[must_use]
+    pub fn new(
+        transactions: Vec<QbTransaction>,
+        date_format: DateFormatGuess,
+        source: ImportSource,
+    ) -> Self {
+        Self {
+            transactions,
+            date_format,
+            source,
+            sources: BTreeMap::new(),
+            problems: Vec::new(),
+            ignored: Vec::new(),
+            earlier_names: BTreeMap::new(),
+        }
+    }
+}
+
+/// One record that could not be read, and so is not imported.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportProblem {
+    /// The 1-based line of the file that is wrong, or the record's first when
+    /// what is wrong is something missing.
+    pub line: usize,
+    /// The account the record is in, as the source names it.
+    pub account: Option<String>,
+    /// The record as the file has it, one field per line, cut short when long.
+    pub text: String,
+    pub reason: ProblemReason,
+    /// What the record would have added to its account, when that much can be
+    /// read.
+    pub amount: Option<Dec>,
+    /// The source marks it reconciled, so leaving it out moves the account's
+    /// statement balance too.
+    pub reconciled: bool,
+}
+
+/// `line 48, Checking: no date`, then the record, indented: for a terminal.
+impl std::fmt::Display for ImportProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let shown = |text: &str| text.replace(char::is_control, " ");
+        write!(f, "line {}", self.line)?;
+        if let Some(account) = &self.account {
+            write!(f, ", {}", shown(account))?;
+        }
+        write!(f, ": {}", self.reason)?;
+        self.text
+            .lines()
+            .try_for_each(|line| write!(f, "\n    {}", shown(line)))
+    }
+}
+
+/// Why a record could not be read.
+#[derive(Debug, Clone, PartialEq, Eq, Error, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum ProblemReason {
+    #[error("no date")]
+    MissingDate,
+    #[error("{value:?} isn't a date")]
+    UnreadableDate { value: String },
+    /// Readable, but only in the order the rest of the file does not use.
+    #[error("{value:?} doesn't fit the file's other dates, read as {format}")]
+    DateOrder { value: String, format: String },
+    #[error("no amount")]
+    MissingAmount,
+    #[error("{value:?} isn't an amount")]
+    UnreadableAmount { value: String },
+    #[error("the amounts are too large to add up")]
+    AmountOverflow,
+}
+
+/// Lines of one kind that the reader does not use: an address, a budget
+/// figure, a section it skips.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IgnoredLines {
+    /// The header the lines are under, `!Type:Bank`. Empty before any header.
+    pub section: String,
+    /// The code they start with.
+    pub code: char,
+    /// Each one's 1-based line number.
+    pub lines: Vec<usize>,
+    /// The first of them, cut short when long.
+    pub example: String,
+}
+
+/// What one source account name is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceAccount {
+    pub role: SourceRole,
+    pub kind: SourceAccountKind,
+    /// Why a person should look at `kind`; `None` when it can be relied on.
+    pub check: Option<CheckReason>,
+    /// The source's own description of it.
+    pub description: Option<String>,
+    /// The source marks the category as tax-related.
+    pub tax_related: bool,
+    /// The tax schedule line the source gives the category, as written.
+    pub tax_schedule: Option<String>,
+}
+
+impl SourceAccount {
+    #[must_use]
+    pub fn new(role: SourceRole, kind: SourceAccountKind, check: Option<CheckReason>) -> Self {
+        Self {
+            role,
+            kind,
+            check,
+            description: None,
+            tax_related: false,
+            tax_schedule: None,
+        }
+    }
+}
+
+/// What a source name is in the file it came from. Two names can be spelled
+/// alike and still be different things: the account `[Car]` and the category
+/// `Car`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SourceRole {
+    /// An account the file holds.
+    Account,
+    /// An account that is only the other side of a transfer.
+    TransferTarget,
+    Category,
+    /// A name the importer gives something the source has no name for.
+    Derived,
 }
 
 /// The kind of a source account, as far as its export reveals it.
@@ -333,6 +520,36 @@ pub enum SourceAccountKind {
     Income,
     Expense,
     Equity,
+    /// What an account held when its records begin.
+    OpeningBalance,
+    /// An amount that only makes an account agree with the bank.
+    Adjustment,
+    /// Money moving between the user's own accounts.
+    Transfers,
+    /// Not categorized yet.
+    NoCategory,
+}
+
+/// Why a [`SourceAccountKind`] is worth a person's look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CheckReason {
+    /// A transfer names it, but the file holds no such account: closed, or
+    /// left out of the export.
+    NotInFile,
+    /// The source doesn't say what type of account it is.
+    TypeUnknown,
+    /// The entries have no category.
+    NoCategory,
+    /// Most of its entries have an equal and opposite one in another account.
+    LooksLikeTransfers,
+    /// Its name reads like a transfer or a correction, though nothing else
+    /// about it does.
+    NameSuggestsOther,
+    /// Money goes both ways, and the source doesn't say which it is for.
+    MixedSigns,
+    /// Too few entries to judge by.
+    FewEntries,
 }
 
 /// The app (or format) a multi-posting import came from.
@@ -969,17 +1186,18 @@ fn posting(
 
     Ok(Some(Posted {
         posting: QbPosting {
-            account: account.ok_or_else(|| QbJournalError::MissingAccount {
-                id: id.to_string(),
-                row: at,
-            })?,
-            amount,
             memo: cell(row, layout.memo),
             class: cell(row, layout.class),
             customer: cell(row, layout.customer),
             vendor: cell(row, layout.vendor),
             name: cell(row, layout.name),
-            units: None,
+            ..QbPosting::new(
+                account.ok_or_else(|| QbJournalError::MissingAccount {
+                    id: id.to_string(),
+                    row: at,
+                })?,
+                amount,
+            )
         },
         debit,
         credit,
@@ -1100,12 +1318,11 @@ fn date(groups: Vec<Raw>) -> Result<QbJournal, QbJournalError> {
         })
         .collect::<Result<_, QbJournalError>>()?;
 
-    Ok(QbJournal {
+    Ok(QbJournal::new(
         transactions,
-        date_format: guess,
-        source: ImportSource::QuickBooks,
-        account_kinds: std::collections::BTreeMap::new(),
-    })
+        guess,
+        ImportSource::QuickBooks,
+    ))
 }
 
 /// `value` as `YYYY-MM-DD`, given the `date-format` that reads it.

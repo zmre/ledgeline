@@ -23,9 +23,15 @@ Ledgeline reads the file itself and writes double-entry transactions straight in
 
 Open **Imports → New Transactions** and drop the `.qif` or `.qmtf` file, or press **Choose file…**. Ledgeline recognises QIF by its extension or by its first line (`!Type:…`, `!Account` or `!Option:…`), so a file renamed to `.txt` still works.
 
-The panel shows how many transactions and postings it read and a sample of them. QIF dates have no declared order, so Ledgeline reads every date in the file and picks month/day or day/month, whichever fits all of them. If both fit, because no day in the file is above 12, it warns you and names the order it chose. Check a few sample dates. If they are wrong, export a wider date range.
+The panel shows how many transactions and postings it read and a sample of them. QIF dates have no declared order, so Ledgeline reads every date in the file and picks month/day or day/month, whichever fits them. If both fit, because no day in the file is above 12, it warns you and names the order it chose. Check a few sample dates. If they are wrong, export a wider date range.
 
-Two-digit years are read as 1969–2068, and Quicken's `1/ 5'98` style is understood.
+Two-digit years are read as 1969–2068. Quicken's `1/ 5'98` style and `20190711` are understood, and so is an amount written `1'234.56`.
+
+### Records it can't read
+
+A few bad records don't stop the rest. A record with no date, no amount, or a value that isn't a date or a number is listed with its line, its account and the text in the file, and is left out. So is one whose date only makes sense with the day and month the other way round from the rest. If more than one date in four is like that, the file is refused, because neither order fits.
+
+Read the list before you press **Import**. It is shown again in the result. To bring a record in, correct it in the file, or in the app it came from, and import again: Ledgeline skips what your journal already has. If the record is one side of a transfer, the other side is still imported.
 
 ## Map the accounts and categories
 
@@ -40,11 +46,14 @@ The names you will see:
 | An account (`!Account`, or the register a transaction is in) | Its name, such as `Checking` |
 | A transfer, `L[Savings]` | The other account's name, `Savings`, so one mapping covers the account and every transfer into it |
 | A category, `LFood:Groceries` | The category path, `Food:Groceries` |
-| A category spelled exactly like an account | The name with ` (category)` added, so the two can be mapped apart |
-| No category | `Uncategorized` |
+| A category spelled exactly like an account, or like one that a transfer names | The name with ` (category)` added, so the two can be mapped apart |
+| No category | `Uncategorized`, or the file's own `?` or `(null)`. All of them are suggested as `expenses:Uncategorized` |
 | An opening balance | `Equity:Opening Balances` |
+| A later correction, a transaction whose transfer names its own account | `Equity:Balance Adjustments` |
 | A security held in an investment account | `Brokerage:ACME`, the account and the security |
 | Investment income | `Investment Income:Dividends`, `:Interest`, `:Capital Gains` or `:Miscellaneous` |
+
+The suggestion for a category goes by the file's own income or expense flag, or, without one, by whether its transactions add up to money in or money out. A category whose transactions nearly all have an equal and opposite one in another account within five days is money moving between your accounts, so its suggestion is under `equity:transfers`. What a category is called doesn't decide any of this.
 
 A mapping on a parent covers its children, by hledger's own alias rule: mapping `Food` to `expenses:food` turns `Food:Groceries` into `expenses:food:Groceries`. Map the child separately if you want a different name.
 
@@ -60,7 +69,7 @@ Each QIF transaction becomes one hledger transaction:
 - the check number (`N`) as its code, `(1041)`;
 - a posting to the account it was in, carrying the transaction's memo;
 - one posting per split line, each with its own memo, or one posting to the category or transfer account;
-- the class (`LFood/Household`) as a `class:` tag on that posting;
+- the class (`LFood/Household`) as a `class:` tag on that posting. When the file has a tag list with both `Ann` and `Lake` in it, `LFood/Ann:Lake` is two tags, and the posting gets a `class:` for each;
 - an `id:` tag, described under [Importing again](#importing-again);
 - amounts in your journal's default commodity, as for QuickBooks.
 
@@ -76,19 +85,33 @@ Text that would mean something to hledger is changed just enough to stay text. A
 
 If a transaction's split lines don't add up to its total, the difference goes to `Uncategorized` with a memo saying so, and Ledgeline imports the file instead of refusing it.
 
+### Notes
+
+A transaction can have more notes than its memo: a second memo line, a memo that wrapped onto the next line, or the message under a payee's address. All of them are written after the memo, with ` / ` between them.
+
 ### Cleared status
 
 `C*` and `Cc` (cleared) are written as hledger's `*`. So are `CX` and `CR` (reconciled), because hledger has no separate reconciled state. `C!` is written as pending, `!`.
 
+The two sides of a transfer clear on two statements. When both have the same mark, it goes on the transaction. When they differ, each goes on its own posting:
+
+```journal
+2026-01-20 (12) To savings  ; id: qif-42d7a0da2a5cea0f
+    * assets:bank:checking    $-50.00  ; Roof
+    assets:bank:savings        $50.00  ; Roof fund / No. 88
+```
+
 ### Transfers written twice
 
-A transfer between two accounts that are both in the file appears in both registers; Banktivity always writes it that way. Ledgeline keeps one copy. A plain transfer is dropped when the other account's register has a transaction on the same date moving the same amount back to it: the other copy of the transfer, or a split line `S[Account]`. When both copies are plain transfers, the one earlier in the file is kept. Two identical transfers on the same day stay two, because each copy is matched once.
+A transfer between two accounts that are both in the file appears in both registers; Banktivity always writes it that way. Ledgeline keeps one copy. A plain transfer is dropped when the other account's register has a transaction on the same date moving the same amount back to it: the other copy of the transfer, or a split line `S[Account]`. When both copies are plain transfers, the one earlier in the file is kept. Two identical transfers on the same day stay two, because each copy is matched once. The dropped copy's memo and check number, when they say something else, are written on the posting for its account, as above.
 
 Ledgeline does not recognise a transfer whose two sides have different dates in the file, and writes both.
 
 ### Opening balances
 
 Quicken and Banktivity start each account with an `Opening Balance` transaction whose transfer names the account itself (`L[Checking]` in the Checking register). Ledgeline writes its other side to `Equity:Opening Balances`, which you map like any other name.
+
+A later transaction that names its own account is a correction, which Quicken makes when you reconcile and accept a difference. Its other side is `Equity:Balance Adjustments`. If you imported the file with an earlier version, which called these opening balances too, the ones already in your journal stay where they are.
 
 ### Investments
 
@@ -119,7 +142,7 @@ A trade with no security or no share count is written as the money it moves, wit
 
 ## Importing again
 
-QIF has no transaction ids, so Ledgeline makes one for each transaction from its date, account, amount and payee, plus a count that tells identical transactions on the same day apart. The id is written as an `id:` tag starting `qif-`. Importing the same file again, or a later export that overlaps it, skips the transactions already in your journal. The comparison works exactly as described for [QuickBooks](quickbooks.md#importing-again), including the list of rows your journal holds differently and the **Keep mine** / **Use the export's** choice for each (`--update-changed` from a terminal).
+QIF has no transaction ids, so Ledgeline makes one for each transaction from its date, account, amount and payee, plus a count that tells identical transactions on the same day apart. The id is written as an `id:` tag starting `qif-`. Importing the same file again, or a later export that overlaps it, skips the transactions already in your journal. The comparison works exactly as described for [QuickBooks](quickbooks.md#importing-again), including the list of rows your journal holds differently and the **Keep mine** / **Use the export's** choice for each (`--update-changed` from a terminal). A different cleared mark is not a difference: you mark transactions as you reconcile them, and those marks stay, even on a transaction you update.
 
 A transfer's id ignores which side it was read from, so importing one account's file and then the other account's file doesn't write the transfer twice.
 
@@ -139,3 +162,5 @@ ledgeline import -i Banktivity.qif -j main.journal
 ```
 
 The file is recognised as QIF from its name or contents. As with QuickBooks, `-o`, `-r` and the balance options are refused, every name has to be mapped first, and `--dry-run` and `--update-changed` work.
+
+If some records [can't be read](#records-it-cant-read), nothing is written and every one of them is listed. Correct them, or give `--skip-problems` to import the rest without them.

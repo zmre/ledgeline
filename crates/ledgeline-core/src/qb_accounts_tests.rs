@@ -554,21 +554,12 @@ fn numbers_suggest_a_type_by_their_leading_digit() {
 // ---------------------------------------------------------------------------
 
 fn posting(account: &str, cents: i128) -> QbPosting {
-    QbPosting {
-        account: account.to_string(),
-        amount: Dec::new(cents, 2),
-        memo: None,
-        class: None,
-        customer: None,
-        vendor: None,
-        name: None,
-        units: None,
-    }
+    QbPosting::new(account, Dec::new(cents, 2))
 }
 
 fn export(postings: &[(&str, i128)]) -> QbJournal {
-    QbJournal {
-        transactions: vec![QbTransaction {
+    QbJournal::new(
+        vec![QbTransaction {
             id: "1".into(),
             date: "2026-01-02".into(),
             transaction_type: "Journal Entry".into(),
@@ -577,14 +568,13 @@ fn export(postings: &[(&str, i128)]) -> QbJournal {
             postings: postings.iter().map(|(a, c)| posting(a, *c)).collect(),
             status: ImportStatus::Unmarked,
         }],
-        date_format: DateFormatGuess {
+        DateFormatGuess {
             format: "%m/%d/%Y".into(),
             confidence: 1.0,
             ambiguous: false,
         },
-        source: ImportSource::QuickBooks,
-        account_kinds: BTreeMap::new(),
-    }
+        ImportSource::QuickBooks,
+    )
 }
 
 fn journal(text: &str) -> Journal {

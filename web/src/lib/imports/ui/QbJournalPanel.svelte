@@ -48,6 +48,7 @@
     import QbAccountListInput from "./QbAccountListInput.svelte";
     import QbKeepAccounts from "./QbKeepAccounts.svelte";
     import QbNameModeSwitch from "./QbNameModeSwitch.svelte";
+    import QbProblems from "./QbProblems.svelte";
     import QbUnmappedAccounts from "./QbUnmappedAccounts.svelte";
     import type {QbNameMode} from "../importTypes";
     import StagedEditsNote from "./StagedEditsNote.svelte";
@@ -231,6 +232,7 @@
                     {#if dateFormatNotice(preview.dateFormat) !== null}
                         <p class="text-sm text-warning" role="status" data-testid="qb-date-notice">{dateFormatNotice(preview.dateFormat)}</p>
                     {/if}
+                    <QbProblems problems={preview.problems} count={preview.problemCount} />
                     {#if preview.canKeep}
                         <QbNameModeSwitch
                             mode={preview.mode}
@@ -369,6 +371,7 @@
                                     <p class="text-sm" data-testid="qb-imported">
                                         Imported {result.imported} transaction{result.imported === 1 ? "" : "s"}.
                                     </p>
+                                    <QbProblems problems={result.problems} count={result.problemCount} imported />
                                     <!-- Find Matches: a whole-book import inserts by date,
                                          so it offers the whole journal's pairs, not only the new ones. -->
                                     <ImportMatches since={null} imported={result.imported} />

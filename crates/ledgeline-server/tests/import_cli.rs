@@ -430,6 +430,23 @@ fn a_missing_output_flag_is_refused_before_anything_runs() {
     );
 }
 
+/// `--skip-problems` only means something for a file with a record list.
+#[test]
+fn skip_problems_is_refused_for_a_csv_import() {
+    let tree = Tree::split_year();
+    let before = tree.snapshot();
+    let mut args = tree.standard_args();
+    args.push("--skip-problems");
+    let output = tree.import(&args);
+    assert!(!output.status.success(), "{}", transcript(&output));
+    assert!(
+        stderr(&output).contains("--skip-problems only applies to"),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+}
+
 /// `--update-changed` only means something for a QuickBooks Journal export.
 /// A CSV import never overwrites a transaction it already holds, so the flag
 /// is refused by name rather than silently ignored.

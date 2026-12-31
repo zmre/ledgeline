@@ -382,6 +382,65 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
     });
 });
 
+describe("COMPONENT QbJournalPanel — records that can't be read", () => {
+    const problem = (line: number): Record<string, unknown> => ({line, account: "Checking", text: "T-41.10\nPHardware", reason: "no date"});
+
+    it("lists them before Import, which stays open, and again in the result", async () => {
+        const stageId = "problems-1";
+        const listed = {problemCount: 2, problems: [problem(11), {...problem(48), account: null}]};
+        await connectFakeEngine({
+            "/api/import/qb-journal/commit": {
+                imported: 2,
+                updated: 0,
+                idMatches: {new: 2, unchanged: 0, conflicting: [], conflictingTotal: 0},
+                ordering: {inOrder: true, files: []},
+                ...listed,
+            },
+            [`/api/import/qb-journal/${stageId}`]: {...previewMapped(stageId), ...listed},
+        });
+
+        render(QbJournalPanel, {props: {stageId, accountNames: []}});
+
+        await vi.waitFor(() => expect(screen.getAllByTestId("qb-problem")).toHaveLength(2));
+        expect(screen.getByText("2 records can't be read, and will be left out.")).toBeDefined();
+        const [first, second] = screen.getAllByTestId("qb-problem").map((item) => item.textContent ?? "");
+        expect(first).toContain("Line 11, Checking: no date");
+        expect(first).toContain("T-41.10\nPHardware");
+        expect(second).toContain("Line 48: no date");
+        const button = screen.getByTestId("qb-commit") as HTMLButtonElement;
+        expect(button.disabled).toBe(false);
+
+        await fireEvent.click(button);
+        await vi.waitFor(() => expect(within(screen.getByTestId("qb-result")).getAllByTestId("qb-problem")).toHaveLength(2));
+        expect(within(screen.getByTestId("qb-result")).getByText("2 records were left out, because they can't be read.")).toBeDefined();
+    });
+
+    it("folds a long list and says how many it doesn't show", async () => {
+        const stageId = "problems-2";
+        await connectFakeEngine({
+            [`/api/import/qb-journal/${stageId}`]: {
+                ...previewMapped(stageId),
+                problemCount: 250,
+                problems: Array.from({length: 200}, (_, i) => problem(i + 1)),
+            },
+        });
+
+        render(QbJournalPanel, {props: {stageId, accountNames: []}});
+
+        await vi.waitFor(() => expect(screen.getByText("250 records can't be read, and will be left out.")).toBeDefined());
+        expect(screen.getByTestId("qb-problems").querySelector("details")?.open).toBe(false);
+        expect(screen.getByText("And 50 more.")).toBeDefined();
+    });
+
+    it("says nothing when every record was read", async () => {
+        const stageId = "problems-3";
+        await connectFakeEngine({[`/api/import/qb-journal/${stageId}`]: previewUnmapped(stageId)});
+        render(QbJournalPanel, {props: {stageId, accountNames: []}});
+        await vi.waitFor(() => expect(screen.getByTestId("qb-unmapped")).toBeTruthy());
+        expect(screen.queryByTestId("qb-problems")).toBeNull();
+    });
+});
+
 // Last in the file: the store is shared, and a test after this one would
 // briefly see the QIF preview before its own arrives.
 describe("COMPONENT QbJournalPanel — a QIF export", () => {

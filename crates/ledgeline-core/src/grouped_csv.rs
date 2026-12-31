@@ -700,14 +700,8 @@ pub(crate) struct Draft {
 /// A posting with no QuickBooks-only fields.
 pub(crate) fn posting(account: &str, amount: Dec, memo: Option<String>) -> QbPosting {
     QbPosting {
-        account: account.to_string(),
-        amount,
         memo,
-        class: None,
-        customer: None,
-        vendor: None,
-        name: None,
-        units: None,
+        ..QbPosting::new(account, amount)
     }
 }
 
@@ -810,12 +804,7 @@ pub(crate) fn finish(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(QbJournal {
-        transactions,
-        date_format,
-        source,
-        account_kinds: std::collections::BTreeMap::new(),
-    })
+    Ok(QbJournal::new(transactions, date_format, source))
 }
 
 // ---------------------------------------------------------------------------
