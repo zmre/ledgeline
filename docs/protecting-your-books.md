@@ -70,7 +70,7 @@ The rest of this page calls them *My Books*.
 
 ## Copy your books in
 
-If you don't have any books yet, go to [If you're starting new books](#if-youre-starting-new-books).
+If you don't have any books yet, go to [Starting new books](#starting-new-books).
 
 If you already have books, first find the folder they're in. If you made them with Ledgeline's **New** wizard, it's the folder you chose there. If you don't remember:
 
@@ -90,7 +90,7 @@ This makes a copy. Your original folder hasn't changed.
 > [!NOTE]
 > Some books read files that are kept outside their own folder. If yours do, **Settings → Journal** in Ledgeline says so, with "outside this folder" and the names. Those files don't come along when you copy the folder. If a name starts with `../`, copy the folder one level up, the one that holds both. Otherwise the files stay where they are, with no password.
 
-### If you're starting new books
+### Starting new books
 
 You can make them inside the protected file from the start, so there's nothing to copy or clean up later:
 
