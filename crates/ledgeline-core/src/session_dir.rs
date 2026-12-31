@@ -265,6 +265,21 @@ mod tests {
         Some(SystemTime::now() + 2 * CLOCK_MARGIN)
     }
 
+    /// Sweep until something goes. A program another test is starting holds a
+    /// copy of every open lock until it has started, so a lock let go just now
+    /// can look held for a moment. A sweep then leaves the folder, as it should.
+    fn sweep_let_go(parent: &Path, started: Option<SystemTime>) -> usize {
+        (0..500)
+            .map(|_| sweep_started_at(parent, PREFIX, started))
+            .inspect(|swept| {
+                if *swept == 0 {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            })
+            .find(|swept| *swept > 0)
+            .unwrap_or(0)
+    }
+
     #[test]
     fn removing_a_folder_takes_everything_in_it() {
         let temp = temp();
@@ -283,10 +298,7 @@ mod tests {
         let gone_path = gone.path().to_path_buf();
         drop(gone);
         // The start time makes no difference to a folder with a lock file.
-        assert_eq!(
-            sweep_started_at(temp.path(), PREFIX, started_long_after()),
-            1
-        );
+        assert_eq!(sweep_let_go(temp.path(), started_long_after()), 1);
         assert!(!gone_path.exists());
         assert!(held.path().join("stage/data.csv").is_file());
     }
@@ -421,7 +433,7 @@ mod tests {
         made.remove();
         assert!(path.join(LOCK_FILE).is_file());
         set_mode(0o700);
-        assert_eq!(sweep_started_at(temp.path(), PREFIX, None), 1);
+        assert_eq!(sweep_let_go(temp.path(), None), 1);
         assert!(!path.exists());
     }
 
