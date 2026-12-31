@@ -13,6 +13,7 @@ use ledgeline_shell::AppDirs;
 use reporter_core::engine::{Engine, EngineError};
 #[cfg(feature = "hledger")]
 use reporter_core::engine::{HledgerEngine, run_found};
+pub use reporter_core::show::outside_notice;
 use reporter_core::{
     Block, DataSpec, DataTable, Inputs, NativeEngine, Report, ReportRoot, SourceError,
 };
@@ -274,23 +275,6 @@ mod tests {
         std::fs::remove_dir(shared.join("project/.git")).expect("rm");
         assert_eq!(find_root_below(&reports, Some(&base)), shared);
         std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    }
-}
-
-/// The notice for files a report's journals read from outside the folder,
-/// by their spellings from it, or `None` when there are none.
-pub fn outside_notice(inputs: &Inputs) -> Option<String> {
-    match inputs.outside_files() {
-        [] => None,
-        files => Some(format!(
-            "reads {} from outside the folder: {}",
-            if files.len() == 1 {
-                "a file".to_string()
-            } else {
-                format!("{} files", files.len())
-            },
-            files.join(", ")
-        )),
     }
 }
 

@@ -22,6 +22,7 @@
 //! | [`template`] | template blocks: sandboxed Tera over a block's table, sanitised HTML |
 //! | [`snapshot`] | snapshots embedded in a report: the text edit, image files, cleanup, orphans |
 //! | [`edit`] | the editor's writers: rewrite, insert, delete and move blocks and sections, presets, gallery copies, duplicates, the source builder |
+//! | [`show`] | a report's blocks run and drawn, with what a page says beside each; the folder's reports |
 //! | [`samples`] | the sample folders (journals generated back from a day, hand-written reports) and the gallery |
 //! | [`track`] | trackers from account tags (or inferred), the entry each kind writes, the tag index, goals as budgets, quick log |
 //!
@@ -43,6 +44,7 @@ pub mod report;
 pub mod root;
 // The sample folders and the gallery.
 pub mod samples;
+pub mod show;
 pub mod snapshot;
 pub mod spec;
 pub mod table;
