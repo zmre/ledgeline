@@ -1174,19 +1174,22 @@ Filling in also marks lines reconciled that an ordinary import leaves alone. `pl
             "account": "assets:bank:checking",
             "existing": {"index": 1, "date": "2026-02-07", "description": "Corner Market", "amount": "$-42.10"},
             "same": ["date", "amount"],
-            "replaces": false
+            "replaces": false,
+            "leftOut": true
         }
     ]
 }
 ```
 
-A commit leaves out only what it names: `"same": [{"id": "qif-2f03a57c7b60d46d", "index": 1}]`, with the `index` of the journal's entry from the list. That entry gets the id. Any other entry is added, so a screen that didn't show the list can't leave anything out. When a named pair isn't one the server finds by then, the commit is a `409` and writes nothing. The answer has each pair it left out in `leftOut`, shaped as above, and their number in `same`. In `arrival`, `matched` counts them apart from `inBooks`.
+A commit leaves out only what it names: `"same": [{"id": "qif-2f03a57c7b60d46d", "index": 1}]`, with the `index` of the journal's entry from the list. That entry gets the id. Any other entry is added, so a screen that didn't show the list can't leave anything out. When a named pair isn't one the server finds by then, or its line isn't what it was when it was listed, the commit is a `409` and writes nothing. The answer has each pair it left out in `leftOut`, shaped as above, and their number in `same`. In `arrival`, `matched` counts them apart from `inBooks`.
 
 `import/lookalikes.rs` finds the pairs: the amount and the account have to be equal, and each entry is in one pair at most, the most alike first. `import_similar.rs` says which of the journal's entries it may look at. One with an id that the same source could have made (`ImportSource::can_have_made`) is never one of them, nor is one that can't be edited. An entry somebody typed that was matched to one line of it is looked at again for its other lines.
 
-A pair with `"same": ["transfer"]` is one that `import_transfers` made. Those are added unless the commit names them, where the screen names every other pair by itself: they are ticked at first. `replaces` says that the new entry is a split that takes the place of the journal's, so it is still one more entry imported. One new split can be in several of these pairs. A pair that can't be joined, because its entry has no id to itself, is a `400`.
+A new entry is first compared by its line for the account whose register it is in. That is `leftOut`: the screen leaves it out unless it is ticked. Entries with a line for another register are then compared by any line. Those do more than what they look like, so they are listed and added. A new entry is compared even when it is a split that joins a transfer. Said to be the same, what was typed stays, and gets the id and the transfer of the split (`import_transfers::as_typed`).
 
-**A transfer from two files.** `import_transfers::join` runs on the built entries of a QIF file. A plain transfer that is a line of a split in the journal is `Join::Into` it: it counts as unchanged, and the journal's entry gets its id. A split with transfers in it that the journal has is `Join::Over` them: it counts as new, is written over the first and the rest are deleted. All the entries are replaced in one edit and deleted in another, so the journal is read twice however many there are. The merged entry is made before the preview, so a review shows and edits what will be written. An entry with the ids of several sides is never updated from a plain one, which knows less.
+A pair with `"same": ["transfer"]` is one that `import_transfers` made. Those are never `leftOut`. `replaces` says that the new entry is a split that takes the place of the journal's, so it is still one more entry imported. One new split can be in several of these pairs. A pair that can't be joined without losing something is a `400`: its entry has no id to itself, its lines aren't the transfer any more, or one has a date or a balance assertion. So is one line of the journal named for two new entries.
+
+**A transfer from two files.** `import_transfers::join` runs on the built entries of a QIF file. A plain transfer that is a line of a split in the journal is `Join::Into` it: it counts as unchanged, and the journal's entry gets its id. A split with transfers in it that the journal has is `Join::Over` them: it counts as new, is written over the first and the rest are deleted. All the entries are replaced in one edit and deleted in another, so the journal is read twice however many there are. The merged entry is made before the preview, so a review shows and edits what will be written. Each `Side` and `Line` holds what it was joined with as it was then. The commit looks at it again under the lock, after its own `journalEdits`, and is a `409` when it is something else. An entry with the ids of several sides is never updated from a plain one, which knows less.
 
 Joining two entries that aren't one transfer loses one of them, and nothing shows it. So the journal's entry has to be shown to be the other side:
 
@@ -1194,7 +1197,13 @@ Joining two entries that aren't one transfer loses one of them, and nothing show
 - Its line is for exactly the account the new side is from, has the same amount in the same commodity, and is no other transfer's. A line of the file that `mirrored` dropped in favour of another copy uses up a line too. Each transfer of a split has a line of its own. Versions before that wrote split lines without memos as one, so several transfers that add up to such a line are joined to it together.
 - The file doesn't have the entry's account as well. If it does, the file says what goes with what.
 
-What only looks like the other side is a `Maybe`: it is written, and listed. `a_file_per_account_comes_to_what_one_file_does` makes books at random, imports the registers in every order, and holds every account to what one file of all of them gives, or to a difference that is listed. `LEDGELINE_JOIN_RUNS=3000` runs more of them than the suite does.
+The first `id:` of an entry is its own, and those after it are of sides joined to it. Only the first says which record the entry is. The exact id of a record on an entry wins over anything that is worked out.
+
+What only looks like the other side is a `Maybe`: it is written, and listed. An entry whose id says that it is of the other register is listed even when its lines don't match any more. The most alike and nearest in date are paired first.
+
+Two tests make books at random. `a_file_per_account_comes_to_what_one_file_does` imports the registers in every order, and holds every account to what one file of all of them gives, or to a difference that is listed. `books_that_come_in_pieces_have_nothing_twice_that_was_not_listed` exports each register in parts, edits the journal between imports, and answers the lists. Nothing may be doubled, lost or changed that wasn't listed, and importing any file again must leave the journal byte for byte as it is. `LEDGELINE_JOIN_RUNS=3000` and `LEDGELINE_PIECES_RUNS=3000` run more of them than the suite does.
+
+Two things are left as they are. When two of the source's accounts are one account of the journal, nothing says which of them a line is of, so their transfers are listed and never joined. And `commodity_for` picks one currency for a file, so in books that hold euros bought with dollars a file in euros has to be imported into a journal whose default commodity is the euro.
 
 **Problems.** `GET …/problems?offset=200&limit=200` has the next ones after the preview's, in the same two fields, `problemCount` and `problems`. The limits are the same as for entries.
 
