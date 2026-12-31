@@ -89,8 +89,9 @@ use crate::edit::render_dec;
 use crate::grouped_csv::day_number;
 use crate::qb_import::{is_no_category, name_suggests_other};
 use crate::qb_journal::{
-    CheckReason, ImportProblem, ImportSource, ImportStatus, ProblemReason, QbJournal, QbPosting,
-    QbTransaction, SourceAccount, SourceAccountKind, SourceRole, Units,
+    CheckReason, ImportProblem, ImportSource, ImportStatus, Mark, ProblemReason, QbJournal,
+    QbPosting, QbTransaction, SourceAccount, SourceAccountKind, SourceRole, Units, UnplacedMark,
+    mark_lines,
 };
 use crate::qif::{self, QifError, QifFile, QifRecord, RegisterKind, bracketed, category_and_class};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -234,11 +235,23 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
     let ids = ids(&built);
     let copies = mirrored(&built);
     let sources = sources(file, &names, &registers, &built, &copies);
+    // Such a record is never the one dropped as a transfer's second copy: that
+    // one has a line for its own account.
+    let unplaced_marks = built
+        .iter()
+        .filter(|row| row.mark.reconciled && row.own.is_empty())
+        .map(|row| UnplacedMark {
+            line: row.line,
+            account: row.register.clone(),
+            date: row.date.clone(),
+        })
+        .collect();
     let mut parsed = QbJournal::new(
         unique_ids(merge(built, ids, &copies, &names)),
         dates.guess,
         ImportSource::Qif,
     );
+    parsed.unplaced_marks = unplaced_marks;
     parsed.earlier_names = earlier_names(&names, &parsed.transactions);
     parsed.problems = problems;
     parsed.ignored.clone_from(&file.ignored);
@@ -737,30 +750,23 @@ fn non_empty(value: &str) -> Option<String> {
 // One record → one transaction
 // ---------------------------------------------------------------------------
 
-/// A `C` line, as two facts: the mark hledger has, and whether it means
-/// reconciled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Mark {
-    status: ImportStatus,
-    reconciled: bool,
-}
-
-impl Mark {
-    fn of(mark: Option<char>) -> Self {
-        Self {
-            status: match mark {
-                Some('*' | 'c' | 'C' | 'x' | 'X' | 'r' | 'R') => ImportStatus::Cleared,
-                Some('!') => ImportStatus::Pending,
-                _ => ImportStatus::Unmarked,
-            },
-            reconciled: mark.is_some_and(qif::is_reconciled),
-        }
+/// What a `C` line says.
+fn mark_of(mark: Option<char>) -> Mark {
+    Mark {
+        status: match mark {
+            Some('*' | 'c' | 'C' | 'x' | 'X' | 'r' | 'R') => ImportStatus::Cleared,
+            Some('!') => ImportStatus::Pending,
+            _ => ImportStatus::Unmarked,
+        },
+        reconciled: mark.is_some_and(qif::is_reconciled),
     }
 }
 
 /// One record, built but not yet given an id.
 #[derive(Debug, Clone)]
 struct Built {
+    /// The record's first line in the file.
+    line: usize,
     register: String,
     /// What an earlier version called the register, when that is in its ids.
     earlier_register: Option<String>,
@@ -870,20 +876,9 @@ impl Built {
                 }
             })
             .collect();
-        let first = marks.iter().flatten().next().map(|mark| mark.status);
-        let agree = marks
-            .iter()
-            .flatten()
-            .all(|mark| Some(mark.status) == first);
-        for (posting, mark) in self.postings.iter_mut().zip(marks) {
-            posting.reconciled = mark.is_some_and(|mark| mark.reconciled);
-            posting.status = mark.filter(|_| !agree).map(|mark| mark.status);
+        if let Some(status) = mark_lines(&mut self.postings, &marks) {
+            self.mark.status = status;
         }
-        self.mark.status = match first {
-            Some(status) if agree => status,
-            Some(_) => ImportStatus::Unmarked,
-            None => self.mark.status,
-        };
     }
 
     fn into_transaction(self, id: String) -> QbTransaction {
@@ -926,13 +921,14 @@ fn build(
     opening: bool,
 ) -> Result<Built, DecError> {
     let base = Built {
+        line: record.line,
         register: register.to_string(),
         earlier_register: None,
         date,
         payee: record.payee.clone(),
         number: record.number.clone(),
         kind: String::new(),
-        mark: Mark::of(record.status),
+        mark: mark_of(record.status),
         opening,
         postings: Vec::new(),
         transfer_to: None,
@@ -2221,6 +2217,38 @@ mod tests {
         assert_eq!(
             marks(&journal.transactions[0]),
             (ImportStatus::Cleared, vec![(None, true), (None, true)])
+        );
+    }
+
+    #[test]
+    fn a_mark_with_no_line_of_its_own_is_listed() {
+        // The dividend goes straight to checking, so the brokerage account
+        // holds nothing of it. The bank's own record says what cleared there.
+        let paid_out = |bank: &str| {
+            import_text(&format!(
+                "!Account\nNBrokerage\nTInvst\n^\n!Type:Invst\n\
+                 D1/5/26\nNDivX\nYACME\nT12\nCX\nL[Checking]\n$12\n^\n\
+                 D1/6/26\nNDiv\nYACME\nT3\nCX\n^\n\
+                 !Account\nNChecking\nTBank\n^\n!Type:Bank\n{bank}"
+            ))
+        };
+        let expected = [UnplacedMark {
+            line: 6,
+            account: "Brokerage".into(),
+            date: "2026-01-05".into(),
+        }];
+        let alone = paid_out("");
+        assert_eq!(alone.unplaced_marks, expected);
+        assert_eq!(
+            marks(&alone.transactions[0]),
+            (ImportStatus::Cleared, vec![(None, false), (None, false)])
+        );
+        let both = paid_out("D1/5/26\nT12\nCX\nL[Brokerage]\n^\n");
+        assert_eq!(both.unplaced_marks, expected);
+        assert_eq!(
+            marks(&both.transactions[0]).1[0],
+            (None, true),
+            "checking's own"
         );
     }
 

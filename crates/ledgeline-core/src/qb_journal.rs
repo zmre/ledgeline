@@ -375,6 +375,46 @@ pub struct QbJournal {
     /// [`crate::qb_import::under_earlier_names`].
     #[serde(default)]
     pub earlier_names: BTreeMap<String, String>,
+    /// The records the source marks reconciled in an account that they put
+    /// nothing in, so there is no line to say it on.
+    #[serde(default)]
+    pub unplaced_marks: Vec<UnplacedMark>,
+}
+
+/// A record marked reconciled in an account it moves no money or shares in: a
+/// dividend paid straight to another account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnplacedMark {
+    /// The record's first line in the file, 1-based.
+    pub line: usize,
+    /// The account the record is in, as the source names it.
+    pub account: String,
+    pub date: String,
+}
+
+/// What a source says about one line's clearing: the mark hledger has for it,
+/// and whether it means reconciled, which hledger has no mark for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Mark {
+    pub(crate) status: ImportStatus,
+    pub(crate) reconciled: bool,
+}
+
+/// Give each of `postings` its own mark, or leave them to the entry's when all
+/// that have one agree. `None` in `marks` is a line that can't have one: a
+/// category's. Returns the entry's mark, or `None` when no line has any.
+pub(crate) fn mark_lines(
+    postings: &mut [QbPosting],
+    marks: &[Option<Mark>],
+) -> Option<ImportStatus> {
+    let mut statuses = marks.iter().flatten().map(|mark| mark.status);
+    let first = statuses.next()?;
+    let agree = statuses.all(|status| status == first);
+    for (posting, mark) in postings.iter_mut().zip(marks) {
+        posting.reconciled = mark.is_some_and(|mark| mark.reconciled);
+        posting.status = mark.filter(|_| !agree).map(|mark| mark.status);
+    }
+    Some(if agree { first } else { ImportStatus::Unmarked })
 }
 
 impl QbJournal {
@@ -394,6 +434,7 @@ impl QbJournal {
             problems: Vec::new(),
             ignored: Vec::new(),
             earlier_names: BTreeMap::new(),
+            unplaced_marks: Vec::new(),
         }
     }
 }

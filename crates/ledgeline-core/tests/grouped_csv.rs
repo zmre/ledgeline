@@ -13,7 +13,7 @@ mod common;
 use common::fixtures_dir;
 use ledgeline_core::Dec;
 use ledgeline_core::grouped_csv::{self, GroupedCsvError, Preset};
-use ledgeline_core::qb_journal::{ImportSource, ImportStatus, QbJournal};
+use ledgeline_core::qb_journal::{ImportSource, ImportStatus, QbJournal, QbTransaction};
 use ledgeline_core::single_entry;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -326,6 +326,43 @@ fn gnucash_multiline_carries_the_transaction_down() {
     assert_eq!(txns[1].postings.len(), 4);
     assert_eq!(txns[1].postings[0].amount, dec("3104.55"));
     assert_eq!(txns[2].status, ImportStatus::Unmarked);
+}
+
+/// The entry's mark, then each line's own mark and whether it is reconciled.
+fn marks(txn: &QbTransaction) -> (ImportStatus, Vec<(Option<ImportStatus>, bool)>) {
+    let lines = txn.postings.iter();
+    (
+        txn.status,
+        lines.map(|line| (line.status, line.reconciled)).collect(),
+    )
+}
+
+#[test]
+fn gnucash_splits_keep_their_own_reconciled_state() {
+    use ImportStatus::{Cleared, Unmarked};
+    let csv = "Date,Transaction ID,Description,Full Account Name,Reconcile,Value Num.\n\
+        01/05/2026,t1,Pay,Assets:Checking,y,10.00\n\
+        ,,,Income:Pay,n,-10.00\n\
+        01/06/2026,t2,Move,Assets:Checking,y,-4.00\n\
+        ,,,Assets:Savings,n,4.00\n\
+        01/07/2026,t3,Move,Assets:Checking,c,-2.00\n\
+        ,,,Assets:Savings,y,2.00\n\
+        01/08/2026,t4,Lunch,Assets:Checking,n,-1.00\n\
+        ,,,Expenses:Food,n,1.00\n";
+    let journal = grouped_csv::parse(csv.as_bytes()).expect("parses");
+    let read: Vec<_> = journal.transactions.iter().map(marks).collect();
+    assert_eq!(
+        read,
+        [
+            (Cleared, vec![(None, true), (None, false)]),
+            (
+                Unmarked,
+                vec![(Some(Cleared), true), (Some(Unmarked), false)]
+            ),
+            (Cleared, vec![(None, false), (None, true)]),
+            (Unmarked, vec![(None, false), (None, false)]),
+        ]
+    );
 }
 
 #[test]
