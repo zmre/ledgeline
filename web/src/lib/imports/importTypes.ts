@@ -794,14 +794,28 @@ export interface QbPreview {
     readonly sample: readonly QbSample[];
     /** Null while any account is unmapped — nothing can be built (and so nothing classified) without one. */
     readonly idMatches: QbIdMatches | null;
-    /** Every built transaction as a review card, keyed by Trans #. Empty while any account is unmapped. */
-    readonly txns: readonly StagedTxn[];
+    /** How many entries a review would cover; null while any account is unmapped. `QbEntries` lists them. */
+    readonly review: QbReviewCounts | null;
     /** How many records of the file can't be read, and so are left out. */
     readonly problemCount: number;
     /** The first of them, in file order. */
     readonly problems: readonly QbProblem[];
     /** What the export says is reconciled and what the import does about it, a sentence or a few per account. */
     readonly reconciled: readonly string[];
+}
+
+/** How many entries each kind of review covers. */
+export interface QbReviewCounts {
+    readonly all: number;
+    /** Those whose category is unknown. */
+    readonly unknown: number;
+}
+
+/** `POST /api/import/qb-journal/{stageId}/entries`: one page of the entries an import would write. */
+export interface QbEntries {
+    /** How many there are on every page together. */
+    readonly total: number;
+    readonly entries: readonly StagedTxn[];
 }
 
 /** One record of a whole-book export that can't be read. */

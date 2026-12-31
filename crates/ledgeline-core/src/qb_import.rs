@@ -301,13 +301,7 @@ pub fn suggest_accounts(
     unmapped: &[String],
     existing: &[String],
 ) -> BTreeMap<String, String> {
-    let mut by_leaf: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
-    for account in existing {
-        by_leaf
-            .entry(leaf(account).to_lowercase())
-            .or_default()
-            .insert(account);
-    }
+    let suggester = AccountSuggester::new(parsed.source, existing);
     let sources: BTreeMap<Cow<'_, str>, &SourceAccount> = parsed
         .sources
         .iter()
@@ -317,22 +311,52 @@ pub fn suggest_accounts(
         .iter()
         .filter_map(|source| {
             let kind = sources.get(source.as_str()).map(|source| source.kind);
-            let display = source.strip_suffix(CATEGORY_SUFFIX).unwrap_or(source);
-            let usual = kind.and_then(usual_account);
-            let existing_match = by_leaf
-                .get(&leaf(usual.unwrap_or(display)).to_lowercase())
-                .filter(|candidates| candidates.len() == 1)
-                .and_then(|candidates| candidates.first())
-                .map(|account| (*account).to_string());
-            let suggestion = existing_match.or_else(|| match (parsed.source, usual) {
-                (ImportSource::GnuCash | ImportSource::HledgerCsv, _) => Some(display.to_string()),
-                (_, Some(usual)) => Some(usual.to_string()),
-                (_, None) => kind.map(|kind| under_root(kind, display)),
-            })?;
-            let suggestion = journal_text::account_name(&suggestion);
-            (!suggestion.is_empty()).then(|| (source.clone(), suggestion))
+            Some((source.clone(), suggester.suggest(source, kind)?))
         })
         .collect()
+}
+
+/// Suggests journal accounts for the names of one kind of export, as
+/// [`suggest_accounts`] describes.
+pub struct AccountSuggester {
+    source: ImportSource,
+    /// The journal's accounts by their last part, in lower case.
+    by_leaf: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl AccountSuggester {
+    /// For an export of `source`, into a journal with the accounts `existing`.
+    #[must_use]
+    pub fn new(source: ImportSource, existing: &[String]) -> Self {
+        let mut by_leaf: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for account in existing {
+            by_leaf
+                .entry(leaf(account).to_lowercase())
+                .or_default()
+                .insert(account.clone());
+        }
+        Self { source, by_leaf }
+    }
+
+    /// The account for the source's `name`, which is a `kind`.
+    #[must_use]
+    pub fn suggest(&self, name: &str, kind: Option<SourceAccountKind>) -> Option<String> {
+        let display = name.strip_suffix(CATEGORY_SUFFIX).unwrap_or(name);
+        let usual = kind.and_then(usual_account);
+        let existing_match = self
+            .by_leaf
+            .get(&leaf(usual.unwrap_or(display)).to_lowercase())
+            .filter(|candidates| candidates.len() == 1)
+            .and_then(|candidates| candidates.first())
+            .cloned();
+        let suggestion = existing_match.or_else(|| match (self.source, usual) {
+            (ImportSource::GnuCash | ImportSource::HledgerCsv, _) => Some(display.to_string()),
+            (_, Some(usual)) => Some(usual.to_string()),
+            (_, None) => kind.map(|kind| under_root(kind, display)),
+        })?;
+        let suggestion = journal_text::account_name(&suggestion);
+        (!suggestion.is_empty()).then_some(suggestion)
+    }
 }
 
 /// The journal account for a kind that has one usual name.

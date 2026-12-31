@@ -37,6 +37,8 @@ Statement conversion handles CSV/TSV/SSV, OFX/QFX/QBO, and xls/xlsx/xlsm/xlsb/od
 | `crates/ledgeline-server/src/import_marks.rs` | Lining an export's marks up with the journal, and saying the result in words |
 | `crates/ledgeline-core/src/source_names.rs` | What an imported file calls each account: looking a name up, and the `original:` tags that remember it |
 | `crates/ledgeline-server/src/original_names_api.rs` | `/api/import/original-names`: moving names out of `alias` lines onto accounts |
+| `crates/ledgeline-core/src/import/sources.rs` | An imported file's names as a mapping screen lists them: what each is, how much it is used, and a few entries that show what it is for |
+| `crates/ledgeline-server/src/import_sources_api.rs` | The routes that screen asks: names with the answers so far, examples, entries, problems, and reading a corrected file |
 | `crates/ledgeline-core/src/journals.rs` | Ranking candidate target journals, by content only |
 | `crates/ledgeline-core/src/aliases.rs` | `alias` directives: forwarding them to `--alias`, and the one-line-wide span editor |
 | `crates/ledgeline-core/src/hledger_conf.rs` | `hledger.conf`: reading its `--alias` options, and the escaping rule for writing one |
@@ -990,6 +992,142 @@ A tag's value ends at a comma, so commas become spaces, and names are compared a
     "notRemembered": []
 }
 ```
+
+### The mapping screen's API
+
+All of these are under `/api/import/qb-journal/{stageId}`, for every whole-book source. None of them writes to the journal. The user's answers are not kept on the server: a request carries the ones made so far in `mapping`, in the commit's shape.
+
+| Request | Answers |
+| --- | --- |
+| `GET …?mode=` | The preview with nothing answered |
+| `POST …/preview` | The preview with `mapping` applied |
+| `GET …/examples?name=` | A few entries that use one name |
+| `POST …/entries` | The entries as review rows, a page at a time |
+| `GET …/problems?offset=&limit=` | The records that can't be read, a page at a time |
+| `PUT …` | The file read again, after the user corrected it |
+
+The preview stays small whatever the size of the file: it has the names and the counts, and no entries. The examples below come from one file with six entries and a seventh that can't be read. `mode` is `rename` or `keep` in the two `POST` bodies as in the query.
+
+**The preview.** `POST …/preview` with the answers so far. A name may have a `kind` and no `account` yet, which changes what is suggested for it. A commit refuses such a name.
+
+```json
+{"mapping": {"Food": {"account": "expenses:food"}, "Checking": {"kind": "cash"}}}
+```
+
+Both previews have these among their fields. Two of the four `sources` are shown:
+
+```json
+{
+    "unmappedAccounts": ["Checking", "Gifts", "Old Savings"],
+    "sources": [
+        {
+            "name": "Food",
+            "role": "category",
+            "kind": "expense",
+            "group": "sure",
+            "check": null,
+            "description": "Groceries",
+            "entries": 4,
+            "firstDate": "2026-01-05",
+            "lastDate": "2026-01-08",
+            "total": "46.50",
+            "account": "expenses:food",
+            "answeredBy": "chosen"
+        },
+        {
+            "name": "Old Savings",
+            "role": "transfer-target",
+            "kind": "tracked",
+            "group": "check",
+            "check": {
+                "reason": "not-in-file",
+                "message": "Transfers name this account, but the file doesn't hold it. It may be closed, or left out of the export."
+            },
+            "description": null,
+            "entries": 1,
+            "firstDate": "2026-01-10",
+            "lastDate": "2026-01-10",
+            "total": "100.00",
+            "account": "assets:Old Savings",
+            "answeredBy": null
+        }
+    ],
+    "review": null,
+    "problemCount": 1,
+    "problems": [{"line": 53, "account": "Checking", "text": "D1/11/26\nTnothing\nPBad\nLFood", "reason": "\"nothing\" isn't an amount"}]
+}
+```
+
+- `sources` has every name an entry uses, a parent before what is under it. `name` is the key of an answer in `mapping`.
+- `role` is `account`, `transfer-target`, `category` or `derived`, and `null` for a source that says nothing about its accounts, such as QuickBooks. `kind` is `bank`, `cash`, `credit-card`, `other-asset`, `other-liability`, `investment`, `tracked`, `income`, `expense`, `equity`, `opening-balance`, `adjustment`, `transfers` or `no-category`. It is the user's own once they chose one.
+- `group` is the part of the screen: `accounts` for what the file holds, `check` for what to ask about, `sure` for the rest. `check.reason` is `not-in-file`, `type-unknown`, `no-category`, `looks-like-transfers`, `name-suggests-other`, `mixed-signs`, `few-entries` or `claimed-twice`. An answer, or a kind alone, settles the check, so the name has another group in the next preview.
+- `total` is a plain decimal, or `null` when it is too large to add up.
+- `answeredBy` is `chosen`, `original`, `alias`, `same-name` or `kept`. It is `null` when `account` is only a suggestion.
+- `review` is `null` until every name has an account, like `idMatches`. Then it counts what a review would cover: `{"all": 6, "unknown": 1}`.
+- `problems` has the first 200, and `problemCount` counts them all.
+
+**Examples.** `GET …/examples?name=Food` has up to five entries, newest first: the two newest, the oldest and the two largest. `memo` is the first memo that isn't the payee. A name that isn't in the file is a `400`. Two of this name's four:
+
+```json
+{
+    "name": "Food",
+    "examples": [
+        {"date": "2026-01-08", "payee": "Green Grocer", "memo": "refund", "number": null, "amount": "-2.00", "others": ["Checking"]},
+        {"date": "2026-01-06", "payee": "Green Grocer", "memo": "weekly shop", "number": "101", "amount": "41.50", "others": ["Checking"]}
+    ]
+}
+```
+
+**Entries.** `POST …/entries` lists what the import would write, built with `mapping`. It is a `400` while a name has no account.
+
+```json
+{
+    "mapping": {
+        "Checking": {"account": "assets:bank:joint"},
+        "Food": {"account": "expenses:food"},
+        "Gifts": {"account": "expenses:unknown"},
+        "Old Savings": {"account": "assets:bank:old"}
+    },
+    "show": "unknown",
+    "offset": 0,
+    "limit": 200
+}
+```
+
+```json
+{
+    "total": 1,
+    "entries": [
+        {
+            "index": 5,
+            "date": "2026-01-09",
+            "description": "Kite Shop",
+            "unknown": true,
+            "id": "qif-fb202e560461c48f",
+            "classification": "new",
+            "fingerprint": "6e-dea7a9986adab4c8",
+            "key": "kite shop",
+            "suggestions": []
+        }
+    ]
+}
+```
+
+- `show` is `all` (the default) or `unknown`, for the entries whose category is unknown. `ids` narrows it to those entries. `limit` is 200 unless given, and at most 1,000.
+- `total` counts every page. `index` is the entry's place among all of them, counted from 1, whatever page or `show` it came from.
+- Each entry is a whole review row, as `/api/review/queue` has it; the example leaves out its postings and tags. Its `id` and `fingerprint` go in the commit's `overrides`.
+
+**Problems.** `GET …/problems?offset=200&limit=200` has the next ones after the preview's, in the same two fields, `problemCount` and `problems`. The limits are the same as for entries.
+
+**Reading the file again.** `PUT …` takes the corrected file as the upload that staged it did: its bytes, with its name in `X-Ledgeline-Filename`. The stage keeps its id and its Account List, so the answers made so far still apply.
+
+```json
+{"stageId": "a9abf057245e0b65f36cb0e8f4e01003", "format": "qif", "transactionCount": 7, "problemCount": 0}
+```
+
+A file from another source, or one that can't be read, is a `400`, and the stage keeps the file it had.
+
+A payee's suggestions come from every entry it has in the journal. `ReviewIndex::staged_suggester` looks each payee up once for a whole page, because looking it up for each entry took time that grew with the square of the entries. `a_whole_file_gets_the_suggestions_each_entry_gets_alone` holds it to what each entry gets when asked for alone.
 
 ### Moving names out of aliases
 

@@ -668,6 +668,24 @@ impl ReviewIndex {
         self.suggest_inner(journal, classes, txn, None, rule_file)
     }
 
+    /// What [`suggest_staged`](Self::suggest_staged) gives for each of many
+    /// staged transactions, looking each payee's precedent up once. A payee's
+    /// history is read entry by entry, so asking for every entry of a file that
+    /// is already in the journal would read it once for each.
+    #[must_use]
+    pub fn staged_suggester<'a>(
+        &'a self,
+        journal: &'a Journal,
+        classes: &'a Classes,
+    ) -> StagedSuggester<'a> {
+        StagedSuggester {
+            index: self,
+            journal,
+            classes,
+            precedent: HashMap::new(),
+        }
+    }
+
     /// Suggested categories for a transaction that does not exist yet, from
     /// its description alone (the add form's "payee picked → category").
     ///
@@ -970,6 +988,35 @@ impl ReviewIndex {
                 .map(|report| report.monthly.into_iter().chain(report.annual).collect())
                 .unwrap_or_default()
         })
+    }
+}
+
+/// [`ReviewIndex::staged_suggester`].
+pub struct StagedSuggester<'a> {
+    index: &'a ReviewIndex,
+    journal: &'a Journal,
+    classes: &'a Classes,
+    /// By similarity key.
+    precedent: HashMap<String, Vec<Suggestion>>,
+}
+
+impl StagedSuggester<'_> {
+    /// As [`ReviewIndex::suggest_staged`].
+    #[must_use]
+    pub fn suggest(&mut self, txn: &Transaction, rule_file: Vec<Suggestion>) -> Vec<Suggestion> {
+        let Some(key) = similarity_key(&txn.description) else {
+            return Vec::new();
+        };
+        let (index, journal, classes) = (self.index, self.journal, self.classes);
+        let precedent = self
+            .precedent
+            .entry(key)
+            .or_insert_with_key(|key| index.precedent(journal, classes, key, None));
+        let mut found = rule_file;
+        found.extend(precedent.iter().cloned());
+        // By amount and day, so each entry's own.
+        found.extend(index.recurring_matches(journal, classes, txn));
+        rank(found)
     }
 }
 

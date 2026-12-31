@@ -16,14 +16,16 @@
 // exact same conflict/revision handling.
 
 import {classify, type EditFailure} from "#lib/api/editFailure.js";
-import {LedgelineApi, type QbJournalCommitBody} from "#lib/api/native.js";
-import {decodeQbCommitResult, decodeQbDeclareResult, decodeQbPreview, decodeSortResult} from "#lib/api/nativeDecode.js";
+import {LedgelineApi, type QbEntriesBody, type QbJournalCommitBody} from "#lib/api/native.js";
+import {decodeQbCommitResult, decodeQbDeclareResult, decodeQbEntries, decodeQbPreview, decodeSortResult} from "#lib/api/nativeDecode.js";
 import {aliasListing, aliasStore} from "./aliasStore.svelte";
 import {headerFilename, isInFlight} from "./importModel";
 import type {QbCommitResult, QbDeclareResult, QbNameMode, QbPreview} from "./importTypes";
+import type {Transaction} from "#lib/domain/types.js";
 import type {ReplayReport, StagedOverride, StagedRef, StagedSink, StagedTxn} from "./reviewTypes";
 import {createStagedEdits} from "./stagedEdits.svelte";
 import {defaultAliasTargetFile, keepDeclareBody, keptTypeFor, mappingEdits} from "./qbJournalModel";
+import type {StagedRunKind} from "./stagedReview";
 import {createResource} from "#lib/stores/resource.svelte.js";
 
 /**
@@ -109,15 +111,46 @@ let sortErrors = $state<Record<string, string>>({});
 const edits = createStagedEdits();
 let lastReplay = $state.raw<ReplayReport | null>(null);
 
+/** Entries are being read for a review, and why the last read failed. */
+let reviewLoading = $state(false);
+let reviewError = $state<string | null>(null);
+
+/** The export's own version of the conflicts shown whole, by id, for the preview they were read against. */
+let exportTxns = $state.raw<{built: QbPreview; txns: ReadonlyMap<string, Transaction>} | null>(null);
+
+/** The most entries one request may ask for. */
+const ENTRIES_PAGE = 1000;
+
+/** Every entry of `built` that `wanted` names, read a page at a time. */
+async function readEntries(serverUrl: string, built: QbPreview, wanted: Pick<QbEntriesBody, "show" | "ids">): Promise<StagedTxn[]> {
+    const api = new LedgelineApi(serverUrl);
+    const read: StagedTxn[] = [];
+    for (;;) {
+        const body: QbEntriesBody = {mode: built.mode, ...wanted, offset: read.length, limit: ENTRIES_PAGE};
+        const page = decodeQbEntries(await api.qbJournalEntries(built.stageId, body));
+        read.push(...page.entries);
+        if (page.entries.length === 0 || read.length >= page.total) return read;
+    }
+}
+
 /** After the preview was rebuilt for `stageId`: carry the held review edits and row choices over to it. */
-function afterRebuild(stageId: string): void {
+async function afterRebuild(serverUrl: string, stageId: string): Promise<void> {
     const fresh = preview.value;
     if (fresh === null || preview.query !== stageId) return;
-    // A mapping save rebuilds every transaction it touched, so the held
-    // overrides are replayed against the new build (by Trans #).
-    if (edits.overrideCount > 0) lastReplay = edits.replay(fresh.txns);
     // A choice only stands for a row that still conflicts and can still be replaced.
     if (updateIds.size > 0) updateIds = keptChoices(updateIds, fresh);
+    // A mapping save rebuilds every transaction it touched, so the held
+    // overrides are replayed against the new build (by Trans #).
+    const ids = edits.qbOverrides().map((override) => override.id);
+    if (ids.length === 0) return;
+    let entries: StagedTxn[];
+    try {
+        entries = fresh.review === null ? [] : await readEntries(serverUrl, fresh, {show: "all", ids});
+    } catch {
+        // They stay as they were: the engine refuses one that no longer fits, and this runs again.
+        return;
+    }
+    if (preview.value === fresh) lastReplay = edits.replay(entries);
 }
 
 /** The choices that still name a replaceable conflict in `fresh`. */
@@ -150,6 +183,9 @@ function resetForNewStage(): void {
     sortErrors = {};
     edits.clear();
     lastReplay = null;
+    reviewLoading = false;
+    reviewError = null;
+    exportTxns = null;
 }
 
 /* eslint-disable svelte/prefer-svelte-reactivity -- `updateIds` is an immutable
@@ -177,7 +213,7 @@ export const qbJournalStore = {
     /** Re-fetch the SAME stage's preview unconditionally — after a mapping save, or a Retry. */
     async refreshPreview(serverUrl: string, stageId: string): Promise<void> {
         await preview.load(serverUrl, stageId);
-        afterRebuild(stageId);
+        await afterRebuild(serverUrl, stageId);
     },
 
     /**
@@ -193,7 +229,7 @@ export const qbJournalStore = {
             return;
         }
         await preview.run(() => Promise.resolve({query: stageId, value: fresh}));
-        afterRebuild(stageId);
+        await afterRebuild(serverUrl, stageId);
     },
 
     /**
@@ -213,9 +249,39 @@ export const qbJournalStore = {
     },
 
     // --- review edits -------------------------------------------
-    /** The built transactions of the current preview, as review cards. Empty while any account is unmapped. */
-    get stagedTxns(): readonly StagedTxn[] {
-        return preview.value?.txns ?? [];
+    get reviewLoading(): boolean {
+        return reviewLoading;
+    },
+    get reviewError(): string | null {
+        return reviewError;
+    },
+    /** The entries a run of `kind` covers, or null when they could not be read or the preview moved on meanwhile. */
+    async entriesFor(serverUrl: string, kind: StagedRunKind): Promise<readonly StagedTxn[] | null> {
+        const built = preview.value;
+        if (built === null || reviewLoading) return null;
+        reviewLoading = true;
+        reviewError = null;
+        try {
+            const entries = await readEntries(serverUrl, built, {show: kind === "unknowns" ? "unknown" : "all"});
+            return preview.value === built ? entries : null;
+        } catch (error) {
+            if (preview.value === built) reviewError = failureMessage(error);
+            return null;
+        } finally {
+            reviewLoading = false;
+        }
+    },
+    /** Read the export's own version of `ids`, for `exportTxn`. A failure leaves only the journal's side to show. */
+    async loadExportTxns(serverUrl: string, ids: readonly string[]): Promise<void> {
+        const built = preview.value;
+        if (built === null || ids.length === 0 || exportTxns?.built === built) return;
+        const entries = await readEntries(serverUrl, built, {show: "all", ids: [...ids]}).catch(() => null);
+        if (entries === null || preview.value !== built) return;
+        exportTxns = {built, txns: new Map(entries.flatMap(({ref, txn}) => (ref.kind === "qb" ? [[ref.id, txn] as const] : [])))};
+    },
+    /** The export's own version of conflict `id`, once `loadExportTxns` has read it. */
+    exportTxn(id: string): Transaction | null {
+        return exportTxns !== null && exportTxns.built === preview.value ? (exportTxns.txns.get(id) ?? null) : null;
     },
     get overrides(): readonly StagedOverride[] {
         return edits.overrides;

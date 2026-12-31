@@ -22,7 +22,7 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {goto} from "$app/navigation";
 import {txnModal} from "#lib/journal/edit/modalState.svelte.js";
 import {wireRow} from "#lib/testing/journalViewFixture.js";
-import {txnFixture} from "#lib/testing/reviewFixture.js";
+import {qbStagedTxnWire, txnFixture} from "#lib/testing/reviewFixture.js";
 import QbJournalPanel from "./QbJournalPanel.svelte";
 
 vi.mock("$app/navigation", () => ({goto: vi.fn()}));
@@ -368,6 +368,8 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
         const fetchMock = vi.fn((url: string) => {
             if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
             if (url.endsWith(`/qb-journal/${stageId}`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
+            if (url.endsWith(`/qb-journal/${stageId}/entries`))
+                return Promise.resolve(json({total: 1, entries: [qbStagedTxnWire(txnFixture(1, "Deposit 2"), "7740", {classification: "changed"})]}));
             if (url.includes("/api/transactions/11")) return Promise.resolve(json(wireRow({...txnFixture(11, "Deposit"), tags: [["id", "7740"]]})));
             return Promise.resolve(new Response("no route", {status: 404}));
         });
@@ -378,7 +380,8 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
         await vi.waitFor(() => expect(screen.getAllByTestId("conflict-row").map((row) => row.dataset.id)).toEqual(["7740"]));
         expect(screen.queryByTestId("conflict-whole")).toBeNull();
         await fireEvent.click(screen.getByTestId("conflict-show-whole"));
-        await vi.waitFor(() => expect(within(screen.getByTestId("conflict-whole")).getByTestId("detail-description").textContent).toContain("Deposit"));
+        await vi.waitFor(() => expect(within(screen.getByTestId("conflict-whole")).getAllByTestId("detail-description")[0]?.textContent).toContain("Deposit"));
+        await vi.waitFor(() => expect(screen.getByTestId("conflict-incoming-txn").textContent).toContain("Deposit 2"));
     });
 });
 

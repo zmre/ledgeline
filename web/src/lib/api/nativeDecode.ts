@@ -120,6 +120,7 @@ import type {
     QbCommitResult,
     QbDateFormat,
     QbDeclareResult,
+    QbEntries,
     QbKeepAccount,
     QbKeepDeclared,
     QbKeepPlan,
@@ -132,6 +133,7 @@ import type {
     QbIdMatches,
     QbOrdering,
     QbPreview,
+    QbReviewCounts,
     QbSample,
     RulesCandidate,
     RulesRevisions,
@@ -1648,8 +1650,7 @@ interface RawQbPreview {
     suggestedAccounts?: unknown;
     sample?: RawQbSample[];
     idMatches?: RawQbIdMatches | null;
-    // Every built transaction as a review card, keyed by Trans #.
-    txns?: unknown;
+    review?: {all?: number; unknown?: number} | null;
     // Absent from an engine that refused a file with an unreadable record.
     problemCount?: number;
     problems?: unknown;
@@ -5567,10 +5568,22 @@ export function decodeQbPreview(raw: unknown): QbPreview {
         suggestedAccounts: decodeStringRecord(preview.suggestedAccounts, "qb preview suggestedAccounts"),
         sample: frozen((preview.sample ?? []).map((txn, i) => decodeQbSample(txn, `qb preview sample[${i}]`))),
         idMatches: decodeOptQbIdMatches(preview.idMatches, "qb preview idMatches"),
-        txns: decodeStagedTxns(preview.txns, "qb preview txns", decodeQbStagedTxn),
+        review: decodeQbReviewCounts(preview.review, "qb preview review"),
         ...decodeQbProblems(preview, "qb preview"),
         ...decodeQbReconciled(preview, "qb preview"),
     });
+}
+
+function decodeQbReviewCounts(raw: RawQbPreview["review"], context: string): QbReviewCounts | null {
+    if (raw === undefined || raw === null) return null;
+    return Object.freeze({all: num(raw.all, `${context} all`), unknown: num(raw.unknown, `${context} unknown`)});
+}
+
+/** `POST /api/import/qb-journal/{stageId}/entries` → one page of the built entries, as review cards. */
+export function decodeQbEntries(raw: unknown): QbEntries {
+    const page = raw as {total?: number; entries?: unknown};
+    if (typeof page !== "object" || page === null) throw new ApiShapeError("qb entries: expected an object");
+    return Object.freeze({total: num(page.total, "qb entries total"), entries: decodeStagedTxns(page.entries, "qb entries", decodeQbStagedTxn)});
 }
 
 function decodeQbFileOrdering(raw: RawQbFileOrdering | undefined, context: string): QbFileOrdering {

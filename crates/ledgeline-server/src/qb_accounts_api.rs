@@ -409,8 +409,9 @@ fn run_declare(
     let (_, stage) = crate::qb_journal_api::resolve_stage(state, &request.stage_id)?;
     let requested = parse_mode(Some(&request.mode))?;
     let list = stage.account_list();
+    let parsed = stage.journal();
     let snapshot = state.snapshot();
-    let mode = mode_for(stage.journal(), &snapshot.raw, requested)?;
+    let mode = mode_for(&parsed, &snapshot.raw, requested)?;
     match mode {
         NameMode::Keep => {
             let mut chosen = Vec::new();
@@ -428,7 +429,7 @@ fn run_declare(
             }
             declare_kept(
                 state,
-                stage.journal(),
+                &parsed,
                 list.as_ref().map(|list| list.list.as_ref()),
                 &chosen,
             )
@@ -446,7 +447,7 @@ fn run_declare(
                 .iter()
                 .map(|account| account.source.clone())
                 .collect();
-            declare_renamed(state, stage.journal(), &list.list, &sources)
+            declare_renamed(state, &parsed, &list.list, &sources)
         }
     }
 }

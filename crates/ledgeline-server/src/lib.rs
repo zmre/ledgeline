@@ -69,6 +69,7 @@ mod import_api;
 mod import_host;
 mod import_mail;
 mod import_marks;
+mod import_sources_api;
 mod intraday;
 mod invoicer_api;
 mod journal_api;
@@ -347,6 +348,11 @@ impl Snapshot {
             raw: Arc::clone(&self.raw),
             location: self.storage(),
         }
+    }
+
+    /// What each account is, from the view cache.
+    pub(crate) fn classes(&self) -> Arc<ledgeline_core::view::Classes> {
+        self.view.classes(&self.journal)
     }
 
     /// The journal with what its review rows are judged against (its view
@@ -2088,9 +2094,31 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // the routes above — `POST /api/import/qb-journal/commit` writes
         // straight into the user's journal. Below the `route_layer` it would
         // do that with no bearer token at all.
+        // The PUT is the same file read again, corrected: an upload, so under
+        // the upload's size cap.
         .route(
             "/api/import/qb-journal/{stageId}",
-            get(qb_journal_api::preview),
+            get(qb_journal_api::preview).merge(
+                axum::routing::put(import_sources_api::reread).route_layer(
+                    axum::extract::DefaultBodyLimit::max(stage::MAX_UPLOAD_BYTES),
+                ),
+            ),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/preview",
+            post(import_sources_api::preview),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/entries",
+            post(import_sources_api::entries),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/examples",
+            get(import_sources_api::examples),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/problems",
+            get(import_sources_api::problems),
         )
         .route(
             "/api/import/qb-journal/commit",

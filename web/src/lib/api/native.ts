@@ -795,6 +795,18 @@ export interface QbJournalCommitBody {
     journalEdits?: WireBatchEdit[];
 }
 
+/** `POST /api/import/qb-journal/{stageId}/entries` — which of the entries an import would write, a page at a time. */
+export interface QbEntriesBody {
+    mode?: "rename" | "keep";
+    /** Every entry, or those whose category is unknown. */
+    show: "all" | "unknown";
+    /** Only these entries, by id. */
+    ids?: string[];
+    offset: number;
+    /** At most 1000. */
+    limit: number;
+}
+
 /** `POST /api/import/qb-journal/declare` — declarations for a staged QuickBooks export's accounts. */
 export interface QbDeclareBody {
     stageId: string;
@@ -2725,6 +2737,11 @@ export class LedgelineApi {
     qbJournalPreview(stageId: string, mode?: "rename" | "keep"): Promise<unknown> {
         const query = mode === undefined ? "" : `?mode=${mode}`;
         return this.getJson(`/api/import/qb-journal/${encodeURIComponent(stageId)}${query}`);
+    }
+
+    /** The entries a staged export would write, as review cards. → 200 `{total, entries}`; 400 while any account is unmapped. */
+    qbJournalEntries(stageId: string, body: QbEntriesBody): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/entries`, 200, body);
     }
 
     /**
