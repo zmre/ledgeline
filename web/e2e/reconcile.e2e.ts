@@ -24,6 +24,19 @@ test.describe.configure({mode: "serial"});
 const onDisk = (): string => readFileSync(JOURNAL, "utf8");
 const drafts = (): string[] => readdirSync(COPY).filter((name) => name.startsWith(".ledgeline-reconcile-"));
 
+/** Which reading of the books the engine is serving. */
+async function generation(page: Page): Promise<string> {
+    const answer = await page.request.get(`${API_URL}/api/reconcile/accounts`, {headers: {Authorization: `Bearer ${API_TOKEN}`}});
+    return ((await answer.json()) as {generation: string}).generation;
+}
+
+/** Change the journal behind the engine's back, and wait until it has noticed: it lets a save settle first. */
+async function rewrite(page: Page, text: string): Promise<void> {
+    const was = await generation(page);
+    writeFileSync(JOURNAL, text);
+    await expect.poll(() => generation(page)).not.toBe(was);
+}
+
 let before = "";
 test.beforeEach(async ({page}) => {
     before = onDisk();
@@ -36,9 +49,12 @@ test.beforeEach(async ({page}) => {
     );
 });
 test.afterEach(async ({page}) => {
-    // Leaving the page may save the draft once more: let it, then clear up.
+    // A page left with ticks not yet kept sends them on its way out, which would
+    // put back the draft removed here.
+    const kept = page.getByTestId("reconcile-kept");
+    if ((await kept.count()) > 0) await expect(kept).toHaveText("Your ticks are kept on this device.");
     await page.goto("about:blank");
-    if (onDisk() !== before) writeFileSync(JOURNAL, before);
+    if (onDisk() !== before) await rewrite(page, before);
     for (const name of drafts()) rmSync(resolve(COPY, name), {force: true});
 });
 
@@ -112,7 +128,7 @@ test("ticks outlast a reload and a journal changed on disk, and a lost one is na
     await expect(row(page, "City Transit").getByRole("checkbox")).toBeChecked();
 
     // Someone changes the bus fare in a text editor.
-    writeFileSync(JOURNAL, before.replace("$45.00", "$46.00"));
+    await rewrite(page, before.replace("$45.00", "$46.00"));
     await page.goto(CHECKING);
     await expect(page.getByText("An entry you had ticked changed or went away since.")).toBeVisible();
     await expect(row(page, "City Transit").getByRole("checkbox")).not.toBeChecked();
