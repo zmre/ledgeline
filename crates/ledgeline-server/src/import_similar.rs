@@ -11,8 +11,14 @@
 //! added: the journal's entry gets its `id:` instead, as bank sync does for a
 //! duplicate, so the next import knows it and can fill in what it is missing.
 //! Only what the request names is left out.
+//!
+//! The list also has the transfers that [`crate::import_transfers`] can't show to
+//! be one with an entry of an earlier file. Those are added unless the person
+//! says that they are the same: one written twice is there to see, and one left
+//! out is not.
 
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet};
 
 use ledgeline_core::edit_wire::BatchEditIn;
 use ledgeline_core::import::lookalikes::{self, Same};
@@ -26,6 +32,7 @@ use serde::{Deserialize, Serialize};
 use crate::Snapshot;
 use crate::error::AppError;
 use crate::import_marks::editable_from;
+use crate::import_transfers::{self, Known, Maybe};
 use crate::qb_journal_api::{Classified, reported};
 use crate::redact::Redactor;
 
@@ -37,6 +44,15 @@ pub(crate) struct Similar {
     /// The line of each that moves the same amount.
     legs: (usize, usize),
     same: Vec<Same>,
+    /// It is the other side of a transfer, if they are the same.
+    maybe: Option<Maybe>,
+}
+
+impl Similar {
+    /// Whether the new entry is left out unless the person says otherwise.
+    pub(crate) fn is_left_out(&self) -> bool {
+        self.maybe.is_none()
+    }
 }
 
 /// The entry of the journal that a new one is.
@@ -75,11 +91,35 @@ pub(crate) fn changed() -> AppError {
 }
 
 /// The new entries among `built`, of `source`, that look like one the journal
-/// has from somewhere else and that can be given an id.
+/// has from somewhere else and that can be given an id, and those that can be
+/// the other side of a transfer it has. In the order of `built`.
 pub(crate) fn find(
     snapshot: &Snapshot,
     source: ImportSource,
     built: &[Classified],
+    known: &Known,
+) -> Vec<Similar> {
+    let transfers = built.iter().enumerate().flat_map(|(row, entry)| {
+        entry.maybe.iter().map(move |maybe| Similar {
+            row,
+            position: maybe.position,
+            legs: maybe.legs,
+            same: vec![Same::Transfer],
+            maybe: Some(maybe.clone()),
+        })
+    });
+    let alike = find_alike(snapshot, source, built, known);
+    let mut found: Vec<Similar> = alike.into_iter().chain(transfers).collect();
+    found.sort_by_key(|pair| pair.row);
+    found
+}
+
+/// Those of [`find`] that are from somewhere else.
+fn find_alike(
+    snapshot: &Snapshot,
+    source: ImportSource,
+    built: &[Classified],
+    known: &Known,
 ) -> Vec<Similar> {
     let journal = &snapshot.raw;
     let new: Vec<usize> = (0..built.len())
@@ -98,15 +138,27 @@ pub(crate) fn find(
             // The export doesn't have what is dated before or after all of it.
             (first..=last).contains(&entry.date.as_str())
                 && !is_checkpoint(entry)
-                && !reimport::ids_of(entry, reimport::ID_TAG)
-                    .iter()
-                    .any(|id| source.can_have_made(id))
+                && (known.typed.contains_key(&at)
+                    || !reimport::ids_of(entry, reimport::ID_TAG)
+                        .iter()
+                        .any(|id| source.can_have_made(id)))
                 && editable(entry)
         })
         .collect();
     let new_entries: Vec<&Transaction> = new.iter().map(|&at| &built[at].transaction).collect();
-    let held_entries: Vec<&Transaction> =
-        held.iter().map(|&at| &journal.transactions[at]).collect();
+    // A line that is another file's transfer already isn't what one of this
+    // file moved.
+    let held_entries: Vec<Cow<'_, Transaction>> = held
+        .iter()
+        .map(|&at| {
+            let mut entry = Cow::Borrowed(&journal.transactions[at]);
+            for &line in known.typed.get(&at).into_iter().flatten() {
+                entry.to_mut().postings[line].amounts.clear();
+            }
+            entry
+        })
+        .collect();
+    let held_entries: Vec<&Transaction> = held_entries.iter().map(AsRef::as_ref).collect();
     let classes = snapshot.classes();
     lookalikes::find(&new_entries, &held_entries, &|account| {
         classes.is_type(account, AccountType::Asset)
@@ -118,14 +170,15 @@ pub(crate) fn find(
         position: held[pair.held],
         legs: pair.legs,
         same: pair.same,
+        maybe: None,
     })
     .collect()
 }
 
-/// Take each of `found` as the same: what an import does unless the user says
-/// that one isn't.
+/// Take each of `found` that is left out as the same: what an import does unless
+/// the user says otherwise.
 pub(crate) fn mark_all(journal: &Journal, built: &mut [Classified], found: &[Similar]) {
-    for pair in found {
+    for pair in found.iter().filter(|pair| pair.is_left_out()) {
         let entry = &journal.transactions[pair.position];
         built[pair.row].same = Some(SameAs {
             index: entry.index,
@@ -150,48 +203,62 @@ pub(crate) struct WireSame {
 /// `journal_edits` are made in the same save.
 ///
 /// # Errors
-/// `409` when a pair isn't one [`find`] makes: the user saw another list.
+/// `409` when a pair isn't one [`find`] makes: the user saw another list. `400`
+/// when one can't be joined.
 pub(crate) fn mark(
     said: &[WireSame],
     snapshot: &Snapshot,
     source: ImportSource,
     built: &mut [Classified],
+    known: &Known,
     edited: &HashSet<&str>,
     journal_edits: &[BatchEditIn],
 ) -> Result<Vec<Similar>, AppError> {
     if said.is_empty() {
         return Ok(Vec::new());
     }
-    let mut said: HashMap<&str, u32> = said
+    let mut said: HashSet<(&str, u32)> = said
         .iter()
         .map(|same| (same.id.as_str(), same.index))
         .collect();
+    let mut transfers: BTreeMap<usize, Vec<Maybe>> = BTreeMap::new();
     let journal = &snapshot.raw;
     let mut left_out = Vec::new();
-    for pair in find(snapshot, source, built) {
-        let row = &mut built[pair.row];
+    for pair in find(snapshot, source, built, known) {
         let entry = &journal.transactions[pair.position];
-        let Some(index) = said.remove(row.id.as_str()) else {
+        let index = entry.index.0;
+        let id = built[pair.row].id.as_str();
+        if !said.remove(&(id, index)) || edited.contains(id) {
             continue;
-        };
-        if index != entry.index.0 {
-            return Err(changed());
         }
-        if edited.contains(row.id.as_str()) {
+        if let Some(maybe) = &pair.maybe {
+            transfers.entry(pair.row).or_default().push(maybe.clone());
+            left_out.push(pair);
             continue;
         }
         let is_changed = journal_edits.iter().any(|edit| edit.index == index);
-        row.same = Some(SameAs {
+        built[pair.row].same = Some(SameAs {
             index: entry.index,
             known_by: (!is_changed).then(|| (entry.date.clone(), entry.description.clone())),
         });
         left_out.push(pair);
     }
-    if said.is_empty() {
-        Ok(left_out)
-    } else {
-        Err(changed())
+    if !said.is_empty() {
+        return Err(changed());
     }
+    for (row, said) in transfers {
+        let row = &mut built[row];
+        // It can't be an entry somebody typed as well.
+        if row.same.is_none() && !import_transfers::join_as_said(row, journal, &said) {
+            let entry = &row.transaction;
+            return Err(AppError::BadRequest(format!(
+                "Ledgeline can't join {} {} with the entry you have, because another entry has the \
+                 same id. Say that it isn't the same, and take one of the two out afterwards.",
+                entry.date, entry.description
+            )));
+        }
+    }
+    Ok(left_out)
 }
 
 /// One line of the list: a new entry, and the one it looks like.
@@ -206,6 +273,8 @@ pub(crate) struct WireSimilar {
     account: String,
     existing: WireExisting,
     same: Vec<Same>,
+    /// The new entry takes the place of the journal's if they are the same.
+    replaces: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -243,5 +312,6 @@ pub(crate) fn wire(
             amount: amount(held, pair.legs.1),
         },
         same: pair.same.clone(),
+        replaces: pair.maybe.as_ref().is_some_and(Maybe::replaces),
     }
 }

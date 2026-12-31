@@ -7,11 +7,16 @@
 
 mod common;
 
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use axum::body::Body;
 use axum::http::{HeaderName, Request, StatusCode, header};
 use common::fixtures_dir;
 use http_body_util::BodyExt;
 use ledgeline::{AppState, router_with_state};
+use ledgeline_core::vault::{Entry, MemVault, Revision, Vault, VaultError, VaultPath};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -2469,7 +2474,7 @@ async fn a_joined_transfer_keeps_what_was_said_of_the_side_that_was_there() {
     assert!(text.contains("2026-01-05 * Acme Payroll"), "{text}");
     assert_all_there(&tree, &[&savings, &checking]).await;
 
-    // Two transfers that are one line of the split are as reconciled as they were.
+    // Two transfers of one split are as reconciled as they were.
     let twice = registers(&[(
         "Checking",
         "D1/5/26\nT800.00\nPAcme Payroll\nS[Savings]\n$-100.00\nS[Savings]\n$-100.00\nSSalary\n\
@@ -2479,7 +2484,7 @@ async fn a_joined_transfer_keeps_what_was_said_of_the_side_that_was_there() {
     let tree = Tree::with_journal(RECONCILE_ALIASES);
     import_all(&tree, &[&both, &twice]).await;
     let text = tree.journal_text();
-    assert!(text.contains("$200.00\n"), "{text}");
+    assert_eq!(text.matches("$100.00").count(), 2, "{text}");
     assert!(text.contains("statement:200.00"), "{text}");
     assert_all_there(&tree, &[&both, &twice]).await;
 
@@ -2526,93 +2531,933 @@ async fn a_transfer_with_a_slash_in_a_name_is_joined_too() {
     }
 }
 
-/// A file per account, in any order, comes to what one file of them all does.
-#[tokio::test]
-async fn a_file_per_account_comes_to_what_one_file_does() {
-    const NAMES: [&str; 3] = ["Checking", "Savings", "Broker"];
-    let journal = format!("alias Broker = assets:broker\n{RECONCILE_ALIASES}");
-    let mut seed = 7_u32;
-    let mut random = move |below: u32| {
-        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-        (seed >> 16) % below
-    };
-    for run in 0..JOIN_RUNS {
-        let mut records = [String::new(), String::new(), String::new()];
-        for _ in 0..=random(4) {
-            let day = 5 + random(2);
-            let amount = 50 * (1 + random(2));
-            let from = random(3) as usize;
-            let to = (from + 1 + random(2) as usize) % 3;
-            let third = 3 - from - to;
-            let mark = if random(2) == 0 { "X" } else { "" };
-            let (at, other) = (NAMES[from], NAMES[to]);
-            let split = match random(3) {
-                0 => format!("L[{other}]\n"),
-                1 => format!("S[{other}]\n$-{amount}\nSFood\n$-5\n"),
-                _ => format!("S[{other}]\n$-{amount}\nS[{}]\n$-50\n", NAMES[third]),
-            };
-            let total = match split.matches('S').count() - split.matches("[S").count() {
-                0 => amount,
-                _ if split.contains("Food") => amount + 5,
-                _ => amount + 50,
-            };
-            records[from] += &format!("D1/{day}/26\nT-{total}\nC{mark}\nP{at} pays\n{split}^\n");
-            // The other side is missing now and then.
-            if random(5) > 0 {
-                records[to] += &record(
-                    &format!("1/{day}/26"),
-                    &amount.to_string(),
-                    mark,
-                    "Arrives",
-                    &format!("[{at}]"),
-                );
-            }
-            if split.contains("$-50\n") && split.matches("$-").count() == 2 && random(5) > 0 {
-                records[third] += &record(
-                    &format!("1/{day}/26"),
-                    "50",
-                    mark,
-                    "Arrives",
-                    &format!("[{at}]"),
-                );
-            }
-        }
-        let parts: Vec<(&str, &str)> = NAMES
-            .into_iter()
-            .zip(records.iter().map(String::as_str))
-            .filter(|(_, records)| !records.is_empty())
-            .collect();
-        let accounts = [
-            "assets:bank:checking",
-            "assets:bank:savings",
-            "assets:broker",
-        ];
-        let whole = registers(&parts);
-        let once = Tree::with_journal(&journal);
-        import_all(&once, &[&whole]).await;
-        let files: Vec<String> = parts.iter().map(|part| registers(&[*part])).collect();
-        let mut files: Vec<&str> = files.iter().map(String::as_str).collect();
-        let turn = random(3) as usize % files.len();
-        files.rotate_left(turn);
-        if random(2) == 0 {
-            files.reverse();
-        }
+/// The records of an investment account.
+fn broker(records: &str) -> String {
+    format!("!Account\nNBroker\nTInvst\n^\n!Type:Invst\n{records}")
+}
+
+/// Import each of `orders`' files into books of their own, and look at what
+/// each of `totals` comes to, as one file of them all has it.
+async fn assert_comes_to(aliases: &str, orders: &[&[&str]], totals: &[(&str, &str)]) {
+    let journal = format!("{aliases}{RECONCILE_ALIASES}");
+    for files in orders {
         let tree = Tree::with_journal(&journal);
-        import_all(&tree, &files).await;
-        for account in accounts {
-            assert_eq!(
-                held_in(&tree, account),
-                held_in(&once, account),
-                "{run} {account}\n{}\n{}\n{files:#?}",
-                once.journal_text(),
-                tree.journal_text()
-            );
+        import_all(&tree, files).await;
+        for (account, total) in totals {
+            let text = tree.journal_text();
+            assert_eq!(held_in(&tree, account), *total, "{account}\n{text}");
         }
+        assert_all_there(&tree, files).await;
+    }
+}
+
+const CHECKING: &str = "assets:bank:checking";
+const SAVINGS: &str = "assets:bank:savings";
+
+/// Two accounts of the file that are one in the journal: a transfer names the
+/// one it is with.
+#[tokio::test]
+async fn a_transfer_of_another_account_mapped_to_the_same_one_is_not_the_other_side() {
+    let old = registers(&[(
+        "Old Checking",
+        &record("1/5/26", "-100.00", "", "To savings", "[Savings]"),
+    )]);
+    let paycheck = registers(&[("Checking", &split_paycheck(""))]);
+    assert_comes_to(
+        "alias Old Checking = assets:bank:checking\n",
+        &[&[&old, &paycheck], &[&paycheck, &old]],
+        &[(SAVINGS, "200"), (CHECKING, "800")],
+    )
+    .await;
+}
+
+/// The file has the split, and the transfer that is in it.
+#[tokio::test]
+async fn a_split_that_has_its_other_side_in_the_file_takes_no_second_one() {
+    let paycheck = registers(&[("Checking", &split_paycheck(""))]);
+    let all = registers(&[
+        ("Savings", &into_savings("").repeat(2)),
+        (
+            "Checking",
+            &[
+                split_paycheck(""),
+                record("1/5/26", "-100.00", "", "To savings", "[Savings]"),
+            ]
+            .concat(),
+        ),
+    ]);
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    import_all(&tree, &[&paycheck]).await;
+    let stage_id = stage_text(&tree, &all).await;
+    let shown = preview(&tree, &stage_id).await;
+    assert_eq!(shown["idMatches"]["new"], 1, "{shown}");
+    commit(&tree, &stage_id).await;
+    assert_eq!(held_in(&tree, SAVINGS), "200", "{}", tree.journal_text());
+    assert_eq!(held_in(&tree, CHECKING), "800", "{}", tree.journal_text());
+    assert_all_there(&tree, &[&paycheck, &all]).await;
+}
+
+#[tokio::test]
+async fn a_transfer_with_a_parent_account_is_not_one_with_its_child() {
+    let savings = registers(&[(
+        "Savings",
+        "D1/5/26\nT-51.00\nPCard payment\nS[Card]\n$-50.00\nSFood\n$-1.00\n^\n",
+    )]);
+    let card = registers(&[("Card", &record("1/5/26", "50.00", "", "Payment", "[Bank]"))]);
+    assert_comes_to(
+        "alias Bank = assets:bank\nalias Card = liabilities:card\n",
+        &[&[&savings, &card], &[&card, &savings]],
+        &[
+            ("assets:bank", "-50"),
+            ("liabilities:card", "100"),
+            (SAVINGS, "-51"),
+        ],
+    )
+    .await;
+    let house = registers(&[("House", &record("1/5/26", "-100.00", "", "Dinner", "Food"))]);
+    let grown = registers(&[(
+        "House",
+        &[
+            record("1/5/26", "-100.00", "", "Dinner", "Food"),
+            record("1/5/26", "-100.00", "", "Back", "[Savings]"),
+        ]
+        .concat(),
+    )]);
+    let house_account = "assets:bank:savings:house";
+    assert_comes_to(
+        &format!("alias House = {house_account}\n"),
+        &[&[&house, &grown]],
+        &[
+            (house_account, "-200"),
+            (SAVINGS, "100"),
+            ("expenses:food", "100"),
+        ],
+    )
+    .await;
+}
+
+/// `lines` of a paycheck into savings.
+fn paycheck_into_savings(total: &str, lines: &[&str]) -> String {
+    let lines: String = lines
+        .iter()
+        .map(|amount| format!("S[Savings]\n$-{amount}\n"))
+        .collect();
+    format!("D1/5/26\nT{total}\nPAcme Payroll\n{lines}SSalary\n$1000.00\n^\n")
+}
+
+/// Two lines of a split for one account that say nothing else.
+#[tokio::test]
+async fn each_line_of_a_split_meets_its_own_other_side() {
+    let paycheck = registers(&[(
+        "Checking",
+        &paycheck_into_savings("850.00", &["100.00", "50.00"]),
+    )]);
+    let savings = registers(&[(
+        "Savings",
+        &[
+            into_savings(""),
+            record("1/5/26", "50.00", "", "From checking", "[Checking]"),
+        ]
+        .concat(),
+    )]);
+    let all = format!("{paycheck}{savings}");
+    let totals = [(SAVINGS, "150"), (CHECKING, "850")];
+    assert_comes_to(
+        "",
+        &[
+            &[&paycheck, &savings],
+            &[&savings, &paycheck],
+            &[&savings, &paycheck, &all],
+        ],
+        &totals,
+    )
+    .await;
+
+    // Earlier versions added them up.
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    import_all(&tree, &[&paycheck]).await;
+    let text = tree.journal_text();
+    let two = ["$100.00", "$50.00"].map(|amount| format!("    {SAVINGS}   {amount}"));
+    let lines = || {
+        text.lines()
+            .filter(|line| !two.iter().any(|two| line == two))
+    };
+    assert_eq!(lines().count() + 2, text.lines().count(), "{text}");
+    let summed: String = lines()
+        .map(|line| match line.contains("$-1000") {
+            true => format!("    {SAVINGS}  $150.00\n{line}\n"),
+            false => format!("{line}\n"),
+        })
+        .collect();
+    for files in [
+        vec![&*savings],
+        vec![&*all],
+        vec![&*paycheck, &*savings, &*all],
+    ] {
+        let tree = Tree::with_journal(&summed);
+        import_all(&tree, &files).await;
+        for (account, total) in totals {
+            let text = tree.journal_text();
+            assert_eq!(held_in(&tree, account), total, "{account}\n{text}");
+        }
+        assert_all_there(&tree, &files).await;
+        assert_all_there(&tree, &[&paycheck]).await;
+    }
+}
+
+/// The money of a sale or a dividend can go straight to another account.
+#[tokio::test]
+async fn what_an_investment_pays_into_another_account_is_joined() {
+    let sale = "D1/5/26\nNSellX\nYACME\nI10.00\nQ7\nT70.00\nL[Checking]\n$70.00\n^\n";
+    let dividend = "D1/5/26\nNDivX\nYACME\nT70.00\nL[Checking]\n$70.00\n^\n";
+    let bought = "D1/2/26\nNBuyX\nYACME\nI10.00\nQ9\nT90.00\nL[Checking]\n$90.00\n^\n";
+    let checking = registers(&[(
+        "Checking",
+        &[
+            record("1/2/26", "-90.00", "", "To broker", "[Broker]"),
+            record("1/5/26", "70.00", "", "From broker", "[Broker]"),
+        ]
+        .concat(),
+    )]);
+    for paid in [sale, dividend] {
+        let broker = broker(&format!("{bought}{paid}"));
+        assert_comes_to(
+            "alias Broker = assets:broker\nalias Investment Income = income:investments\n",
+            &[&[&broker, &checking], &[&checking, &broker]],
+            &[(CHECKING, "-20"), ("assets:broker", "0")],
+        )
+        .await;
+    }
+}
+
+/// A date on the line that was there stays on it.
+#[tokio::test]
+async fn a_joined_transfer_keeps_the_date_of_the_line_that_was_there() {
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    let savings = registers(&[("Savings", &into_savings(""))]);
+    import_all(&tree, &[&savings]).await;
+    let text = tree.journal_text();
+    let line = format!("    {SAVINGS}   $100.00\n");
+    assert!(text.contains(&line), "{text}");
+    let dated = format!("    {SAVINGS}   $100.00  ; date:2026-01-07\n");
+    let tree = Tree::with_journal(&text.replace(&line, &dated));
+    let checking = registers(&[("Checking", &split_paycheck(""))]);
+    import_all(&tree, &[&checking]).await;
+    let journal = sound(&tree);
+    let entry = &journal.transactions[0];
+    assert_eq!(entry.postings.len(), 3, "{}", tree.journal_text());
+    let dates: Vec<Option<&str>> = entry.postings.iter().map(|p| p.date.as_deref()).collect();
+    assert_eq!(dates, [None, Some("2026-01-07"), None]);
+    assert_all_there(&tree, &[&savings, &checking]).await;
+}
+
+/// Lines that add up to a transfer are not its other side.
+#[tokio::test]
+async fn two_transfers_are_not_the_other_side_of_one_of_their_sum() {
+    let checking = registers(&[(
+        "Checking",
+        &record("1/5/26", "-200.00", "", "To savings", "[Savings]"),
+    )]);
+    let savings = registers(&[("Savings", &into_savings("").repeat(2))]);
+    assert_comes_to(
+        "",
+        &[&[&checking, &savings], &[&savings, &checking]],
+        &[(SAVINGS, "400"), (CHECKING, "-400")],
+    )
+    .await;
+}
+
+/// Import `file`, saying that every listed pair is the same.
+async fn import_as_listed(tree: &Tree, file: &str) -> Value {
+    let stage_id = stage_text(tree, file).await;
+    let request = json!({"stageId": stage_id, "same": same_as(tree, &stage_id).await});
+    let (status, result) = with_json(tree, "POST", "/api/import/qb-journal/commit", request).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    sound(tree);
+    result
+}
+
+/// Two equal transfers of a day, one on a statement of savings and one not yet.
+#[tokio::test]
+async fn one_of_two_equal_transfers_is_reconciled() {
+    let checking = registers(&[(
+        "Checking",
+        &paycheck_into_savings("800.00", &["100.00", "100.00"]).replace("PAcme", "CX\nPAcme"),
+    )]);
+    let savings = registers(&[("Savings", &[into_savings("X"), into_savings("")].concat())]);
+    for files in [[&*savings, &*checking], [&*checking, &*savings]] {
+        let tree = Tree::with_journal(RECONCILE_ALIASES);
+        import_all(&tree, &files).await;
+        let text = tree.journal_text();
+        assert_eq!(held_in(&tree, SAVINGS), "200", "{text}");
+        assert!(text.contains("statement:100.00"), "{text}");
+        assert!(text.contains("statement:800.00"), "{text}");
+        assert!(!text.contains("statement:0.00"), "{text}");
         assert_all_there(&tree, &files).await;
     }
 }
 
-const JOIN_RUNS: usize = 30;
+/// What the other side's register says of a transfer is kept whichever file is
+/// first.
+#[tokio::test]
+async fn a_joined_transfer_has_the_note_and_the_number_of_both_sides() {
+    let savings = registers(&[(
+        "Savings",
+        &into_savings("").replace('^', "N1042\nMRainy day\n^"),
+    )]);
+    let checking = registers(&[("Checking", &split_paycheck(""))]);
+    for files in [[&*checking, &*savings], [&*savings, &*checking]] {
+        let tree = Tree::with_journal(RECONCILE_ALIASES);
+        let results = import_all(&tree, &files).await;
+        let text = tree.journal_text();
+        for said in ["Set aside", "Rainy day", "No. 1042"] {
+            assert_eq!(text.matches(said).count(), 1, "{said}\n{text}");
+        }
+        for result in results {
+            assert_eq!(result["arrival"]["missingTotal"], 0, "{result}");
+        }
+        assert_all_there(&tree, &files).await;
+        for file in files {
+            let stage_id = stage_text(&tree, file).await;
+            fill(&tree, &stage_id).await;
+            assert_eq!(tree.journal_text(), text);
+        }
+    }
+}
+
+/// Two transfers of one entry are both filled in.
+#[tokio::test]
+async fn filling_in_writes_the_note_of_each_transfer_of_an_entry() {
+    let noted = |note: &str| into_savings("").replace('^', &format!("M{note}\n^"));
+    let bare = registers(&[("Savings", &into_savings("").repeat(2))]);
+    let savings = registers(&[("Savings", &[noted("House"), noted("Car")].concat())]);
+    let paycheck = paycheck_into_savings("800.00", &["100.00", "100.00"]);
+    let noted_lines = paycheck
+        .replacen("$-100", "Ethe roof\n$-100", 1)
+        .replace("S[Savings]\n$-100", "S[Savings]\nEthe car\n$-100");
+    for paycheck in [paycheck, noted_lines] {
+        let tree = Tree::with_journal(RECONCILE_ALIASES);
+        import_all(&tree, &[&registers(&[("Checking", &paycheck)]), &bare]).await;
+        assert!(!tree.journal_text().contains("House"));
+        let stage_id = stage_text(&tree, &savings).await;
+        let result = fill(&tree, &stage_id).await;
+        let text = tree.journal_text();
+        let (added, kept) = (&result["filled"]["notes"], &result["filled"]["kept"]);
+        let written = ["House", "Car"].iter().filter(|note| text.contains(**note));
+        assert_eq!(*added, json!(written.count()), "{result}\n{text}");
+        assert_eq!(
+            added.as_u64().zip(kept.as_u64()).map(|(a, k)| a + k),
+            Some(2),
+            "{result}"
+        );
+        let stage_id = stage_text(&tree, &savings).await;
+        let again = fill(&tree, &stage_id).await;
+        assert_eq!(again["filled"]["notes"], 0, "{again}");
+        assert_eq!(tree.journal_text(), text);
+    }
+}
+
+/// A paycheck somebody typed is one entry however many files have a part of it.
+#[tokio::test]
+async fn a_typed_paycheck_is_listed_for_each_of_its_lines() {
+    let typed = |date: &str| {
+        format!(
+            "{RECONCILE_ALIASES}{date} Acme Payroll\n    {CHECKING}  $900.00\n    \
+             {SAVINGS}  $100.00\n    income:salary  $-1000.00\n"
+        )
+    };
+    let savings = registers(&[("Savings", &into_savings(""))]);
+    let checking = registers(&[("Checking", &split_paycheck(""))]);
+    let opened = record("1/2/26", "0.00", "", "Opened", "Food");
+    let opened = registers(&[("Checking", &format!("{opened}{}", split_paycheck("")))]);
+    for (date, files) in [
+        ("2026-01-05", [&*savings, &*checking]),
+        ("2026-01-05", [&*checking, &*savings]),
+        // The bank dated it two days later.
+        ("2026-01-03", [&*opened, &*savings]),
+    ] {
+        let tree = Tree::with_journal(&typed(date));
+        for file in files {
+            import_as_listed(&tree, file).await;
+        }
+        let text = tree.journal_text();
+        assert_eq!(text.matches("Acme Payroll").count(), 1, "{text}");
+        assert_eq!(held_in(&tree, SAVINGS), "100", "{date}\n{text}");
+        assert_eq!(held_in(&tree, CHECKING), "900", "{date}\n{text}");
+        if date == "2026-01-05" {
+            assert_all_there(&tree, &files).await;
+        }
+    }
+}
+
+/// What a person wrote about the side that was there isn't lost with it.
+#[tokio::test]
+async fn a_joined_transfer_keeps_what_a_person_wrote() {
+    let savings = registers(&[(
+        "Savings",
+        &[
+            into_savings(""),
+            record("1/5/26", "50.00", "", "From checking", "[Checking]"),
+        ]
+        .concat(),
+    )]);
+    let checking = registers(&[(
+        "Checking",
+        &paycheck_into_savings("850.00", &["100.00", "50.00"]),
+    )]);
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    import_all(&tree, &[&savings]).await;
+    let text = tree.journal_text();
+    let second = text.rfind("2026-01-05").expect("two entries");
+    let (first, second) = text.split_at(second);
+    let edited = format!(
+        "{}; ask about this one\n{}",
+        first.replace(
+            "2026-01-05 From checking",
+            "; for the roof\n2026-01-05 Roof fund"
+        ),
+        second.replace("From checking", "Car, new or old"),
+    );
+    let tree = Tree::with_journal(&edited);
+    import_all(&tree, &[&checking]).await;
+    let text = tree.journal_text();
+    assert_eq!(text.matches("2026-01-05").count(), 1, "{text}");
+    for said in [
+        "for the roof",
+        "Roof fund",
+        "ask about this one",
+        "Car",
+        "new or old",
+    ] {
+        assert_eq!(text.matches(said).count(), 1, "{said}\n{text}");
+    }
+    assert_all_there(&tree, &[&savings, &checking]).await;
+}
+
+/// Where the person has changed what says which record an entry is, both are
+/// written and the pair is listed.
+#[tokio::test]
+async fn a_transfer_that_may_be_the_other_side_is_listed_and_written() {
+    let savings = registers(&[("Savings", &into_savings(""))]);
+    let checking = registers(&[("Checking", &split_paycheck(""))]);
+    for (first, second, was, now, replaces) in [
+        (&checking, &savings, "Acme Payroll", "Work", false),
+        (&savings, &checking, "2026-01-05", "2026-01-06", true),
+    ] {
+        let tree = Tree::with_journal(RECONCILE_ALIASES);
+        import_all(&tree, &[first]).await;
+        let edited = tree.journal_text().replace(was, now);
+
+        let tree = Tree::with_journal(&edited);
+        let stage_id = stage_text(&tree, second).await;
+        let shown = preview(&tree, &stage_id).await;
+        assert_eq!(shown["similar"], 1, "{shown}");
+        assert_eq!(shown["arrival"]["transactions"]["matched"], 0, "{shown}");
+        let uri = format!("/api/import/qb-journal/{stage_id}/similar");
+        let (_, list) = with_json(&tree, "POST", &uri, json!({})).await;
+        assert_eq!(list["entries"][0]["same"], json!(["transfer"]), "{list}");
+        assert_eq!(list["entries"][0]["replaces"], replaces, "{list}");
+        let result = commit(&tree, &stage_id).await;
+        assert_eq!(result["imported"], 1, "{result}");
+        assert_eq!(held_in(&tree, SAVINGS), "200", "{}", tree.journal_text());
+
+        let tree = Tree::with_journal(&edited);
+        let result = import_as_listed(&tree, second).await;
+        assert_eq!(result["same"], 1, "{result}");
+        assert_eq!(result["imported"], u32::from(replaces), "{result}");
+        let text = tree.journal_text();
+        assert_eq!(held_in(&tree, SAVINGS), "100", "{text}");
+        assert_eq!(held_in(&tree, CHECKING), "900", "{text}");
+        assert!(text.contains(now), "{text}");
+        assert_all_there(&tree, &[second]).await;
+    }
+}
+
+/// Books that count how often a folder of theirs is listed, as each reading of a
+/// journal does that includes `*.journal`.
+#[derive(Debug)]
+struct Counting(MemVault, AtomicUsize);
+
+impl Vault for Counting {
+    fn root(&self) -> &Path {
+        self.0.root()
+    }
+    fn stat(&self, path: &VaultPath) -> Result<Option<Entry>, VaultError> {
+        self.0.stat(path)
+    }
+    fn list_dir(&self, dir: &VaultPath, cap: Option<usize>) -> Result<Vec<Entry>, VaultError> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.list_dir(dir, cap)
+    }
+    fn canonicalize(&self, path: &VaultPath) -> Result<VaultPath, VaultError> {
+        self.0.canonicalize(path)
+    }
+    fn read_prefix(&self, path: &VaultPath, max_len: u64) -> Result<Vec<u8>, VaultError> {
+        self.0.read_prefix(path, max_len)
+    }
+    fn read_pinned(
+        &self,
+        path: &VaultPath,
+        cap: Option<u64>,
+    ) -> Result<(Vec<u8>, Revision), VaultError> {
+        self.0.read_pinned(path, cap)
+    }
+    fn replace(
+        &self,
+        path: &VaultPath,
+        bytes: &[u8],
+        expected: &Revision,
+    ) -> Result<Revision, VaultError> {
+        self.0.replace(path, bytes, expected)
+    }
+    fn write_atomic(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        self.0.write_atomic(path, bytes)
+    }
+    fn create_new(&self, path: &VaultPath, bytes: &[u8]) -> Result<Revision, VaultError> {
+        self.0.create_new(path, bytes)
+    }
+    fn create_dir_all(&self, path: &VaultPath) -> Result<(), VaultError> {
+        self.0.create_dir_all(path)
+    }
+    fn remove_file(&self, path: &VaultPath) -> Result<(), VaultError> {
+        self.0.remove_file(path)
+    }
+}
+
+/// The journal is read as often for many joined transfers as for two: a read
+/// for each is most of a minute in books of thirty thousand entries.
+#[tokio::test]
+async fn joining_many_transfers_reads_the_journal_as_often_as_joining_two() {
+    let mut reads = Vec::new();
+    for count in [2, 25] {
+        let (mut savings, mut paychecks) = (String::new(), String::new());
+        for day in 1..=count {
+            savings += &record(
+                &format!("1/{day}/26"),
+                "100.00",
+                "",
+                "From checking",
+                "[Checking]",
+            );
+            // Two lines to savings, so an entry is taken out as well.
+            savings += &record(
+                &format!("1/{day}/26"),
+                "50.00",
+                "",
+                "From checking",
+                "[Checking]",
+            );
+            paychecks += &format!(
+                "D1/{day}/26\nT850.00\nPAcme {day}\nS[Savings]\n$-100.00\nS[Savings]\n$-50.00\n\
+                 SSalary\n$1000.00\n^\n"
+            );
+        }
+        let main = VaultPath::new("main.journal").expect("a vault path");
+        let books = MemVault::new()
+            .with_file(
+                "main.journal",
+                format!("{RECONCILE_ALIASES}include o*.journal\n"),
+            )
+            .with_file(
+                "old.journal",
+                "2025-12-01 Shop\n    expenses:food  $1.00\n    assets:cash\n",
+            );
+        // New entries go after the others.
+        let written = VaultPath::new("old.journal").expect("a vault path");
+        let vault = Arc::new(Counting(books, AtomicUsize::new(0)));
+        let shared: Arc<dyn Vault> = Arc::clone(&vault) as Arc<dyn Vault>;
+        let tree = Tree {
+            dir: TempDir::new().expect("temp dir"),
+            state: AppState::from_vault(shared, main).expect("the books open"),
+        };
+        let stage_id = stage_text(&tree, &registers(&[("Savings", &savings)])).await;
+        commit(&tree, &stage_id).await;
+        let stage_id = stage_text(&tree, &registers(&[("Checking", &paychecks)])).await;
+        let before = vault.1.load(Ordering::Relaxed);
+        let result = commit(&tree, &stage_id).await;
+        reads.push(vault.1.load(Ordering::Relaxed) - before);
+        assert_eq!(result["imported"], count, "{result}");
+        let (bytes, _) = vault
+            .read_pinned(&written, None)
+            .expect("the journal reads");
+        let text = String::from_utf8(bytes).expect("text");
+        // All of them were joined.
+        assert_eq!(text.matches("\n2026-").count(), count, "{text}");
+    }
+    assert!(reads[0] > 0, "{reads:?}");
+    assert_eq!(reads[0], reads[1]);
+}
+
+/// A currency whose sign Ledgeline doesn't know, and that has been spent in
+/// another.
+#[tokio::test]
+async fn a_currency_with_a_cost_is_still_the_journals_money() {
+    let books = "2025-12-01 Shop\n    expenses:food  R20.00\n    assets:bank:checking  R-20.00\n\n\
+        2025-12-02 Dollars\n    assets:bank:checking  R-180.00 @@ $10.00\n    \
+        assets:usd  $10.00\n\n";
+    let aliases = RECONCILE_ALIASES.replace("commodity $1000.00\n", "");
+    let tree = Tree::with_journal(&format!("{aliases}{books}"));
+    let checking = registers(&[("Checking", &record("1/5/26", "-7.00", "", "Market", "Food"))]);
+    import_all(&tree, &[&checking]).await;
+    let text = tree.journal_text();
+    assert!(text.contains("assets:bank:checking  R-7.00"), "{text}");
+}
+
+/// Numbers that are the same each time for one seed.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % limit as u64).expect("small")
+    }
+
+    fn one_in(&mut self, count: usize) -> bool {
+        self.below(count) == 0
+    }
+}
+
+/// What the export calls each account of the random books, and the journal's.
+/// Two are one account there, and one is under another.
+const RANDOM_ACCOUNTS: [(&str, &str); 6] = [
+    ("Checking", CHECKING),
+    ("Old Checking", CHECKING),
+    ("Savings", SAVINGS),
+    ("Bank", "assets:bank"),
+    ("Card", "liabilities:card"),
+    ("Broker", "assets:broker"),
+];
+
+/// Books of three accounts, as each one's register has them.
+struct RandomBooks {
+    accounts: [(&'static str, &'static str); 3],
+    records: [String; 3],
+    /// A person dates lines as they go. Otherwise there are balance checks, and
+    /// those can't stand for it.
+    dates: bool,
+    /// Every transfer has both its sides.
+    whole: bool,
+    /// What each account comes to.
+    totals: [i64; 3],
+}
+
+impl RandomBooks {
+    /// Few days, amounts and payees, so that much of it is alike.
+    fn new(random: &mut Random) -> Self {
+        let mut left = RANDOM_ACCOUNTS.to_vec();
+        let mut books = Self {
+            accounts: std::array::from_fn(|_| left.remove(random.below(left.len()))),
+            records: Default::default(),
+            dates: random.one_in(2),
+            whole: !random.one_in(3),
+            totals: [0; 3],
+        };
+        let noted = random.one_in(2);
+        for _ in 0..=random.below(5) {
+            books.add(random, noted);
+        }
+        books
+    }
+
+    fn add(&mut self, random: &mut Random, noted: bool) {
+        let date = format!("1/{}/26", 5 + random.below(2));
+        let own = random.below(3);
+        let amount = |random: &mut Random| {
+            let amount = 50 * (1 + random.below(3) as i64);
+            if random.one_in(3) { -amount } else { amount }
+        };
+        let mark = if !self.dates && random.one_in(3) {
+            "X"
+        } else {
+            ""
+        };
+        let other = (own + 1 + random.below(2)) % 3;
+        let name = self.accounts[other].0;
+        let is_broker = self.accounts[own].0 == "Broker";
+        let moved = amount(random);
+        match random.below(if is_broker { 3 } else { 5 }) {
+            0 if is_broker => {
+                let paid = moved.abs();
+                let what = if random.one_in(2) {
+                    format!("NSellX\nYACME\nI10.00\nQ{}\n", paid / 10)
+                } else {
+                    "NDivX\nYACME\n".to_string()
+                };
+                self.records[own] +=
+                    &format!("D{date}\n{what}T{paid}.00\nL[{name}]\n${paid}.00\n^\n");
+                self.receive(random, own, other, &date, paid);
+            }
+            0 => {
+                self.records[own] += &record(&date, &moved.to_string(), mark, "Shop", "Food");
+                self.totals[own] += moved;
+            }
+            1 | 2 => {
+                self.write_plain(own, other, &date, -moved, mark);
+                self.totals[own] -= moved;
+                self.receive(random, own, other, &date, moved);
+            }
+            _ => {
+                let lines: Vec<(usize, i64)> = (0..=random.below(3))
+                    .map(|_| ((own + 1 + random.below(2)) % 3, amount(random)))
+                    .collect();
+                let total = 1000 - lines.iter().map(|(_, amount)| amount).sum::<i64>();
+                let text: String = lines
+                    .iter()
+                    .enumerate()
+                    .map(|(at, (to, amount))| {
+                        let note = if noted {
+                            format!("Epart {at}\n")
+                        } else {
+                            String::new()
+                        };
+                        format!("S[{}]\n{note}${}.00\n", self.accounts[*to].0, -amount)
+                    })
+                    .collect();
+                self.records[own] += &format!(
+                    "D{date}\nT{total}.00\nC{mark}\nPAcme Payroll\n{text}SSalary\n$1000.00\n^\n"
+                );
+                self.totals[own] += total;
+                for (to, amount) in lines {
+                    self.receive(random, own, to, &date, amount);
+                }
+            }
+        }
+    }
+
+    /// `amount` comes to `to`, whose register says so, mostly.
+    fn receive(&mut self, random: &mut Random, from: usize, to: usize, date: &str, amount: i64) {
+        self.totals[to] += amount;
+        if self.whole || !random.one_in(4) {
+            let mark = if !self.dates && random.one_in(3) {
+                "X"
+            } else {
+                ""
+            };
+            self.write_plain(to, from, date, amount, mark);
+        }
+    }
+
+    fn write_plain(&mut self, own: usize, other: usize, date: &str, amount: i64, mark: &str) {
+        let other = self.accounts[other].0;
+        self.records[own] += &if self.accounts[own].0 == "Broker" {
+            let (what, amount) = (if amount < 0 { "XOut" } else { "XIn" }, amount.abs());
+            format!("D{date}\nN{what}\nT{amount}.00\nL[{other}]\n${amount}.00\n^\n")
+        } else {
+            record(
+                date,
+                &amount.to_string(),
+                mark,
+                "Moved",
+                &format!("[{other}]"),
+            )
+        };
+    }
+
+    fn file(&self, accounts: &[usize]) -> String {
+        let accounts = accounts.iter().filter(|at| !self.records[**at].is_empty());
+        accounts
+            .map(|&at| match self.accounts[at].0 {
+                "Broker" => broker(&self.records[at]),
+                name => registers(&[(name, &self.records[at])]),
+            })
+            .collect()
+    }
+
+    fn held_in(&self, tree: &Tree) -> [i64; 3] {
+        self.accounts
+            .map(|(_, account)| held_in(tree, account).parse().expect("whole dollars"))
+    }
+}
+
+/// Give one of `tree`'s lines a date of its own, as a person would.
+fn with_a_date(tree: Tree, random: &mut Random) -> Tree {
+    let text = tree.journal_text();
+    let plain = |line: &&str| line.starts_with("    ") && line.contains('$') && !line.contains(';');
+    let lines = text.lines().filter(plain).count();
+    if lines == 0 {
+        return tree;
+    }
+    let at = random.below(lines);
+    let mut seen = 0;
+    let dated: String = text
+        .lines()
+        .map(|line| {
+            seen += usize::from(plain(&line));
+            match plain(&line) && seen == at + 1 {
+                true => format!("{line}  ; date:2026-01-08\n"),
+                false => format!("{line}\n"),
+            }
+        })
+        .collect();
+    Tree::with_journal(&dated)
+}
+
+/// Import `file`, and return what each transfer that is listed for the person
+/// adds if it is one that the journal had: to its account, and to the other.
+async fn import_and_list(tree: &Tree, file: &str) -> Vec<[(String, i64); 2]> {
+    let stage_id = stage_text(tree, file).await;
+    let uri = format!("/api/import/qb-journal/{stage_id}/similar");
+    let (_, list) = with_json(tree, "POST", &uri, json!({})).await;
+    let before = sound(tree);
+    commit(tree, &stage_id).await;
+    let journal = sound(tree);
+    let pairs = list["entries"].as_array().expect("a list").iter();
+    pairs
+        .map(|pair| {
+            assert_eq!(
+                pair["same"],
+                json!(["transfer"]),
+                "nothing is typed: {pair}"
+            );
+            let text = |field: &str| pair[field].as_str().expect("text").to_string();
+            let (id, account) = (text("id"), text("account"));
+            let amount = text("amount").replace('$', "");
+            let amount: i64 = amount.trim_end_matches(".00").parse().expect("dollars");
+            let index = pair["existing"]["index"].as_u64().expect("an index");
+            let was = &before.transactions[usize::try_from(index).expect("small") - 1];
+            // One of the two is only the transfer, and says who the other is.
+            let is_plain = |txn: &&ledgeline_core::model::Transaction| {
+                let mut lines = txn.postings.iter().map(|line| line.account.0.as_str());
+                txn.postings.len() == 2
+                    && lines.all(|line| RANDOM_ACCOUNTS.iter().any(|(_, account)| *account == line))
+            };
+            let has_id = |txn: &&ledgeline_core::model::Transaction| {
+                ledgeline_core::reimport::ids_of(txn, "id").contains(&id.as_str())
+            };
+            let new = journal.transactions.iter().filter(has_id);
+            let plain = new.chain([was]).find(is_plain).expect("a transfer");
+            let mut others = plain.postings.iter().map(|line| &line.account.0);
+            let other = others.find(|other| **other != account).unwrap_or(&account);
+            [(account.clone(), amount), (other.clone(), -amount)]
+        })
+        .collect()
+}
+
+/// Whether some of `listed` add up to `extra`, in each account.
+fn is_explained(books: &RandomBooks, extra: [i64; 3], listed: &[[(String, i64); 2]]) -> bool {
+    assert!(listed.len() < 16, "too many to try");
+    (0..1_u32 << listed.len()).any(|chosen| {
+        let chosen = listed
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| chosen & (1 << at) != 0);
+        let effects: Vec<&(String, i64)> = chosen.flat_map(|(_, pair)| pair).collect();
+        let sums = books.accounts.map(|(_, account)| {
+            let of = effects.iter().filter(|(other, _)| other == account);
+            of.map(|(_, amount)| amount).sum::<i64>()
+        });
+        sums == extra
+    })
+}
+
+/// Import the books of `seed` in every order.
+async fn books_from_every_order(seed: u64) {
+    let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let books = RandomBooks::new(&mut random);
+    let names = books.accounts;
+    let names = names.map(|(name, account)| format!("alias {name} = {account}\n"));
+    let journal = format!(
+        "commodity $1000.00\nalias Salary = income:salary\nalias Food = expenses:food\n\
+         alias Investment Income = income:investments\n{}\n",
+        names.concat()
+    );
+    let whole = books.file(&[0, 1, 2]);
+    let once = Tree::with_journal(&journal);
+    import_all(&once, &[&whole]).await;
+    let wanted = books.held_in(&once);
+    // Two that are one account in the journal have one total there.
+    let is_one =
+        |at: usize| (0..3).filter(move |&other| books.accounts[other].1 == books.accounts[at].1);
+    if books.whole {
+        let totals: [i64; 3] =
+            std::array::from_fn(|at| is_one(at).map(|other| books.totals[other]).sum());
+        assert_eq!(
+            wanted,
+            totals,
+            "seed {seed}\n{whole}\n{}",
+            once.journal_text()
+        );
+    }
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let files = order.map(|at| books.file(&[at]));
+        let mut files: Vec<&str> = files
+            .iter()
+            .map(String::as_str)
+            .filter(|f| !f.is_empty())
+            .collect();
+        let mut tree = Tree::with_journal(&journal);
+        let mut listed = Vec::new();
+        // Now and then someone exports all of it after an account or two.
+        let all = books.file(&order);
+        if random.one_in(3) {
+            files.insert(1 + random.below(files.len()), &all);
+        }
+        for file in &files {
+            listed.extend(import_and_list(&tree, file).await);
+            if books.dates && random.one_in(2) {
+                tree = with_a_date(tree, &mut random);
+            }
+        }
+        // Where nobody changed anything and every account is one in the journal,
+        // each transfer is known for what it is.
+        let is_shared = (0..3).any(|at| is_one(at).count() > 1);
+        assert!(
+            books.dates || is_shared || listed.is_empty(),
+            "seed {seed} {order:?}: {listed:?}"
+        );
+        let held = books.held_in(&tree);
+        let extra = std::array::from_fn(|at| held[at] - wanted[at]);
+        assert!(
+            is_explained(&books, extra, &listed),
+            "seed {seed} {order:?}: {extra:?} too much, and {listed:?} listed\n{files:#?}\n{}\n{}",
+            once.journal_text(),
+            tree.journal_text()
+        );
+        // All of it again, in one file.
+        import_and_list(&tree, &all).await;
+        assert_eq!(
+            books.held_in(&tree),
+            held,
+            "seed {seed} {order:?}\n{}",
+            tree.journal_text()
+        );
+        assert_all_there(&tree, &files).await;
+        assert_all_there(&tree, &[&all]).await;
+    }
+}
+
+/// A file per account, in any order, comes to what one file of them all does. If
+/// it doesn't, the person was shown the transfers that are there twice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+async fn a_file_per_account_comes_to_what_one_file_does() {
+    let runs = std::env::var("LEDGELINE_JOIN_RUNS").ok();
+    let runs: u64 = runs.map_or(JOIN_RUNS, |runs| runs.parse().expect("a number"));
+    let mut seeds = 1..=runs;
+    let mut running = tokio::task::JoinSet::new();
+    loop {
+        while running.len() < 6
+            && let Some(seed) = seeds.next()
+        {
+            running.spawn(books_from_every_order(seed));
+        }
+        let Some(done) = running.join_next().await else {
+            break;
+        };
+        done.expect("one run");
+    }
+}
+
+/// Set `LEDGELINE_JOIN_RUNS` for more: 3000 take six minutes.
+const JOIN_RUNS: u64 = 25;
 
 /// Entries typed by hand, or that other transfers are, aren't the other side.
 #[tokio::test]
@@ -2673,19 +3518,4 @@ async fn a_line_an_update_changes_is_off_the_statement_it_was_on() {
         "{result}"
     );
     sound(&tree);
-}
-
-/// A currency whose sign Ledgeline doesn't know, and that has been spent in
-/// another.
-#[tokio::test]
-async fn a_currency_with_a_cost_is_still_the_journals_money() {
-    let books = "2025-12-01 Shop\n    expenses:food  R20.00\n    assets:bank:checking  R-20.00\n\n\
-        2025-12-02 Dollars\n    assets:bank:checking  R-180.00 @@ $10.00\n    \
-        assets:usd  $10.00\n\n";
-    let aliases = RECONCILE_ALIASES.replace("commodity $1000.00\n", "");
-    let tree = Tree::with_journal(&format!("{aliases}{books}"));
-    let checking = registers(&[("Checking", &record("1/5/26", "-7.00", "", "Market", "Food"))]);
-    import_all(&tree, &[&checking]).await;
-    let text = tree.journal_text();
-    assert!(text.contains("assets:bank:checking  R-7.00"), "{text}");
 }

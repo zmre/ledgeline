@@ -257,6 +257,7 @@ fn try_import(
                     place: Place::Held {
                         position,
                         editable: true,
+                        joined: false,
                     },
                 },
             })

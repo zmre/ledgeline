@@ -26,6 +26,9 @@ pub enum Same {
     Payee,
     Date,
     Amount,
+    /// They can be the two sides of one transfer: the same amount on one day,
+    /// between the same two accounts. [`find`] doesn't look for those.
+    Transfer,
 }
 
 /// A new entry and the one of the journal it looks like, by their places in

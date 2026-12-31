@@ -124,7 +124,7 @@ Each QIF transaction becomes one hledger transaction:
 - the check number (`N`) as its code, `(1041)`;
 - the transaction's memo as a comment on its first line, unless it is the description already;
 - a posting to the account it was in;
-- one posting per split line, each with its own memo, or one posting to the category or transfer account;
+- one posting per split line, each with its own memo, or one posting to the category or transfer account. Split lines to the same category with nothing to tell them apart are added up, but each transfer keeps a line of its own;
 - the class (`LFood/Household`) as a `class:` tag on that posting. When the file has a tag list with both `Ann` and `Lake` in it, `LFood/Ann:Lake` is two tags, and the posting gets a `class:` for each. A class that only a split transaction's own category line has goes on the split in that category;
 - an `id:` tag, described under [Importing again](#importing-again);
 - amounts in your journal's default commodity, as for QuickBooks.
@@ -223,9 +223,13 @@ Some investment actions, such as `DivX`, move money through another account and 
 
 A transfer between two accounts that are both in the file appears in both registers; Banktivity always writes it that way. Ledgeline keeps one copy. A plain transfer is dropped when the other account's register has a transaction on the same date moving the same amount back to it: the other copy of the transfer, or a split line `S[Account]`. When both copies are plain transfers, the one earlier in the file is kept. Two identical transfers on the same day stay two, because each copy is matched once. The dropped copy's memo and check number, when they say something else, are written on the posting for its account, as above.
 
-It works the same way when each account is in a file of its own, whichever you import first. The transaction in your journal then has the `id:` of both sides, so importing either file again changes nothing. If the first file had only the plain transfer and the second has it as part of a split, such as a paycheck that puts some of itself in savings, the split takes the transfer's place, and keeps its note, its check number and what is reconciled. Only entries that a QIF import wrote are joined: one you typed is listed under [Probably the same](#probably-the-same). An entry in a file Ledgeline doesn't change can't be replaced by a split, so that transfer is written twice; delete one of them.
+It works the same way when each account is in a file of its own, whichever you import first. The transaction in your journal then has the `id:` of both sides, so importing either file again changes nothing. If one file has only the plain transfer and the other has it as part of a split, such as a paycheck that puts some of itself in savings, the split is what stays. Its line for the other account has what that side said: the note, the check number as `No. 1042`, the payee when it is another one, the posting date and what is reconciled. A comment above an entry that a split replaces is kept too.
 
-Ledgeline does not recognise a transfer whose two sides have different dates, and writes both.
+Losing a transfer is worse than having one twice, so two sides from two files are joined only when the entry in your journal is certain to be the other side. It has to have the `id:` a QIF import gave it, with the date it was imported with, and a split also its payee; its line has to be in exactly the account the new side is from, with the same amount; and no other transfer can have been joined to that line. Transfers of the same amount between the same accounts on the same day are paired one to one. It doesn't matter which goes with which.
+
+Every other transfer that may be there already is written, and listed under [Probably the same](#probably-the-same) for you to decide. That happens when you have changed the entry's date or a split's payee since, when you typed it, or when two accounts of the file are one account in your journal.
+
+Some are written twice and not listed: a transfer whose two sides have different dates, and one whose other side is in a file Ledgeline doesn't change. Delete one of the two.
 
 ### Opening balances
 
@@ -266,7 +270,7 @@ QIF has no transaction ids, so Ledgeline makes one for each transaction from its
 
 Transactions you have reconciled in the source app since then are recorded as [reconciled](#reconciled-entries) the next time you import its export, along with the new ones. Books that were imported before Ledgeline recorded this are left as they are, unless you fill in missing details.
 
-Importing one account's file and then the other account's file doesn't write a transfer between them twice. See [Transfers written twice](#transfers-written-twice).
+Importing one account's file and then the other account's file joins the two sides of each transfer between them, or asks you about the ones it can't be sure of. See [Transfers written twice](#transfers-written-twice).
 
 If you change a transaction's date, amount or payee in the source app and export again, it gets a new id and is written again as a new transaction. Delete the old copy by hand.
 
@@ -298,6 +302,8 @@ Leaving out a transaction you really made is worse than having one twice, so eve
 - Entries with another amount, even on the same day with the same payee.
 - Entries that look like ones in a file Ledgeline doesn't change, such as one outside your books' folder. It couldn't give yours an id.
 - Entries that look like ones dated before or after everything in the file.
+
+Transfers are the other way round. When a new entry may be the other side of a transfer you have, and the file doesn't show that it is, it is ticked and is added, so the transfer may be there twice. If the two are one, clear the tick. They become one entry, with what both of them say. See [Transfers written twice](#transfers-written-twice).
 
 After the import, the page lists each one it left out beside yours, and the count of what arrived has them as "left out, matched to yours". To add one after all, delete the `id:` tag shown under it from your own entry, import the file again, and tick it in the list.
 

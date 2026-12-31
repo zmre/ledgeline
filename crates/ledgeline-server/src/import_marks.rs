@@ -11,7 +11,7 @@ use ledgeline_core::accrual::tag_value;
 use ledgeline_core::assertions::effective_date;
 use ledgeline_core::edit::{EditOp, format_transaction, render_amount};
 use ledgeline_core::edit_wire::infer_style;
-use ledgeline_core::import::details::{Found, pair_postings};
+use ledgeline_core::import::details::{Found, pair_postings, with_side};
 use ledgeline_core::model::{Amount, Commodity, Journal, Posting, Tindex, Transaction};
 use ledgeline_core::qb_journal::{ImportSource, QbJournal, SourceRole};
 use ledgeline_core::reconcile::checkpoint::names_its_statement;
@@ -525,9 +525,8 @@ pub(crate) fn plan(
     let mut removed: Vec<usize> = Vec::new();
     for row in rows {
         match &row.join {
-            Some(Join::Into(id)) => {
-                let entry = index.get(id).map(|(entry, _)| entry.index);
-                let position = entry.and_then(|index| position_of(journal, index));
+            Some(Join::Into) => {
+                let position = place_of(journal, index, row);
                 held.push((position.ok_or_else(crate::import_similar::changed)?, row));
                 continue;
             }
@@ -553,20 +552,37 @@ pub(crate) fn plan(
             .flatten();
         if let Some(replacement) = replacement {
             replacements.push((replacement, row));
-        } else if (marks.is_some() || fill)
-            && let Some((existing, _)) = index.get(&row.id)
-        {
-            held.extend(position_of(journal, existing.index).map(|position| (position, row)));
+        } else if marks.is_some() || fill {
+            held.extend(place_of(journal, index, row).map(|position| (position, row)));
         }
     }
+
+    // What is written over them has all that they are to get.
+    let replaced = replacements.iter();
+    let replaced = replaced.filter_map(|(what, _)| position_of(journal, what.index));
+    let replaced: BTreeSet<usize> = replaced.chain(removed.iter().copied()).collect();
+    held.retain(|(position, _)| !replaced.contains(position));
 
     let mut planned = PlannedMarks::default();
     let mut tags: BTreeMap<u32, Vec<EditOp>> = BTreeMap::new();
     let mut checkpoints: Vec<CheckpointSpec> = Vec::new();
+    let told = told(journal, &held);
+    for (&position, entry) in &told {
+        let was = &journal.transactions[position];
+        let lines = was.postings.iter().zip(&entry.postings).enumerate();
+        let ops = lines
+            .filter(|(_, (was, now))| was.comment != now.comment)
+            .map(|(posting, (_, now))| EditOp::SetPostingComment {
+                posting,
+                comment: Some(now.comment.clone()),
+            });
+        tags.entry(was.index.0).or_default().extend(ops);
+    }
     if fill {
-        planned.found = import_details::find(journal, index, &held, editable);
+        planned.found = import_details::find(journal, index, &held, &told, editable);
         for entry in planned.found.iter().filter(|entry| entry.is_filled()) {
-            tags.insert(entry.index.0, entry.missing.ops.clone());
+            let ops = tags.entry(entry.index.0).or_default();
+            ops.extend(entry.missing.ops.iter().cloned());
         }
     }
     let gains_id = |row: &Classified| row.same.is_some() || row.join.is_some();
@@ -624,8 +640,21 @@ pub(crate) fn plan(
                 .entry(position)
                 .or_insert_with(|| vec![None; postings.len()]);
             let before = claims(known);
-            add_flags(known, &row.transaction.postings, &row.flags, postings);
-            planned.unmatched += claims(&row.flags).saturating_sub(claims(known) - before);
+            let mut flags = row.flags.clone();
+            let mut wanted = claims(&flags);
+            if let Some(part) = &row.part_of
+                && let Some(own) = own_line(row, &postings[part.line])
+                && let Some(flag) = flags.get_mut(own).and_then(Option::take)
+            {
+                // What is several of the file's lines is reconciled if they all
+                // are.
+                if known[part.line] == Some(true) && flag {
+                    wanted -= 1;
+                }
+                known[part.line] = Some(known[part.line].unwrap_or(true) && flag);
+            }
+            add_flags(known, &row.transaction.postings, &flags, postings);
+            planned.unmatched += (before + wanted).saturating_sub(claims(known));
         }
         let known_at: Vec<usize> = flags.keys().copied().collect();
         let known = flags.into_iter().map(|(position, flags)| {
@@ -636,6 +665,7 @@ pub(crate) fn plan(
                 place: Place::Held {
                     position,
                     editable: editable(transaction),
+                    joined: told.contains_key(&position),
                 },
             }
         });
@@ -716,6 +746,36 @@ pub(crate) fn plan(
         },
         planned,
     ))
+}
+
+/// The line of `row` that is `line` of the journal's entry.
+fn own_line(row: &Classified, line: &Posting) -> Option<usize> {
+    let mut postings = row.transaction.postings.iter();
+    postings.position(|posting| posting.account == line.account)
+}
+
+/// Each entry of `held` that gets the other side of a transfer, by its place,
+/// with what that says on its line.
+pub(crate) fn told(
+    journal: &Journal,
+    held: &[(usize, &Classified)],
+) -> BTreeMap<usize, Transaction> {
+    let mut told: BTreeMap<usize, Transaction> = BTreeMap::new();
+    for &(position, row) in held {
+        if let (Some(Join::Into), Some(part)) = (&row.join, &row.part_of) {
+            let entry = told
+                .entry(position)
+                .or_insert_with(|| journal.transactions[position].clone());
+            entry.postings[part.line].comment = with_side(entry, part.line, &row.transaction);
+        }
+    }
+    told
+}
+
+/// Where the journal's entry for `row` is.
+pub(crate) fn place_of(journal: &Journal, index: &IdIndex<'_>, row: &Classified) -> Option<usize> {
+    let id = row.part_of.as_ref().map_or(&row.id, |part| &part.id);
+    position_of(journal, index.get(id)?.0.index)
 }
 
 /// `sides` as one entry: what `lines` replace. Where one of `lines` is several

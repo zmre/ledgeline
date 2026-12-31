@@ -104,7 +104,7 @@ use crate::import_fixes::{ProblemIds, WireFix, WireProblems};
 use crate::import_marks::{self, Marks, PlannedMarks, WireMarks};
 use crate::import_review::{StagedEdit, StagedText, WireQbOverride};
 use crate::import_similar::{self, SameAs, WireSame, WireSimilar};
-use crate::import_transfers::{self, Join};
+use crate::import_transfers::{self, Join, Maybe, PartOf};
 use crate::qb_accounts_api::{DeclareBatch, WireQbDeclared};
 use crate::redact::Redactor;
 use crate::review_api::BatchEditIn;
@@ -147,8 +147,7 @@ pub(crate) struct QbStage {
     file: Mutex<Option<StagedFile>>,
     /// The file read with the last fixes asked for.
     fixed: Mutex<Option<(Vec<RecordFix>, Arc<QbJournal>)>>,
-    /// The last [`import_arrival::before`], for the parse and the journal it
-    /// was about: which account a name is changes nothing in it.
+    /// The last [`import_arrival::before`], and what it was about.
     arrival: Mutex<Option<Arrival>>,
     /// The QuickBooks Account List given alongside the export, if any, and
     /// the file name it came in as. Replaced or removed by its own route
@@ -161,11 +160,16 @@ pub(crate) struct QbStage {
 struct Arrival {
     parsed: Arc<QbJournal>,
     journal: axum::http::HeaderValue,
-    /// What was left out as the same as an entry of the journal's own: that
-    /// depends on what the names were said to be.
-    matched: Vec<String>,
+    /// What each entry goes with in the journal, and each account of the
+    /// export's is there: both depend on what the names were said to be.
+    goes_with: Vec<GoesWith>,
+    accounts: Vec<Option<String>>,
     check: Option<Check>,
 }
+
+/// Whether an entry of the export is one that the journal has from somewhere
+/// else, how it is joined with one, and which.
+type GoesWith = (bool, Option<bool>, Option<PartOf>);
 
 /// An upload, kept so that it can be read again with fixes.
 #[derive(Debug, Clone)]
@@ -248,24 +252,39 @@ impl QbStage {
         parsed: &Arc<QbJournal>,
         snapshot: &crate::Snapshot,
         built: &[Classified],
+        resolve: impl Fn(&str) -> Option<String>,
     ) -> Result<Option<Check>, AppError> {
-        let left_out = built.iter().filter(|row| row.same.is_some());
-        let matched: Vec<String> = left_out.map(|row| row.id.clone()).collect();
+        let goes_with = |row: &Classified| {
+            let joined = row.join.as_ref().map(|join| *join == Join::Into);
+            (row.same.is_some(), joined, row.part_of.clone())
+        };
+        let goes_with: Vec<GoesWith> = built.iter().map(goes_with).collect();
+        let accounts: Vec<Option<String>> =
+            parsed.sources.keys().map(|name| resolve(name)).collect();
         let mut held = self.arrival.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(known) = held.as_ref()
             && Arc::ptr_eq(&known.parsed, parsed)
             && known.journal == snapshot.etag
-            && known.matched == matched
+            && known.goes_with == goes_with
+            && known.accounts == accounts
         {
             return Ok(known.check.clone());
         }
         let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
-        let check =
-            import_arrival::before(parsed, &snapshot.raw, &index, built, |_| false, |_| false)?;
+        let check = import_arrival::before(
+            parsed,
+            &snapshot.raw,
+            &index,
+            built,
+            |_| false,
+            |_| false,
+            resolve,
+        )?;
         *held = Some(Arrival {
             parsed: Arc::clone(parsed),
             journal: snapshot.etag.clone(),
-            matched,
+            goes_with,
+            accounts,
             check: check.clone(),
         });
         Ok(check)
@@ -1159,15 +1178,14 @@ fn preview_of(
     let (id_matches, review, marks, fill, similar, arrival) = if unmapped.is_empty() {
         let (declaring, _) = naming.declarations(journal, original, mode);
         let mut built = build_and_classify(journal, &index, &names, parsed, &declaring.declare)?;
-        import_transfers::join(
+        let known = import_transfers::join(
             parsed,
             |name| names.resolve(name),
             journal,
-            &index,
             import_marks::editable_from(&snapshot),
             &mut built,
         );
-        let similar = import_similar::find(&snapshot, original.source, &built);
+        let similar = import_similar::find(&snapshot, original.source, &built, &known);
         import_similar::mark_all(journal, &mut built, &similar);
         let built = built;
         let marks = Some(Marks::of(original, parsed, |name| names.resolve(name)));
@@ -1198,7 +1216,7 @@ fn preview_of(
             all: built.len(),
             unknown,
         };
-        let arrival = stage.arrival(held, &snapshot, &built)?;
+        let arrival = stage.arrival(held, &snapshot, &built, |name| names.resolve(name))?;
         (
             Some(wire_id_matches(&index, &built, &redactor)),
             Some(review),
@@ -1279,7 +1297,7 @@ fn preview_fill(
     let redactor = Redactor::for_journal(&snapshot.raw);
     let whole = planned.found.iter();
     let whole = whole.filter(|entry| entry.is_filled() && entry.missing.kept.is_empty());
-    let whole = whole.map(|entry| entry.id.clone()).collect();
+    let whole = whole.flat_map(|entry| entry.ids.clone()).collect();
     let fill = WireFill {
         counts: details::Counts::of(&planned.found),
         accounts: accounts.len(),
@@ -1492,6 +1510,11 @@ pub(crate) struct Classified {
     pub(crate) same: Option<SameAs>,
     /// How it goes with the other side of its transfer, which the journal has.
     pub(crate) join: Option<Join>,
+    /// The line of the journal's entry that it is, when that entry is more than
+    /// this one or is found by another id.
+    pub(crate) part_of: Option<PartOf>,
+    /// What can be the other side, though nothing shows that it is.
+    pub(crate) maybe: Vec<Maybe>,
 }
 
 impl Classified {
@@ -1522,7 +1545,7 @@ fn build_and_classify(
 ) -> Result<Vec<Classified>, AppError> {
     let commodity = commodity_for(journal);
     let customer_lines = CustomerLines::new(journal, declaring);
-    let build = |qb_txn: &QbTransaction| {
+    let build = |qb_txn: &QbTransaction, transfers: &[(usize, String)]| {
         build_transaction(
             journal,
             qb_txn,
@@ -1530,30 +1553,35 @@ fn build_and_classify(
             names,
             &commodity,
             &customer_lines,
+            transfers,
         )
     };
     parsed
         .transactions
         .iter()
         .map(|qb_txn| {
+            let origin = parsed.registers.origins.get(&qb_txn.id);
+            let transfers = origin.map_or(&[][..], |origin| &origin.others);
             let Built {
                 transaction,
                 reconciled,
                 noted,
-            } = build(qb_txn)?;
+            } = build(qb_txn, transfers)?;
             let mut classification = classify(index, &qb_txn.id, &transaction, parsed.source);
             // Lines of one account are kept apart by marks and notes that
-            // earlier versions didn't read, and so wrote as one line.
-            if matches!(classification, RowClassification::Conflicting { .. })
-                && let Some(earlier) = as_earlier_versions_read(qb_txn)
-                && classify(
-                    index,
-                    &qb_txn.id,
-                    &build(&earlier)?.transaction,
-                    parsed.source,
-                ) == RowClassification::Unchanged
-            {
-                classification = RowClassification::Unchanged;
+            // earlier versions didn't read, and for each transfer to have its
+            // own. Those wrote them as one line.
+            if matches!(classification, RowClassification::Conflicting { .. }) {
+                let earlier = as_earlier_versions_read(qb_txn);
+                let whole = (transfers.len() > 1).then(|| qb_txn.clone());
+                for earlier in whole.into_iter().chain(earlier) {
+                    let earlier = build(&earlier, &[])?.transaction;
+                    let read = classify(index, &qb_txn.id, &earlier, parsed.source);
+                    if read == RowClassification::Unchanged {
+                        classification = read;
+                        break;
+                    }
+                }
             }
             Ok(Classified {
                 id: qb_txn.id.clone(),
@@ -1562,6 +1590,8 @@ fn build_and_classify(
                 noted,
                 same: None,
                 join: None,
+                part_of: None,
+                maybe: Vec::new(),
                 flags: reconciled
                     .into_iter()
                     .map(|flag| parsed.source.marks_reconciled().then_some(flag))
@@ -1853,7 +1883,8 @@ struct Built {
     noted: Option<usize>,
 }
 
-/// `qb_txn` as a journal entry.
+/// `qb_txn` as a journal entry. Each of `transfers` is one of its postings, and
+/// keeps a line of its own.
 fn build_transaction(
     journal: &Journal,
     qb_txn: &QbTransaction,
@@ -1861,6 +1892,7 @@ fn build_transaction(
     names: &SourceNames<'_>,
     commodity: &Commodity,
     customer_lines: &CustomerLines,
+    transfers: &[(usize, String)],
 ) -> Result<Built, AppError> {
     let postings: Vec<(Posting, bool)> = qb_txn
         .postings
@@ -1881,9 +1913,13 @@ fn build_transaction(
     let noted = qb_txn.postings.iter().position(|p| p.notes_on_entry);
     let noted = noted.map(|at| postings[at].clone());
     let (postings, reconciled): (Vec<Posting>, Vec<bool>) =
-        merge_same_account_postings(&qb_txn.id, postings)?
-            .into_iter()
-            .unzip();
+        merge_same_account_postings(&qb_txn.id, postings, |at| {
+            // One that moves nothing is no transfer, and goes with another.
+            let is_other = transfers.iter().any(|(leg, _)| *leg == at);
+            is_other && !qb_txn.postings[at].amount.is_zero()
+        })?
+        .into_iter()
+        .unzip();
     // What merging keeps is the first line that says the same.
     let noted = noted.and_then(|(noted, _)| {
         postings.iter().position(|posting| {
@@ -1999,7 +2035,9 @@ fn code_for(qb_txn: &QbTransaction, source: ImportSource) -> String {
 ///
 /// Each posting comes with whether the source says it is reconciled. Lines on
 /// which that or the clearing mark differs are not summed either: what is left
-/// could say neither.
+/// could say neither. Nor are those `is_transfer` says are the other side of a
+/// transfer, by their places: each is an entry of another account's register, which
+/// has to find it here.
 ///
 /// # Errors
 /// [`AppError::BadRequest`], naming `id`, if summing two real QuickBooks
@@ -2010,20 +2048,27 @@ fn code_for(qb_txn: &QbTransaction, source: ImportSource) -> String {
 fn merge_same_account_postings(
     id: &str,
     postings: Vec<(Posting, bool)>,
+    is_transfer: impl Fn(usize) -> bool,
 ) -> Result<Vec<(Posting, bool)>, AppError> {
     let mut merged: Vec<(Posting, bool)> = Vec::with_capacity(postings.len());
-    for (posting, reconciled) in postings {
-        let existing = merged.iter_mut().find(|(other, other_reconciled)| {
-            other.account == posting.account
+    // Where each was before.
+    let mut from: Vec<usize> = Vec::with_capacity(postings.len());
+    for (at, (posting, reconciled)) in postings.into_iter().enumerate() {
+        let existing = merged
+            .iter_mut()
+            .zip(&from)
+            .find(|((other, other_reconciled), from)| {
+                !(is_transfer(at) || is_transfer(**from))
+                    && other.account == posting.account
                     && other.comment == posting.comment
                     && other.status == posting.status
                     && *other_reconciled == reconciled
                     // Units at a price are a trade each: never summed.
                     && is_plain_money(other)
                     && is_plain_money(&posting)
-        });
+            });
         match existing {
-            Some((target, _)) => {
+            Some(((target, _), _)) => {
                 let summed = target.amounts[0]
                     .quantity
                     .add(posting.amounts[0].quantity)
@@ -2035,7 +2080,10 @@ fn merge_same_account_postings(
                     })?;
                 target.amounts[0].quantity = summed;
             }
-            None => merged.push((posting, reconciled)),
+            None => {
+                merged.push((posting, reconciled));
+                from.push(at);
+            }
         }
     }
     Ok(merged)
@@ -2264,6 +2312,7 @@ fn commit_scoped(
     let ClassifiedExport {
         snapshot,
         mut built,
+        known,
         marks,
         mode,
     } = classify_parsed(state, parsed, mode, naming)?;
@@ -2282,6 +2331,7 @@ fn commit_scoped(
         &snapshot,
         parsed.source,
         &mut built,
+        &known,
         &edited,
         review.journal_edits,
     )?;
@@ -2345,7 +2395,9 @@ fn commit_scoped(
         let balances =
             import_arrival::balances(&snapshot.raw, parsed, |name| names.resolve(name), &redactor)?;
         let (arrival, failed) =
-            match import_arrival::after(state, parsed, written, &edited, &matched) {
+            match import_arrival::after(state, parsed, written, &edited, &matched, |name| {
+                names.resolve(name)
+            }) {
                 Ok(check) => (check, None),
                 // The import is saved. Not being able to check it is no reason to
                 // say that it isn't.
@@ -2476,6 +2528,11 @@ pub(crate) fn replacement_for(
     let (existing, 1) = index.get(id)? else {
         return None;
     };
+    // The entry is another's, and has this transfer in it. The other says more.
+    let ids = reimport::ids_of(existing, reimport::ID_TAG);
+    if ids.first() != Some(&id) && incoming.postings.len() < existing.postings.len() {
+        return None;
+    }
     let mut transaction = Transaction {
         index: existing.index,
         status: existing.status,
@@ -2619,6 +2676,7 @@ pub(crate) fn classify_report(
     let ClassifiedExport {
         snapshot,
         built,
+        known,
         marks,
         mode,
     } = classify_parsed(state, parsed, mode, naming)?;
@@ -2641,6 +2699,7 @@ pub(crate) fn classify_report(
         naming.fill,
         marks.as_ref(),
     )?;
+    let names = naming.names(&snapshot.raw, parsed, mode);
     let arrival = import_arrival::before(
         parsed,
         &snapshot.raw,
@@ -2648,8 +2707,9 @@ pub(crate) fn classify_report(
         &built,
         |row| scope.writes(row),
         |row| filled.contains(&row.id),
+        |name| names.resolve(name),
     )?;
-    let similar = import_similar::find(&snapshot, parsed.source, &built).len();
+    let similar = import_similar::find(&snapshot, parsed.source, &built, &known).len();
     let updatable = built
         .iter()
         .filter(|row| matches!(row.classification, RowClassification::Conflicting { .. }))
@@ -2682,6 +2742,7 @@ pub(crate) struct ClassifiedExport {
     /// The journal it was classified against.
     pub(crate) snapshot: Arc<crate::Snapshot>,
     pub(crate) built: Vec<Classified>,
+    pub(crate) known: import_transfers::Known,
     /// `None` for a source that doesn't say what is reconciled.
     pub(crate) marks: Option<Marks>,
     pub(crate) mode: NameMode,
@@ -2725,11 +2786,10 @@ pub(crate) fn classify_parsed(
     }
     let (declaring, _) = naming.declarations(&snapshot.raw, original, mode);
     let mut built = build_and_classify(&snapshot.raw, &index, &names, parsed, &declaring.declare)?;
-    import_transfers::join(
+    let known = import_transfers::join(
         parsed,
         |name| names.resolve(name),
         &snapshot.raw,
-        &index,
         import_marks::editable_from(&snapshot),
         &mut built,
     );
@@ -2738,6 +2798,7 @@ pub(crate) fn classify_parsed(
     Ok(ClassifiedExport {
         snapshot,
         built,
+        known,
         marks,
         mode,
     })
@@ -3027,7 +3088,8 @@ mod tests {
     /// `postings` merged, none of them reconciled.
     fn merged(id: &str, postings: Vec<Posting>) -> Vec<Posting> {
         let postings = postings.into_iter().map(|posting| (posting, false));
-        let merged = merge_same_account_postings(id, postings.collect()).expect("no overflow");
+        let merged =
+            merge_same_account_postings(id, postings.collect(), |_| false).expect("no overflow");
         merged.into_iter().map(|(posting, _)| posting).collect()
     }
 
@@ -3305,6 +3367,7 @@ mod tests {
             &SourceNames::of(&journal, &parsed, NameMode::Rename),
             &commodity_for(&journal),
             &CustomerLines::new(&journal, &[]),
+            &[],
         )
         .expect("builds");
         let written: Vec<(&str, i128, &str)> = built
@@ -3371,6 +3434,7 @@ mod tests {
             &SourceNames::of(&journal, &parsed, NameMode::Rename),
             &commodity_for(&journal),
             &CustomerLines::new(&journal, &[]),
+            &[],
         )
         .expect("builds");
         let written: Vec<(&str, i128, &str)> = built
@@ -3440,6 +3504,7 @@ mod tests {
                 (cleared(800), true),
                 (line(1600), false),
             ],
+            |_| false,
         )
         .expect("no overflow");
         let cents: Vec<(i128, bool)> = merged
@@ -3447,6 +3512,19 @@ mod tests {
             .map(|(posting, reconciled)| (cents_of(posting), *reconciled))
             .collect();
         assert_eq!(cents, [(900, true), (200, false), (2000, false)]);
+    }
+
+    #[test]
+    fn each_transfer_keeps_a_line_of_its_own() {
+        let line = |cents| (posting("assets:savings", "", cents), false);
+        let lines = vec![line(100), line(200), line(400), line(800)];
+        let merged = merge_same_account_postings("1", lines, |at| at == 1 || at == 2);
+        let merged = merged.expect("no overflow");
+        let cents: Vec<i128> = merged
+            .iter()
+            .map(|(posting, _)| cents_of(posting))
+            .collect();
+        assert_eq!(cents, [900, 200, 400]);
     }
 
     #[test]

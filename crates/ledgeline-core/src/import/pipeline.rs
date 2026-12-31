@@ -2870,7 +2870,7 @@ fn rows_missing(journal: &Journal, rows: &[Transaction], target: &Path) -> Vec<d
             };
             let missing = details::missing(entry, row, None);
             (!missing.is_empty() || !missing.kept.is_empty()).then(|| details::Found {
-                id: id.to_string(),
+                ids: vec![id.to_string()],
                 index: entry.index,
                 missing,
                 editable: entry.source_file == target,
@@ -3091,7 +3091,7 @@ pub fn reconcile_ids(
             .iter()
             .filter(|found| found.is_filled())
             .filter_map(|found| {
-                let (entry, _) = index.get(&found.id)?;
+                let (entry, _) = index.get(found.ids.first()?)?;
                 Some(found.listed(entry, &|text| reported(&plan.redactor, text)))
             })
             .take(MAX_ID_REPORTS)

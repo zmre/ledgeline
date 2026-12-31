@@ -257,10 +257,11 @@ fn run_entries(
     let ClassifiedExport {
         snapshot,
         mut built,
+        known,
         ..
     } = book::classify_parsed(state, &parsed, mode, &naming)?;
     if matches!(request.show, Show::Added) {
-        let found = import_similar::find(&snapshot, parsed.source, &built);
+        let found = import_similar::find(&snapshot, parsed.source, &built, &known);
         import_similar::mark_all(&snapshot.raw, &mut built, &found);
     }
     let view = snapshot.review_view();
@@ -351,12 +352,13 @@ fn run_details(
     let ClassifiedExport {
         snapshot,
         mut built,
+        known,
         mode,
         ..
     } = book::classify_parsed(state, &parsed, mode, &naming)?;
     let journal = &snapshot.raw;
     // As the preview counts them.
-    let found = import_similar::find(&snapshot, parsed.source, &built);
+    let found = import_similar::find(&snapshot, parsed.source, &built, &known);
     import_similar::mark_all(journal, &mut built, &found);
     let index = reimport::build_index(journal, reimport::ID_TAG);
     let (_, planned) = import_marks::plan(
@@ -446,9 +448,12 @@ fn run_similar(
     let answers = book::answers_of(&parsed, &state.snapshot().raw, &request.mapping)?;
     let naming = Naming::answered(answers.mapping, list.as_ref());
     let ClassifiedExport {
-        snapshot, built, ..
+        snapshot,
+        built,
+        known,
+        ..
     } = book::classify_parsed(state, &parsed, mode, &naming)?;
-    let found = import_similar::find(&snapshot, parsed.source, &built);
+    let found = import_similar::find(&snapshot, parsed.source, &built, &known);
     let redactor = Redactor::for_journal(&snapshot.raw);
     let page = found.iter().skip(request.offset).take(limit);
     Ok(WireSimilarPage {

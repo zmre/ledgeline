@@ -517,6 +517,44 @@ fn every_fixture_arrives_whole() {
     assert!(read > 15, "{read}");
 }
 
+/// An id says which records an entry is made of, and only its lines say that
+/// each of them is there.
+#[test]
+fn a_record_whose_entry_has_no_line_left_for_it_is_missing() {
+    let transfer = "D1/5/26\nT-100.00\nPMoved\nL[Savings]\n^\n";
+    let text = format!("!Account\nNChecking\nTBank\n^\n!Type:Bank\n{transfer}{transfer}");
+    let parsed = parse_and_import("x.qif", text.as_bytes()).expect("imports");
+    let [first, second] = &parsed.places[..] else {
+        panic!("{:?}", parsed.places);
+    };
+    let known = Known {
+        accounts: HashMap::from([("Checking", "assets:checking".to_string())]),
+        ..Known::default()
+    };
+    let against = |lines: &str| {
+        let ids = format!("2026-01-05 Moved  ; id: {}, id: {}\n", first.id, second.id);
+        let journal = parse_journal(&format!("{ids}{lines}"), "a.journal").expect("parses");
+        check(&parsed, &Entries::new(&journal.transactions), &known).expect("counted")
+    };
+    let one = "    assets:checking  $-100.00\n";
+    let to = "    assets:savings\n";
+    assert_eq!(missing(&against(&format!("{one}{one}{to}"))), []);
+    let lost = against(&format!("{one}{to}"));
+    assert_eq!(missing(&lost), [(Part::Transaction, second.line, "")]);
+    assert_eq!(
+        (lost.transactions.in_books, lost.transactions.missing),
+        (1, 1)
+    );
+    // One amount that is another now is only that: no record took the line.
+    let changed = against(&format!("{}{to}", one.replace("100", "90")));
+    assert_eq!(changed.transactions.missing, 0);
+    assert!(
+        missing(&changed)
+            .iter()
+            .all(|(part, ..)| *part == Part::Line)
+    );
+}
+
 proptest::proptest! {
     /// Whatever the lines are, the reader and the count agree that everything
     /// is somewhere.
