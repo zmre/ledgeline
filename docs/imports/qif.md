@@ -23,7 +23,9 @@ Ledgeline reads the file itself and writes double-entry transactions straight in
 
 Open **Imports → New Transactions** and drop the `.qif` or `.qmtf` file, or press **Choose file…**. Ledgeline recognises QIF by its extension or by its first line (`!Type:…`, `!Account` or `!Option:…`), so a file renamed to `.txt` still works.
 
-The panel shows how many transactions and postings it read and a sample of them. QIF dates have no declared order, so Ledgeline reads every date in the file and picks month/day or day/month, whichever fits them. If both fit, because no day in the file is above 12, it warns you and names the order it chose. Check a few sample dates. If they are wrong, export a wider date range.
+The page says what the file holds, [whether all of it will arrive](#did-everything-arrive), and [where everything goes](#where-everything-goes). **What will be written** shows a few of the entries as they will be in your journal. Nothing is written until you press **Import**.
+
+QIF dates have no declared order, so Ledgeline reads every date in the file and picks month/day or day/month, whichever fits them. If both fit, because no day in the file is above 12, it says so, names the order it chose, and opens **What will be written**. Check a few dates there. If they are wrong, export a wider date range.
 
 Two-digit years are read as 1969–2068. Quicken's `1/ 5'98` style and `20190711` are understood, and so is an amount written `1'234.56`.
 
@@ -31,17 +33,49 @@ Two-digit years are read as 1969–2068. Quicken's `1/ 5'98` style and `20190711
 
 A few bad records don't stop the rest. A record with no date, no amount, or a value that isn't a date or a number is listed with its line, its account and the text in the file, and is left out. So is one whose date only makes sense with the day and month the other way round from the rest. If more than one date in four is like that, the file is refused, because neither order fits.
 
-Read the list before you press **Import**. It is shown again in the result. To bring a record in, correct it in the file, or in the app it came from, and import again: Ledgeline skips what your journal already has. If the record is one side of a transfer, the other side is still imported.
+The list comes first on the page. Each record says what leaving it out does to its account, such as "Without it, Checking will show 31.50 more than in the app it came from". You can:
 
-## Map the accounts and categories
+- **Give the date** or **Give the amount**, when that is all it lacks;
+- **Leave it out**, or press **Leave them all out**;
+- correct it in the file and press **Read the file again**. Your answers and corrections stay. A browser may only read a changed file once you pick it again, and then the page asks you to.
 
-Every name the file uses appears in the **Map QIF accounts** table until your journal maps it. Each row starts with a suggestion: an existing account with the same last name segment if your journal has exactly one, otherwise a new name from the file's own account type, such as `assets:bank:Checking` for a bank register, `liabilities:credit cards:Visa` for a credit card, or `expenses:Groceries` for a spending category. Change any you disagree with, clear a row to leave it for later, and press **Map accounts**. Each mapping is saved as a plain `alias` line, exactly as for [QuickBooks](quickbooks.md#map-the-quickbooks-accounts), and you can review it later in [Settings → Account Aliases](../settings/account-aliases.md). A name is also known without an alias when an account is declared under that very name, or has it in an [`original:` tag](../settings/account-aliases.md#keeping-the-names-on-the-accounts-instead).
+The result lists what was left out, and **Copy them** and **Save them** keep the list. To bring a record in later, correct it in the file, or in the app it came from, and import again: Ledgeline skips what your journal already has. If the record is one side of a transfer, the other side is still imported.
 
-Declare the accounts you want first in [Settings → Accounts](../settings/accounts.md), with their types, so the reports classify them.
+## Where everything goes
+
+Every account and category in the file has a row: its name, the account it becomes, what it is in plain words, how many entries use it, and what they come to.
+
+- **Your accounts** are the ones the file holds. If some of an account's entries are marked reconciled, its row gives the reconciled balance and asks whether it matches your last statement.
+- **Please check** has the names the file leaves unclear, each with the reason: an account that transfers name but the file doesn't hold, entries with no category, a category that looks like money moving between your accounts.
+- **Categories we are sure of** are folded away. Press **Show** to see and change them.
+
+You don't have to answer every question. A name you leave alone goes where its row says, and the note beside **Import** says how many are open. Only a name with no account at all stops the import.
+
+To change a row, click its account and type another, or click what it is and pick from the list: spending, income, money moving between your accounts, an account you closed, and so on. Picking what a name is changes the account to suit. **Show examples** lists a few of its entries. When two names go to one account, the page says so before you import, because their entries can't be told apart afterwards.
+
+The whole page works from the keyboard. It starts at the first thing to answer, and each answer moves on to the next.
+
+| Key | Does |
+| --- | --- |
+| <kbd>j</kbd> <kbd>k</kbd> | Next and previous row |
+| <kbd>y</kbd> | It looks right, or it matches the statement |
+| <kbd>n</kbd> | It doesn't match the statement |
+| <kbd>Enter</kbd> | Change the account, or correct the record |
+| <kbd>t</kbd> | Say what it is |
+| <kbd>e</kbd> | Show a few of its entries |
+| <kbd>x</kbd> | Select it, to answer several at once |
+| <kbd>z</kbd> | Undo the answer |
+| <kbd>s</kbd> <kbd>S</kbd> | Leave a record out, or every one |
+| <kbd>v</kbd> | Show or hide the categories we are sure of |
+| <kbd>/</kbd> | Find a name |
+| <kbd>R</kbd> | Read the file again |
+| <kbd>⌘ Enter</kbd> | Import (<kbd>Ctrl Enter</kbd> on Windows and Linux) |
+
+**Import** declares each new account with its type, and keeps the file's name for it in an [`original:` tag](../settings/account-aliases.md#keeping-the-names-on-the-accounts-instead), so the next import from the same app asks nothing about it. A name also counts as known when an account is declared under that very name, or a plain `alias` line maps it.
 
 The names you will see:
 
-| In the file | Name in the table |
+| In the file | Name on the page |
 | --- | --- |
 | An account (`!Account`, or the register a transaction is in) | Its name, such as `Checking` |
 | A transfer, `L[Savings]` | The other account's name, `Savings`, so one mapping covers the account and every transfer into it. A `/` inside the brackets, as in `L[Joint A/B]`, is part of the name |
@@ -53,13 +87,29 @@ The names you will see:
 | A security held in an investment account | `Brokerage:ACME`, the account and the security |
 | Investment income | `Investment Income:Dividends`, `:Interest`, `:Capital Gains` or `:Miscellaneous` |
 
-The suggestion for a category goes by the file's own income or expense flag, or, without one, by whether its transactions add up to money in or money out. A category whose transactions nearly all have an equal and opposite one in another account within five days is money moving between your accounts, so its suggestion is under `equity:transfers`. What a category is called doesn't decide any of this.
+An existing account with the same last part is suggested if your journal has exactly one. Otherwise the suggestion is a new account, such as `assets:bank:Checking` for a bank register, `liabilities:credit cards:Visa` for a credit card, or `expenses:Groceries` for a spending category. For a category it goes by the file's own income or expense flag, or, without one, by whether its transactions add up to money in or money out. A category whose transactions nearly all have an equal and opposite one in another account within five days is money moving between your accounts, so its suggestion is under `equity:transfers`. What a category is called doesn't decide any of this.
 
-A mapping on a parent covers its children, by hledger's own alias rule: mapping `Food` to `expenses:food` turns `Food:Groceries` into `expenses:food:Groceries`. Map the child separately if you want a different name.
+What you say about a parent covers its children: with `Food` as `expenses:food`, `Food:Groceries` becomes `expenses:food:Groceries`. Change the child's own row if you want a different name.
 
 A file exported from a single account, with no account list, takes its account name from its `Opening Balance` line, or failing that from the file name.
 
-**Import** stays disabled until every name is mapped. [Review Unknowns and Review All](quickbooks.md#review-before-importing) work as they do for QuickBooks.
+[Review Unknowns and Review All](quickbooks.md#review-before-importing) work as they do for QuickBooks.
+
+## Did everything arrive?
+
+Before the import and after it, Ledgeline counts the file's own lines and looks for each transaction, note, check number and class in your journal, one by one. The count doesn't use anything the import itself worked out, so a mistake in how Ledgeline reads the file shows up as something missing.
+
+- **Everything arrived** means just that. **How that was counted** has the figures, and accounts for the rest: a transfer that is in the file twice is one entry, and records left out are counted apart.
+- **3 things didn't arrive** lists each one with its line number in the file. That is a fault in Ledgeline, so please report it. The line numbers and the letter each line begins with are enough.
+- **How that was counted** also names the lines nothing uses, such as payees' addresses.
+
+If you imported the file before with an older version, entries already in your journal may lack a note the file has. The page lists those and leaves the entries as they are.
+
+From a terminal, `--strict` makes anything missing an error, before a line is written. See [Books from another app](../cli/ledgeline.md#books-from-another-app).
+
+### Compare the balances
+
+The result lists what each account holds now, to check against the app the file came from. If one differs, look first for entries you had in your journal before, and for records left out.
 
 ## What gets written
 
@@ -132,11 +182,11 @@ hledger -f main.journal balance assets:bank:checking not:tag:outstanding -e 2026
 
 If more of an account's transactions are not reconciled than are, or your journal has entries in it that the file doesn't know about, the marks are the other way round: each reconciled line gets `reconciled:` with the date, and the entry has an `only-tagged:` tag, which says that nothing else is reconciled. Use `tag:reconciled` in place of `not:tag:outstanding`.
 
-The panel shows each account's last reconciled day and balance before you import, and again in the result:
+Each account's row gives its last reconciled day and balance before you import, and asks:
 
 > Checking: reconciled in the QIF file through Jan 12, 2026, balance $800.00. Does that match your last statement?
 
-Compare it with the statement. The figure is lower or higher than the statement's when:
+Compare it with the statement, and answer **Yes** or **No**. Either way you can import: the answer is for you, and isn't written. When the file has a last statement of its own with another figure for that day, the row says so. The figure is lower or higher than the statement's when:
 
 - a reconciled record [can't be read](#records-it-cant-read) and is left out, which the panel tells you;
 - the account's opening balance was never reconciled in the source app;
