@@ -709,7 +709,7 @@ pub(crate) struct ImportWritten {
     pub(crate) touched: Vec<std::path::PathBuf>,
     /// How many transactions the `autoSortJournal` preference moved.
     pub(crate) sorted: usize,
-    /// How many entries it added.
+    /// How many entries it added, or wrote over the transfers in them.
     imported: usize,
     pub(crate) replaced_ids: Vec<String>,
     pub(crate) declared: crate::qb_accounts_api::WireQbDeclared,
@@ -860,15 +860,29 @@ fn apply_import(
     let declared = crate::qb_accounts_api::apply_declarations(editor, write.declarations)?;
     apply_tags(editor, &write.tags)
         .map_err(|error| labeled(error, "changing the entries you have".to_string()))?;
-    apply_replacements(editor, &write.replacements)
-        .map_err(|(label, error)| labeled(error, format!("transaction {label}")))?;
+    apply_replacements(editor, &write.replacements, &write.removals).map_err(
+        |(label, error)| {
+            // An entry the journal has stops adding up with these: say which.
+            let replaced = write.replacements.iter();
+            let gone = replaced.clone().map(|replacement| replacement.index);
+            let gone: Vec<Tindex> = gone.chain(write.removals.iter().copied()).collect();
+            let new = replaced.map(|replacement| &replacement.transaction);
+            if let EditError::Unbalanced(_) = error
+                && let Ok(with) = editor.read_with(&gone, new.chain(&write.additions))
+                && let Err(why) = before.still_adds_up(&with)
+            {
+                return AppError::BadRequest(why.to_string());
+            }
+            labeled(error, format!("transaction {label}"))
+        },
+    )?;
     editor
         .delete_transactions(&write.removals)
         .map_err(|error| labeled(error, "joining a transfer".to_string()))?;
     apply_additions(editor, &write.additions, position).map_err(|(index, error)| {
-        // An entry the journal has stops adding up with these: say which.
+        // As above.
         if let (None, EditError::Unbalanced(_)) = (index, &error)
-            && let Ok(with) = editor.read_with(&write.additions)
+            && let Ok(with) = editor.read_with(&[], &write.additions)
             && let Err(why) = before.still_adds_up(&with)
         {
             return AppError::BadRequest(why.to_string());
@@ -919,7 +933,7 @@ fn apply_import(
             .map(std::path::Path::to_path_buf)
             .collect(),
         sorted,
-        imported: write.additions.len(),
+        imported: write.additions.len() + write.replacements.len() - write.replaced_ids.len(),
         replaced_ids: write.replaced_ids,
         declared,
         restated: write.restated,
@@ -964,12 +978,14 @@ fn sort_changed(editor: &mut JournalEditor) -> usize {
 }
 
 /// Make each of `replacements`, in one edit, and name the one that can't be made
-/// by its label.
+/// by its label. What `removals` hold is in those, so it goes in the same edit:
+/// counted twice, it would make balances wrong that are right afterwards.
 fn apply_replacements(
     editor: &mut JournalEditor,
     replacements: &[Replacement],
+    removals: &[Tindex],
 ) -> Result<(), (String, EditError)> {
-    let tags: Vec<(Tindex, Vec<EditOp>)> = replacements
+    let mut tags: Vec<(Tindex, Vec<EditOp>)> = replacements
         .iter()
         .map(|replacement| {
             // An update the export asks for is the app's write, not the user's
@@ -993,12 +1009,30 @@ fn apply_replacements(
             ))
         })
         .collect::<Result<_, _>>()?;
+    let journal = editor.journal();
+    let emptied = removals.iter().filter_map(|&index| {
+        let position = crate::import_marks::position_of(journal, index)?;
+        let emptied = emptied(journal.transactions[position].clone());
+        Some((index, vec![EditOp::Replace(Box::new(emptied))]))
+    });
+    tags.extend(emptied);
     apply_tags(editor, &tags).map_err(|error| match error {
         EditError::BulkTransaction { index, source } if index < replacements.len() => {
             (replacements[index].label.clone(), *source)
         }
         error => (format!("batch of {}", replacements.len()), error),
     })
+}
+
+/// `transaction` with nothing in its lines.
+fn emptied(mut transaction: Transaction) -> Transaction {
+    for posting in &mut transaction.postings {
+        posting.balance_assertion = None;
+        for amount in &mut posting.amounts {
+            amount.quantity.mantissa = 0;
+        }
+    }
+    transaction
 }
 
 /// Call the core bulk [`JournalEditor::add_transactions`] once and unwrap its

@@ -3821,3 +3821,119 @@ async fn a_line_an_update_changes_is_off_the_statement_it_was_on() {
     );
     sound(&tree);
 }
+
+/// Books with two transfers to savings that a file wrote, and `more`.
+async fn with_two_transfers(more: &str) -> Tree {
+    let savings: String = ["100.00", "50.00"]
+        .map(|amount| record("1/5/26", amount, "", "From checking", "[Checking]"))
+        .concat();
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{CLOSED_AT_500}"));
+    import_all(&tree, &[&registers(&[("Savings", &savings)])]).await;
+    Tree::with_journal(&format!("{}\n{more}", tree.journal_text()))
+}
+
+/// The paycheck that both of those are in: it is written over one, and the
+/// other goes.
+fn paycheck_of_both(more: &str) -> String {
+    let paycheck = paycheck_into_savings("850.00", &["100.00", "50.00"]);
+    registers(&[("Checking", &format!("{paycheck}{more}"))])
+}
+
+fn closed_savings(statement: &str, asserted: &str) -> String {
+    closed_at("2026-01-31", statement, asserted).replace("checking", "savings")
+}
+
+/// What a split is written over was on a statement, and stays on it.
+#[tokio::test]
+async fn transfers_a_split_replaces_stay_on_a_persons_statement() {
+    let tree = with_two_transfers(&closed_savings("150.00", "= $150.00")).await;
+    let result = commit(&tree, &stage_text(&tree, &paycheck_of_both("")).await).await;
+    assert_eq!(result["reconciledNotes"], json!([]), "{result}");
+    sound(&tree);
+    let text = tree.journal_text();
+    assert_eq!(text.matches("2026-01-05").count(), 1, "{text}");
+    assert!(!text.contains("outstanding:"), "{text}");
+    assert!(
+        text.contains("statement:150.00\n    assets:bank:savings  $0.00 = $150.00\n"),
+        "{text}"
+    );
+
+    // One had not been on it, and still isn't.
+    let waiting = with_two_transfers(&closed_savings("100.00", "= $150.00")).await;
+    let text = waiting.journal_text();
+    let text = text.replacen("$50.00\n", "$50.00  ; outstanding:2026-01-31\n", 1);
+    assert!(text.contains("outstanding:"), "{text}");
+    let tree = Tree::with_journal(&text);
+    sound(&tree);
+    commit(&tree, &stage_text(&tree, &paycheck_of_both("")).await).await;
+    sound(&tree);
+    let text = tree.journal_text();
+    assert_eq!(text.matches("outstanding:2026-01-31").count(), 1, "{text}");
+    assert_eq!(text.matches("2026-01-05").count(), 1, "{text}");
+}
+
+/// Nothing of an import that replaces one entry, takes out another and adds a
+/// third is kept when it is asked about.
+#[tokio::test]
+async fn an_import_that_joins_and_adds_is_all_or_nothing() {
+    let late = record("1/7/26", "-20.00", "", "Late", "Food");
+    let tree = with_two_transfers(&closed_at("2026-01-31", "350.00", "= $350.00")).await;
+    sound(&tree);
+    let before = tree.journal_text();
+    let mut request = json!({"stageId": stage_text(&tree, &paycheck_of_both(&late)).await});
+    let uri = "/api/import/qb-journal/commit";
+    let (status, question) = with_json(&tree, "POST", uri, request.clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{question}");
+    assert_eq!(tree.journal_text(), before);
+
+    request["intoReconciled"] = json!(true);
+    let (status, result) = with_json(&tree, "POST", uri, request).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    hledger_accepts(&tree);
+    let text = tree.journal_text();
+    assert_eq!(text.matches("2026-01-05").count(), 1, "{text}");
+    // 500 + 850 - 20. Neither the paycheck nor the late one is on the statement.
+    assert!(
+        text.contains("statement:350.00\n    assets:bank:checking  $0.00 = $1330.00\n"),
+        "{text}"
+    );
+    assert_eq!(text.matches("outstanding:2026-01-31").count(), 2, "{text}");
+}
+
+/// The line that is named is where it is now, whatever the import would take
+/// out above it.
+#[tokio::test]
+async fn an_import_that_joins_says_which_balance_is_in_the_way() {
+    for balance in [
+        "2026-01-31 Month end\n    assets:bank:checking    = $350.00\n",
+        "2026-01-31 Month end\n    assets:bank:checking  $0.00  = $350.00\n",
+    ] {
+        let tree = with_two_transfers(balance).await;
+        let before = tree.journal_text();
+        let request = json!({"stageId": stage_text(&tree, &paycheck_of_both("")).await});
+        let uri = "/api/import/qb-journal/commit";
+        let (status, said) = with_json(&tree, "POST", uri, request).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{said}");
+        let line = before.lines().position(|line| line.contains("= $350"));
+        let line = line.expect("there") + 1;
+        let expected = format!(
+            "Your journal says assets:bank:checking holds $350.00 on Jan 31, 2026, and with \
+             these entries it would hold $1350.00, so nothing was imported. Correct or remove \
+             that balance (the amount after = in main.journal, line {line})"
+        );
+        assert!(said.to_string().contains(&expected), "{said}");
+        assert_eq!(tree.journal_text(), before);
+    }
+}
+
+/// Joining changes nothing in savings, so a balance there isn't in the way.
+#[tokio::test]
+async fn an_import_that_joins_keeps_a_balance_with_no_amount() {
+    let books = "2026-01-31 Month end\n    assets:bank:savings    = $150.00\n";
+    let tree = with_two_transfers(books).await;
+    commit(&tree, &stage_text(&tree, &paycheck_of_both("")).await).await;
+    sound(&tree);
+    let text = tree.journal_text();
+    assert_eq!(text.matches("2026-01-05").count(), 1, "{text}");
+    assert!(text.contains(books), "{text}");
+}

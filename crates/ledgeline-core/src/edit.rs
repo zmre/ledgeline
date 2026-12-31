@@ -2237,30 +2237,43 @@ impl JournalEditor {
     }
 
     fn delete(&mut self, indices: &[Tindex], were_inserted: bool) -> Result<(), EditError> {
-        let removed = indices
+        let removed = self.positions_of(indices)?;
+        if removed.is_empty() {
+            return Ok(());
+        }
+        let candidates = self.without_all(&removed, were_inserted)?;
+        let reparsed = self.validate_without(&candidates, &removed)?;
+        self.commit_all(candidates, reparsed)
+    }
+
+    fn positions_of(&self, indices: &[Tindex]) -> Result<BTreeSet<usize>, EditError> {
+        indices
             .iter()
             .map(|index| {
                 self.position_of(*index)
                     .ok_or(EditError::TransactionNotFound(index.0))
             })
-            .collect::<Result<BTreeSet<usize>, EditError>>()?;
-        if removed.is_empty() {
-            return Ok(());
-        }
+            .collect()
+    }
+
+    /// The text of each file that has a transaction of `removed`, without those.
+    fn without_all(
+        &self,
+        removed: &BTreeSet<usize>,
+        were_inserted: bool,
+    ) -> Result<BulkCandidates, EditError> {
         let mut by_file: HashMap<&Path, Vec<&Transaction>> = HashMap::new();
-        for &position in &removed {
+        for &position in removed {
             let txn = &self.journal.transactions[position];
             by_file.entry(&txn.source_file).or_default().push(txn);
         }
-        let candidates = by_file
+        by_file
             .into_iter()
             .map(|(key, members)| {
                 let text = self.without(key, members, were_inserted)?;
                 Ok((key.to_path_buf(), text))
             })
-            .collect::<Result<BulkCandidates, EditError>>()?;
-        let reparsed = self.validate_without(&candidates, &removed)?;
-        self.commit_all(candidates, reparsed)
+            .collect()
     }
 
     /// The text of the file keyed by `key` without `members`, which are in it.
@@ -2590,14 +2603,22 @@ impl JournalEditor {
         self.insert_placed(transactions, &placements, &|_| Ok(()))
     }
 
-    /// How the journal would read with `transactions` at the end of its main
-    /// file, whether or not hledger would accept that: to say what is wrong
-    /// when [`add_transactions`](Self::add_transactions) refuses them.
+    /// How the journal would read without the entries at `gone` and with
+    /// `transactions` at the end of its main file, whether or not hledger would
+    /// accept that: to say what is wrong when an edit is refused.
     ///
     /// # Errors
-    /// [`EditError::ParseInvalidAfterEdit`] when it wouldn't parse.
-    pub fn read_with(&self, transactions: &[Transaction]) -> Result<Journal, EditError> {
+    /// [`EditError::ParseInvalidAfterEdit`] when it wouldn't parse, or
+    /// [`EditError::TransactionNotFound`].
+    pub fn read_with<'a>(
+        &self,
+        gone: &[Tindex],
+        transactions: impl IntoIterator<Item = &'a Transaction>,
+    ) -> Result<Journal, EditError> {
         let mut texts = self.rope_texts();
+        for (key, candidate) in self.without_all(&self.positions_of(gone)?, false)? {
+            texts.insert(self.vault_path_of(&key)?, candidate.to_string());
+        }
         let text = texts.entry(self.main.clone()).or_default();
         for txn in transactions {
             text.push_str("\n\n");
