@@ -58,7 +58,25 @@ where
         .route("/api/locked-books/cancel", post(cancel::<S>))
         .route("/api/locked-books/other", post(other::<S>))
         .route("/api/locked-books/show", post(show::<S>))
-        .route_layer(DefaultBodyLimit::max(LONGEST_BODY))
+        .route_layer(unlock_body_limit())
+}
+
+/// For any route that takes a password.
+pub fn unlock_body_limit() -> DefaultBodyLimit {
+    DefaultBodyLimit::max(LONGEST_BODY)
+}
+
+/// The password in an unlock request's `body`, if there is one. The bytes are
+/// wiped.
+///
+/// # Errors
+/// The answer to a body that can't be read, which says nothing of what is in it.
+pub fn password_in(body: Bytes) -> Result<Option<Password>, Response> {
+    let UnlockBody { mut password } = read(body).map_err(unreadable)?;
+    // Taken out of its wrapper, so there is still one copy.
+    Ok(password
+        .as_mut()
+        .map(|given| Password::new(std::mem::take(&mut **given))))
 }
 
 #[derive(Serialize)]
@@ -121,14 +139,10 @@ async fn status<S: BooksHost + 'static>(State(state): State<S>) -> Response {
 }
 
 async fn unlock<S: BooksHost + 'static>(State(state): State<S>, body: Bytes) -> Response {
-    let UnlockBody { mut password } = match read(body) {
-        Ok(body) => body,
-        Err(status) => return unreadable(status),
+    let password = match password_in(body) {
+        Ok(password) => password,
+        Err(refused) => return refused,
     };
-    // Taken out of its wrapper, so there is still one copy.
-    let password = password
-        .as_mut()
-        .map(|given| Password::new(std::mem::take(&mut **given)));
     run(state, |state| state.protected().unlock(state, password)).await
 }
 

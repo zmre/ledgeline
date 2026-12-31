@@ -110,18 +110,25 @@ impl FakeWorld {
         FakeUnlocker::new(&self.root).open(file).expect("unlocked");
     }
 
+    fn locked_books(&self, app: &'static str) -> LockedBooks {
+        LockedBooks::new(
+            self.root.join("state"),
+            std::sync::Arc::new(FakeUnlocker::new(&self.root)),
+            app,
+            |_| Err(std::io::Error::other("no helper in these tests")),
+        )
+    }
+
     /// Protected books of this world, for an app called `app`.
     #[must_use]
     pub fn protected(&self, app: &'static str, dirs: &AppDirs) -> ProtectedBooks {
-        ProtectedBooks::new(
-            Some(LockedBooks::new(
-                self.root.join("state"),
-                std::sync::Arc::new(FakeUnlocker::new(&self.root)),
-                app,
-                |_| Err(std::io::Error::other("no helper in these tests")),
-            )),
-            dirs,
-        )
+        ProtectedBooks::new(Some(self.locked_books(app)), dirs)
+    }
+
+    /// What the helper does once an app has let go of books: lock those an app
+    /// unlocked and none has open.
+    pub fn lock_what_nobody_uses(&self) {
+        self.locked_books("the helper").lock_abandoned();
     }
 }
 
@@ -192,7 +199,7 @@ pub fn unlock_with_nobody_reading(server: Command, token_env: &str, world: &Fake
     let (port, _) = port_of(&lines);
     drop(server.0.stderr.take());
     for (route, body) in [("unlock", with_password(PASSWORD)), ("lock", "{}".into())] {
-        let answer = post(port, route, &body);
+        let answer = post(port, &format!("/api/locked-books/{route}"), &body);
         let ended = server.0.try_wait();
         assert!(
             answer.contains(r#""result":"ok""#) && matches!(ended, Ok(None)),
@@ -207,6 +214,19 @@ pub fn unlock_with_nobody_reading(server: Command, token_env: &str, world: &Fake
 /// password, the right one, and one in a request it can't read.
 #[must_use]
 pub fn log_of_an_unlock(server: Command, token_env: &str, world: &FakeWorld) -> String {
+    log_of_an_unlock_at("/api/locked-books/unlock", None, server, token_env, world)
+}
+
+/// [`log_of_an_unlock`] for another route that takes a password, once `first` was
+/// asked for.
+#[must_use]
+pub fn log_of_an_unlock_at(
+    route: &str,
+    first: Option<&str>,
+    server: Command,
+    token_env: &str,
+    world: &FakeWorld,
+) -> String {
     let mut server = start(server, token_env, world);
     let (said, lines) = mpsc::channel();
     let readers = [
@@ -219,15 +239,19 @@ pub fn log_of_an_unlock(server: Command, token_env: &str, world: &FakeWorld) -> 
     ];
     let (port, mut log) = port_of(&lines);
 
-    let wrong = post(port, "unlock", &with_password(WRONG_PASSWORD));
+    if let Some(first) = first {
+        let answer = post(port, first, "{}");
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    }
+    let wrong = post(port, route, &with_password(WRONG_PASSWORD));
     assert!(wrong.contains(r#""result":"wrongPassword""#), "{wrong}");
-    let unreadable = post(port, "unlock", &format!(r#"{{"password":["{PASSWORD}"]}}"#));
+    let unreadable = post(port, route, &format!(r#"{{"password":["{PASSWORD}"]}}"#));
     assert!(unreadable.starts_with("HTTP/1.1 400"), "{unreadable}");
-    let cut_short = post(port, "unlock", &format!(r#"{{"password":"{PASSWORD}"#));
+    let cut_short = post(port, route, &format!(r#"{{"password":"{PASSWORD}"#));
     assert!(cut_short.starts_with("HTTP/1.1 400"), "{cut_short}");
-    let too_long = post(port, "unlock", &with_password(&PASSWORD.repeat(2000)));
+    let too_long = post(port, route, &with_password(&PASSWORD.repeat(2000)));
     assert!(too_long.starts_with("HTTP/1.1 413"), "{too_long}");
-    let right = post(port, "unlock", &with_password(PASSWORD));
+    let right = post(port, route, &with_password(PASSWORD));
     if !right.contains(r#""result":"ok""#) {
         // Time for it to end, if that is why.
         std::thread::sleep(Duration::from_millis(500));
@@ -280,12 +304,12 @@ fn read_lines(
     })
 }
 
-/// The whole answer to `POST /api/locked-books/{route}`, or why there is none.
+/// The whole answer to `POST {route}`, or why there is none.
 fn post(port: u16, route: &str, body: &str) -> String {
     let mut server = TcpStream::connect(("127.0.0.1", port)).expect("connected");
     server.set_read_timeout(Some(PATIENCE)).expect("set");
     let request = format!(
-        "POST /api/locked-books/{route} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+        "POST {route} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
          Authorization: Bearer {TOKEN}\r\nContent-Type: application/json\r\n\
          Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()

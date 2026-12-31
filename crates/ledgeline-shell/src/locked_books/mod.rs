@@ -56,10 +56,10 @@ pub use fake::FakeUnlocker;
 #[cfg(any(target_os = "macos", test))]
 pub use hdiutil::Hdiutil;
 pub use helper::{HELPER_ARG, finish_when_left, run_helper_if_requested};
-pub use routes::{routes, unless_left, while_protected};
+pub use routes::{password_in, routes, unless_left, unlock_body_limit, while_protected};
 pub use service::{
-    BooksEvent, BooksHost, Launch, OpenJournalError, Outcome, Page, ProtectedBooks, StateName,
-    Status,
+    BooksEvent, BooksHost, Launch, NoPlace, OpenJournalError, Outcome, Page, PlaceForNew,
+    ProtectedBooks, StateName, Status, StillLocked,
 };
 pub use session::{HoldingFile, LockedBooks, OpenBooks};
 pub use writes::wait_for_writes;

@@ -8,6 +8,8 @@
 //! Every method that runs a program or opens books is for a blocking thread,
 //! and only one runs at a time. [`ProtectedBooks::status`] is quick.
 
+mod new_books;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -29,6 +31,8 @@ use super::{
 };
 use crate::recents::{self, Recent};
 use crate::{AppDirs, AppIdentity, cloud};
+
+pub use new_books::{NoPlace, PlaceForNew, StillLocked};
 
 const STORE_FILE: &str = "locked-books.toml";
 /// How long an `hledger` of ours that has the books open may take to finish.
@@ -298,7 +302,7 @@ impl Open {
 }
 
 /// What the unlock page asks.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Question {
     Password {
         file: PathBuf,
@@ -345,6 +349,72 @@ impl Question {
             UnlockError::Unsupported => Some(Self::Unsupported { file }),
             UnlockError::InUse => Some(Self::InUse { file }),
             _ => None,
+        }
+    }
+
+    /// What to ask after `error`, when `asked` is up. The page that asks for the
+    /// password stays for as long as that is what would help.
+    fn after(asked: Option<&Self>, file: &Path, error: &UnlockError) -> Option<Self> {
+        let asks_already =
+            matches!(asked, Some(Self::Password { file: asked, .. }) if asked == file);
+        if asks_already && *error != UnlockError::Unsupported {
+            return None;
+        }
+        Self::about(file, error)
+    }
+
+    /// What the page shows, on top of what `base` says.
+    fn status(&self, base: Status) -> Status {
+        let base = Status {
+            has_password: true,
+            ..base
+        };
+        match self {
+            Question::Password {
+                file,
+                gone,
+                just_locked,
+                has_password,
+            } => Status {
+                state: StateName::Locked,
+                name: name_of(file),
+                has_password: *has_password,
+                // They are gone, and what was typed is still on the page.
+                can_go_back: base.can_go_back && !gone,
+                gone: *gone,
+                just_locked: *just_locked,
+                cloud: cloud::provider(file),
+                downloading: cloud::is_only_in_the_cloud(file),
+                ..base
+            },
+            Question::Main {
+                books, candidates, ..
+            } => Status {
+                state: StateName::ChooseMain,
+                name: name_of(books.file()),
+                candidates: candidates.iter().map(|one| one.label.clone()).collect(),
+                ..base
+            },
+            Question::Empty { books } => Status {
+                state: StateName::Empty,
+                name: name_of(books.file()),
+                ..base
+            },
+            Question::Unsupported { file } => Status {
+                state: StateName::Unsupported,
+                name: name_of(file),
+                ..base
+            },
+            Question::InUse { file } => Status {
+                state: StateName::InUse,
+                name: name_of(file),
+                ..base
+            },
+            Question::Away { path } => Status {
+                state: StateName::Away,
+                name: name_of(path),
+                ..base
+            },
         }
     }
 }
@@ -479,6 +549,12 @@ impl ProtectedBooks {
                 .name("lock-abandoned-books".to_string())
                 .spawn(move || locked.lock_abandoned());
         }
+    }
+
+    /// Whether protected files can be opened on this computer.
+    #[must_use]
+    pub fn can_unlock_files(&self) -> bool {
+        self.inner.locked.is_some()
     }
 
     /// Whether protected books with a password are open.
@@ -617,12 +693,7 @@ impl ProtectedBooks {
         if needed <= left {
             return Ok(());
         }
-        Err(format!(
-            "There isn't enough room left in this protected file, so nothing was saved. \
-             This needs {}, and {} is left.",
-            space::in_words(needed),
-            space::in_words(left),
-        ))
+        Err(not_enough_room(needed, left))
     }
 
     /// Whether what the app has read may be from protected books: also once they
@@ -660,59 +731,11 @@ impl ProtectedBooks {
                 }
             });
         };
-        let base = Status {
+        question.status(Status {
             can_go_back,
-            has_password: true,
             open_elsewhere,
             ..base
-        };
-        match question {
-            Question::Password {
-                file,
-                gone,
-                just_locked,
-                has_password,
-            } => Status {
-                state: StateName::Locked,
-                name: name_of(file),
-                has_password: *has_password,
-                // They are gone, and what was typed is still on the page.
-                can_go_back: can_go_back && !gone,
-                gone: *gone,
-                just_locked: *just_locked,
-                cloud: cloud::provider(file),
-                downloading: cloud::is_only_in_the_cloud(file),
-                ..base
-            },
-            Question::Main {
-                books, candidates, ..
-            } => Status {
-                state: StateName::ChooseMain,
-                name: name_of(books.file()),
-                candidates: candidates.iter().map(|one| one.label.clone()).collect(),
-                ..base
-            },
-            Question::Empty { books } => Status {
-                state: StateName::Empty,
-                name: name_of(books.file()),
-                ..base
-            },
-            Question::Unsupported { file } => Status {
-                state: StateName::Unsupported,
-                name: name_of(file),
-                ..base
-            },
-            Question::InUse { file } => Status {
-                state: StateName::InUse,
-                name: name_of(file),
-                ..base
-            },
-            Question::Away { path } => Status {
-                state: StateName::Away,
-                name: name_of(path),
-                ..base
-            },
-        }
+        })
     }
 
     /// See [`Status::open_elsewhere`].
@@ -863,18 +886,10 @@ impl ProtectedBooks {
         }
     }
 
-    /// `file` wasn't unlocked, and `error` may be a page of its own. The one that
-    /// asks for its password stays for as long as that is what would help.
+    /// `file` wasn't unlocked, and `error` may be a page of its own.
     fn ask_about(&self, file: &Path, error: &UnlockError) {
         let mut state = lock(&self.inner.state);
-        let asks_already = matches!(
-            &state.question,
-            Some(Question::Password { file: asked, .. }) if asked == file
-        );
-        if asks_already && *error != UnlockError::Unsupported {
-            return;
-        }
-        if let Some(question) = Question::about(file, error) {
+        if let Some(question) = Question::after(state.question.as_ref(), file, error) {
             state.question = Some(question);
         }
     }
@@ -1170,6 +1185,16 @@ struct Held {
     books: Arc<OpenBooks>,
     /// The user or the file itself said which journal is the main one.
     asked: bool,
+}
+
+/// Why `needed` bytes weren't saved where `left` still fit, for the user.
+fn not_enough_room(needed: u64, left: u64) -> String {
+    format!(
+        "There isn't enough room left in this protected file, so nothing was saved. \
+         This needs {}, and {} is left.",
+        space::in_words(needed),
+        space::in_words(left),
+    )
 }
 
 /// The id `books` are remembered by in `store`. One that couldn't be read while
