@@ -84,6 +84,7 @@
 //! [`Stage::aligned`] for candidate scoring, where every candidate has a
 //! different `skip` and therefore needs a different copy.
 
+use super::audit_rows::RawRows;
 use crate::convert::{self, SourceFormat, Tabular};
 use crate::rules::RulesPath;
 use crate::vault::{Vault, VaultPath};
@@ -242,6 +243,9 @@ pub struct Stage {
     /// [`Stage::cards`]. `None` for a stage no ranking has run for (a CSV
     /// Ledgeline wrote itself).
     cards: Mutex<Option<CardsInPlay>>,
+    /// The upload's own lines, counted without its reader, to compare with
+    /// what the rules file makes of them. See [`Stage::rows`].
+    rows: OnceLock<RawRows>,
 }
 
 /// The candidate cards of one staged upload, as the last ranking left them:
@@ -271,6 +275,16 @@ impl Stage {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// Keep the count of the upload's own lines.
+    pub fn count_rows(&self, rows: RawRows) {
+        let _ = self.rows.set(rows);
+    }
+
+    /// The upload's own lines, or `None` for one whose lines aren't counted.
+    pub fn rows(&self) -> Option<&RawRows> {
+        self.rows.get()
     }
 
     /// Remember the rules file a dry run of this stage just read, so that
@@ -774,6 +788,7 @@ impl StageArea {
             runs: AtomicU64::new(0),
             rules_in_play: Mutex::new(None),
             cards: Mutex::new(None),
+            rows: OnceLock::new(),
         });
         area.stages.push((id.clone(), Arc::clone(&stage), origin));
         // Evict from the front of this origin's own pool, so the stage a user

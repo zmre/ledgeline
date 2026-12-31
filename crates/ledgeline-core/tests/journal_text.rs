@@ -229,6 +229,7 @@ fn a_memo_never_dates_its_posting() {
         ("due [2/30]", "; due [ 2/30]"),
         ("date: Friday", "; date : Friday"),
         ("date2:2026-01-09", "; date2 :2026-01-09"),
+        ("date://", "; date ://"),
     ] {
         let line = line_of(&Source::memo(memo), "$4.50  ;");
         assert!(line.contains(written_as), "{memo:?}: {line}");
@@ -239,6 +240,51 @@ fn a_memo_never_dates_its_posting() {
 fn a_memo_makes_no_tag() {
     let line = line_of(&Source::memo("8841: HARBOR, ref:9"), "$4.50  ;");
     assert!(line.contains("; 8841 : HARBOR, ref :9"), "{line}");
+}
+
+/// hledger reads a name's last part, `}` here, and finds no lot in it.
+#[test]
+fn a_category_with_a_colon_in_its_braces_is_written_as_it_is() {
+    for (category, account) in [("{:}", "expenses:{:}"), ("{a:b}", "expenses:{a:b}")] {
+        let line = line_of(&Source::category(category), "$4.50");
+        assert!(line.starts_with(&format!("{account}  ")), "{line}");
+    }
+}
+
+/// `://` with no scheme before it is no web address: `;` is written `,`, and
+/// what follows a comma would be a tag's name.
+#[test]
+fn a_memo_with_no_scheme_before_its_slashes_makes_no_tag() {
+    for (memo, class, written_as) in [
+        (";://:", "", "; , :// :, class:"),
+        (
+            "N{;://\u{4f65d}date::",
+            "d\u{98375}3-1",
+            "; N{, ://\u{4f65d}date ::, class: d\u{98375}3-1",
+        ),
+    ] {
+        let source = Source {
+            class: class.into(),
+            ..Source::memo(memo)
+        };
+        let (text, read) = written(std::slice::from_ref(&source));
+        assert_meant(&source, &read.transactions[0]);
+        assert!(text.contains(written_as), "{text}");
+    }
+}
+
+#[test]
+fn a_web_address_in_a_memo_is_left_alone() {
+    for memo in [
+        "https://shop.example",
+        "http://shop.example:8080/basket",
+        "see https://shop.example/a:b:c?at=10:30",
+        "paid; https://shop.example/x: thanks",
+        "git+ssh://shop.example:22/~me",
+    ] {
+        let line = line_of(&Source::memo(memo), "$4.50  ;");
+        assert!(line.contains(&memo.replace(';', ",")), "{memo:?}: {line}");
+    }
 }
 
 #[test]

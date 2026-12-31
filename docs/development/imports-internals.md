@@ -1022,6 +1022,8 @@ The preview stays small whatever the size of the file: it has the names and the 
 
 **The preview.** `POST …/preview` with the answers so far. A name may have a `kind` and no `account` yet, which changes what is suggested for it. A commit refuses such a name.
 
+With `"suggested": true`, a name with no answer counts as going where it is suggested to, so `idMatches`, `review` and `arrival` are those of importing now. The screen always asks this way. `"fixes": [{"id": "…", "date": "2026-01-11"}]` corrects records that can't be read, each with a `date` or an `amount`, by the `id` it has in `problems`. The `entries` and commit requests take `fixes` too.
+
 ```json
 {"mapping": {"Food": {"account": "expenses:food"}, "Checking": {"kind": "cash"}}}
 ```
@@ -1044,7 +1046,8 @@ Both previews have these among their fields. Two of the four `sources` are shown
             "lastDate": "2026-01-08",
             "total": "46.50",
             "account": "expenses:food",
-            "answeredBy": "chosen"
+            "answeredBy": "chosen",
+            "statement": null
         },
         {
             "name": "Old Savings",
@@ -1061,12 +1064,25 @@ Both previews have these among their fields. Two of the four `sources` are shown
             "lastDate": "2026-01-10",
             "total": "100.00",
             "account": "assets:Old Savings",
-            "answeredBy": null
+            "answeredBy": null,
+            "statement": null
         }
     ],
     "review": null,
     "problemCount": 1,
-    "problems": [{"line": 53, "account": "Checking", "text": "D1/11/26\nTnothing\nPBad\nLFood", "reason": "\"nothing\" isn't an amount"}]
+    "problems": [
+        {
+            "id": "…",
+            "line": 53,
+            "account": "Checking",
+            "text": "D1/11/26\nTnothing\nPBad\nLFood",
+            "reason": "\"nothing\" isn't an amount",
+            "fix": "amount",
+            "amount": null,
+            "reconciled": false
+        }
+    ],
+    "arrival": null
 }
 ```
 
@@ -1076,7 +1092,9 @@ Both previews have these among their fields. Two of the four `sources` are shown
 - `total` is a plain decimal, or `null` when it is too large to add up.
 - `answeredBy` is `chosen`, `original`, `alias`, `same-name` or `kept`. It is `null` when `account` is only a suggestion.
 - `review` is `null` until every name has an account, like `idMatches`. Then it counts what a review would cover: `{"all": 6, "unknown": 1}`.
-- `problems` has the first 200, and `problemCount` counts them all.
+- `problems` has the first 200, and `problemCount` counts them all. `fix` is what a correction has to say, or `null` when only the file can be corrected. An `id` stays the same when the file is read again.
+- `statement` is the balance the file itself gives an account, `{"date": "2026-01-31", "balance": "760.00"}`, from its last statement.
+- `arrival` is [the count of the file's own lines](#counting-a-files-own-lines), or `null` while a name has no account and for a file with no lines to count.
 
 **Examples.** `GET …/examples?name=Food` has up to five entries, newest first: the two newest, the oldest and the two largest. `memo` is the first memo that isn't the payee. A name that isn't in the file is a `400`. Two of this name's four:
 
@@ -1140,6 +1158,14 @@ Both previews have these among their fields. Two of the four `sources` are shown
 A file from another source, or one that can't be read, is a `400`, and the stage keeps the file it had.
 
 A payee's suggestions come from every entry it has in the journal. `ReviewIndex::staged_suggester` looks each payee up once for a whole page, because looking it up for each entry took time that grew with the square of the entries. `a_whole_file_gets_the_suggestions_each_entry_gets_alone` holds it to what each entry gets when asked for alone.
+
+**The commit.** The screen makes one call, `qbJournalStore.commitStage`, from `commit()` in `QbJournalPanel.svelte`. Its `mapping` names every account on the page, suggestions included, so what is written is what was shown. The answer has `arrival` again, looked for in the saved files, `arrivalFailed` when those could not be read, and `balances`, what each of the file's accounts holds afterwards.
+
+### Counting a file's own lines
+
+Someone's notes once went missing in an import, and nothing said so. `import/audit.rs` counts a QIF file's transactions, notes, check numbers and classes from its raw lines, and `audit_rows.rs` the check numbers and memos of a CSV or OFX statement. Neither shares anything with the readers: a mistake made in both places would agree with itself. Each thing is then looked for in the entry its record became, by `id:` for QIF, and by amount and text for a statement.
+
+It runs on what would be written, and again on the files read back from disk after the save. `--strict` makes anything missing an error. The tests break the reader on purpose, once for each way a note was ever lost, and check that the count names the line.
 
 ### Moving names out of aliases
 

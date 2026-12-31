@@ -1,0 +1,63 @@
+import {describe, expect, it} from "vitest";
+import {effectOfLeavingOut, fixWords, problemRows, problemsAsText, problemsTitle, readAmount, withListed} from "./bookProblems";
+import type {QbProblem} from "./importTypes";
+
+const problem = (line: number, over: Partial<QbProblem> = {}): QbProblem => ({
+    id: `p-${line}`,
+    line,
+    account: "Checking",
+    text: "T-41.10\nPHardware",
+    reason: "no date",
+    fix: "date",
+    amount: "-41.10",
+    reconciled: false,
+    ...over,
+});
+
+describe("UNIT bookProblems", () => {
+    it("keeps a corrected record in the list, and drops one put right in the file", () => {
+        const seen = [problem(4), problem(9), problem(20)];
+        const rows = problemRows(seen, [seen[2]], new Map([["p-4", {id: "p-4", date: "2025-11-20"}]]), new Set(["p-20"]));
+        expect(rows.map((row) => [row.problem.line, row.state])).toEqual([
+            [4, "fixed"],
+            [20, "skipped"],
+        ]);
+    });
+
+    it("takes the newest words for a record it has, in file order", () => {
+        const seen = withListed([problem(20)], [problem(4), problem(20, {reason: "no amount"})]);
+        expect(seen.map(({line, reason}) => [line, reason])).toEqual([
+            [4, "no date"],
+            [20, "no amount"],
+        ]);
+    });
+
+    it("says what leaving a record out does to its account", () => {
+        expect(effectOfLeavingOut(problem(1), "Quicken")).toBe("Without it, Checking will show 41.10 more than in Quicken.");
+        expect(effectOfLeavingOut(problem(1, {amount: "2500.00", reconciled: true}), "Quicken")).toBe(
+            "Without it, Checking will show 2,500.00 less than in Quicken. It is marked reconciled there, so the reconciled total changes too."
+        );
+        expect(effectOfLeavingOut(problem(1, {amount: null}), "Quicken")).toContain("off by its amount");
+        expect(effectOfLeavingOut(problem(1, {account: null}), "Quicken")).toContain("one transaction fewer");
+    });
+
+    it("counts the ones the engine didn't list as open", () => {
+        const open = problemRows([problem(1)], [problem(1)], new Map(), new Set());
+        expect(problemsTitle(open, 1_199)).toBe("1,200 records can't be read");
+        expect(problemsTitle(problemRows([problem(1)], [problem(1)], new Map(), new Set(["p-1"])), 0)).toBe("1 record left out");
+        expect(problemsTitle([], 0)).toBe("Every record can be read now");
+    });
+
+    it("reads an amount as people type one, and nothing else", () => {
+        expect(["$1,234.5", "(12.00)", "-7", "+7", ".50", "12."].map(readAmount)).toEqual(["1234.5", "-12.00", "-7", "7", "0.50", "12"]);
+        expect(["", "abc", "1.2.3", "--4", "1e5"].map(readAmount)).toEqual([null, null, null, null, null]);
+    });
+
+    it("says what a correction was, and writes the list out as text", () => {
+        expect(fixWords({id: "p-1", date: "2025-11-20"})).toBe("Dated 2025-11-20");
+        expect(fixWords({id: "p-1", amount: "-1290.00"})).toBe("Amount -1,290.00");
+        expect(problemsAsText([problem(4), problem(9, {account: null})])).toBe(
+            "Line 4, Checking: no date\nT-41.10\nPHardware\n\nLine 9: no date\nT-41.10\nPHardware\n"
+        );
+    });
+});

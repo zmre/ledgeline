@@ -37,6 +37,8 @@ import {
     decodeQbCommitResult,
     decodeRenderedEntry,
     decodeQbPreview,
+    decodeQbProblemPage,
+    decodeSourceExamples,
     decodeRulesDoc,
     decodeRulesIndex,
     decodeRulesPreview,
@@ -2352,6 +2354,10 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)",
             problemCount: 0,
             problems: [],
             reconciled: [],
+            reconciledNotes: [],
+            // One that predates the names' own rows, or the check that all of it arrives, sends neither.
+            sources: [],
+            arrival: null,
         });
     });
 
@@ -2416,7 +2422,10 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)",
             reconciled: [{account: "assets:checking", message: "Checking: reconciled through Jan 12, 2026."}],
             reconciledNotes: ["One mark is lost."],
         };
-        const said = {reconciled: ["Checking: reconciled through Jan 12, 2026.", "One mark is lost."]};
+        const said = {
+            reconciled: [{account: "assets:checking", sources: [], through: null, balance: null, message: "Checking: reconciled through Jan 12, 2026."}],
+            reconciledNotes: ["One mark is lost."],
+        };
         expect(decodeQbPreview({...PREVIEW, ...marks})).toMatchObject(said);
         const commit = {imported: 1, updated: 0, idMatches: {new: 1, unchanged: 0, conflicting: [], conflictingTotal: 0}, ordering: {inOrder: true, files: []}};
         expect(decodeQbCommitResult({...commit, ...marks})).toMatchObject(said);
@@ -2474,6 +2483,55 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)",
     });
 });
 
+describe("UNIT nativeDecode — a whole-book file's names", () => {
+    const NAME = {
+        name: "Checking",
+        role: "account",
+        kind: "bank",
+        group: "accounts",
+        check: null,
+        description: null,
+        entries: 40,
+        firstDate: "2019-01-02",
+        lastDate: "2025-06-03",
+        total: "12.00",
+        account: "assets:bank:checking",
+        answeredBy: "mapping",
+        statement: {date: "2025-05-31", balance: "10.00"},
+    };
+    const PREVIEW = {
+        stageId: "s1",
+        mode: "rename",
+        defaultMode: "rename",
+        canKeep: false,
+        transactionCount: 1,
+        postingCount: 2,
+        dateFormat: {format: "%m/%d/%Y", ambiguous: false},
+        unmappedAccounts: [],
+        suggestedAccounts: {},
+        sample: [],
+        idMatches: null,
+    };
+    const names = (source: object) => decodeQbPreview({...PREVIEW, sources: [source]}).sources;
+
+    it("decodes a name, and one a source says nothing about", () => {
+        expect(names(NAME)).toEqual([NAME]);
+        const bare = {name: "3000", group: "check", entries: 1};
+        expect(names(bare)[0]).toMatchObject({role: null, kind: null, check: null, account: null, statement: null, firstDate: ""});
+    });
+
+    it("refuses a kind, role or group it has no words for", () => {
+        for (const over of [{kind: "crypto"}, {role: "guest"}, {group: "later"}]) expect(() => names({...NAME, ...over})).toThrow(ApiShapeError);
+    });
+
+    it("decodes a few entries of a name, and a page of the records that can't be read", () => {
+        const example = {date: "2025-06-03", payee: "Fernwood Dairy", memo: null, number: "1024", amount: "-4.00", others: ["Groceries"]};
+        expect(decodeSourceExamples({examples: [example]})).toEqual([example]);
+        const problem = {id: "a", line: 3, account: null, text: "T-4", reason: "no date", fix: "date", amount: "-4", reconciled: true};
+        expect(decodeQbProblemPage({problemCount: 9, problems: [problem]})).toEqual({problemCount: 9, problems: [problem]});
+    });
+});
+
 describe("UNIT nativeDecode — QuickBooks Journal commit result", () => {
     const COMMIT = {
         imported: 2,
@@ -2495,7 +2553,30 @@ describe("UNIT nativeDecode — QuickBooks Journal commit result", () => {
             problemCount: 0,
             problems: [],
             reconciled: [],
+            reconciledNotes: [],
+            arrival: null,
+            arrivalFailed: null,
+            balances: [],
         });
+    });
+
+    it("decodes the count of what arrived, why it couldn't be made, and each account's balance", () => {
+        const tally = {inFile: 3, inBooks: 2, joined: 0, skipped: 0, missing: 1};
+        const arrival = {
+            transactions: tally,
+            notes: tally,
+            checkNumbers: tally,
+            classes: tally,
+            missing: [{part: "note", line: 12, text: "spring order", date: "2025-06-03", payee: "Fernwood Dairy", earlier: false}],
+            missingTotal: 1,
+            missingEarlier: 0,
+            leftOut: [{section: "Payee", code: "A", lines: [3, 4], reason: "address"}],
+        };
+        const balances = [{names: ["Checking"], account: "assets:bank:checking", balance: "$12.00", cashOnly: true}];
+        const decoded = decodeQbCommitResult({...COMMIT, arrival, arrivalFailed: "gone", balances});
+        expect(decoded).toMatchObject({arrival, arrivalFailed: "gone", balances});
+        expect(() => decodeQbCommitResult({...COMMIT, arrival: {...arrival, missing: [{...arrival.missing[0], part: "colour"}]}})).toThrow(ApiShapeError);
+        expect(() => decodeQbCommitResult({...COMMIT, arrival: without(arrival, "missingTotal")})).toThrow(ApiShapeError);
     });
 
     it("decodes which ids were replaced, none from an engine that does not say", () => {

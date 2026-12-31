@@ -56,7 +56,7 @@ Ledgeline also never runs a rules file's `source ... | COMMAND` line, because th
 - [Watch for files](watched-files.md): import CSV downloads or Apple receipt emails from a folder in your books on every sync.
 - [Creating a rules file](create-rules.md): let Ledgeline draft a rules file for a statement that has none.
 - [Editing rules](rules-editor.md): what the rules editor can change and what it leaves alone.
-- [Importing from QuickBooks](quickbooks.md): bring in a QuickBooks Online Journal export and map its accounts.
+- [Importing from QuickBooks](quickbooks.md): bring in a QuickBooks Online Journal export and choose where its accounts go.
 - [Importing a QIF file](qif.md): bring in the accounts, categories, splits and transfers of a QIF or QMTF export.
 - [Importing from other apps](other-apps.md): bring in a Xero, GnuCash or hledger posting-row CSV, or a YNAB, Monarch or Copilot transactions export.
 

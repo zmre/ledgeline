@@ -133,7 +133,7 @@ fn untagged(text: &str) -> String {
             in_address = false;
         } else if c == ':' && !in_address && out.ends_with(|p: char| p != ':' && !p.is_whitespace())
         {
-            in_address = text[at..].starts_with("://");
+            in_address = text[at..].starts_with("://") && ends_with_scheme(&out);
             if !in_address {
                 out.push(' ');
             }
@@ -141,6 +141,15 @@ fn untagged(text: &str) -> String {
         out.push(c);
     }
     out
+}
+
+/// Whether `text` ends in what can begin a web address. With nothing there,
+/// `,://:` is the tag `,` to hledger and `//` to Ledgeline, and `date://` would
+/// set the posting's date.
+fn ends_with_scheme(text: &str) -> bool {
+    let other = |c: char| !c.is_ascii_alphanumeric() && !matches!(c, '+' | '-' | '.');
+    let scheme = text.rsplit(other).next().unwrap_or_default();
+    !scheme.is_empty() && !["date", "date2"].contains(&scheme.to_ascii_lowercase().as_str())
 }
 
 /// `text` with no `[…]` group hledger would read as a posting's date.

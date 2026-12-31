@@ -21,6 +21,7 @@
 //! screen when something goes wrong, so they pass through a
 //! [`Redactor`](crate::redact::Redactor) that rewrites the paths we know.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -49,6 +50,8 @@ use crate::sort;
 use crate::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
 
 use super::ImportError;
+use super::audit::Check;
+use super::audit_rows;
 use super::engine::{self, CliAliases, ImpliedCosts, NativeInput, WriteStyle};
 use super::handles::{quoted, resolve_rules, unresolved, validate_relative_id};
 use super::headless::{
@@ -195,6 +198,11 @@ pub struct WireProposal {
     /// as they are now, and a client whose run carries a different one is
     /// showing a preview of rules that no longer exist, and runs it again.
     pub rules_revision: String,
+    /// What the rules file makes of the check numbers and memos in the file's
+    /// own lines, or `null` when it has none, or no lines (a spreadsheet).
+    /// It goes over every row the rules read, those the journal has already
+    /// among them.
+    pub arrival: Option<Check>,
 }
 
 /// The account rewrites the forwarded aliases performed on this import.
@@ -436,6 +444,10 @@ pub struct WireCommit {
     /// How many existing journal transactions `journalEdits` changed, in the
     /// same write.
     pub journal_edited: usize,
+    /// The check numbers and memos in the file's own lines, looked for in the
+    /// journal as it was saved. As [`WireProposal::arrival`], but the rows this
+    /// import didn't add count as skipped.
+    pub arrival: Option<Check>,
 }
 
 /// Whether the journal is still in date order after the import, and what a
@@ -2133,6 +2145,13 @@ pub fn run_dry_run(
         .map(|asked| statement::check(state, &plan, &asked, entries))
         .transpose()?;
 
+    let arrival = arrival(
+        &plan,
+        bare.as_ref()
+            .map_or(proposal.as_str(), |bare| bare.entries.as_str()),
+        None,
+    );
+
     // The choices this REQUEST carries and no others: a dry-run has not been
     // asked whether to sort or to write an assertion, so the command it
     // advertises is the plain import it is previewing.
@@ -2187,6 +2206,7 @@ pub fn run_dry_run(
         overrides: request.overrides.len(),
         cli_note: cli_note(cli.reviewed_edits),
         rules_revision,
+        arrival,
     })))
 }
 
@@ -3283,7 +3303,32 @@ pub fn run_commit(
         id_matches: ids.map(|ids| ids.wire(&plan.redactor, true)),
         overrides: request.plan.overrides.len(),
         journal_edited,
+        arrival: arrival(&plan, &reviewed.text, Some(&text)),
     })
+}
+
+/// The check numbers and memos of `plan`'s statement, looked for in `entries`,
+/// or in those of them that `saved`, the journal's file after the import, has.
+/// `None` when the file has none to look for, or either can't be read back.
+fn arrival(plan: &Plan, entries: &str, saved: Option<&str>) -> Option<Check> {
+    let rows = plan.staged.rows()?;
+    let read = |text: &str| crate::parse_journal(text, "arrival").ok();
+    let entries = read(entries)?.transactions;
+    let check = match saved {
+        None => audit_rows::check(rows, &entries),
+        Some(saved) => {
+            let ours: HashSet<(&str, &str)> = entries
+                .iter()
+                .map(|txn| (txn.date.as_str(), txn.description.as_str()))
+                .collect();
+            let saved = read(saved)?.transactions;
+            let saved = saved
+                .iter()
+                .filter(|txn| ours.contains(&(txn.date.as_str(), txn.description.as_str())));
+            audit_rows::check(rows, saved)
+        }
+    };
+    (check.check_numbers.in_file + check.notes.in_file > 0).then_some(check)
 }
 
 /// Every index in `edits` (an import's `journalEdits`) names a transaction
@@ -3820,6 +3865,9 @@ pub fn stage_statement(
         .and_then(|statement| statement.balance_as_of.as_deref())
     {
         stage.remember_as_of(date);
+    }
+    if let Some(rows) = audit_rows::count_rows(format, bytes, statement) {
+        stage.count_rows(rows);
     }
     Ok(StagedStatement { id, stage, tabular })
 }

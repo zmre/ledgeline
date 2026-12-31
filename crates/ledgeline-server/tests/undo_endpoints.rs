@@ -125,6 +125,11 @@ impl Books {
 
     /// Import a QIF file, and answer what the import wrote.
     async fn import(&self, qif: &'static str) -> Value {
+        self.import_as(qif, &json!({})).await
+    }
+
+    /// [`Self::import`], with `mapping` saying what each of its names is.
+    async fn import_as(&self, qif: &'static str, mapping: &Value) -> Value {
         let upload = Request::builder()
             .method("POST")
             .uri("/api/import/stage")
@@ -134,7 +139,7 @@ impl Books {
             .expect("request builds");
         let (status, stage) = answer(&self.state, upload).await;
         assert_eq!(status, StatusCode::OK, "{stage}");
-        let commit = json!({ "stageId": stage["stageId"] });
+        let commit = json!({ "stageId": stage["stageId"], "mapping": mapping });
         self.ok("POST", "/api/import/qb-journal/commit", Some(commit))
             .await
     }
@@ -400,6 +405,32 @@ async fn an_import_written_as_journal_entries_is_undone_whole() {
     let result = books.import(QIF).await;
     assert_eq!(result["imported"], 2);
     books.undoes("2 transactions imported", &before).await;
+}
+
+/// What the mapping screen said about the names is remembered in the same save,
+/// so one undo takes that back too.
+#[tokio::test]
+async fn an_imports_new_accounts_and_names_are_undone_with_it() {
+    let books = Books::open();
+    let before = books.files();
+    let mapping = json!({
+        "Checking": { "account": "assets:everyday" },
+        "Pets": { "account": "expenses:animals" },
+    });
+    let result = books
+        .import_as(
+            "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD12/6'26\nT-4.50\nPHARBOR MARKET\nLPets\n^\n",
+            &mapping,
+        )
+        .await;
+    assert_eq!(result["imported"], 1, "{result}");
+    let text = String::from_utf8(books.files()[0].clone()).expect("text");
+    let declared = text
+        .lines()
+        .find(|line| line.starts_with("account expenses:animals"))
+        .unwrap_or_else(|| panic!("not declared: {text}"));
+    assert!(declared.contains("original: Pets"), "{declared}");
+    books.undoes("1 transaction imported", &before).await;
 }
 
 /// An import into several files, each of which it also puts in date order, is

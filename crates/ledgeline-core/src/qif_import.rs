@@ -87,11 +87,12 @@
 use crate::decimal::{Dec, DecError};
 use crate::edit::render_dec;
 use crate::grouped_csv::day_number;
+use crate::import::audit;
 use crate::qb_import::{is_no_category, name_suggests_other};
 use crate::qb_journal::{
     CheckReason, ImportProblem, ImportSource, ImportStatus, Mark, ProblemReason, QbJournal,
-    QbPosting, QbTransaction, SourceAccount, SourceAccountKind, SourceRole, Units, UnplacedMark,
-    mark_lines,
+    QbPosting, QbTransaction, RecordFix, RecordPlace, SourceAccount, SourceAccountKind, SourceRole,
+    StatedBalance, Units, UnplacedMark, mark_lines,
 };
 use crate::qif::{self, QifError, QifFile, QifRecord, RegisterKind, bracketed, category_and_class};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -149,7 +150,25 @@ pub fn fallback_account(file_name: &str) -> String {
 ///
 /// Any [`QifError`].
 pub fn parse_and_import(name: &str, bytes: &[u8]) -> Result<QbJournal, QifError> {
-    import(&qif::parse(bytes)?, &fallback_account(name))
+    parse_and_import_with(name, bytes, &[])
+}
+
+/// [`parse_and_import`], with `fixes` for the records that can't be read.
+///
+/// The file's own lines are counted too, for [`crate::import::audit`] to
+/// compare with what came of them.
+///
+/// # Errors
+///
+/// Any [`QifError`].
+pub fn parse_and_import_with(
+    name: &str,
+    bytes: &[u8],
+    fixes: &[RecordFix],
+) -> Result<QbJournal, QifError> {
+    let mut parsed = import(&qif::parse_with(bytes, fixes)?, &fallback_account(name))?;
+    parsed.raw = Some(audit::count_qif(bytes));
+    Ok(parsed)
 }
 
 /// Import a parsed file. `fallback` names the register account of a file
@@ -234,7 +253,17 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
 
     let ids = ids(&built);
     let copies = mirrored(&built);
-    let sources = sources(file, &names, &registers, &built, &copies);
+    let mut sources = sources(file, &names, &registers, &built, &copies);
+    for account in &file.accounts {
+        let date = account.balance_date.as_deref();
+        let date = date.and_then(|raw| qif::date_in(raw, dates.order));
+        if let (Some(source), Some(date), Some(amount)) =
+            (sources.get_mut(&account.name), date, account.balance)
+        {
+            source.stated = Some(StatedBalance { date, amount });
+        }
+    }
+    let lines: Vec<usize> = built.iter().map(|row| row.line).collect();
     // Such a record is never the one dropped as a transfer's second copy: that
     // one has a line for its own account.
     let unplaced_marks = built
@@ -251,6 +280,7 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
         dates.guess,
         ImportSource::Qif,
     );
+    parsed.places = places(&lines, &copies, &parsed.transactions);
     parsed.unplaced_marks = unplaced_marks;
     parsed.earlier_names = earlier_names(&names, &parsed.transactions);
     parsed.problems = problems;
@@ -259,6 +289,27 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
     crate::qb_import::classify_remaining_by_sign(&mut parsed);
     describe_categories(file, &names, &mut parsed.sources);
     Ok(parsed)
+}
+
+/// Where the record at each of `lines` went. `transactions` are the records
+/// that were kept, in the same order.
+fn places(lines: &[usize], copies: &[Copied], transactions: &[QbTransaction]) -> Vec<RecordPlace> {
+    let kept_for: HashMap<usize, usize> = copies.iter().map(|c| (c.dropped, c.kept)).collect();
+    let mut transactions = transactions.iter();
+    let ids: HashMap<usize, &String> = (0..lines.len())
+        .filter(|at| !kept_for.contains_key(at))
+        .zip(transactions.by_ref().map(|txn| &txn.id))
+        .collect();
+    let place = |(at, line): (usize, &usize)| {
+        let kept = kept_for.get(&at);
+        let id = ids.get(kept.unwrap_or(&at))?;
+        Some(RecordPlace {
+            line: *line,
+            id: (*id).clone(),
+            copy: kept.is_some(),
+        })
+    };
+    lines.iter().enumerate().filter_map(place).collect()
 }
 
 /// Which records say what their account began with, by index, if they name
@@ -826,7 +877,7 @@ impl Built {
     }
 
     /// Take over what only `copy`, the other record of the same transfer,
-    /// knows: its mark, its notes and its number. They go on the posting for
+    /// knows: its mark, its notes, its number and its classes. They go on the posting for
     /// `copy`'s own account, at `leg`.
     fn absorb(&mut self, leg: usize, copy: &Built) {
         self.copied.push((leg, copy.mark));
@@ -846,6 +897,15 @@ impl Built {
             });
             if !known {
                 self.postings[leg].more_notes.push(note);
+            }
+        }
+        for class in copy.postings.iter().flat_map(QbPosting::classes) {
+            if !self
+                .postings
+                .iter()
+                .any(|p| p.classes().any(|c| c == class))
+            {
+                self.postings[leg].add_class(class);
             }
         }
     }
@@ -990,8 +1050,13 @@ fn banking(
         .try_fold(Dec::zero(), Dec::add)?;
     let total = record.amount.unwrap_or(split_sum);
     let mut postings = vec![register_line(total)];
+    // With splits the record's own category only repeats the first of theirs,
+    // unless none has one.
+    let shared = record.category.as_deref();
+    let shared = shared.filter(|_| record.splits.iter().all(|split| split.category.is_none()));
     for split in &record.splits {
-        let (target, class) = names.target(split.category.as_deref(), register, base.opening);
+        let category = split.category.as_deref().or(shared);
+        let (target, class) = names.target(category, register, base.opening);
         let amount = split.amount.unwrap_or_else(Dec::zero).neg()?;
         postings.push(QbPosting {
             more_notes: split.more_notes.clone(),
@@ -1549,6 +1614,19 @@ mod tests {
         );
         assert_eq!(txn.postings[1].memo.as_deref(), Some("bread"));
         assert_eq!(txn.postings[2].class.as_deref(), Some("Rental"));
+    }
+
+    #[test]
+    fn a_split_with_no_category_of_its_own_takes_the_records() {
+        let journal = import_text("!Type:Bank\nD1/5/26\nT-10\nLFood/Kids\nEbread\n$-10\n^\n");
+        let posting = &journal.transactions[0].postings[1];
+        assert_eq!(
+            (posting.account.as_str(), posting.class.as_deref()),
+            ("Food", Some("Kids"))
+        );
+        let journal = import_text("!Type:Bank\nD1/5/26\nT-10\nLFood\nSFood\n$-6\nS\n$-4\n^\n");
+        let accounts = legs(&journal.transactions[0]);
+        assert_eq!(accounts[2].0, UNCATEGORIZED, "it said it had none");
     }
 
     #[test]
@@ -2290,6 +2368,133 @@ mod tests {
         let posting = &journal.transactions[0].postings[2];
         assert_eq!(posting.memo.as_deref(), Some("Monthly"));
         assert_eq!(posting.more_notes, ["Holiday fund"]);
+    }
+
+    #[test]
+    fn a_dropped_copys_class_is_kept() {
+        let journal = two_accounts(
+            "D1/5/26\nT-20\nL[Savings]/Lake\n^\n",
+            "D1/5/26\nT20\nL[Checking]/Lake\n^\n",
+        );
+        let classes = |journal: &QbJournal| {
+            let lines = journal.transactions[0].postings.iter();
+            lines
+                .map(|p| p.classes().map(str::to_string).collect())
+                .collect::<Vec<Vec<_>>>()
+        };
+        assert_eq!(classes(&journal), [vec![], vec!["Lake"]], "said once");
+        let journal = two_accounts(
+            "D1/5/26\nT-20\nL[Savings]\n^\n",
+            "D1/5/26\nT20\nL[Checking]/Lake\n^\n",
+        );
+        assert_eq!(classes(&journal), [vec![], vec!["Lake"]]);
+    }
+
+    #[test]
+    fn a_note_goes_on_below_a_line_that_looks_like_an_amount() {
+        let journal =
+            import_text("!Type:Bank\nD1/5/26\nT-9\nMCall Ann\nTell her\nabout the roof\n^\n");
+        let posting = &journal.transactions[0].postings[0];
+        assert_eq!(posting.memo.as_deref(), Some("Call Ann"));
+        assert_eq!(posting.more_notes, ["Tell her", "about the roof"]);
+        assert_eq!(journal.ignored, []);
+    }
+
+    #[test]
+    fn a_byte_order_mark_in_a_windows_file_hides_no_note() {
+        let mut bytes = b"!Type:Bank\nD1/5/26\nT-9\nPCaf\xe9\n".to_vec();
+        bytes.extend_from_slice(b"\xef\xbb\xbfMTwo coffees\n^\n");
+        let journal = parse_and_import("x.qif", &bytes).expect("imports");
+        let posting = &journal.transactions[0].postings[0];
+        assert_eq!(posting.more_notes, ["Two coffees"]);
+    }
+
+    #[test]
+    fn every_record_says_which_entry_it_went_into() {
+        let journal = import_text(MIRRORED);
+        let placed: Vec<_> = journal
+            .places
+            .iter()
+            .map(|place| {
+                let at = journal.transactions.iter().position(|t| t.id == place.id);
+                (place.line, at, place.copy)
+            })
+            .collect();
+        assert_eq!(
+            placed,
+            [
+                (6, Some(0), false),
+                (11, Some(1), false),
+                (21, Some(0), true),
+                (26, Some(1), true)
+            ]
+        );
+    }
+
+    #[test]
+    fn an_account_says_its_last_statements_balance() {
+        let journal = import_text(
+            "!Option:AutoSwitch\n!Account\nNChecking\nTBank\n^\n!Clear:AutoSwitch\n\
+             !Account\nNChecking\nTBank\n/16/1/26\n$1,234.50\n^\n\
+             !Type:Bank\nD16/1/26\nT-5\nLFood\n^\n",
+        );
+        let stated = journal.sources["Checking"].stated.as_ref();
+        assert_eq!(
+            stated,
+            Some(&StatedBalance {
+                date: "2026-01-16".to_string(),
+                amount: dec("1234.50"),
+            })
+        );
+        assert_eq!(journal.sources["Food"].stated, None);
+    }
+
+    /// `text` with each of its problems given `date` and `amount`.
+    fn fixed(text: &str, date: Option<&str>, amount: Option<&str>) -> QbJournal {
+        let read = |fixes: &[RecordFix]| {
+            parse_and_import_with("Checking.qif", text.as_bytes(), fixes).expect("imports")
+        };
+        let fix = |problem: &ImportProblem| RecordFix {
+            line: problem.line,
+            date: date.map(str::to_string),
+            amount: amount.map(str::to_string),
+        };
+        let fixes: Vec<RecordFix> = read(&[]).problems.iter().map(fix).collect();
+        assert!(!fixes.is_empty(), "nothing to fix in {text}");
+        read(&fixes)
+    }
+
+    #[test]
+    fn a_fix_stands_in_for_what_cant_be_read() {
+        let good = "D1/13/26\nT1\n^\nD1/14/26\nT1\n^\nD1/15/26\nT1\n^\n";
+        for (record, date, amount) in [
+            ("T-5\nPAnn\n", Some("2026-01-05"), None),
+            ("Dlast week\nT-5\nPAnn\n", Some("2026-01-05"), None),
+            ("D16/1/26\nT-5\nPAnn\n", Some("2026-01-05"), None),
+            ("D1/5/26\nPAnn\n", None, Some("-5")),
+            ("D1/5/26\nTfive\nPAnn\n", None, Some("-5")),
+            ("D1/5/26\nT-5\nPAnn\nSFood\n$five\n", None, Some("-5")),
+            ("Dx\nTy\nPAnn\n", Some("2026-01-05"), Some("-5")),
+        ] {
+            let journal = fixed(&format!("!Type:Bank\n{good}{record}^\n"), date, amount);
+            assert_eq!(journal.problems, [], "{record}");
+            let txn = &journal.transactions[3];
+            assert_eq!(txn.date, "2026-01-05", "{record}");
+            assert_eq!(txn.postings[0].amount, dec("-5"), "{record}");
+            assert_eq!(txn.name.as_deref(), Some("Ann"));
+        }
+    }
+
+    #[test]
+    fn half_a_fix_leaves_the_other_half_to_be_asked() {
+        let journal = fixed("!Type:Bank\nDx\nTy\n^\n", Some("2026-01-05"), None);
+        let reasons: Vec<_> = journal.problems.iter().map(|p| p.reason.clone()).collect();
+        assert_eq!(
+            reasons,
+            [ProblemReason::UnreadableAmount {
+                value: "y".to_string()
+            }]
+        );
     }
 
     #[test]

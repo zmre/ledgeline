@@ -60,7 +60,7 @@ beforeEach(async () => {
             overrides: 1,
             journalEdited: 1,
         },
-        "/api/import/qb-journal/s1": QB_PREVIEW,
+        "/api/import/qb-journal/s1/preview": QB_PREVIEW,
         "/api/import/qb-journal/s1/entries": QB_ENTRIES,
         "/api/import/qb-journal/commit": {
             imported: 1,
@@ -104,7 +104,7 @@ describe("UNIT a landed import, client build", () => {
         const card = (await qbJournalStore.entriesFor(URL_, "all"))?.[0];
         if (card === undefined) throw new Error("no staged card");
         qbJournalStore.reviewSink.stage({overrides: [{item: card, ops: [REVIEWED]}], journalEdits: [{index: 7, fingerprint: "j7", ops: [REVIEWED]}]});
-        const reads = (): number => asked.filter((url) => url.endsWith("/qb-journal/s1")).length;
+        const reads = (): number => asked.filter((url) => url.endsWith("/qb-journal/s1/preview")).length;
         expect(reads()).toBe(1);
 
         await qbJournalStore.commitStage(URL_, "s1");

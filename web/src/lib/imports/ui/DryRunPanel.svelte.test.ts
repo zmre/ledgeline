@@ -13,7 +13,7 @@
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";
 import {dryRun, RENAMES_AND_PARITY, RENAMES_ONLY, ROTH_ALIAS} from "#lib/testing/aliasFixtures.js";
-import type {DryRunResult} from "../importTypes";
+import type {Arrival, DryRunResult} from "../importTypes";
 import DryRunPanel from "./DryRunPanel.svelte";
 
 const mount = (result: DryRunResult) =>
@@ -187,5 +187,34 @@ describe("COMPONENT DryRunPanel — rows matched by id", () => {
         // The engine already excluded conflicting rows from `count`/`entries` —
         // this panel only ever reports that fact, never recomputes it.
         expect(screen.getByTestId("imports-dry-run-status").textContent).toBe(run.status);
+    });
+});
+
+describe("COMPONENT DryRunPanel — what the rules file leaves out", () => {
+    const tally = (inFile: number, missing = 0) => ({inFile, inBooks: inFile - missing, joined: 0, skipped: 0, missing});
+    const arrival = (missing: number): Arrival => ({
+        transactions: tally(6),
+        notes: tally(0),
+        checkNumbers: tally(6, missing),
+        classes: tally(0),
+        missing: missing === 0 ? [] : [{part: "check-number", line: 4, text: "1024", date: "2025-06-03", payee: "Fernwood Dairy", earlier: false}],
+        missingTotal: missing,
+        missingEarlier: 0,
+        leftOut: [],
+    });
+
+    it("says so before anything is written, and names the lines", () => {
+        mount({...dryRun(null), arrival: arrival(6)} as DryRunResult);
+
+        const said = screen.getByTestId("imports-unused").textContent;
+        expect(said).toContain("The rules file doesn't use 6 check numbers. They won't be in your journal.");
+        expect(said).toContain("Line 4. Check number: 1024. 2025-06-03, Fernwood Dairy");
+        expect(said).toContain("And 5 more.");
+        expect((screen.getByTestId("imports-write-changes") as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it("says nothing when they are all used", () => {
+        mount({...dryRun(null), arrival: arrival(0)} as DryRunResult);
+        expect(screen.queryByTestId("imports-unused")).toBeNull();
     });
 });

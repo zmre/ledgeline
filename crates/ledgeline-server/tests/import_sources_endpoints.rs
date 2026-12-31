@@ -194,6 +194,7 @@ async fn a_preview_describes_every_name_and_holds_no_entries() {
             "total": "46.50",
             "account": "expenses:food",
             "answeredBy": null,
+            "statement": null,
         })
     );
     let checking = source(&preview, "Checking");
@@ -463,4 +464,133 @@ async fn an_account_list_outlives_a_reread() {
     let (status, body) = stage.reread(fixture("simple.xlsx")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(stage.preview().await, before);
+}
+
+// ---------------------------------------------------------------------------
+// Taking the suggestions, and fixing records
+// ---------------------------------------------------------------------------
+
+impl Stage<'_> {
+    async fn asked(&self, request: Value) -> Value {
+        let (status, body) = self.tree.post(&self.uri("/preview"), request).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    async fn commit(&self, mut request: Value) -> Value {
+        request["stageId"] = json!(self.id);
+        let (status, body) = self.tree.post(COMMIT, request).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+}
+
+#[tokio::test]
+async fn a_preview_can_say_what_importing_now_would_do() {
+    let tree = Tree::new(JOURNAL);
+    let stage = tree.stage(books()).await;
+    let preview = stage.asked(json!({ "suggested": true })).await;
+    assert_eq!(preview["unmappedAccounts"], json!([]), "{preview}");
+    assert_eq!(preview["idMatches"]["new"], 6, "{preview}");
+    assert_eq!(preview["arrival"]["notes"]["inBooks"], 2, "{preview}");
+    // What is only suggested is still said to be, and still asked about.
+    let savings = source(&preview, "Old Savings");
+    assert_eq!(savings["answeredBy"], Value::Null, "{savings}");
+    assert_eq!(savings["group"], "check", "{savings}");
+    // An answer goes before the suggestion.
+    let answer = json!({ "Gifts": { "account": "expenses:unknown" } });
+    let preview = stage
+        .asked(json!({ "suggested": true, "mapping": answer }))
+        .await;
+    assert_eq!(preview["review"], json!({ "all": 6, "unknown": 1 }));
+    assert_eq!(tree.journal(), JOURNAL);
+}
+
+#[tokio::test]
+async fn an_account_says_its_last_statement() {
+    let file = "!Account\nNChecking\nTBank\n/1/31/26\n$1,250.5\n^\n!Type:Bank\n\
+                D1/5/26\nT-3\nLFood\n^\n";
+    let tree = Tree::new(JOURNAL);
+    let preview = tree.stage(("books.qif", file.into())).await.preview().await;
+    assert_eq!(
+        source(&preview, "Checking")["statement"],
+        json!({ "date": "2026-01-31", "balance": "$1250.50" })
+    );
+}
+
+const UNREADABLE: &str = "T-41.10\nPHardware\nMhinges\nLFood\n^\n\
+                          D1/14/26\nT1O.00\nPKiosk\nLFood\n^\n";
+
+#[tokio::test]
+async fn a_fix_brings_a_record_in_without_changing_the_file() {
+    let tree = Tree::new(JOURNAL);
+    let good = record("1/13/26", "-5", "Harbor Cafe", "LFood");
+    let stage = tree.stage(qif(&format!("{good}{UNREADABLE}"))).await;
+    let preview = stage.asked(json!({ "suggested": true })).await;
+    let id = |at: usize| preview["problems"][at]["id"].clone();
+    assert_eq!(preview["problems"][0]["fix"], "date", "{preview}");
+    assert_eq!(preview["problems"][1]["fix"], "amount", "{preview}");
+    assert_eq!(preview["arrival"]["notes"]["skipped"], 1, "{preview}");
+
+    let date = json!({ "id": id(0), "date": "2026-01-14" });
+    let fixed = stage
+        .asked(json!({ "suggested": true, "fixes": [date] }))
+        .await;
+    assert_eq!(fixed["problemCount"], 1, "{fixed}");
+    assert_eq!(fixed["problems"][0]["id"], id(1), "the other keeps its id");
+    assert_eq!(fixed["idMatches"]["new"], 2, "{fixed}");
+    assert_eq!(fixed["arrival"]["notes"]["inBooks"], 1, "{fixed}");
+
+    // The file is exported again: its lines have moved, and one record has
+    // been put right in it.
+    let more = record("1/2/26", "-1", "Harbor Cafe", "LFood");
+    let again = format!("{more}{good}{}", UNREADABLE.replace("1O.00", "10.00"));
+    let (status, body) = stage.reread(qif(&again)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let fixes = json!([date, { "id": id(1), "amount": "-10" }]);
+    let fixed = stage
+        .asked(json!({ "suggested": true, "fixes": fixes }))
+        .await;
+    assert_eq!(fixed["problemCount"], 0, "{fixed}");
+    assert_eq!(fixed["idMatches"]["new"], 4, "{fixed}");
+
+    let mapping = json!({
+        "Checking": { "account": "assets:bank:joint" },
+        "Food": { "account": "expenses:food" },
+    });
+    let request = json!({ "mapping": mapping, "fixes": fixes, "show": "all" });
+    assert_eq!(stage.entries(request).await["total"], 4);
+    let done = stage
+        .commit(json!({ "mapping": mapping, "fixes": fixes }))
+        .await;
+    assert_eq!(done["imported"], 4, "{done}");
+    assert_eq!(done["arrival"]["missingTotal"], 0, "{done}");
+    let journal = tree.journal();
+    assert!(journal.contains("2026-01-14 Hardware"), "{journal}");
+    assert!(journal.contains("; hinges"), "{journal}");
+}
+
+#[tokio::test]
+async fn a_fix_has_to_make_sense() {
+    let tree = Tree::new(JOURNAL);
+    let stage = tree.stage(qif(UNREADABLE)).await;
+    let id = stage.preview().await["problems"][0]["id"].clone();
+    for (fix, said) in [
+        (json!({ "id": id }), "needs a date"),
+        (json!({ "id": id, "date": "1/14/26" }), "is not a date"),
+        (json!({ "id": id, "date": "2026-02-30" }), "is not a date"),
+        (json!({ "id": id, "amount": "ten" }), "is not an amount"),
+    ] {
+        let request = json!({ "fixes": [fix] });
+        let (status, body) = tree.post(&stage.uri("/preview"), request).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(
+            body.as_str().is_some_and(|body| body.contains(said)),
+            "{body}"
+        );
+    }
+    // One for a record that isn't a problem any more does nothing.
+    let gone = json!([{ "id": "0000-1", "date": "2026-01-14" }]);
+    let preview = stage.asked(json!({ "fixes": gone })).await;
+    assert_eq!(preview["problemCount"], 2, "{preview}");
 }

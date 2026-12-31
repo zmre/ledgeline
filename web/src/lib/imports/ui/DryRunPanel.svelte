@@ -54,6 +54,7 @@
     import ConflictList from "./ConflictList.svelte";
     import StagedEditsNote from "./StagedEditsNote.svelte";
     import StagedReviewButtons from "./StagedReviewButtons.svelte";
+    import UnusedByRules from "./UnusedByRules.svelte";
 
     let {
         view,
@@ -139,6 +140,8 @@
                         <span>{skippedByRulesNote(run.skippedByRules)}</span>
                     </div>
                 {/if}
+
+                <UnusedByRules arrival={run.arrival} saved={false} />
 
                 {#each unavailableNotes(run) as note (note)}
                     <div class="alert items-start rounded-box py-2 text-sm alert-warning" role="alert" data-testid="imports-unavailable">

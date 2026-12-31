@@ -38,7 +38,7 @@ const ENTRIES = {
 };
 
 async function mount(stageId: string, body: Record<string, unknown>): Promise<void> {
-    await connectFakeEngine({[`/api/import/qb-journal/${stageId}`]: body, [`/api/import/qb-journal/${stageId}/entries`]: ENTRIES});
+    await connectFakeEngine({[`/api/import/qb-journal/${stageId}/preview`]: body, [`/api/import/qb-journal/${stageId}/entries`]: ENTRIES});
     render(QbJournalPanel, {props: {stageId, accountNames: []}});
     // The store is a singleton: wait for THIS stage's preview, not the last test's.
     await vi.waitFor(() => expect(qbJournalStore.previewView === "data" && qbJournalStore.preview?.stageId === stageId).toBe(true));

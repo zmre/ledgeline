@@ -1,32 +1,32 @@
-// The QuickBooks Online Journal import panel's data layer.
+// The whole-book import screen's data layer: QuickBooks, QIF and the other
+// apps' exports.
 //
 // Shaped like `importStore.svelte.ts`: `createResource` for what the screen
-// WAITS on (the preview, the commit), a plain dispatcher for what it PRESSES
-// (a mapping save, a re-sort). Every decision lives in `qbJournalModel.ts`;
-// this file wires, sequences and holds.
+// WAITS on (the preview, the commit), a plain dispatcher for what it PRESSES.
+// Every decision lives in `bookMapping.ts`, `bookProblems.ts` and
+// `qbJournalModel.ts`; this file wires, sequences and holds.
 //
-// # Reuses the EXISTING alias-editing store, on purpose
+// # Nothing is written before Import
 //
-// The plan is explicit: unmapped accounts are resolved through the alias
-// wire the Account Aliases tab already uses (`PUT /api/aliases/{*journalId}`,
-// via `aliasStore.save`), not a second way to write an alias line. So this
-// file imports `aliasStore`/`aliasListing` from `aliasStore.svelte.ts` rather
-// than duplicating a listing fetch or a save call — a save here and a save
-// made from the Account Aliases tab are the exact same request, sharing the
-// exact same conflict/revision handling.
+// What the user says about a name or a broken record is held here and goes
+// with each request. The preview is asked for as if every suggestion were an
+// answer (`suggested`), so its counts are those of importing now, and the
+// commit names every account the screen shows. `commitStage` is the only write.
 
 import {classify, type EditFailure} from "#lib/api/editFailure.js";
-import {LedgelineApi, type QbEntriesBody, type QbJournalCommitBody} from "#lib/api/native.js";
-import {decodeQbCommitResult, decodeQbDeclareResult, decodeQbEntries, decodeQbPreview, decodeSortResult} from "#lib/api/nativeDecode.js";
-import {aliasListing, aliasStore} from "./aliasStore.svelte";
+import {LedgelineApi, type QbEntriesBody, type QbJournalCommitBody, type QbMapping, type QbPreviewBody} from "#lib/api/native.js";
+import {decodeQbCommitResult, decodeQbEntries, decodeQbPreview, decodeQbProblemPage, decodeSortResult, decodeSourceExamples} from "#lib/api/nativeDecode.js";
+import {counted, keptMapping, openChecks, mapRows, previewMapping, withoutAccount, writtenMapping, type Answer, type Answers, type MapRow} from "./bookMapping";
+import {problemRows, withListed, type ProblemRow} from "./bookProblems";
 import {headerFilename, isInFlight} from "./importModel";
-import type {QbCommitResult, QbDeclareResult, QbNameMode, QbPreview} from "./importTypes";
+import type {BookFix, QbCommitResult, QbNameMode, QbPreview, QbProblem, SourceExample} from "./importTypes";
 import type {Transaction} from "#lib/domain/types.js";
 import type {ReplayReport, StagedOverride, StagedRef, StagedSink, StagedTxn} from "./reviewTypes";
 import {createStagedEdits} from "./stagedEdits.svelte";
-import {defaultAliasTargetFile, keepDeclareBody, keptTypeFor, mappingEdits} from "./qbJournalModel";
+import {keptTypeFor} from "./qbJournalModel";
 import type {StagedRunKind} from "./stagedReview";
 import {importAsking} from "#lib/reconcile/guard.svelte.js";
+import {dataView, type DataView} from "#lib/stores/loadState.js";
 import {createResource} from "#lib/stores/resource.svelte.js";
 
 /**
@@ -57,9 +57,7 @@ export const QB_JOURNAL_COMMIT_TIMEOUT_MS = 10 * 60 * 1000;
  */
 let requestedMode = $state<QbNameMode | null>(null);
 
-export const preview = createResource<string, QbPreview>(async (serverUrl, stageId) =>
-    decodeQbPreview(await new LedgelineApi(serverUrl).qbJournalPreview(stageId, requestedMode ?? undefined))
-);
+export const preview = createResource<string, QbPreview>((serverUrl, stageId) => readPreview(serverUrl, stageId));
 
 /** Keyed on the request body itself: the stage, and which changed rows are to be replaced. */
 export const commit = createResource<QbJournalCommitBody, QbCommitResult>(async (serverUrl, body) => {
@@ -68,18 +66,47 @@ export const commit = createResource<QbJournalCommitBody, QbCommitResult>(async 
 });
 
 /** Which stage `preview` was last asked to load — so `ensurePreview` fetches once per stage, not once per render. */
-let previewKey: string | null = null;
+let previewKey = $state<string | null>(null);
 
-/** One typed replacement per unmapped account, keyed by the QuickBooks account name (the alias PATTERN). */
-let drafts = $state<Record<string, string>>({});
-let mappingSaving = $state(false);
-let mappingError = $state<string | null>(null);
+/** What the user said each name is. */
+let answers = $state.raw<Answers>({});
+/** The names that have needed a look since the file was opened: they stay in their place once answered. */
+let asked = $state.raw<ReadonlySet<string>>(new Set());
+/** The ones whose answer was taken back since the preview was read. */
+let reopened = $state.raw<ReadonlySet<string>>(new Set());
+/** The names the file held when it was last read, or null before then. */
+let known: ReadonlySet<string> | null = null;
+/** The engine refused the answers as they stand, and why. */
+let answerError = $state<string | null>(null);
+/** Answers the preview on screen doesn't have yet. */
+let checking = $state(false);
+let checkTimer: ReturnType<typeof setTimeout> | null = null;
+/** The newest check of the answers; an older one's result is dropped. */
+let checkRun = 0;
+let checked: Promise<void> = Promise.resolve();
+/** Lets go of whoever waits for `checked`, when its check is dropped before it began. */
+let releaseCheck: () => void = () => {};
+
+/** Corrections to records that can't be read, by the problem's id. */
+let fixes = $state.raw<ReadonlyMap<string, BookFix>>(new Map());
+/** The ones the user is content to leave out. */
+let skipped = $state.raw<ReadonlySet<string>>(new Set());
+/** Every such record since the file was opened, in file order. */
+let seenProblems = $state.raw<readonly QbProblem[]>([]);
+
+/** Whether an account's reconciled total matches the user's last statement, by account, as they said. */
+let statementAnswers = $state.raw<Readonly<Record<string, boolean>>>({});
+
+/** Entries that use a name, by name, from the file as it was last read. */
+let examples = $state.raw<Readonly<Record<string, readonly SourceExample[] | "loading" | "failed">>>({});
+
+/** The file is being read again, and what came of the last time. */
+let rereading = $state(false);
+let rereadError = $state<string | null>(null);
+let rereadNote = $state<string | null>(null);
 
 /** Keep mode: the type picked for each pending account, by export name. Unpicked rows use the suggestion. */
 let typePicks = $state<Record<string, string>>({});
-let declaring = $state(false);
-let declareError = $state<string | null>(null);
-let lastDeclare = $state.raw<QbDeclareResult | null>(null);
 
 /** The Account List upload. */
 let listBusy = $state(false);
@@ -120,6 +147,53 @@ let reviewError = $state<string | null>(null);
 /** The export's own version of the conflicts shown whole, by id, for the preview they were read against. */
 let exportTxns = $state.raw<{built: QbPreview; txns: ReadonlyMap<string, Transaction>} | null>(null);
 
+/** The first entries as they would be written, for the preview they were read against. */
+let sample = $state.raw<{built: QbPreview; entries: readonly StagedTxn[] | "failed"} | null>(null);
+
+/** How many entries What will be written shows. */
+const SAMPLE_ENTRIES = 6;
+
+/** How long after an answer the preview is asked again: long enough that a held key asks once. */
+const CHECK_DELAY_MS = 120;
+
+/** Forget the check that is waiting to begin, if one is. */
+function dropCheck(): void {
+    if (checkTimer !== null) clearTimeout(checkTimer);
+    checkTimer = null;
+    releaseCheck();
+}
+
+/** The parts of a request that say what the user answered. Empty parts are left out. */
+function answered(mapping: QbMapping): Pick<QbPreviewBody, "mapping" | "fixes"> {
+    const corrections = [...fixes.values()];
+    return {...(Object.keys(mapping).length === 0 ? {} : {mapping}), ...(corrections.length === 0 ? {} : {fixes: corrections})};
+}
+
+/** Where every name goes, as `built` and the answers have it. */
+function mappingFor(built: QbPreview): QbMapping {
+    return built.keep === null ? writtenMapping(built.sources, answers) : keptMapping(built.keep, typePicks);
+}
+
+/** The preview for the answers so far. */
+async function readPreview(serverUrl: string, stageId: string, said: Answers = answers): Promise<QbPreview> {
+    const mode = requestedMode === null ? {} : {mode: requestedMode};
+    const last = preview.query === stageId ? preview.value : null;
+    // Each mode's answers are its own: a kept name is not where a renamed one goes.
+    const mapping = (requestedMode ?? last?.mode) !== "keep" ? previewMapping(said, known) : last?.keep == null ? {} : keptMapping(last.keep, typePicks);
+    return decodeQbPreview(await new LedgelineApi(serverUrl).qbJournalPreview(stageId, {...mode, ...answered(mapping), suggested: true}));
+}
+
+/** Take note of what `fresh` asks about, so it keeps its place on the screen once it is answered. */
+function adopt(fresh: QbPreview | null): void {
+    if (fresh === null) return;
+    reopened = new Set();
+    // Keeping the names lists none of them to answer for.
+    if (fresh.keep === null) known = new Set(fresh.sources.map((source) => source.name));
+    const checks = fresh.sources.filter((source) => source.group === "check" && !asked.has(source.name));
+    if (checks.length > 0) asked = new Set([...asked, ...checks.map((source) => source.name)]);
+    seenProblems = withListed(seenProblems, fresh.problems);
+}
+
 /** The most entries one request may ask for. */
 const ENTRIES_PAGE = 1000;
 
@@ -128,17 +202,50 @@ async function readEntries(serverUrl: string, built: QbPreview, wanted: Pick<QbE
     const api = new LedgelineApi(serverUrl);
     const read: StagedTxn[] = [];
     for (;;) {
-        const body: QbEntriesBody = {mode: built.mode, ...wanted, offset: read.length, limit: ENTRIES_PAGE};
+        const body: QbEntriesBody = {mode: built.mode, ...answered(mappingFor(built)), ...wanted, offset: read.length, limit: ENTRIES_PAGE};
         const page = decodeQbEntries(await api.qbJournalEntries(built.stageId, body));
         read.push(...page.entries);
         if (page.entries.length === 0 || read.length >= page.total) return read;
     }
 }
 
+/** The problems read past the preview's own first page. */
+let morePages = $state.raw<readonly QbProblem[]>([]);
+
+/** Every record the engine says can't be read, as far as they have been listed. */
+function listedProblems(): readonly QbProblem[] {
+    return [...(preview.value?.problems ?? []), ...morePages.filter((problem) => !fixes.has(problem.id))];
+}
+
+/** Ask about the answers as check number `run`, unless a later one has taken over. */
+async function readAnswers(serverUrl: string, stageId: string, run: number): Promise<void> {
+    checkTimer = null;
+    try {
+        const fresh = await readPreview(serverUrl, stageId);
+        if (run !== checkRun || preview.query !== stageId) return;
+        await preview.run(() => Promise.resolve({query: stageId, value: fresh}));
+        await afterRebuild(serverUrl, stageId);
+    } catch (error) {
+        if (run === checkRun) answerError = failureMessage(error);
+    } finally {
+        if (run === checkRun) checking = false;
+    }
+}
+
+/** What reading the file again changed. */
+function rereadWords(before: QbPreview, after: QbPreview): string {
+    const now = after.problemCount === 0 ? "Every record can be read." : `${counted(after.problemCount, "record")} still can't be read.`;
+    const more = after.transactionCount - before.transactionCount;
+    const change =
+        more === 0 ? "The same number of transactions as before" : `${counted(Math.abs(more), "transaction")} ${more > 0 ? "more" : "fewer"} than before`;
+    return `Read again. ${change}. ${now}`;
+}
+
 /** After the preview was rebuilt for `stageId`: carry the held review edits and row choices over to it. */
 async function afterRebuild(serverUrl: string, stageId: string): Promise<void> {
     const fresh = preview.value;
     if (fresh === null || preview.query !== stageId) return;
+    adopt(fresh);
     // A choice only stands for a row that still conflicts and can still be replaced.
     if (updateIds.size > 0) updateIds = keptChoices(updateIds, fresh);
     // A mapping save rebuilds every transaction it touched, so the held
@@ -170,14 +277,25 @@ function failureMessage(error: unknown): string {
 function resetForNewStage(): void {
     requestedMode = null;
     typePicks = {};
-    declaring = false;
-    declareError = null;
-    lastDeclare = null;
+    answers = {};
+    asked = new Set();
+    reopened = new Set();
+    known = null;
+    answerError = null;
+    checking = false;
+    checkRun += 1;
+    dropCheck();
+    fixes = new Map();
+    skipped = new Set();
+    seenProblems = [];
+    statementAnswers = {};
+    examples = {};
+    rereading = false;
+    rereadError = null;
+    rereadNote = null;
+    morePages = [];
     listBusy = false;
     listError = null;
-    drafts = {};
-    mappingSaving = false;
-    mappingError = null;
     commitRequested = false;
     updateIds = new Set();
     sortingJournalId = null;
@@ -188,17 +306,19 @@ function resetForNewStage(): void {
     reviewLoading = false;
     reviewError = null;
     exportTxns = null;
+    sample = null;
 }
 
 /* eslint-disable svelte/prefer-svelte-reactivity -- `updateIds` is an immutable
    snapshot replaced wholesale (`$state.raw`), never mutated in place. */
 export const qbJournalStore = {
     // --- preview ------------------------------------------------------------
+    /** The preview of the stage asked for: never the one before it, whose names the answers aren't about. */
     get preview(): QbPreview | null {
-        return preview.value;
+        return preview.query === previewKey ? preview.value : null;
     },
-    get previewView(): import("#lib/stores/loadState.js").DataView {
-        return preview.view;
+    get previewView(): DataView {
+        return dataView(preview.status, this.preview !== null);
     },
     get previewError(): Error | null {
         return preview.error;
@@ -210,6 +330,7 @@ export const qbJournalStore = {
         previewKey = stageId;
         resetForNewStage();
         await preview.load(serverUrl, stageId);
+        if (preview.query === stageId) adopt(preview.value);
     },
 
     /** Re-fetch the SAME stage's preview unconditionally — after a mapping save, or a Retry. */
@@ -226,7 +347,7 @@ export const qbJournalStore = {
     async refreshPreviewQuietly(serverUrl: string, stageId: string): Promise<void> {
         let fresh: QbPreview;
         try {
-            fresh = decodeQbPreview(await new LedgelineApi(serverUrl).qbJournalPreview(stageId, requestedMode ?? undefined));
+            fresh = await readPreview(serverUrl, stageId);
         } catch {
             return;
         }
@@ -273,6 +394,20 @@ export const qbJournalStore = {
             reviewLoading = false;
         }
     },
+    /** The first entries as they would be written, or null until `loadSample` has read them. The last ones stay while they are read again. */
+    get sampleEntries(): readonly StagedTxn[] | "failed" | null {
+        return sample?.entries ?? null;
+    },
+    async loadSample(serverUrl: string): Promise<void> {
+        const built = preview.value;
+        if (built === null || sample?.built === built) return;
+        const body: QbEntriesBody = {mode: built.mode, ...answered(mappingFor(built)), show: "all", offset: 0, limit: SAMPLE_ENTRIES};
+        const entries = await new LedgelineApi(serverUrl)
+            .qbJournalEntries(built.stageId, body)
+            .then((page) => decodeQbEntries(page).entries)
+            .catch(() => "failed" as const);
+        if (preview.value === built) sample = {built, entries};
+    },
     /** Read the export's own version of `ids`, for `exportTxn`. A failure leaves only the journal's side to show. */
     async loadExportTxns(serverUrl: string, ids: readonly string[]): Promise<void> {
         const built = preview.value;
@@ -316,15 +451,190 @@ export const qbJournalStore = {
     async setMode(serverUrl: string, stageId: string, mode: QbNameMode): Promise<void> {
         if (preview.value?.mode === mode) return;
         requestedMode = mode;
-        drafts = {};
         typePicks = {};
-        mappingError = null;
-        declareError = null;
-        lastDeclare = null;
+        answerError = null;
         await this.refreshPreview(serverUrl, stageId);
     },
 
-    // --- keep mode: confirming types and declaring -------------------------------
+    // --- what each name is ------------------------------------------------------
+    /** Every name with where it goes, a parent before what is under it. */
+    get rows(): readonly MapRow[] {
+        return mapRows(preview.value?.sources ?? [], answers, asked, reopened);
+    },
+    get answers(): Answers {
+        return answers;
+    },
+    /** Why the engine refused the answers as they stand, or null. */
+    get answerError(): string | null {
+        return answerError;
+    },
+    /** The counts on screen are from before the latest answer. */
+    get checking(): boolean {
+        return checking;
+    },
+    /** Say what `names` are. A new kind asks the engine for an account again, unless one is given with it. */
+    answer(serverUrl: string, stageId: string, names: readonly string[], answer: Answer): void {
+        const next = {...answers};
+        for (const name of names) next[name] = answer.kind !== undefined ? answer : {...next[name], ...answer};
+        answers = next;
+        this.check(serverUrl, stageId);
+    },
+    /** Take the answers for `names` back: the suggestion is asked about again. */
+    unanswer(serverUrl: string, stageId: string, names: readonly string[]): void {
+        const taken = new Set(names);
+        answers = Object.fromEntries(Object.entries(answers).filter(([name]) => !taken.has(name)));
+        reopened = new Set([...reopened, ...names]);
+        this.check(serverUrl, stageId);
+    },
+    /**
+     * Ask the engine about the answers, shortly: a run of answers asks once.
+     * The screen has them already. What comes back is the counts, and an
+     * account for each name that was only given a kind.
+     */
+    check(serverUrl: string, stageId: string): void {
+        answerError = null;
+        checking = true;
+        checkRun += 1;
+        const run = checkRun;
+        dropCheck();
+        checked = new Promise((settled) => {
+            releaseCheck = settled;
+            checkTimer = setTimeout(() => void readAnswers(serverUrl, stageId, run).finally(settled), CHECK_DELAY_MS);
+        });
+    },
+    /** Once the preview has every answer. */
+    async settled(): Promise<void> {
+        for (let seen = -1; seen !== checkRun;) {
+            seen = checkRun;
+            await checked;
+        }
+    },
+    examplesFor(name: string): readonly SourceExample[] | "loading" | "failed" | null {
+        return examples[name] ?? null;
+    },
+    /** Read a few entries that use `name`, once for each reading of the file. */
+    async loadExamples(serverUrl: string, stageId: string, name: string): Promise<void> {
+        const held = examples[name];
+        if (held !== undefined && held !== "failed") return;
+        examples = {...examples, [name]: "loading"};
+        const found = await new LedgelineApi(serverUrl)
+            .qbJournalExamples(stageId, name)
+            .then(decodeSourceExamples)
+            .catch(() => "failed" as const);
+        if (previewKey === stageId) examples = {...examples, [name]: found};
+    },
+
+    // --- the user's own statement ---------------------------------------------
+    /** Whether the reconciled total of `account` matches the last statement, as the user said; null while they haven't. */
+    matchesStatement(account: string): boolean | null {
+        return statementAnswers[account] ?? null;
+    },
+    setMatchesStatement(account: string, matches: boolean): void {
+        statementAnswers = {...statementAnswers, [account]: matches};
+    },
+
+    // --- records that can't be read ---------------------------------------------
+    get problems(): readonly ProblemRow[] {
+        const listed = listedProblems();
+        return problemRows(withListed(seenProblems, listed), listed, fixes, skipped);
+    },
+    /** How many there are beyond the ones listed. */
+    get unlistedProblems(): number {
+        const {problemCount} = preview.value ?? {problemCount: 0};
+        return Math.max(0, problemCount - this.problems.filter((row) => row.state !== "fixed").length);
+    },
+    /** What the record should have said. */
+    fix(serverUrl: string, stageId: string, fix: BookFix): void {
+        fixes = new Map([...fixes, [fix.id, fix]]);
+        this.check(serverUrl, stageId);
+    },
+    /** Back to what the file says, and to asking. */
+    reopenProblem(serverUrl: string, stageId: string, id: string): void {
+        if (fixes.has(id)) {
+            fixes = new Map([...fixes].filter(([held]) => held !== id));
+            this.check(serverUrl, stageId);
+        }
+        skipped = new Set([...skipped].filter((held) => held !== id));
+    },
+    /** Content to leave these out. It changes nothing that is written: a record that can't be read never is. */
+    skipProblems(ids: readonly string[]): void {
+        skipped = new Set([...skipped, ...ids]);
+    },
+    /** List the next page of them. */
+    async moreProblems(serverUrl: string, stageId: string): Promise<void> {
+        // The page is of the file as it is, with no corrections: every one seen so far is ahead of it.
+        const page = await new LedgelineApi(serverUrl)
+            .qbJournalProblems(stageId, seenProblems.length)
+            .then(decodeQbProblemPage)
+            .catch(() => null);
+        if (page === null || previewKey !== stageId) return;
+        morePages = [...morePages, ...page.problems];
+        seenProblems = withListed(seenProblems, page.problems);
+    },
+
+    /** Every record the import leaves out, or null when they can't be read. */
+    async everyProblem(serverUrl: string, stageId: string): Promise<readonly QbProblem[] | null> {
+        const api = new LedgelineApi(serverUrl);
+        const read: QbProblem[] = [];
+        try {
+            for (;;) {
+                const page = decodeQbProblemPage(await api.qbJournalProblems(stageId, read.length));
+                read.push(...page.problems);
+                if (page.problems.length === 0 || read.length >= page.problemCount) break;
+            }
+        } catch {
+            return null;
+        }
+        return read.filter((problem) => !fixes.has(problem.id));
+    },
+
+    // --- reading the file again -------------------------------------------------
+    get rereading(): boolean {
+        return rereading;
+    },
+    get rereadError(): string | null {
+        return rereadError;
+    },
+    get rereadNote(): string | null {
+        return rereadNote;
+    },
+    /**
+     * Read `file` in place of the one the stage holds: the same one after it
+     * was corrected. Every answer and correction stays. False when the browser
+     * won't read it (one that changed after it was picked has to be picked
+     * again) or the engine refuses it, and then the stage keeps what it had.
+     */
+    async reread(serverUrl: string, stageId: string, file: File): Promise<"read" | "changed" | "refused"> {
+        rereadError = null;
+        rereadNote = null;
+        let bytes: ArrayBuffer;
+        try {
+            bytes = await file.arrayBuffer();
+        } catch {
+            return "changed";
+        }
+        rereading = true;
+        const before = preview.value;
+        try {
+            await new LedgelineApi(serverUrl).qbJournalReread(stageId, headerFilename(file.name), bytes);
+            examples = {};
+            morePages = [];
+            seenProblems = seenProblems.filter((problem) => fixes.has(problem.id));
+            // Answers can name what the file no longer has, which the engine refuses: first ask what it has.
+            const names = await readPreview(serverUrl, stageId, {});
+            known = new Set(names.sources.map((source) => source.name));
+            await this.refreshPreview(serverUrl, stageId);
+        } catch (error) {
+            rereadError = failureMessage(error);
+            return "refused";
+        } finally {
+            rereading = false;
+        }
+        if (before !== null && preview.value !== null) rereadNote = rereadWords(before, preview.value);
+        return "read";
+    },
+
+    // --- keep mode: confirming types ----------------------------------------------
     get typePicks(): Readonly<Record<string, string>> {
         return typePicks;
     },
@@ -333,45 +643,9 @@ export const qbJournalStore = {
         const account = preview.value?.keep?.accounts.find((entry) => entry.source === source);
         return account === undefined ? (typePicks[source] ?? null) : keptTypeFor(account, typePicks);
     },
-    setType(source: string, letter: string): void {
+    setType(serverUrl: string, stageId: string, source: string, letter: string): void {
         typePicks = {...typePicks, [source]: letter};
-        declareError = null;
-    },
-    get declaring(): boolean {
-        return declaring;
-    },
-    get declareError(): string | null {
-        return declareError;
-    },
-    get lastDeclare(): QbDeclareResult | null {
-        return lastDeclare;
-    },
-
-    /** Declare every pending kept account with its type, then read the preview again: declared accounts drop off. */
-    async declareKept(serverUrl: string, stageId: string): Promise<boolean> {
-        const plan = preview.value?.keep;
-        const body = plan == null ? null : keepDeclareBody(stageId, plan, typePicks);
-        if (body === null) {
-            declareError = "Pick a type for every account first.";
-            return false;
-        }
-        return this.declare(serverUrl, stageId, body);
-    },
-
-    async declare(serverUrl: string, stageId: string, body: Parameters<LedgelineApi["qbJournalDeclare"]>[0]): Promise<boolean> {
-        declaring = true;
-        declareError = null;
-        try {
-            lastDeclare = decodeQbDeclareResult(await new LedgelineApi(serverUrl).qbJournalDeclare(body));
-        } catch (error) {
-            declareError = failureMessage(error);
-            return false;
-        } finally {
-            declaring = false;
-        }
-        typePicks = {};
-        await this.refreshPreview(serverUrl, stageId);
-        return true;
+        this.check(serverUrl, stageId);
     },
 
     // --- the Account List -----------------------------------------------------
@@ -411,71 +685,6 @@ export const qbJournalStore = {
         await this.refreshPreview(serverUrl, stageId);
     },
 
-    // --- resolving unmapped accounts -----------------------------------------
-    /** What the user typed for `account`, else the engine's suggestion, else blank. Clearing a field to blank sticks. */
-    draftFor(account: string): string {
-        return drafts[account] ?? preview.value?.suggestedAccounts[account] ?? "";
-    },
-    setDraft(account: string, value: string): void {
-        drafts = {...drafts, [account]: value};
-        mappingError = null;
-    },
-    get mappingSaving(): boolean {
-        return mappingSaving;
-    },
-    get mappingError(): string | null {
-        return mappingError;
-    },
-
-    /**
-     * Submit every valid, non-blank typed mapping as one batch of `append`
-     * edits through the existing alias wire, then re-fetch the preview so the
-     * accounts that resolved drop off `unmappedAccounts` — the same proof
-     * the engine's own test uses (`preview_reports_id_matches_once_every_
-     * account_is_mapped`).
-     *
-     * The target file is the first WRITABLE one `GET /api/aliases` lists
-     * (`defaultAliasTargetFile`) — the same file the Account Aliases tab
-     * itself defaults its selection to.
-     */
-    async saveMappings(serverUrl: string, stageId: string, unmapped: readonly string[]): Promise<boolean> {
-        mappingError = null;
-        const edits = mappingEdits(unmapped, Object.fromEntries(unmapped.map((account) => [account, this.draftFor(account)])));
-        if (edits.length === 0) {
-            mappingError = "Type an account for at least one row before mapping.";
-            return false;
-        }
-        // Read afresh: a save is refused unless it names the file's current revision.
-        await aliasStore.reload(serverUrl);
-        const listing = aliasListing.value;
-        const target = listing === null ? null : defaultAliasTargetFile(listing.files);
-        if (target === null) {
-            mappingError = "There is no journal file here Ledgeline can add an alias to.";
-            return false;
-        }
-        mappingSaving = true;
-        const result = await aliasStore.save(target.journalId, {revision: target.revision, edits});
-        mappingSaving = false;
-        if (!result.ok) {
-            mappingError = result.failure.message;
-            return false;
-        }
-        // With an Account List held, the new accounts the aliases point at are
-        // declared from it (accounts already declared are left alone). A
-        // failure here is reported but the mappings stand.
-        if (preview.value?.accountList != null) {
-            const sources = edits.flatMap((edit) => (edit.kind === "append" ? [edit.pattern] : []));
-            await this.declare(serverUrl, stageId, {stageId, mode: "rename", accounts: sources.map((source) => ({source}))});
-        }
-        // The rows that resolved are gone from the next preview; anything
-        // still unmapped (blank, or refused by `mappingProblems`) is offered
-        // again with its suggestion, or an empty field, rather than a stale,
-        // possibly-invalid draft.
-        drafts = {};
-        await this.refreshPreview(serverUrl, stageId);
-        return true;
-    },
-
     // --- commit ---------------------------------------------------------------
     get commitRequested(): boolean {
         return commitRequested;
@@ -483,7 +692,7 @@ export const qbJournalStore = {
     get commitResult(): QbCommitResult | null {
         return commit.value;
     },
-    get commitView(): import("#lib/stores/loadState.js").DataView {
+    get commitView(): DataView {
         return commit.view;
     },
     get commitError(): Error | null {
@@ -515,7 +724,23 @@ export const qbJournalStore = {
         updateIds = use ? new Set(conflicts.filter((conflict) => conflict.updatable).map((conflict) => conflict.id)) : new Set();
     },
 
+    /** The names still to look at, and the ones with no account, which block the import. */
+    get open(): number {
+        return openChecks(this.rows).length;
+    },
+    get missing(): readonly MapRow[] {
+        return withoutAccount(this.rows);
+    },
+
+    /**
+     * Write the import: THE commit call, and the only one. It waits for the
+     * latest answers to be checked, and does nothing when a name still has no
+     * account.
+     */
     async commitStage(serverUrl: string, stageId: string): Promise<void> {
+        await this.settled();
+        const built = preview.value;
+        if (built !== null && (built.unmappedAccounts.length > 0 || answerError !== null)) return;
         commitRequested = true;
         sortMoved = {};
         sortErrors = {};
@@ -525,7 +750,7 @@ export const qbJournalStore = {
         const body: QbJournalCommitBody = {
             stageId,
             // The mode the preview on screen was built in, so the write names accounts the way the preview showed.
-            ...(preview.value === null ? {} : {mode: preview.value.mode}),
+            ...(built === null ? {} : {mode: built.mode, ...answered(mappingFor(built))}),
             // Only when some row takes the export's, so a commit that keeps every row is the body it always was.
             ...(chosen.length === 0 ? {} : {updateIds: chosen}),
             // Only when there are some, so a commit without review is the body it always was.

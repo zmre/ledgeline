@@ -529,6 +529,48 @@ async fn keep_mode_never_redeclares_and_adds_the_lists_missing_tags_only_where_t
     );
 }
 
+/// The screen writes nothing before Import, so the types and the list's tags
+/// go in with the entries.
+#[tokio::test]
+async fn a_commit_declares_the_kept_accounts_and_adds_the_lists_tags_itself() {
+    let tree = Tree::with_journal(
+        "account Riverbank BUSINESS CHECKING (0002)\n\
+         \n\
+         2026-01-01 opening balances\n\
+         \x20   Riverbank BUSINESS CHECKING (0002)   $1000.00\n\
+         \x20   3000 Member Equity\n",
+    );
+    let stage = tree.stage("simple.xlsx").await;
+    tree.give_list(&stage, "account-list.xlsx").await;
+    let preview = tree.preview(&stage, None).await;
+    let accounts = preview["keep"]["accounts"].as_array().expect("accounts");
+    let mapping: serde_json::Map<String, Value> = accounts
+        .iter()
+        .map(|account| {
+            let answer = json!({ "account": account["name"], "type": account["type"] });
+            (
+                account["source"].as_str().expect("source").to_string(),
+                answer,
+            )
+        })
+        .collect();
+    let (status, body) = tree
+        .post(
+            "/api/import/qb-journal/commit",
+            json!({ "stageId": stage, "mode": "keep", "mapping": mapping }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let text = tree.journal_text();
+    assert_eq!(
+        declaration(&text, "Riverbank BUSINESS CHECKING (0002)"),
+        ["account Riverbank BUSINESS CHECKING (0002)  ; type:C"],
+        "{text}"
+    );
+    let equity = declaration(&text, "3000 Member Equity");
+    assert!(equity[0].contains("type:"), "{equity:?}");
+}
+
 #[tokio::test]
 async fn a_declare_for_an_account_no_longer_pending_is_a_conflict() {
     let tree = Tree::with_journal(NEW_LEDGER);

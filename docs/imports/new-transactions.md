@@ -72,6 +72,7 @@ Press **Test Import** to run a dry run. It writes nothing: Ledgeline works out w
 - a status line, and the proposed transactions exactly as they will be appended;
 - a warning if the import would silently drop rows dated on or before the last import from this CSV, as `hledger import` does. Rows your journal already holds by [id](#re-downloading-a-statement) aren't counted, because they aren't missing;
 - a note counting the rows a `skip` or `end` rule in your rules file dropped;
+- the check numbers and memos the statement has and the rules file doesn't use, with their lines. A rules file that never mentions a column isn't an error, so nothing else would tell you. Give the column a field in [Edit Rules](rules-editor.md), `code` for a check number and `comment` for a memo, if you want to keep them;
 - the balance check, if you gave a balance;
 - any accounts your [account aliases](../settings/account-aliases.md) would rename, measured by running the import with and without them;
 - a notice if a plain `hledger import` from a terminal would produce different account names, with a one-click fix that writes the matching `--alias` lines to `hledger.conf`;
