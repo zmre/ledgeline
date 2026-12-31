@@ -962,6 +962,30 @@ A failing balance assertion makes hledger refuse the whole journal, so a checkpo
 
 `tests/reconcile.rs` writes random marks and reads the same set back. With `LEDGELINE_HLEDGER_IMPORT_CHECK=1` it also runs `hledger check` on the result, with hledger 1 too when it is installed as `hledger1`.
 
+## Reconciling an account against a statement
+
+The same tags and checkpoints record a statement a person matches by hand. The rules are in `ledgeline_core::reconcile`, and `/api/reconcile/*` serves them. The routes, with an example of each request and answer, are in the module docs of `crates/ledgeline-server/src/reconcile_api.rs`.
+
+| Module | What it does |
+| --- | --- |
+| `overview` | The accounts that can be reconciled, most in need first |
+| `session` | What could be on the statement of a date, and where its balance starts |
+| `draft` | The ticks of a half-done statement, in `.ledgeline-reconcile-<device>.toml` beside the journal |
+| `explain` | What a difference could be |
+| `finish` | Closes a statement, opens the newest one again, and takes it back |
+| `absorb` | Changes a reconciled period without making its statement false |
+| `periods` | Whether each reconciled period still matches, for Problems |
+
+`finish`, `remove`, `settle` and `set_aside` work on a clone of the `JournalEditor` and hand it over only when three things hold: every statement written or already there adds up to its own figure, no balance assertion that passed before fails, and both are still so under `--auto` and with the file sorted, when the user has those on. The route then saves once, which is also one change to undo.
+
+A session has a `revision`, a token over what finishing depends on: the rows, their dates, amounts, marks and tags, and the opening balance. `finish` works the session out again and refuses when the token differs. A new category or a moved entry leaves it alone, so an edit made on the way doesn't cost the ticks.
+
+An entry added or changed on a reconciled day would make its assertion fail, and hledger then refuses the whole journal. `affected` compares the reconciled periods before and after a change. If the entry simply wasn't on the statement, `settle` tags its line `outstanding:` and moves the asserted book balances by its amount. The `statement:` figure never moves. A change to something that *was* on the statement is refused: the statement has to be reopened.
+
+`explain` gives an idea only when putting it right would close the gap to exactly zero, and words it as a question. Only a changed starting balance is stated as a fact. It drops ideas that too many entries would fit (more than three pairs that add up, for example), and it never mentions that a difference divides by nine. It stops after 50 ms and says so.
+
+`tests/reconcile_timing.rs` holds the time budgets, on 50,000 generated entries: 10 ms to check every period on load, 50 ms to open a session, and 1 s to finish one that marks 13,000 entries. It is ignored by default because it needs a release build.
+
 ## Writing someone else's text
 
 A payee, a memo, a check number or a category name is outside text, and hledger's journal format has no escapes. `crates/ledgeline-core/src/journal_text.rs` holds the one rule for each place such text is written, checked against hledger 2.0.99 and 1.52.4:

@@ -508,7 +508,7 @@ pub(crate) fn describe(
 /// `transaction` with its lots settled for writing
 /// ([`ledgeline_core::lot_writer::settle_lots`]), a `400` for a lot that
 /// cannot be written.
-fn settled(
+pub(crate) fn settled(
     journal: &Journal,
     existing: Option<&Transaction>,
     transaction: &Transaction,
@@ -919,7 +919,7 @@ pub(crate) fn keep_sorted(
         })
 }
 
-fn find_transaction(editor: &JournalEditor, index: u32) -> Option<&Transaction> {
+pub(crate) fn find_transaction(editor: &JournalEditor, index: u32) -> Option<&Transaction> {
     editor
         .journal()
         .transactions
@@ -1136,7 +1136,11 @@ fn editor_poisoned() -> AppError {
 /// predecessor (the latest transaction dated `<=` the new one, last such in file
 /// order ⇒ `predecessor + 1`); with no predecessor it lands AT the earliest
 /// transaction's position (inserted just before it); an empty journal lands at 0.
-fn insertion_index(journal: &Journal, txn: &Transaction, position: InsertPosition) -> usize {
+pub(crate) fn insertion_index(
+    journal: &Journal,
+    txn: &Transaction,
+    position: InsertPosition,
+) -> usize {
     let transactions = &journal.transactions;
     let len = transactions.len();
     match position {

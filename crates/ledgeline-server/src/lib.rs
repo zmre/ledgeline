@@ -86,6 +86,7 @@ mod projection_cache;
 mod projections_api;
 mod qb_accounts_api;
 mod qb_journal_api;
+mod reconcile_api;
 mod reload_problem;
 mod reports_api;
 mod review_api;
@@ -1957,6 +1958,35 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // Taking the last changes back: what there is to undo, and undoing
         // one. It writes the journal, so it stays above the `route_layer`.
         .route("/api/edit/undo", get(undo_api::list).post(undo_api::undo))
+        // Matching an account to its statement, and changing a period that is
+        // already matched (see `reconcile_api`). They write the journal and a
+        // file beside it, so they stay above the `route_layer`.
+        .route("/api/reconcile/accounts", get(reconcile_api::accounts))
+        .route("/api/reconcile/session", get(reconcile_api::session))
+        .route(
+            "/api/reconcile/draft",
+            axum::routing::put(reconcile_api::save_draft)
+                .delete(reconcile_api::discard_draft)
+                .route_layer(axum::extract::DefaultBodyLimit::max(
+                    reconcile_api::MAX_BODY_BYTES,
+                )),
+        )
+        .route(
+            "/api/reconcile/explain",
+            post(reconcile_api::explain).route_layer(axum::extract::DefaultBodyLimit::max(
+                reconcile_api::MAX_BODY_BYTES,
+            )),
+        )
+        .route(
+            "/api/reconcile/finish",
+            post(reconcile_api::finish).route_layer(axum::extract::DefaultBodyLimit::max(
+                reconcile_api::MAX_BODY_BYTES,
+            )),
+        )
+        .route("/api/reconcile/remove", post(reconcile_api::remove))
+        .route("/api/reconcile/changed", get(reconcile_api::changed))
+        .route("/api/reconcile/check", post(reconcile_api::check))
+        .route("/api/reconcile/absorb", post(reconcile_api::absorb))
         // The review queues, similar transactions, and the payee and
         // tag completions (see `review_api`).
         .route("/api/review/queue", get(review_api::queue))
