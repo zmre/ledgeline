@@ -2191,6 +2191,7 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         outsideFiles: [],
         reloadError: null,
         closedAccounts: new Map(),
+        reconciled: false,
     };
 
     it("reads closedAccounts as account → date, dropping a non-date, and absent as none", () => {

@@ -1727,6 +1727,8 @@ interface RawJournalInfo {
     reloadError?: unknown;
     // Account → closed date; absent from older engines.
     closedAccounts?: unknown;
+    // Some account was matched to a statement; absent when none was.
+    reconciled?: unknown;
 }
 
 // ---------------------------------------------------------------------------
@@ -5677,6 +5679,8 @@ export interface JournalInfo {
      * Empty when everything is inside the folder (or the engine predates it).
      */
     outsideFiles: readonly string[];
+    /** Some account has been matched to a statement, so a change is checked against it before it is saved. */
+    reconciled: boolean;
     /** Why the engine couldn't re-read the changed journal, so this is still the one from before; null when it could. */
     reloadError: ReloadError | null;
     /**
@@ -5774,6 +5778,7 @@ export function decodeJournalInfo(raw: unknown): JournalInfo {
         outsideFiles: decodeLenientStrings(info.outsideFiles),
         reloadError: decodeReloadError(info.reloadError),
         closedAccounts: decodeClosedAccounts(info.closedAccounts),
+        reconciled: info.reconciled === true,
     });
 }
 

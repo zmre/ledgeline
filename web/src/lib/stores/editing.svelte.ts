@@ -6,17 +6,12 @@
 // conflict banner (409 ⇒ the file changed on disk) and a transient toast for
 // inline-edit failures.
 
-import {
-    LedgelineApi,
-    type AddTransactionBody,
-    type PatchTransactionBody,
-    type ReplaceTransactionBody,
-    type UndoableChange,
-    type WireBatchEdit,
-} from "#lib/api/native.js";
-import {decodeBatchResult} from "#lib/api/reviewDecode.js";
+import {LedgelineApi, type AddTransactionBody, type ReplaceTransactionBody, type UndoableChange, type WireBatchEdit} from "#lib/api/native.js";
+import {confirmStatus, fingerprintOf, guarded, saveBatch} from "#lib/reconcile/guard.svelte.js";
 import type {BatchResult} from "#lib/review/types.js";
-import {classify, type EditFailure, type EditResult} from "#lib/api/editFailure.js";
+import {ChangeCancelled, classify, type EditFailure, type EditResult} from "#lib/api/editFailure.js";
+import {statusPatch} from "#lib/api/editMapping.js";
+import type {TxnStatus} from "#lib/domain/types.js";
 import {journal} from "./journal.svelte";
 import {lastChange} from "./lastChange.svelte";
 import {settings} from "./settings.svelte";
@@ -110,9 +105,12 @@ export const editing = {
     clearNotice(): void {
         notice = null;
     },
-    /** Publish an inline-edit failure as a toast (the popup surfaces its own errors instead). */
+    /**
+     * Publish an inline-edit failure as a toast (the popup surfaces its own
+     * errors instead). A change the user backed out of is not one.
+     */
     reportFailure(failure: EditFailure): void {
-        notice = failure;
+        if (failure.kind !== "cancelled") notice = failure;
     },
 
     /** Why the last probe couldn't be answered, or null when it was. Non-null means `canEdit` is a GUESS. */
@@ -149,7 +147,15 @@ export const editing = {
 
     /** ADD a whole transaction (the card's add mode). Answers the new transaction's index. */
     add(body: AddTransactionBody): Promise<WriteResult<number>> {
-        return runFor(async (api) => (await api.addTransaction(body)).index);
+        return runFor((api) =>
+            guarded(
+                api,
+                "add",
+                {change: {add: body}},
+                async () => (await api.addTransaction(body)).index,
+                (answer) => answer.index ?? 0
+            )
+        );
     },
     /**
      * Apply `edits` as ONE write (the card's single mode): the
@@ -157,7 +163,7 @@ export const editing = {
      * other edit here does.
      */
     batch(edits: WireBatchEdit[]): Promise<WriteResult<BatchResult>> {
-        return runFor(async (api) => decodeBatchResult(await api.batchTransactions({edits})));
+        return runFor((api) => saveBatch(api, edits));
     },
     /**
      * Any other journal write through the same path — the transfer-matching
@@ -169,14 +175,39 @@ export const editing = {
     },
     /** REPLACE a whole transaction. */
     replace(index: number, body: ReplaceTransactionBody): Promise<EditResult> {
-        return run((api) => api.replaceTransaction(index, body));
+        return run(async (api) => {
+            const fingerprint = await fingerprintOf(api, index);
+            const asked = fingerprint === null ? null : {change: {replace: {index, fingerprint, transaction: body}}};
+            return guarded<unknown>(
+                api,
+                "edit",
+                asked,
+                () => api.replaceTransaction(index, body),
+                () => null
+            );
+        });
     },
-    /** Surgical PATCH (inline description / account edits). */
-    patch(index: number, patch: PatchTransactionBody): Promise<EditResult> {
-        return run((api) => api.patchTransaction(index, patch));
+    /**
+     * Change the mark of a transaction (the row's status button and `s`).
+     * `reconciled`: it is on a statement, so taking its mark away asks first.
+     */
+    setStatus(index: number, from: TxnStatus, to: TxnStatus, reconciled: boolean): Promise<EditResult> {
+        return run(async (api) => {
+            if (reconciled && from === "cleared" && !(await confirmStatus())) throw new ChangeCancelled();
+            return api.patchTransaction(index, statusPatch(to));
+        });
     },
     /** DELETE a transaction (the table's `x`, the card's delete). */
     remove(index: number): Promise<EditResult> {
-        return run((api) => api.deleteTransaction(index));
+        return run(async (api) => {
+            const fingerprint = await fingerprintOf(api, index);
+            return guarded<unknown>(
+                api,
+                "delete",
+                fingerprint === null ? null : {change: {delete: {index, fingerprint}}},
+                () => api.deleteTransaction(index),
+                () => null
+            );
+        });
     },
 };

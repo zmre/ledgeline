@@ -31,7 +31,7 @@
     import {on} from "svelte/events";
     import {imeComposing} from "#ui/keys/ime.js";
     import {hint} from "#ui/keys/hint.svelte.js";
-    import {statusPatch} from "#lib/api/editMapping.js";
+
     import type {Transaction} from "#lib/domain/types.js";
     import type {JournalRow} from "#lib/journalView/types.js";
     import {dismissible} from "#ui/keys/dismissible.js";
@@ -676,7 +676,7 @@
     async function cycleStatus(): Promise<void> {
         const txn = cursor.item;
         if (txn === null || !editing.canEdit || showsReadOnly()) return;
-        const result = await editing.patch(txn.index, statusPatch(nextStatus(txn.status)));
+        const result = await editing.setStatus(txn.index, txn.status, nextStatus(txn.status), slotFor(cursor.index).shows?.reconciled === true);
         // The engine reassigns tindex on write, so re-anchor by position.
         cursor.reanchor();
         if (!result.ok && result.failure.kind !== "conflict") editing.reportFailure(result.failure);
@@ -1128,7 +1128,7 @@
     // different list now, so the old scroll position means nothing.
     //
     // Keyed on `filters.value`, NOT on the rows. The rows are re-read after
-    // every refresh — including the one `editing.patch` fires on success — so
+    // every refresh — including the one an edit fires on success — so
     // keying on them sent the user back to row 0 after every inline edit. Nobody
     // noticed because clicking is slow; it becomes the first complaint the
     // moment a keystroke can cycle a status. `filters.value` is replaced

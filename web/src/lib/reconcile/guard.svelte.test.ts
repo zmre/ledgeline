@@ -1,0 +1,193 @@
+// The question asked before a change reaches a reconciled period, driven
+// through the store every edit goes through: what asks, what never asks, and
+// what each answer writes.
+
+import {render, screen, waitFor} from "@testing-library/svelte";
+import {tick} from "svelte";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import type {WireEditOp} from "#lib/api/native.js";
+import {editing} from "#lib/stores/editing.svelte.js";
+import {journal} from "#lib/stores/journal.svelte.js";
+import {connectFakeEngine, journalInfoBody} from "#lib/testing/fakeEngine.js";
+import {affectedWire} from "#lib/testing/reconcileFixture.js";
+import {queueItemWire, reviewTxnWire, txnFixture} from "#lib/testing/reviewFixture.js";
+import {keymap} from "#ui/keys/keymap.svelte.js";
+import {guard} from "./guard.svelte";
+import ChangeGuard from "./ui/ChangeGuard.svelte";
+
+const goto = vi.fn();
+vi.mock("$app/navigation", () => ({goto: (...args: unknown[]) => goto(...args)}));
+
+const TXN = {...txnFixture(5, "Pier 9", "expenses:food", "2026-03-10"), status: "cleared" as const};
+
+interface Sent {
+    method: string;
+    path: string;
+    body: unknown;
+}
+let sent: Sent[] = [];
+
+/** An engine whose `check` answers `checked`, with entry 5 `reconciled`. */
+async function connect(checked: Record<string, unknown> | number, everReconciled = true): Promise<void> {
+    await connectFakeEngine();
+    sent = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        const method = init?.method ?? "GET";
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        const json = (answer: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(answer), {status}));
+        if (method !== "GET") sent.push({method, path: url.pathname, body});
+        if (url.pathname === "/api/journal") return json(journalInfoBody({generation: `g-${everReconciled}`, reconciled: everReconciled}));
+        if (url.pathname === "/api/diagnostics") return json({count: 0, maxSeverity: null, diagnostics: []});
+        if (url.pathname === "/api/review/item/5") return json({generation: "fake-1", item: {...queueItemWire(TXN), reconciled: true}});
+        if (url.pathname === "/api/reconcile/check")
+            return typeof checked === "number" ? Promise.resolve(new Response("it broke", {status: checked})) : json(checked);
+        if (url.pathname === "/api/reconcile/absorb") return json({generation: "fake-2", index: 5, edited: [reviewTxnWire(TXN)], undo: null});
+        if (url.pathname === "/api/transactions/batch") return json({generation: "fake-2", edited: [reviewTxnWire(TXN)]});
+        if (url.pathname === "/api/transactions/5") return json(method === "DELETE" ? {deletedIndex: 5, remaining: 4} : {index: 5, transaction: {}});
+        if (url.pathname === "/api/transactions") return json({index: 9, transaction: {}}, 201);
+        return Promise.resolve(new Response("no route", {status: 404}));
+    });
+    await journal.refresh({force: true});
+}
+
+const reaches = (overrides: Record<string, unknown> = {}, affected: Record<string, unknown> = {}) => ({
+    affected: [affectedWire(affected)],
+    canSetAside: true,
+    why: null,
+    ...overrides,
+});
+const clear = {affected: [], canSetAside: false, why: null};
+const written = () => sent.filter((request) => request.path !== "/api/reconcile/check").map((request) => `${request.method} ${request.path}`);
+const batch = (...ops: WireEditOp[]) => editing.batch([{index: 5, fingerprint: "fp", ops}]);
+const dialog = () => screen.findByTestId("reconciled-guard");
+
+async function press(key: string): Promise<void> {
+    keymap.handle(new KeyboardEvent("keydown", {key, cancelable: true}));
+    await tick();
+}
+
+beforeEach(() => {
+    goto.mockClear();
+    render(ChangeGuard);
+});
+afterEach(() => {
+    if (guard.question !== null) guard.answer("cancel");
+    vi.unstubAllGlobals();
+    keymap.reset();
+});
+
+describe("COMPONENT the guard on a reconciled period", () => {
+    it("never asks about a payee, a note, a code or a tag, and does not even check", async () => {
+        await connect(reaches());
+        const result = await batch(
+            {op: "setDescription", description: "Pier Nine"},
+            {op: "setTxnComment", comment: "lunch"},
+            {op: "setCode", code: "12"},
+            {op: "setTxnTag", name: "trip", value: "coast"}
+        );
+        expect(result.ok).toBe(true);
+        expect(sent.map((request) => request.path)).toEqual(["/api/transactions/batch"]);
+        expect(guard.question).toBeNull();
+    });
+
+    it("saves at once when the change reaches no statement, a category for instance", async () => {
+        await connect(clear);
+        const result = await batch({op: "setPostingAccount", posting: 0, account: "expenses:fun"});
+        expect(result.ok).toBe(true);
+        expect(written()).toEqual(["POST /api/transactions/batch"]);
+    });
+
+    it("asks the engine nothing in a journal nobody has reconciled", async () => {
+        await connect(reaches(), false);
+        expect((await batch({op: "setDate", date: "2026-03-20"})).ok).toBe(true);
+        expect((await editing.remove(5)).ok).toBe(true);
+        expect(sent.map((request) => request.path)).toEqual(["/api/transactions/batch", "/api/transactions/5"]);
+    });
+
+    it("keeps a late entry for the next statement when it wasn't on this one", async () => {
+        await connect(reaches());
+        const saving = batch({op: "setDate", date: "2026-03-20"});
+        const box = await dialog();
+        expect(box.textContent).toContain("March is already reconciled");
+        expect(box.textContent).toContain("Checking through March 31, off by $9.00");
+        // The first answer has focus, so Enter is one press away.
+        expect(document.activeElement?.getAttribute("data-choice")).toBe("setAside");
+        await press("n");
+        const result = await saving;
+        expect(result).toMatchObject({ok: true, value: {edited: [{txn: {index: 5}}]}});
+        expect(written()).toEqual(["POST /api/reconcile/absorb"]);
+        expect(sent.at(-1)?.body).toEqual({change: {edits: [{index: 5, fingerprint: "fp", ops: [{op: "setDate", date: "2026-03-20"}]}]}});
+        expect(screen.queryByTestId("reconciled-guard")).toBeNull();
+    });
+
+    it("saves and opens the statement again when it was on it", async () => {
+        await connect(reaches());
+        const adding = editing.add({date: "2026-03-20", description: "Late", postings: []});
+        await dialog();
+        await press("y");
+        expect(await adding).toEqual({ok: true, value: 9});
+        expect(written()).toEqual(["POST /api/transactions"]);
+        await waitFor(() => expect(goto).toHaveBeenCalledWith("/reconcile?account=assets%3Abank%3Achecking&commodity=%24&date=2026-03-31&reopen=1"));
+    });
+
+    it("writes nothing and reports nothing when the user backs out", async () => {
+        await connect(reaches());
+        const deleting = editing.remove(5);
+        const box = await dialog();
+        expect(box.textContent).toContain("Deleting this");
+        await press("Escape");
+        const result = await deleting;
+        expect(result).toMatchObject({ok: false, failure: {kind: "cancelled"}});
+        expect(written()).toEqual([]);
+        if (!result.ok) editing.reportFailure(result.failure);
+        expect(editing.notice).toBeNull();
+    });
+
+    it("says why when neither can be done, and still lets the user save", async () => {
+        await connect(reaches({canSetAside: false, why: "This entry closed the statement."}, {newest: false}));
+        const deleting = editing.remove(5);
+        const box = await dialog();
+        expect(box.textContent).toContain("This entry closed the statement.");
+        expect([...box.querySelectorAll("[data-choice]")].map((choice) => choice.getAttribute("data-choice"))).toEqual(["save"]);
+        await press("s");
+        expect((await deleting).ok).toBe(true);
+        expect(written()).toEqual(["DELETE /api/transactions/5"]);
+    });
+
+    it("stops when it can't find out, rather than saving unasked", async () => {
+        await connect(500);
+        const result = await batch({op: "setDate", date: "2026-03-20"});
+        expect(result).toMatchObject({ok: false, failure: {kind: "server"}});
+        expect(written()).toEqual([]);
+    });
+
+    it("saves as before on an engine that can't reconcile", async () => {
+        await connect(404);
+        expect((await batch({op: "setDate", date: "2026-03-20"})).ok).toBe(true);
+        expect(written()).toEqual(["POST /api/transactions/batch"]);
+    });
+});
+
+describe("COMPONENT the mark of a reconciled entry", () => {
+    it("asks before taking it off, and not when putting it back", async () => {
+        await connect(clear);
+        const taking = editing.setStatus(5, "cleared", "unmarked", true);
+        expect((await dialog()).textContent).toContain("This entry is reconciled");
+        await press("Escape");
+        expect(await taking).toMatchObject({ok: false, failure: {kind: "cancelled"}});
+        expect(written()).toEqual([]);
+        expect((await editing.setStatus(5, "pending", "cleared", true)).ok).toBe(true);
+        expect((await editing.setStatus(5, "cleared", "unmarked", false)).ok).toBe(true);
+        expect(guard.question).toBeNull();
+    });
+
+    it("asks from the review card too, where the mark is one edit among others", async () => {
+        await connect(clear);
+        const saving = batch({op: "setStatus", status: "unmarked"}, {op: "setDescription", description: "Pier"});
+        await dialog();
+        await press("c");
+        expect((await saving).ok).toBe(true);
+        expect(written()).toEqual(["POST /api/transactions/batch"]);
+    });
+});

@@ -10,6 +10,7 @@
     import ProblemsBadge from "#lib/checks/ProblemsBadge.svelte";
     import ProblemsDrawer from "#lib/checks/ProblemsDrawer.svelte";
     import LotsNotice from "#lib/holdings/ui/LotsNotice.svelte";
+    import ChangeGuard from "#lib/reconcile/ui/ChangeGuard.svelte";
     import {lotsStatus} from "#lib/stores/lots.svelte.js";
     import {syncStore} from "#lib/sync/syncStore.svelte.js";
     import SyncStatusDot from "#lib/sync/ui/SyncStatusDot.svelte";
@@ -157,7 +158,7 @@
     const sections = $derived.by(() => {
         const path = page.url.pathname;
         const all = [
-            {id: "journal", href: resolve("/"), label: "Journal", active: path === "/"},
+            {id: "journal", href: resolve("/"), label: "Journal", active: path === "/" || path.startsWith("/reconcile")},
             {id: "holdings", href: resolve("holdings"), label: "Holdings", active: path.startsWith("/holdings")},
             {id: "budget", href: resolve("budget"), label: "Budget", active: path.startsWith("/budget")},
             {id: "projections", href: resolve("projections"), label: "Projections", active: path.startsWith("/projections")},
@@ -563,6 +564,7 @@
 
 <ReloadErrorNotice />
 <LotsNotice />
+<ChangeGuard />
 <EditorNotice />
 
 {#if !native}

@@ -972,10 +972,16 @@ async fn with_files_kept_in_order_it_all_still_passes() {
         &[("ledgeline.toml", "[ui]\nautoSortJournal = true\n")],
     );
     let names = ["Pay", "Corner Shop", "Bookshop", "Late"];
+    let info = books.ok("GET", "/api/journal", None).await;
+    assert!(info.get("reconciled").is_none(), "nothing yet: {info}");
     let request = books
         .ticking(CHECKING, "2026-03-31", MARCH_CENTS - 100, &names)
         .await;
     books.finish(&request).await;
+    assert_eq!(
+        books.ok("GET", "/api/journal", None).await["reconciled"],
+        true
+    );
     // A new date sorts the file; the closing entry's balance has to survive.
     let mut edit = books.entry("Cafe").await;
     edit["ops"] = json!([{ "op": "setDate", "date": "2026-03-02" }]);

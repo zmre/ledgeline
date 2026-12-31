@@ -2,12 +2,12 @@
     // Inline status toggle (native engine only): clicking a transaction's
     // cleared/pending indicator CYCLES its status unmarked → pending → cleared →
     // unmarked, committing each step with a surgical PATCH {status} via
-    // editing.patch (which refetches the journal on success). Mirrors the
+    // editing.setStatus (which refetches the journal on success). Mirrors the
     // description/account inline edits: gated by editing.canEdit (a read-only
     // StatusBadge otherwise) and reporting non-conflict failures as a toast.
     // A cycle button has no text draft, so there is no Esc/blur state to manage —
     // Enter/Space activate it natively; the store's 409/refetch handling is unchanged.
-    import {statusPatch} from "#lib/api/editMapping.js";
+
     import type {Transaction} from "#lib/domain/types.js";
     import {editing} from "#lib/stores/editing.svelte.js";
     import StatusBadge from "./StatusBadge.svelte";
@@ -24,7 +24,7 @@
     async function cycle(): Promise<void> {
         if (!canEdit || busy) return;
         busy = true;
-        const result = await editing.patch(txn.index, statusPatch(nextStatus(txn.status)));
+        const result = await editing.setStatus(txn.index, txn.status, nextStatus(txn.status), reconciled);
         busy = false;
         if (!result.ok && result.failure.kind !== "conflict") editing.reportFailure(result.failure);
     }

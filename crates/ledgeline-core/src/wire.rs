@@ -2314,6 +2314,10 @@ pub struct WireJournalInfo {
     /// when no account is closed.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     closed_accounts: BTreeMap<String, String>,
+    /// Some account has been matched to a statement, so a change has to be
+    /// checked against it before it is saved. Left out when none has.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    reconciled: bool,
 }
 
 /// One account's classification on `/api/journal`'s `accounts`.
@@ -2384,6 +2388,9 @@ pub fn journal_to_info(journal: &Journal) -> WireJournalInfo {
             &crate::accounts::closed::declared_closed(&journal.accounts),
             &names,
         ),
+        reconciled: !crate::reconcile::Checkpoints::find(journal)
+            .all()
+            .is_empty(),
     }
 }
 

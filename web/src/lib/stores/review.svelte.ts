@@ -43,17 +43,11 @@
    bookkeeping no template or effect observes. */
 import {classify, type EditFailure, type EditResult} from "#lib/api/editFailure.js";
 import {LedgelineApi, type AddTransactionBody, type WireBatchEdit, type WireEditOp} from "#lib/api/native.js";
-import {
-    decodeBatchResult,
-    decodeDescriptionSuggestions,
-    decodeKeySimilarSet,
-    decodeQueuePage,
-    decodeReviewItem,
-    decodeSimilarSet,
-} from "#lib/api/reviewDecode.js";
+import {decodeDescriptionSuggestions, decodeKeySimilarSet, decodeQueuePage, decodeReviewItem, decodeSimilarSet} from "#lib/api/reviewDecode.js";
 import type {StagedSink, StagedTxn} from "#lib/imports/reviewTypes.js";
 import {csvNote} from "#lib/journal/rowModel.js";
 import type {QueueItem, QueueKind, ReviewForm, ReviewTxn, SimilarSet} from "#lib/review/types.js";
+import {saveBatch} from "#lib/reconcile/guard.svelte.js";
 import {editing} from "./editing.svelte";
 import {localToday} from "./filters.svelte";
 import {journal} from "./journal.svelte";
@@ -387,7 +381,7 @@ async function drain(): Promise<void> {
     while (queue.length > 0) {
         const save = queue[0] as PendingSave;
         try {
-            const result = decodeBatchResult(await api(save.serverUrl).batchTransactions({edits: save.edits}));
+            const result = await saveBatch(api(save.serverUrl), save.edits);
             queue = queue.filter((held) => held !== save);
             countSaving();
             // The run may have been closed or reopened while this was in

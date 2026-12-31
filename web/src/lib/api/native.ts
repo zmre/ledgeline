@@ -2433,6 +2433,19 @@ export class LedgelineApi {
         return this.mutate<unknown>("POST", "/api/transactions/batch", 200, body);
     }
 
+    // Matching an account to its statement. `#lib/reconcile/wire.ts` names the
+    // routes, their bodies and what they answer.
+
+    /** `GET /api/reconcile/<route>`. A 404 is the engine's own sentence: no such account or statement. */
+    reconcileRead(route: string, query: Record<string, string | undefined>): Promise<unknown> {
+        return this.getJson(`/api/reconcile/${route}${queryString(query)}`, (message) => new NotFoundError(message || "There is nothing to reconcile here."));
+    }
+
+    /** Any other `/api/reconcile/<route>`. A 409 (`ConflictError`): read it again. */
+    reconcileWrite(method: "POST" | "PUT" | "DELETE", route: string, body?: unknown): Promise<unknown> {
+        return this.mutate<unknown>(method, `/api/reconcile/${route}`, 200, body);
+    }
+
     /** The changes the engine can still undo, newest first. */
     async undoableChanges(): Promise<UndoableChange[]> {
         return ((await this.getJson("/api/edit/undo")) as {changes: UndoableChange[]}).changes;
@@ -3218,8 +3231,8 @@ export class LedgelineApi {
     ): Promise<T> {
         const headers = authHeaders(body === undefined ? {Accept: "application/json"} : {Accept: "application/json", "Content-Type": "application/json"});
         const answer = await this.send<T>(method, route, okStatus, headers, body === undefined ? undefined : JSON.stringify(body), extraStatuses);
-        const undo = (answer as {undo?: UndoableChange} | null)?.undo;
-        if (undo !== undefined) this.onUndoable?.(undo);
+        const undo = (answer as {undo?: UndoableChange | null} | null)?.undo ?? null;
+        if (undo !== null) this.onUndoable?.(undo);
         return answer;
     }
 
