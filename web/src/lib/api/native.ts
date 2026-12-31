@@ -1592,6 +1592,8 @@ export class LedgelineApi {
                 if (response.status === 400) {
                     throw refusesChoice(response) ? new CommodityChoiceError(message) : new EngineRefusalError(message);
                 }
+                // What was asked for can't be, as the books stand: the engine is there.
+                if (response.status === 409) throw new ConflictError(message);
                 if (response.status >= 500 && message !== fallbackLine(response, `GET ${url}`)) {
                     throw new EngineError(message, response.status);
                 }

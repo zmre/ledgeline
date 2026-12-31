@@ -20,9 +20,21 @@
     import {listCursor} from "#ui/ui/listCursor.svelte.js";
     import {ignoreRepeats} from "../keys";
     import {sheet} from "../sheet.svelte";
-    import {balancesOf, find, SHOW_STEP, sectionsOf, sumTicked, tickable, WAITING_SHOWN, type Section, type SectionKey, type Shown} from "../tally";
+    import {
+        balancesOf,
+        find,
+        foundSection,
+        SHOW_STEP,
+        sectionsOf,
+        sumTicked,
+        tickable,
+        WAITING_SHOWN,
+        type Section,
+        type SectionKey,
+        type Shown,
+    } from "../tally";
     import type {Explained, Explanation, Session, SessionRow} from "../types";
-    import {accountName, asPrinted, longDay, moneyOf, plural, size} from "../words";
+    import {accountName, asPrinted, asSentence, longDay, moneyOf, plural, size} from "../words";
     import AdjustForm from "./AdjustForm.svelte";
     import HelpPanel from "./HelpPanel.svelte";
     import TickRow from "./TickRow.svelte";
@@ -51,7 +63,11 @@
     // --- What is shown -------------------------------------------------------
 
     let shown = $state.raw<Shown>({});
+    /** Entries brought out by themselves from among the folded ones. */
+    let revealed = $state.raw<ReadonlySet<string>>(new Set());
     let query = $state("");
+    /** How many of the found entries are drawn. */
+    let foundShown = $state(SHOW_STEP);
     let finder = $state<HTMLInputElement | null>(null);
     let list = $state<HTMLElement | null>(null);
     let barHeight = $state(0);
@@ -67,7 +83,7 @@
 
     const searching = $derived(query.trim() !== "");
     const found = $derived(searching ? find(session.rows, query, parseAmountInput(query.replace(session.commodity, "").trim(), mark)) : []);
-    const sections = $derived<Section[]>(searching ? [{key: "current", rows: found, folded: []}] : sectionsOf(session, shown));
+    const sections = $derived<Section[]>(searching ? [foundSection(found, foundShown, revealed)] : sectionsOf(session, shown, revealed));
     const drawn = $derived(sections.flatMap((section) => section.rows));
     const places = $derived(new Map(drawn.map((row, position) => [row.id, position])));
     const cursor = listCursor(
@@ -119,7 +135,16 @@
         focusRow();
     }
 
+    /** A new search starts short again. */
+    function searched(): void {
+        foundShown = SHOW_STEP;
+    }
+
     function show(key: SectionKey): void {
+        if (searching) {
+            foundShown += SHOW_STEP;
+            return;
+        }
         const base = key === "waiting" ? (shown.waiting ?? WAITING_SHOWN) : (shown[key] ?? 0);
         shown = {...shown, [key]: base + SHOW_STEP};
     }
@@ -128,8 +153,11 @@
 
     /** Bring every fold out, or put them all back. */
     function toggleFolds(): void {
-        if (folds.length === 0) shown = {};
-        else for (const section of folds) show(section.key);
+        if (folds.length === 0) {
+            shown = {};
+            revealed = new Set();
+            foundShown = SHOW_STEP;
+        } else for (const section of folds) show(section.key);
     }
 
     /** Put the cursor on an entry of this list, wherever it is folded; false when it isn't on it. */
@@ -137,8 +165,7 @@
         const row = session.rows.find((candidate) => candidate.index === index);
         if (row === undefined) return false;
         query = "";
-        const hidden = sectionsOf(session, shown).find((section) => section.folded.some((candidate) => candidate.id === row.id));
-        if (hidden !== undefined) shown = {...shown, [hidden.key]: Number.POSITIVE_INFINITY};
+        revealed = new Set([...revealed, row.id]);
         void tick().then(() => {
             cursor.to(drawn.findIndex((candidate) => candidate.id === row.id));
             focusRow();
@@ -216,7 +243,9 @@
             else if (open.length === 0) said = "Already ticked.";
             else {
                 said = `${plural(open.length, "entry", "entries")} fit. Pick the one on the statement.`;
-                cursor.to(drawn.findIndex((row) => row.id === open[0].id));
+                // It may be past the ones drawn.
+                if (!places.has(open[0].id)) revealed = new Set([...revealed, open[0].id]);
+                cursor.to(places.get(open[0].id) ?? 0);
                 focusRow();
             }
         }
@@ -258,8 +287,15 @@
         if (row === undefined || row.group !== "after" || row.fingerprint === null || !canEdit(row) || editing.busy) return;
         sheet.expect({tickNew: true});
         const result = await editing.batch([{index: row.index, fingerprint: row.fingerprint, ops: [{op: "setDate", date: session.date}]}]);
-        if (!result.ok) editing.reportFailure(result.failure);
+        if (result.ok) return;
+        sheet.expect(null);
+        editing.reportFailure(result.failure);
     }
+
+    // An editor closed without saving: whatever comes next isn't from it.
+    $effect(() => {
+        if (!txnModal.open && !untrack(() => editing.busy)) sheet.expect(null);
+    });
 
     async function removeEntry(entry: {index: number; fingerprint: string | null}): Promise<void> {
         // The first press is still at it.
@@ -267,6 +303,7 @@
         const mine = session.rows.filter((row) => row.index === entry.index && sheet.ticked.has(row.id)).map((row) => row.id);
         // Not lost: deleted on purpose.
         sheet.set(mine, false);
+        sheet.expect(null);
         const result = await editing.remove(entry);
         if (result.ok) return;
         sheet.set(mine, true);
@@ -361,7 +398,10 @@
     }
 
     const canAdjust = $derived(canFinish && editing.canEdit);
-    const ideaAt = (position: number) => (sheet.helpOpen && off && !adjusting ? sheet.explained?.explanations[position] : undefined);
+    /** What it could be, less what can't be done here: a read-only journal's entries can still be looked at. */
+    const ideas = $derived((sheet.explained?.explanations ?? []).filter(({fix}) => canAdjust || (fix.type !== "delete" && fix.type !== "add")));
+    /** The one shown with that number. */
+    const ideaAt = (position: number) => (sheet.helpOpen && off && !adjusting ? ideas[position] : undefined);
 
     registerKeys({
         id: "reconcile-sheet",
@@ -452,6 +492,7 @@
         const ticks = folded.filter((row) => sheet.ticked.has(row.id)).length;
         const done = ticks === 0 ? "" : ` · ${ticks.toLocaleString("en-US")} ticked`;
         const n = folded.length;
+        if (searching) return `${n.toLocaleString("en-US")} more found${done}`;
         switch (key) {
             case "older":
                 return `${plural(n, `${more}older entry was`, `${more}older entries were`)} never reconciled${done}`;
@@ -569,6 +610,12 @@
                     <button type="button" class="btn btn-ghost btn-xs" onclick={() => sheet.dismissNotice()}>OK</button>
                 </div>
             {/if}
+            {#if sheet.error !== null}
+                <div class="flex items-start gap-3 border-t border-base-300 px-4 py-2 text-sm text-error-text" role="alert" data-testid="reconcile-unread">
+                    <span class="grow break-words">Your books couldn't be read again, so this may be out of date. {asSentence(sheet.error)}</span>
+                    <button type="button" class="btn btn-xs" disabled={sheet.loading} onclick={() => void sheet.refresh()}>Try again</button>
+                </div>
+            {/if}
             <div
                 id="reconcile-standing"
                 class={[
@@ -616,14 +663,7 @@
             {#if adjusting && off && difference !== null}
                 <AdjustForm {session} {difference} onWrite={writeOff} onClose={closeAdjust} />
             {:else if sheet.helpOpen && off && difference !== null}
-                <HelpPanel
-                    commodity={session.commodity}
-                    {difference}
-                    canEdit={canAdjust}
-                    onFix={apply}
-                    onClose={() => sheet.closeHelp()}
-                    adjust={adjustButton}
-                />
+                <HelpPanel commodity={session.commodity} {difference} {ideas} onFix={apply} onClose={() => sheet.closeHelp()} adjust={adjustButton} />
             {/if}
         </div>
     </div>
@@ -639,6 +679,7 @@
             <input
                 bind:this={finder}
                 bind:value={query}
+                oninput={searched}
                 type="text"
                 autocomplete="off"
                 placeholder="Payee or amount"
@@ -716,7 +757,7 @@
                 {:else if section.key !== "current" || sections.length > 1}
                     <h2 class="border-b border-base-300 bg-base-200 px-4 py-1.5 text-xs font-semibold text-muted">{HEADS[section.key]}</h2>
                 {/if}
-                {#if fold && section.key !== "after"}{@render foldLine(section)}{/if}
+                {#if fold && !searching && section.key !== "after"}{@render foldLine(section)}{/if}
                 {#each section.rows as row (row.id)}
                     {@const position = places.get(row.id) ?? 0}
                     {@const after = running.get(row.id)}
@@ -736,7 +777,7 @@
                         onRedate={() => void redate(row)}
                     />
                 {/each}
-                {#if fold && section.key === "after"}{@render foldLine(section)}{/if}
+                {#if fold && (searching || section.key === "after")}{@render foldLine(section)}{/if}
             </section>
         {:else}
             <div class="rounded-box border border-base-300 p-6 text-sm" data-testid="reconcile-empty">
@@ -771,9 +812,9 @@
     >
         <span class="grow">{foldText(section)}</span>
         <button type="button" class="btn btn-ghost btn-xs" onclick={() => show(section.key)}>
-            Show{section.folded.length > SHOW_STEP ? ` ${SHOW_STEP}` : ""}
+            Show{section.folded.length > SHOW_STEP ? ` ${SHOW_STEP}` : ""}{searching ? " more" : ""}
         </button>
-        {#if section.key !== "after"}
+        {#if section.key !== "after" && !searching}
             {@const all = section.folded.every((row) => sheet.ticked.has(row.id))}
             <button
                 type="button"

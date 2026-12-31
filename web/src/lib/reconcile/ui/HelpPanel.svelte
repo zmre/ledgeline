@@ -14,14 +14,15 @@
     let {
         commodity,
         difference,
-        canEdit,
+        ideas,
         onFix,
         onClose,
         adjust,
     }: {
         commodity: string;
         difference: Dec;
-        canEdit: boolean;
+        /** What can be done about it here, in the order of the number keys. */
+        ideas: readonly Explanation[];
         onFix: (explanation: Explanation) => void;
         onClose: () => void;
         /** The button that writes the difference off instead. */
@@ -31,8 +32,6 @@
     const today = localToday();
     const money = $derived(moneyOf(commodity, journal.reportStyles));
     const explained = $derived(sheet.explained);
-    /** What can be done about it here: a read-only journal's entries can still be looked at. */
-    const ideas = $derived((explained?.explanations ?? []).filter((idea) => canEdit || (idea.fix.type !== "delete" && idea.fix.type !== "add")));
 
     function labelOf({fix}: Explanation): string {
         switch (fix.type) {

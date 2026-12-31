@@ -68,6 +68,14 @@ const FIRST_ROWS = 60;
 /** How far back a first statement's rows are shown, in days. */
 const FIRST_DAYS = 45;
 
+const NONE: ReadonlySet<string> = new Set();
+
+function fold(key: SectionKey, rows: SessionRow[], revealed: ReadonlySet<string>, drawn: (at: number) => boolean): Section {
+    const [out, folded]: [SessionRow[], SessionRow[]] = [[], []];
+    rows.forEach((row, at) => (drawn(at) || revealed.has(row.id) ? out : folded).push(row));
+    return {key, rows: out, folded};
+}
+
 const byDay = (a: SessionRow, b: SessionRow): number => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.index - b.index);
 
 /**
@@ -75,9 +83,10 @@ const byDay = (a: SessionRow, b: SessionRow): number => (a.date < b.date ? -1 : 
  * then this statement's days, then what is dated just after it. What nobody has
  * time to go through is folded into one line: entries in periods already closed
  * that were never reconciled, all but the newest left-overs, and on an account's
- * first statement everything but its last weeks.
+ * first statement everything but its last weeks. `revealed` are drawn wherever
+ * they are, without bringing out what is folded around them.
  */
-export function sectionsOf(session: Session, shown: Shown = {}): Section[] {
+export function sectionsOf(session: Session, shown: Shown = {}, revealed: ReadonlySet<string> = NONE): Section[] {
     const of = (group: SessionRow["group"]) => session.rows.filter((row) => row.group === group).sort(byDay);
     const waiting = of("waiting");
     const current = of("current");
@@ -86,20 +95,23 @@ export function sectionsOf(session: Session, shown: Shown = {}): Section[] {
     const early = first ? current.filter((row) => row.date < from) : [];
     /** The newest are drawn and the rest fold above them. */
     const newest = (key: SectionKey, rows: SessionRow[], count = shown[key] ?? 0): Section => {
-        const cut = Math.max(0, rows.length - count);
-        return {key, rows: rows.slice(cut), folded: rows.slice(0, cut)};
+        const cut = rows.length - count;
+        return fold(key, rows, revealed, (at) => at >= cut);
     };
-    const after = of("after");
     const next = shown.after ?? 0;
     const sections: Section[] = [
         newest("waiting", waiting, shown.waiting ?? WAITING_SHOWN),
         newest("older", of("older")),
         newest("early", early),
         {key: "current", rows: early.length === 0 ? current : current.filter((row) => row.date >= from), folded: []},
-        {key: "after", rows: after.slice(0, next), folded: after.slice(next)},
+        fold("after", of("after"), revealed, (at) => at < next),
     ];
     return sections.filter((section) => section.rows.length + section.folded.length > 0);
 }
+
+/** What was found, as one section: the first `count` are drawn. */
+export const foundSection = (rows: SessionRow[], count: number, revealed: ReadonlySet<string> = NONE): Section =>
+    fold("current", rows, revealed, (at) => at < count);
 
 /** Whether a row can be on this statement: one dated after it can't, until its date is changed. */
 export const tickable = (row: SessionRow): boolean => row.group !== "after";

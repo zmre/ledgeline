@@ -90,6 +90,7 @@ afterEach(() => {
     accounts.reset();
     txnModal.close();
     lastChange.reset();
+    editing.clearNotice();
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -575,7 +576,336 @@ describe("COMPONENT keeping the ticks", () => {
     });
 });
 
+/** Pick another last day, as the date box says it. */
+async function pickDate(day: string): Promise<void> {
+    const box = screen.getByTestId<HTMLInputElement>("statement-date");
+    box.value = day;
+    box.dispatchEvent(new Event("input", {bubbles: true}));
+    box.dispatchEvent(new Event("change", {bubbles: true}));
+    await tick();
+}
+
+/** March as the engine reads it for `date`: only what is dated by then. */
+const through = (query: URLSearchParams, overrides: Record<string, unknown> = {}) => {
+    const date = query.get("date") ?? "";
+    return sessionWire(
+        MARCH.filter((row) => (row.date as string) <= date),
+        {date, ...overrides}
+    );
+};
+
+const keptTicks = (): unknown[] => engine.to("/api/reconcile/draft").map((put) => [put.body.date, put.body.ticked]);
+
+async function hidePage(state: "hidden" | "visible" = "hidden"): Promise<void> {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await tick();
+}
+
+describe("COMPONENT which statement an account opens on", () => {
+    const DONE = {date: "2026-03-31", statement: cents(69000), state: "matches", off: null, index: 9};
+    /** Reconciled through March: no earlier day can be a statement's last. */
+    const after = (query: URLSearchParams, overrides: Record<string, unknown> = {}) =>
+        (query.get("date") ?? "") <= "2026-03-31" ? {status: 409, message: "it is reconciled through March 31 already"} : through(query, overrides);
+
+    it("tries the day after the last one when the suggested day is reconciled already", async () => {
+        await open(CHECKING, {accounts: accountsWire([accountWire({reconciled: DONE})]), session: (query) => after(query)});
+        await screen.findByTestId("statement-form");
+        expect(screen.getByTestId("statement-date")).toHaveProperty("value", "2026-04-01");
+    });
+
+    it("lets go of a half-done statement that was reconciled some other way, and says so", async () => {
+        const draft = {date: "2026-03-12", reopen: null, statement: cents(90000), ticked: ["grocer"], lost: []};
+        await open(CHECKING, {accounts: accountsWire([accountWire({reconciled: DONE})]), session: (query) => after(query, {draft})});
+        await screen.findByTestId("statement-form");
+        expect(text("statement-notice")).toContain("ending March 12, can't be picked up again, so its ticks were dropped. It is reconciled through March 31 already.");
+        expect(engine.to("/api/reconcile/draft").map(({method, query}) => [method, new URLSearchParams(query).get("account")])).toEqual([
+            ["DELETE", "assets:bank:checking"],
+        ]);
+    });
+
+    it("keeps a half-done statement it couldn't read, saves nothing over it, and reads it on the next try", async () => {
+        const draft = {date: "2026-03-31", reopen: null, statement: cents(69000), ticked: ["grocer", "card"], lost: []};
+        let held = true;
+        await open(CHECKING, {
+            session: (query) => (held ? {status: 500, message: "the ticks kept on this device couldn't be read (it is in use)"} : through(query, {draft})),
+        });
+        const failed = await screen.findByTestId("reconcile-error");
+        expect(failed.textContent).toContain("couldn't be read");
+        held = false;
+        within(failed).getByText("Try again").click();
+        await screen.findByTestId("reconcile-bar");
+        expect(ticks()).toEqual(["grocer", "card"]);
+        expect(engine.to("/api/reconcile/draft")).toEqual([]);
+    });
+
+    it("throws away the draft of the statement being done again, and no other", async () => {
+        await open(`${CHECKING}&date=2026-03-31&reopen=1`);
+        await begin();
+        screen.getByText("Start over").click();
+        await tick();
+        screen.getByText("Start over").click();
+        await screen.findByTestId("statement-form");
+        const dropped = engine.to("/api/reconcile/draft").find(({method}) => method === "DELETE");
+        expect(new URLSearchParams(dropped?.query).get("reopen")).toBe("2026-03-31");
+    });
+});
+
+describe("COMPONENT changing what the statement says", () => {
+    it("goes back with Escape to the day and the ticks there were", async () => {
+        await open(CHECKING, {session: (query) => through(query)});
+        await begin();
+        await press("A", {shiftKey: true});
+        await press("j");
+        await press("j");
+        await press(" ");
+        await press("b");
+        await pickDate("2026-04-30");
+        await waitFor(() => expect(sheet.session?.date).toBe("2026-04-30"));
+        await press("Escape");
+        await screen.findByTestId("reconcile-bar");
+        expect(text("reconcile-period")).toContain("March 31");
+        expect(ticks()).toEqual(["grocer", "card", "fee"]);
+        await press("Enter", {ctrlKey: true});
+        await screen.findByTestId("reconcile-finished");
+        expect(engine.to("/api/reconcile/finish")[0].body.date).toBe("2026-03-31");
+        expect(keptTicks().filter(([date]) => date !== "2026-03-31")).toEqual([]);
+    });
+
+    it("keeps every tick when the day is changed and changed back", async () => {
+        await open(CHECKING, {session: (query) => through(query)});
+        await begin();
+        await press("A", {shiftKey: true});
+        await press("b");
+        await pickDate("2026-03-05");
+        await waitFor(() => expect(sheet.session?.date).toBe("2026-03-05"));
+        await pickDate("2026-03-31");
+        await waitFor(() => expect(sheet.session?.date).toBe("2026-03-31"));
+        await enterInForm();
+        await screen.findByTestId("reconcile-bar");
+        expect(ticks()).toEqual(rowNames());
+        expect(screen.queryByTestId("reconcile-notice")).toBeNull();
+        expect(screen.queryByTestId("reconcile-lost")).toBeNull();
+    });
+
+    it("says which ticks an earlier day leaves out", async () => {
+        await open(CHECKING, {session: (query) => through(query)});
+        await begin();
+        await press("A", {shiftKey: true});
+        await press("b");
+        await pickDate("2026-03-22");
+        await waitFor(() => expect(sheet.session?.date).toBe("2026-03-22"));
+        await enterInForm();
+        await screen.findByTestId("reconcile-bar");
+        expect(ticks()).toEqual(["grocer", "card"]);
+        expect(text("reconcile-notice")).toContain("2 entries you had ticked are dated after March 22");
+        expect(screen.queryByTestId("reconcile-lost")).toBeNull();
+    });
+
+    it("starts ticking though the books changed while the day was being read", async () => {
+        let land: (() => void) | null = null;
+        await open(CHECKING, {
+            session: (query) =>
+                query.get("date") === "2026-04-30" && land === null ? new Promise((resolve) => (land = () => resolve(through(query)))) : through(query),
+        });
+        await screen.findByTestId("statement-form");
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("statement-balance")));
+        await type("690");
+        screen.getByTestId<HTMLInputElement>("statement-date").value = "2026-04-30";
+        screen.getByTestId("statement-date").dispatchEvent(new Event("input", {bubbles: true}));
+        await tick();
+        await enterInForm();
+        await waitFor(() => expect(land).not.toBeNull());
+        await engine.moveOn("fake-9");
+        (land as unknown as () => void)();
+        await screen.findByTestId("reconcile-bar");
+        expect(text("reconcile-period")).toContain("April 30");
+    });
+
+    it("says a day that hasn't come can't end a statement, without asking the engine", async () => {
+        const asked: (string | null)[] = [];
+        await open(CHECKING, {
+            session: (query) => {
+                asked.push(query.get("date"));
+                return through(query);
+            },
+        });
+        await screen.findByTestId("statement-form");
+        const year = Number(localToday().slice(0, 4)) + 1;
+        await pickDate(`${year}-03-31`);
+        expect(screen.getByRole("alert").textContent).toBe(`March 31, ${year} hasn't come yet, so no statement can end on it. Check the date.`);
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("statement-balance")));
+        await type("690");
+        await enterInForm();
+        expect(screen.getByRole("alert").textContent).toContain("hasn't come yet");
+        expect(asked).toEqual(["2026-03-31"]);
+    });
+});
+
+describe("COMPONENT leaving in a hurry, and answers that don't come", () => {
+    it("keeps the ticks as soon as the page is out of sight, however many, and says when they are kept", async () => {
+        const many = Array.from({length: 4000}, (_, i) => rowWire(`an-entry-with-a-fingerprint-${i}`, "2026-03-05", "Many", -1, {index: 100 + i, group: "older"}));
+        await open(CHECKING, {session: () => sessionWire([...many, ...MARCH])});
+        await begin();
+        sheet.set(
+            many.map((row) => String(row.id)),
+            true
+        );
+        engine.sent.length = 0;
+        await hidePage();
+        await waitFor(() => expect(engine.to("/api/reconcile/draft")).toHaveLength(1));
+        const [put] = engine.to("/api/reconcile/draft");
+        // A request that outlives its page is refused over 64 KB.
+        expect(JSON.stringify(put.body).length).toBeGreaterThan(64 * 1024);
+        expect(put.keepalive).toBe(false);
+        await waitFor(() => expect(text("reconcile-kept")).toBe("Your ticks are kept on this device."));
+        window.dispatchEvent(new Event("pagehide"));
+        expect(engine.to("/api/reconcile/draft")).toHaveLength(1);
+    });
+
+    it("sends what isn't kept yet with a request that outlives the page", async () => {
+        await open(CHECKING, {draft: () => new Promise(() => {})});
+        await begin();
+        await press("j");
+        await press(" ");
+        await hidePage();
+        await waitFor(() => expect(engine.to("/api/reconcile/draft")).toHaveLength(1));
+        window.dispatchEvent(new Event("pagehide"));
+        expect(engine.to("/api/reconcile/draft").map((put) => [put.keepalive, put.body.ticked])).toEqual([
+            [false, ["grocer", "card"]],
+            [true, ["grocer", "card"]],
+        ]);
+    });
+
+    it("tries again when the page is back, after a save that failed", async () => {
+        let fails = true;
+        await open(CHECKING, {draft: () => (fails ? {status: 500, message: "the disk is full"} : {})});
+        await begin();
+        await hidePage();
+        await waitFor(() => expect(text("reconcile-kept")).toContain("the disk is full"));
+        fails = false;
+        await hidePage("visible");
+        await waitFor(() => expect(text("reconcile-kept")).toBe("Your ticks are kept on this device."));
+    });
+
+    it("says when the books couldn't be read again, and reads them when asked", async () => {
+        await open(CHECKING);
+        await begin();
+        engine.session = () => ({status: 500, message: "the journal is locked"});
+        await engine.moveOn("fake-9");
+        const unread = await screen.findByTestId("reconcile-unread");
+        expect(unread.textContent).toContain("The journal is locked.");
+        expect(ticks()).toEqual(["grocer"]);
+        engine.session = () => sessionWire(MARCH.slice(0, 2), {revision: "r2"});
+        within(unread).getByText("Try again").click();
+        await waitFor(() => expect(rowNames()).toEqual(["grocer", "card"]));
+        expect(screen.queryByTestId("reconcile-unread")).toBeNull();
+    });
+
+    it("never says everything still matches about books it couldn't read again", async () => {
+        await open(CHECKING, {finish: () => ({status: 409, message: "The entries changed."})});
+        await begin();
+        sheet.replace(["grocer", "card", "fee"]);
+        engine.session = () => ({status: 500, message: "the journal is locked"});
+        await press("Enter", {ctrlKey: true});
+        await waitFor(() => expect(text("reconcile-notice")).toContain("nothing was written"));
+        expect(text("reconcile-notice")).toContain("couldn't be read again");
+        expect(text("reconcile-notice")).not.toContain("still matches");
+    });
+
+    it("takes no ticks while the statement is being written", async () => {
+        let land: () => void = () => {};
+        await open(CHECKING, {finish: () => new Promise((resolve) => (land = () => resolve({status: 422, message: "not now"})))});
+        await begin();
+        sheet.replace(["grocer", "card", "fee"]);
+        await press("Enter", {ctrlKey: true});
+        await waitFor(() => expect(engine.to("/api/reconcile/finish")).toHaveLength(1));
+        await press("j");
+        await press(" ");
+        await press("b");
+        expect(ticks()).toEqual(["grocer", "card", "fee"]);
+        land();
+        await waitFor(() => expect(text("reconcile-notice")).toContain("not now"));
+        expect(ticks()).toEqual(["grocer", "card", "fee"]);
+    });
+
+    it("forgets about ticking a new entry when its editor is closed without one", async () => {
+        await open(CHECKING);
+        await begin();
+        await press("n");
+        await waitFor(() => expect(txnModal.open).toBe(true));
+        txnModal.close();
+        await tick();
+        // Something else is written from this page, and brings an entry with it.
+        engine.session = () => sessionWire([...MARCH, rowWire("new", "2026-03-30", "Bakery", -500, {index: 20})], {revision: "r2"});
+        engine.generation = "fake-9";
+        await editing.write(() => Promise.resolve({}));
+        await waitFor(() => expect(rowNames()).toContain("new"));
+        expect(ticks()).toEqual(["grocer"]);
+    });
+});
+
 describe("COMPONENT old entries, read-only books, and what changed", () => {
+    const OLD = Array.from({length: 612}, (_, i) => rowWire(`old${i}`, "2019-05-01", "Old", -100, {group: "older", index: 100 + i}));
+
+    it("draws the first of many found, and the rest when asked", async () => {
+        await open(CHECKING, {session: () => sessionWire([...OLD, ...MARCH])});
+        await begin();
+        await press("/");
+        await type("old");
+        expect(screen.getByTestId("reconcile-rows").textContent).toContain("612 entries found");
+        expect(rowNames()).toHaveLength(200);
+        expect(text("fold-current")).toContain("412 more found");
+        within(screen.getByTestId("fold-current")).getByRole("button").click();
+        await tick();
+        expect(rowNames()).toHaveLength(400);
+        // Enter goes to the first that is still to be ticked, though it isn't one of those drawn.
+        sheet.set(
+            OLD.slice(0, 500).map((row) => String(row.id)),
+            true
+        );
+        screen.getByTestId("reconcile-find").focus();
+        await press("Enter");
+        await waitFor(() => expect(at()).toBe("old500"));
+        expect(rowNames()).toHaveLength(401);
+    });
+
+    it("brings out one old entry to show it, not all of them", async () => {
+        const show = {
+            kind: "sameSize",
+            fact: false,
+            message: "Is it this old one?",
+            entries: [{index: 103, date: "2019-05-01", description: "Old", quantity: cents(-100), account: "assets:bank:checking"}],
+            fix: {type: "show"},
+        };
+        await open(CHECKING, {session: () => sessionWire([...OLD, ...MARCH]), explain: () => explainedWire(-20000, {explanations: [show]})});
+        await begin();
+        await press("f");
+        await screen.findByText("Is it this old one?");
+        await press("1");
+        await waitFor(() => expect(at()).toBe("old3"));
+        expect(rowNames()).toEqual(["old3", "grocer", "card", "check", "fee"]);
+        expect(text("fold-older")).toContain("611 more older entries");
+    });
+
+    it("takes with a number what the help shows beside it, on read-only books too", async () => {
+        const idea = (message: string, fix: Record<string, unknown>) => ({kind: "duplicate", fact: false, message, entries: [], fix});
+        await open(CHECKING, {
+            accounts: accountsWire([accountWire()], {canFinish: false}),
+            explain: () =>
+                explainedWire(-20000, {
+                    explanations: [idea("Twice?", {type: "delete", index: 11, fingerprint: "fp-11"}), idea("On it?", {type: "tick", ids: ["card"]})],
+                }),
+        });
+        await begin();
+        await press("f");
+        await screen.findByText("On it?");
+        expect(screen.queryByText("Twice?")).toBeNull();
+        await press("1");
+        expect(ticks()).toEqual(["grocer", "card"]);
+        expect(engine.to("/api/transactions/11")).toEqual([]);
+    });
+
     it("folds years of entries nobody reconciled, and finishes without them", async () => {
         const old = Array.from({length: 612}, (_, i) => rowWire(`old${i}`, "2019-05-01", "Old", -100, {group: "older", index: 100 + i}));
         await open(CHECKING, {session: () => sessionWire([...old, ...MARCH])});

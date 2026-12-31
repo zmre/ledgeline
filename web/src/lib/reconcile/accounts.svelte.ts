@@ -4,6 +4,8 @@
 
 import {classify} from "#lib/api/editFailure.js";
 import {LedgelineApi, NativeApiUnavailableError} from "#lib/api/native.js";
+import type {ISODate} from "#lib/domain/types.js";
+import {addDays} from "#lib/reports/periods.js";
 import {localToday} from "#lib/stores/filters.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
 import type {ReconcileAccount, ReconcileAccounts} from "./types";
@@ -54,6 +56,12 @@ export const accounts = {
         loading = false;
     },
 };
+
+/** The day to try first when nobody said which: the one the engine suggests, or, once that is reconciled, the day after. */
+export function guessDay(entry: ReconcileAccount | null, suggested: ISODate): ISODate {
+    const through = entry?.reconciled?.date;
+    return through === undefined || through < suggested ? suggested : addDays(through, 1);
+}
 
 /** Whether an account has something to do: new entries, a change to look into, or a statement half done. */
 export const inNeed = (entry: ReconcileAccount): boolean => entry.changed || entry.draft !== null || entry.entriesSince > 0;

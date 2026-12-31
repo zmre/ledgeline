@@ -11,7 +11,7 @@
     import ErrorToast from "#ui/components/ErrorToast.svelte";
     import ChangeBar from "#lib/journal/ChangeBar.svelte";
     import {txnModal} from "#lib/journal/edit/modalState.svelte.js";
-    import {accounts} from "#lib/reconcile/accounts.svelte.js";
+    import {accounts, guessDay} from "#lib/reconcile/accounts.svelte.js";
     import {readTarget, reconcileHref} from "#lib/reconcile/href.js";
     import {sheet} from "#lib/reconcile/sheet.svelte.js";
     import AccountPicker from "#lib/reconcile/ui/AccountPicker.svelte";
@@ -47,15 +47,25 @@
         void untrack(() => accounts.load());
     });
 
+    function openSheet(): void {
+        const {account, date, reopen, changed} = target;
+        if (account === undefined || changed === true) return;
+        const guess = guessDay(accounts.find(account, commodity), accounts.data?.suggestedDate ?? today);
+        void sheet.open({account, commodity, date: date ?? guess, reopen: reopen === true, guessed: date === undefined});
+    }
+
+    /** Whatever couldn't be read, once more. Opening waits for the accounts, when it is those. */
+    function retry(): void {
+        if (accounts.data === null) void accounts.load();
+        else openSheet();
+    }
+
     $effect(() => {
         void address;
         if (!ready) return;
-        const {account, date, reopen, changed} = untrack(() => target);
+        const {account, changed} = untrack(() => target);
         if (account === undefined || changed === true) return;
-        untrack(
-            () =>
-                void sheet.open({account, commodity, date: date ?? accounts.data?.suggestedDate ?? today, reopen: reopen === true, guessed: date === undefined})
-        );
+        untrack(openSheet);
         // Leaving keeps what is ticked; the list says so when it is back.
         return () => void sheet.leave().then(() => accounts.load());
     });
@@ -86,8 +96,9 @@
 </script>
 
 <svelte:head><title>Ledgeline — Reconcile</title></svelte:head>
-<svelte:window onpagehide={() => sheet.keepOnUnload()} />
-<svelte:document onvisibilitychange={() => document.visibilityState === "hidden" && sheet.keepOnUnload()} />
+<!-- Out of sight is often the last a page hears, and so the time to keep what isn't yet; back in sight is the time to try again. -->
+<svelte:window onpagehide={() => sheet.keepOnUnload()} onpageshow={() => sheet.keepNow()} />
+<svelte:document onvisibilitychange={() => sheet.keepNow()} />
 
 <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 pb-16" data-testid="reconcile-page">
     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -126,7 +137,10 @@
     {:else if sheet.error !== null || (accounts.data === null && accounts.error !== null)}
         <div class="alert flex flex-col items-start gap-2 text-sm alert-error" role="alert" data-testid="reconcile-error">
             <span class="break-words">{sheet.error ?? accounts.error}</span>
-            <button type="button" class="btn btn-sm" onclick={leave}>Pick an account</button>
+            <div class="flex flex-wrap gap-2">
+                <button type="button" class="btn btn-sm" onclick={retry}>Try again</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick={leave}>Pick an account</button>
+            </div>
         </div>
     {:else}
         <div class="h-40 skeleton rounded-box opacity-40" aria-busy="true" aria-label="Loading the statement"></div>

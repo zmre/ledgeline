@@ -176,8 +176,9 @@ export async function saveDraft(api: LedgelineApi, from: Ticking): Promise<void>
     await api.reconcileWrite("PUT", "draft", ticking(from));
 }
 
-export async function discardDraft(api: LedgelineApi, account: string, commodity: string): Promise<void> {
-    await api.reconcileWrite("DELETE", `draft?${new URLSearchParams({account, commodity})}`);
+/** Throw away the draft of the account's next statement, or with `reopen` the one of that statement done again. */
+export async function discardDraft(api: LedgelineApi, account: string, commodity: string, reopen: string | null): Promise<void> {
+    await api.reconcileWrite("DELETE", `draft?${new URLSearchParams({account, commodity, ...(reopen === null ? {} : {reopen})})}`);
 }
 
 function decodeFix(raw: Raw, at: string): Fix {

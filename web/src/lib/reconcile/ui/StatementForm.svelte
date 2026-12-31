@@ -44,9 +44,16 @@
     );
     const start = $derived(sheet.reopen === null ? startingPoint(session) : null);
 
+    /** Why `date` can't be a statement's last day, or null. */
+    function dateProblem(): string | null {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "Which day does the statement end on?";
+        const now = localToday();
+        return date > now ? `${longDay(date, now)} hasn't come yet, so no statement can end on it. Check the date.` : null;
+    }
+
     function changeDate(): void {
-        problem = null;
-        if (/^\d{4}-\d{2}-\d{2}$/.test(date)) void sheet.look(date);
+        problem = date === "" ? null : dateProblem();
+        if (date !== "" && problem === null) void sheet.look(date);
     }
 
     function useBank(offer: {date: string; statement: Dec}): void {
@@ -60,12 +67,8 @@
     function submit(event: SubmitEvent): void {
         event.preventDefault();
         const typed = parseAmountInput(balance.replace(session.commodity, ""), mark);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) problem = "Which day does the statement end on?";
-        else if (typed === null) problem = amountInputProblem(balance, mark) ?? "What balance does the statement end with?";
-        else {
-            problem = null;
-            void sheet.begin(date, typed);
-        }
+        problem = dateProblem() ?? (typed === null ? (amountInputProblem(balance, mark) ?? "What balance does the statement end with?") : null);
+        if (problem === null && typed !== null) void sheet.begin(date, typed);
     }
 
     /** The statement says the same as the books: start from there, with those entries ticked. */
@@ -76,7 +79,7 @@
     /** Escape: back to the ticks when there are some to go back to, else out. */
     function escape(): void {
         if (sheet.statement === null) onLeave();
-        else sheet.keepStatement();
+        else void sheet.keepStatement();
     }
 
     registerKeys({
@@ -137,6 +140,7 @@
     </div>
     {#if problem !== null}<p id="statement-problem" class="text-sm text-error-text" role="alert">{problem}</p>{/if}
     {#if sheet.error !== null}<p class="text-sm text-error-text" role="alert">{sheet.error}</p>{/if}
+    {#if sheet.notice !== null}<p class="text-sm" role="status" data-testid="statement-notice">{sheet.notice}</p>{/if}
 
     {#if start !== null}
         <!-- Nobody should have to tick years of old entries: one question starts the account from where its books already are. -->

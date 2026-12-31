@@ -48,7 +48,7 @@ Is something on the statement but not in your books? **Add missing** (<kbd>n</kb
 
 Entries dated just after the statement are listed at the end, because banks and people don't always agree on the day. **Date it** (<kbd>d</kbd>) moves one onto the statement's last day.
 
-You can stop at any time. The date, the balance and your ticks are kept on this device, even if you quit or the journal changes meanwhile. If an entry you had ticked is changed or deleted outside Ledgeline, the page says which one and keeps the rest.
+You can stop at any time. The date, the balance and your ticks are kept on this device, even if you quit or the journal changes meanwhile. If an entry you had ticked is changed or deleted outside Ledgeline, the page says which one and keeps the rest. Doing an older statement again keeps its own ticks, so the one you were in the middle of is still there afterwards.
 
 ## 4. If it doesn't match
 

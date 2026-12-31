@@ -8,24 +8,32 @@
 // engine works everything out again before it does.
 //
 // Every read of the session is numbered: an answer that a newer one has
-// overtaken is dropped.
+// overtaken is dropped, and whoever waits for it gets the newer one's outcome.
+//
+// While the statement is being entered, the ticks are carried from where they
+// were left (`base`) to each day looked at, so a day passed through on the way
+// costs none, and Escape puts everything back.
 
-import {classify} from "#lib/api/editFailure.js";
+import {classify, type EditFailure} from "#lib/api/editFailure.js";
 import {LedgelineApi, NotFoundError, NativeApiUnavailableError} from "#lib/api/native.js";
 import {isZero, type Dec} from "#lib/domain/money.js";
 import type {ISODate} from "#lib/domain/types.js";
 import {editing} from "#lib/stores/editing.svelte.js";
+import {localToday} from "#lib/stores/filters.svelte.js";
+import {journal} from "#lib/stores/journal.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
 import {accounts} from "./accounts.svelte.js";
 import {carry, differenceOf, exactly, tickable, withTicks, type Expected} from "./tally";
 import type {Explained, Finished, LostTick, Session, Ticking} from "./types";
 import {adjust as writeAdjustment, discardDraft, explain as askWhy, fetchSession, finish as writeStatement, saveDraft, ticking as wireTicking} from "./wire";
-import {asSentence} from "./words";
+import {asSentence, longDay, plural} from "./words";
 
 /** How long after the last tick they are kept, in milliseconds. */
 export const SAVE_AFTER_MS = 800;
 /** How long after the last tick an open explanation is worked out again. */
 const EXPLAIN_AFTER_MS = 200;
+/** A request that outlives its page can carry 64 KB; this leaves room for its headers. */
+const UNLOAD_BYTES = 60_000;
 
 export interface SheetTarget {
     account: string;
@@ -66,22 +74,49 @@ let exact = $state.raw<Explained["exact"]>(null);
 let finishing = $state(false);
 let finished = $state.raw<Finished | null>(null);
 
+/** The ticks as they were left when the statement began to be entered. `mine`: somebody ticked them, or kept them. */
+interface Base {
+    session: Session;
+    ticked: ReadonlySet<string>;
+    mine: boolean;
+}
+let base: Base | null = null;
+/** The day last asked for while the statement is being entered. */
+let wanted: ISODate | null = null;
+/** What of `base` isn't ticked on the day shown: changed since, and how many are dated after it. */
+let aside: {gone: readonly LostTick[]; beyond: number} = {gone: [], beyond: 0};
+
 let expected: Expected | null = null;
+/** How a read ended. `dropped`: the page it was for is gone. */
+type Read = "taken" | "failed" | "dropped";
+let newest: Promise<Read> = Promise.resolve("dropped");
+let refusal: EditFailure["kind"] | null = null;
 let reading = 0;
 let asking = 0;
+/** Which opening of the sheet this is: what one began must not land in the next. */
+let visit = 0;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let explainTimer: ReturnType<typeof setTimeout> | null = null;
 let saving: Promise<void> = Promise.resolve();
+/** Changes to the ticks are numbered: the last one, the last one sent to be kept, and the last one of a sheet since closed. */
+let edits = 0;
+let sent = 0;
+let closed = 0;
 
 const difference = $derived(session === null ? null : differenceOf(session, statement, ticked));
 
 const api = (): LedgelineApi | null => (settings.serverUrl === null ? null : new LedgelineApi(settings.serverUrl));
 
-/** What is on the page, as the engine takes it. Lost ticks go along, so that they stay named until the user has seen them. */
+/**
+ * What is on the page, as the engine takes it. Lost ticks go along, so that they
+ * stay named until the user has seen them. While the statement is being entered,
+ * what counts is what it was: a day looked at belongs to no ticks yet.
+ */
 function current(): Ticking | null {
-    if (session === null || statement === null) return null;
-    const {account, commodity, date, inclusive} = session;
-    return {account, commodity, date, inclusive, reopen, statement, ticked: [...ticked, ...lost.map((tick) => tick.id)]};
+    const at = stage === "statement" && base !== null ? base : session === null ? null : {session, ticked};
+    if (at === null || statement === null) return null;
+    const {account, commodity, date, inclusive} = at.session;
+    return {account, commodity, date, inclusive, reopen, statement, ticked: [...at.ticked, ...lost.map((tick) => tick.id)]};
 }
 
 const onSheet = (): Ticking | null => {
@@ -97,35 +132,41 @@ function clearTimers(): void {
     saveTimer = explainTimer = null;
 }
 
-async function keep(draft: Ticking): Promise<void> {
+async function keep(draft: Ticking, upTo: number): Promise<void> {
     const client = api();
     if (client === null) return;
     try {
         await saveDraft(client, draft);
+        // One more made meanwhile is still to be kept.
+        if (upTo !== edits || upTo <= closed) return;
         kept = "kept";
         keptWhy = null;
     } catch (cause) {
+        if (upTo <= closed) return;
         // A journal that changed under the ticks is read again on its own; the
         // ticks are still here, and the next save has them.
-        const failure = classify(cause);
+        if (sent === upTo) sent = upTo - 1;
         kept = "failed";
-        keptWhy = failure.message;
+        keptWhy = classify(cause).message;
     }
 }
 
 /** Send the ticks now, after any save already on its way: the newest is the last to arrive. */
 function flush(): Promise<void> {
-    if (saveTimer === null) return saving;
-    clearTimeout(saveTimer);
+    if (saveTimer !== null) clearTimeout(saveTimer);
     saveTimer = null;
-    const draft = current();
-    if (draft !== null) saving = saving.then(() => keep(draft));
+    const draft = sent === edits ? null : current();
+    if (draft === null) return saving;
+    sent = edits;
+    const upTo = edits;
+    saving = saving.then(() => keep(draft, upTo));
     return saving;
 }
 
 function changed(): void {
-    // Read-only books have nowhere to keep them.
-    if (accounts.data?.canFinish !== false) {
+    // Read-only books have nowhere to keep them, and a statement being finished has no more use for them.
+    if (accounts.data?.canFinish !== false && !finishing) {
+        edits += 1;
         kept = "keeping";
         if (saveTimer !== null) clearTimeout(saveTimer);
         saveTimer = setTimeout(() => void flush(), SAVE_AFTER_MS);
@@ -139,6 +180,11 @@ function changed(): void {
 
 function forget(): void {
     clearTimers();
+    visit += 1;
+    sent = closed = edits;
+    base = null;
+    wanted = refusal = null;
+    aside = {gone: [], beyond: 0};
     session = null;
     stage = "statement";
     statement = null;
@@ -164,27 +210,69 @@ function adopt(next: Session, over: ISODate | null): void {
     lost = resumes ? draft.lost : [];
     statement = resumes ? draft.statement : next.statement;
     stage = statement === null ? "statement" : "tick";
+    base = {session, ticked, mine: resumes};
 }
 
-async function read(ask: Parameters<typeof fetchSession>[1], take: (next: Session) => void): Promise<boolean> {
+/** Take another day, or the same one read again, while the statement is being entered. */
+function lookedAt(next: Session): void {
+    if (session === null) return;
+    // From a suggestion ("use March 30") ticking goes on until the day is there.
+    const from = stage === "tick" || base === null ? {session, ticked, mine: true} : base;
+    const carried = carry(from.session, next, from.ticked);
+    const beyond = from.session.rows.filter((row) => from.ticked.has(row.id) && row.date > next.date).length;
+    aside = from.mine ? {gone: carried.lost.filter((tick) => tick.date <= next.date), beyond} : {gone: [], beyond: 0};
+    session = next;
+    ticked = carried.ticked;
+}
+
+/** Nobody waits for the read under way any more. */
+function drop(): void {
+    reading += 1;
+    newest = Promise.resolve("dropped");
+    loading = false;
+}
+
+function read(ask: Parameters<typeof fetchSession>[1], take: (next: Session) => void): Promise<Read> {
     const client = api();
-    if (client === null) return false;
+    if (client === null) return Promise.resolve("dropped");
     reading += 1;
     const mine = reading;
     loading = true;
-    try {
-        const next = await fetchSession(client, ask);
-        if (mine !== reading) return false;
-        error = null;
-        take(next);
-        return true;
-    } catch (cause) {
-        if (mine !== reading) return false;
-        error = cause instanceof NativeApiUnavailableError && !(cause instanceof NotFoundError) ? "This engine can't reconcile yet." : classify(cause).message;
-        return false;
-    } finally {
-        if (mine === reading) loading = false;
-    }
+    newest = (async (): Promise<Read> => {
+        try {
+            const next = await fetchSession(client, ask);
+            if (mine !== reading) return newest;
+            error = refusal = null;
+            take(next);
+            return "taken";
+        } catch (cause) {
+            if (mine !== reading) return newest;
+            const failure = classify(cause);
+            refusal = failure.kind;
+            error = cause instanceof NativeApiUnavailableError && !(cause instanceof NotFoundError) ? "This engine can't reconcile yet." : failure.message;
+            return "failed";
+        } finally {
+            if (mine === reading) loading = false;
+        }
+    })();
+    return newest;
+}
+
+/** Whether the engine said that what was asked for can't be done, and not that it couldn't answer. */
+const refused = (): boolean => refusal === "validation" || refusal === "conflict" || refusal === "notFound";
+
+const discard = (of: {account: string; commodity: string}, over: ISODate | null): Promise<void> => {
+    const client = api();
+    // Nothing was kept, or it can't be thrown away: starting afresh is the same either way.
+    return client === null ? Promise.resolve() : discardDraft(client, of.account, of.commodity, over).catch(() => {});
+};
+
+/** The day and the ticks shown are the statement's: on to ticking. */
+function settled(): void {
+    base = null;
+    wanted = null;
+    aside = {gone: [], beyond: 0};
+    stage = "tick";
 }
 
 /** Work out why it is off, and whether something ready-made comes to it exactly. */
@@ -209,6 +297,8 @@ async function explain(): Promise<void> {
 }
 
 function setTicks(next: ReadonlySet<string>): void {
+    // What is being written is what was ticked when Finish was pressed.
+    if (finishing || finished !== null) return;
     ticked = next;
     changed();
 }
@@ -281,69 +371,125 @@ export const sheet = {
         return finished;
     },
 
-    /** Open an account's statement. What was half done for that day is picked up where it was left. */
+    /** Open an account's statement. What was half done of it is picked up where it was left, on the day it was for. */
     async open(target: SheetTarget): Promise<void> {
         const saved = flush();
+        drop();
+        const mine = reading;
         forget();
         loading = true;
         await saved;
+        if (mine !== reading) return;
         const {account, commodity, date} = target;
         const over = target.reopen ? date : null;
-        let other: Session["draft"] = null;
-        const ok = await read({account, commodity, date, reopen: over}, (next) => {
+        const here = visit;
+        let first: Session | null = null;
+        await read({account, commodity, date, reopen: over}, (next) => {
             const draft = next.draft;
-            if (target.guessed === true && draft !== null && (draft.date !== next.date || draft.reopen !== over)) other = draft;
+            const same = draft !== null && draft.reopen === over;
+            if (draft !== null && (same ? draft.date !== next.date : target.guessed === true)) first = next;
             else adopt(next, over);
         });
-        const half = other as Session["draft"];
-        if (half !== null) await read({account, commodity, date: half.date, reopen: half.reopen}, (next) => adopt(next, half.reopen));
-        if (ok && stage === "tick") void explain();
+        const start = first as Session | null;
+        const half = start?.draft ?? null;
+        if (start !== null && half !== null) {
+            const got = await read({account, commodity, date: half.date, reopen: half.reopen}, (next) => adopt(next, half.reopen));
+            if (got === "failed" && refused()) {
+                // It was reconciled past that day some other way, so there is nothing to go on with.
+                notice = `The statement you had half done, ending ${longDay(half.date, localToday())}, can't be picked up again, so its ticks were dropped. ${asSentence(error ?? "")}`;
+                error = null;
+                adopt({...start, draft: null}, over);
+                void discard(target, half.reopen);
+            }
+        }
+        if (here === visit && stage === "tick") void explain();
     },
     /** Another day, while the statement is being entered: what an account could start from depends on it. */
     async look(date: ISODate): Promise<void> {
-        const before = session;
-        if (before === null || date === before.date) return;
-        await read({...before, date, reopen}, (next) => {
-            // A tick made for one day is as good for the next one.
-            const {ticked: carried} = carry(before, next, ticked);
-            session = next;
-            ticked = carried;
-        });
+        if (session === null || (date === session.date && !loading)) return;
+        const {account, commodity, inclusive} = session;
+        const here = visit;
+        wanted = date;
+        let got: Read;
+        do {
+            got = await read({account, commodity, date, inclusive, reopen}, lookedAt);
+            // Overtaken by a read of the day before it: ask again.
+        } while (got === "taken" && here === visit && wanted === date && session?.date !== date);
+        if (got === "failed" && here === visit && wanted === date) wanted = null;
     },
     /** The statement is entered: on to its entries. `ticks` to start from instead of the ones there are. */
     async begin(date: ISODate, balance: Dec, ticks?: readonly string[]): Promise<void> {
-        if (session === null) return;
-        if (date !== session.date) await sheet.look(date);
-        if (session === null || session.date !== date) return;
+        if (session === null || finishing) return;
+        const here = visit;
+        if (date !== session.date) {
+            void flush();
+            await sheet.look(date);
+        }
+        if (here !== visit || session === null || session.date !== date) return;
         statement = balance;
         if (ticks !== undefined) ticked = exactly(ticks);
-        stage = "tick";
+        else {
+            const {gone, beyond} = aside;
+            if (gone.length > 0) lost = [...lost, ...gone];
+            if (beyond > 0)
+                notice = `${plural(beyond, "entry", "entries")} you had ticked ${beyond === 1 ? "is" : "are"} dated after ${longDay(date, localToday())}, so ${beyond === 1 ? "it isn't" : "they aren't"} ticked any more.`;
+        }
+        settled();
         exact = null;
         changed();
         await explain();
     },
     /** Back to what the statement says. The ticks stay. */
     restate(): void {
+        if (session === null || finishing || stage === "statement") return;
+        // As they are, for the day they were made for.
+        void flush();
+        base = {session, ticked, mine: true};
         helpOpen = false;
         stage = "statement";
     },
-    /** The statement was right after all. */
-    keepStatement(): void {
-        if (statement !== null) stage = "tick";
+    /** The statement was right after all: its day and its ticks are what they were. */
+    async keepStatement(): Promise<void> {
+        if (statement === null || session === null || base === null) return;
+        const from = base;
+        const here = visit;
+        wanted = null;
+        if (session !== from.session || loading) {
+            drop();
+            if (journal.generation === from.session.generation) {
+                session = from.session;
+                ticked = from.ticked;
+            } else {
+                const {account, commodity, date, inclusive} = from.session;
+                const got = await read({account, commodity, date, inclusive, reopen}, (next) => {
+                    const carried = carry(from.session, next, from.ticked);
+                    session = next;
+                    ticked = carried.ticked;
+                    lost = [...lost, ...carried.lost];
+                });
+                if (got !== "taken" || here !== visit) return;
+            }
+        }
+        error = null;
+        settled();
     },
     /** This page is about to change an entry: what the next `refresh` should make of it. */
     expect(change: Expected | null): void {
         expected = change;
     },
     /** The books changed: read them again and keep every tick whose entry is still there. */
-    async refresh(): Promise<void> {
+    async refresh(): Promise<Read> {
         const before = session;
-        if (before === null || finishing || finished !== null) return;
+        if (before === null || finishing || finished !== null) return "dropped";
         // Only this page's own write is what was expected, not another program's.
         const change = editing.busy && expected !== null ? expected : {};
         if (editing.busy) expected = null;
-        const {account, commodity, date, inclusive} = before;
-        await read({account, commodity, date, inclusive, reopen}, (next) => {
+        const {account, commodity, inclusive} = before;
+        const got = await read({account, commodity, date: wanted ?? before.date, inclusive, reopen}, (next) => {
+            if (stage === "statement") {
+                lookedAt(next);
+                return;
+            }
             // Against what is ticked NOW: ticking goes on while this is read.
             const carried = carry(before, next, ticked, change);
             session = next;
@@ -355,9 +501,10 @@ export const sheet = {
                 explaining = false;
                 explained = null;
             }
-            if (stage === "tick") changed();
+            changed();
         });
-        if (stage === "tick" && !helpOpen) void explain();
+        if (got === "taken" && stage === "tick" && !helpOpen) void explain();
+        return got;
     },
     toggle(id: string): void {
         setTicks(withTicks(ticked, [id], !ticked.has(id)));
@@ -389,9 +536,10 @@ export const sheet = {
         if (asked === null || session === null) return null;
         if (editing.busy) return "Another change is still being saved. Try again in a moment.";
         const {revision} = session;
+        const here = visit;
         expected = {tickNew: true};
         const result = await editing.write((client) => writeAdjustment(client, asked, revision, against));
-        if (result.ok) return null;
+        if (result.ok || here !== visit) return null;
         expected = null;
         if (result.failure.kind !== "conflict") return asSentence(result.failure.message);
         // Said here, not in the journal's banner.
@@ -411,10 +559,14 @@ export const sheet = {
         // Its own draft goes with it, and must not be written after.
         if (saveTimer !== null) clearTimeout(saveTimer);
         saveTimer = null;
+        sent = edits;
         finishing = true;
         notice = null;
+        const here = visit;
         await saving;
         const result = await editing.write((client) => writeStatement(client, asked, revision, settings.reconcileMarksCleared));
+        // The page has gone on to another account: the change bar says what was done.
+        if (here !== visit) return;
         finishing = false;
         if (result.ok) {
             finished = result.value;
@@ -425,7 +577,13 @@ export const sheet = {
         if (result.failure.kind === "conflict") {
             // This page says it better than the journal's banner.
             editing.clearConflict();
-            await sheet.refresh();
+            const got = await sheet.refresh();
+            if (got === "dropped") return;
+            if (got === "failed") {
+                notice = "Your books changed while you were ticking, so nothing was written, and they couldn't be read again. Your ticks are still here.";
+                changed();
+                return;
+            }
             notice = sheet.matches
                 ? "Your books changed while you were ticking, so nothing was written. Your ticks are still here and everything still matches: press Finish again."
                 : "Your books changed while you were ticking, so nothing was written. Your ticks are still here. Check the difference, then finish.";
@@ -442,40 +600,44 @@ export const sheet = {
     },
     /** Throw away what is half done. */
     async startOver(): Promise<void> {
-        const client = api();
         const before = session;
-        if (client === null || before === null) return;
+        if (before === null) return;
         clearTimers();
+        sent = edits;
         await saving;
-        try {
-            await discardDraft(client, before.account, before.commodity);
-        } catch {
-            // Nothing was kept, or it can't be: starting again is the same either way.
-        }
         const over = reopen;
+        await discard(before, over);
         forget();
         await read({account: before.account, commodity: before.commodity, date: before.date, reopen: over}, (next) => adopt({...next, draft: null}, over));
     },
     /** Leaving the page: what is not kept yet is kept now. */
     async leave(): Promise<void> {
         const saved = flush();
-        reading += 1;
+        drop();
         asking += 1;
-        loading = false;
         forget();
         await saved;
     },
-    /** The window is going away: the same, with a request that outlives it. */
+    /** The page is out of sight, and may not come back: keep the ticks without waiting for the next one. */
+    keepNow(): void {
+        void flush();
+    },
+    /**
+     * The page is going away. What isn't known to be kept goes with a request
+     * that outlives it; more than one of those can carry has only the ordinary
+     * one that `keepNow` made. Nothing here says it is done, so a page that
+     * comes back keeps them itself.
+     */
     keepOnUnload(): void {
-        if (saveTimer === null) return;
-        clearTimeout(saveTimer);
-        saveTimer = null;
-        const draft = current();
-        if (draft !== null) api()?.reconcileDraftOnUnload(wireTicking(draft));
+        const draft = kept === "kept" ? null : current();
+        if (draft === null) return;
+        const body = wireTicking(draft);
+        if (JSON.stringify(body).length > UNLOAD_BYTES) void flush();
+        else api()?.reconcileDraftOnUnload(body);
     },
     /** Test-only: module-level runes state is shared across a test file. */
     reset(): void {
-        reading += 1;
+        drop();
         asking += 1;
         saving = Promise.resolve();
         forget();

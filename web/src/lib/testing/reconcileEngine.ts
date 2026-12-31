@@ -12,6 +12,8 @@ export interface Sent {
     path: string;
     query: string;
     body: Record<string, unknown>;
+    /** Sent so as to outlive its page. */
+    keepalive: boolean;
 }
 
 type Answer = Record<string, unknown>;
@@ -20,12 +22,12 @@ export interface ReconcileEngine {
     generation: string;
     accounts: Record<string, unknown>;
     /** What `session` answers, for the query it was asked with. */
-    session: (query: URLSearchParams) => Answer;
+    session: (query: URLSearchParams) => Answer | Promise<Answer>;
     explain: (body: Record<string, unknown>) => Answer;
     adjust: (body: Record<string, unknown>) => Answer;
-    finish: (body: Record<string, unknown>) => Answer;
+    finish: (body: Record<string, unknown>) => Answer | Promise<Answer>;
     changed: Record<string, unknown>[];
-    draft: () => Answer;
+    draft: () => Answer | Promise<Answer>;
     /** What a delete by number answers; the books have moved on once it has. */
     remove: () => Answer | Promise<Answer>;
     sent: Sent[];
@@ -78,7 +80,7 @@ export async function connectReconcileEngine(overrides: Partial<ReconcileEngine>
                     ? new Response(answer.message, {status: answer.status})
                     : new Response(JSON.stringify(answer), {status: 200})
             );
-        if (method !== "GET") engine.sent.push({method, path: url.pathname, query: url.search, body});
+        if (method !== "GET") engine.sent.push({method, path: url.pathname, query: url.search, body, keepalive: init?.keepalive === true});
         if (method === "DELETE" && url.pathname.startsWith("/api/transactions/"))
             return Promise.resolve(engine.remove()).then((answer) => {
                 engine.generation = `${engine.generation}+`;
@@ -92,19 +94,19 @@ export async function connectReconcileEngine(overrides: Partial<ReconcileEngine>
             case "/api/reconcile/accounts":
                 return reply({...engine.accounts, generation: engine.generation});
             case "/api/reconcile/session":
-                return reply({...engine.session(url.searchParams), generation: engine.generation});
+                return Promise.resolve(engine.session(url.searchParams)).then((answer) => reply({...answer, generation: engine.generation}));
             case "/api/reconcile/explain":
                 return reply(engine.explain(body));
             case "/api/reconcile/adjust":
-            case "/api/reconcile/finish": {
-                const answer = url.pathname.endsWith("adjust") ? engine.adjust(body) : engine.finish(body);
-                if (typeof answer.generation === "string") engine.generation = answer.generation;
-                return reply(answer);
-            }
+            case "/api/reconcile/finish":
+                return Promise.resolve(url.pathname.endsWith("adjust") ? engine.adjust(body) : engine.finish(body)).then((answer) => {
+                    if (typeof answer.generation === "string") engine.generation = answer.generation;
+                    return reply(answer);
+                });
             case "/api/reconcile/changed":
                 return reply({generation: engine.generation, periods: engine.changed});
             case "/api/reconcile/draft":
-                return reply(engine.draft());
+                return Promise.resolve(engine.draft()).then(reply);
             case "/api/edit/undo":
                 engine.generation = "fake-3";
                 return reply(method === "GET" ? {changes: [UNDO]} : {generation: engine.generation, what: UNDO.what, next: null});
