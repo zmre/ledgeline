@@ -48,7 +48,7 @@ Reporter's limits apply here too: which commands a report may use, how large its
 | Message | What to do |
 | --- | --- |
 | "… isn't there any more." | The report was moved, renamed or deleted. Press **Choose again…** and pick it where it is now. |
-| "That chart has changed. Choose it again." | The report was edited and Ledgeline can't tell which block is the one you chose. It follows a block by its `id=`, then by its title, then by its place when no block was added or removed. |
+| "That chart has changed. Choose it again." | The report was edited and Ledgeline can't tell which block is the one you chose. It follows a block by its `id=`, then by the `title=` written in it, then by its place when no other block changed. It never shows another of the report's blocks instead. |
 | "This report has no journal yet." | Open the report in Reporter and choose its journal. |
 | "Only hledger can work this one out …" | Open the report in Reporter. |
 | Anything else | The report's command, options or journal has a mistake. The message is the one Reporter shows. |
