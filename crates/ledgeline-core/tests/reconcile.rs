@@ -7,11 +7,13 @@
 //! `hledger check`, and to `hledger1` when there is one.
 
 use ledgeline_core::assertions::check_balance_assertions;
-use ledgeline_core::edit::{EditError, InsertPosition, JournalEditor};
+use ledgeline_core::edit::{EditError, EditOp, InsertPosition, JournalEditor};
 use ledgeline_core::model::{Journal, Status, Transaction};
 use ledgeline_core::parse_journal;
+use ledgeline_core::reconcile::keep::Standing;
 use ledgeline_core::reconcile::{
-    AccountFlags, CheckpointSpec, Checkpoints, FlaggedEntry, NoCheckpoint, Place, plan_flags,
+    AccountFlags, CheckpointSpec, Checkpoints, Corrected, FlaggedEntry, HeldLines, NoCheckpoint,
+    Place, affected_by_import, into_reconciled, plan_flags_with,
 };
 use ledgeline_core::{Dec, model::AccountName, model::Commodity};
 use proptest::prelude::*;
@@ -210,12 +212,17 @@ fn a_parents_checkpoint_covers_its_subaccounts_only_when_it_says_so() {
 /// one the source says is reconciled. An entry whose description is in the
 /// journal already is taken as held.
 fn import(editor: &mut JournalEditor, new: &str) -> Vec<AccountFlags> {
-    try_import(editor, new).expect("the import is written")
+    try_import(editor, new, HeldLines::Leave).expect("the import is written")
 }
 
-fn try_import(editor: &mut JournalEditor, new: &str) -> Result<Vec<AccountFlags>, EditError> {
+fn try_import(
+    editor: &mut JournalEditor,
+    new: &str,
+    held: HeldLines,
+) -> Result<Vec<AccountFlags>, EditError> {
     let source = parse(new);
     let journal = editor.journal().clone();
+    let before = Standing::of(&journal).expect("adds up");
     let held_at = |txn: &Transaction| {
         journal
             .transactions
@@ -255,7 +262,7 @@ fn try_import(editor: &mut JournalEditor, new: &str) -> Result<Vec<AccountFlags>
                 },
             })
             .collect();
-        plan_flags(&journal, &flagged, &BTreeMap::new()).expect("adds up")
+        plan_flags_with(&journal, &flagged, &BTreeMap::new(), held).expect("adds up")
     };
     for tag in &plan.tags {
         match places[tag.entry] {
@@ -274,7 +281,11 @@ fn try_import(editor: &mut JournalEditor, new: &str) -> Result<Vec<AccountFlags>
         .map(|(txn, _)| txn)
         .collect();
     editor.add_transactions(&added, InsertPosition::DateOrdered)?;
+    before
+        .keep(editor)
+        .expect("nothing a person typed is in the way");
     editor.add_checkpoints(&plan.checkpoints)?;
+    before.still_passes(editor.journal()).expect("passes");
     Ok(plan.accounts)
 }
 
@@ -319,7 +330,7 @@ fn a_reconciled_period_is_closed_on_its_last_reconciled_day() {
     let text = books.text();
     assert!(
         text.contains(
-            "2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, statement:800.00\n    \
+            "2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, statement:800.00, from-import:\n    \
              assets:bank:checking  $0.00  = $759.50\n"
         ),
         "{text}"
@@ -347,7 +358,7 @@ fn an_unreconciled_opening_balance_is_not_in_the_statement_figure() {
     let accounts = import(&mut books, &new);
     assert_eq!(accounts[0].balance, Some(dollars("1000")));
     let text = books.text();
-    assert!(text.contains("statement:1000.00\n"), "{text}");
+    assert!(text.contains("statement:1000.00, from-import:\n"), "{text}");
     assert!(text.contains("$0.00  = $1500.00"), "{text}");
 }
 
@@ -364,7 +375,10 @@ fn entries_the_source_does_not_know_are_never_changed() {
     assert_eq!(accounts[0].balance, Some(dollars("1000")));
     let text = books.text();
     assert!(text.starts_with(&held), "{text}");
-    assert!(text.contains("statement:1000.00, only-tagged:\n"), "{text}");
+    assert!(
+        text.contains("statement:1000.00, only-tagged:, from-import:\n"),
+        "{text}"
+    );
     assert!(
         text.contains("$1000.00  ; reconciled:2026-01-05\n"),
         "{text}"
@@ -395,7 +409,7 @@ fn a_line_that_cleared_later_moves_to_the_next_statement() {
         })
     );
     assert_eq!(
-        (accounts[0].recorded, accounts[0].breaks.clone()),
+        (accounts[0].recorded, accounts[0].corrects.clone()),
         (1, None)
     );
     let text = quiet.text();
@@ -418,7 +432,7 @@ fn a_line_that_cleared_later_moves_to_the_next_statement() {
 }
 
 #[test]
-fn lines_added_to_a_closed_period_are_tagged_and_the_broken_check_is_named() {
+fn lines_added_to_a_period_an_import_closed_are_counted_in_it() {
     let mut books = editor("");
     import(&mut books, &entry("2026-02-28", "pay", "* ", "1000.00"));
     let accounts = import(
@@ -430,7 +444,13 @@ fn lines_added_to_a_closed_period_are_tagged_and_the_broken_check_is_named() {
         .concat(),
     );
     assert_eq!(accounts[0].through.as_deref(), Some("2025-06-01"));
-    assert_eq!(accounts[0].breaks.as_deref(), Some("2026-02-28"));
+    let corrected = |date: &str, computed| {
+        Some(Corrected {
+            date: date.to_string(),
+            computed,
+        })
+    };
+    assert_eq!(accounts[0].corrects, corrected("2026-02-28", true));
     let text = books.text();
     assert!(text.contains("$30.00  ; reconciled:2025-06-01\n"), "{text}");
     assert!(
@@ -441,6 +461,137 @@ fn lines_added_to_a_closed_period_are_tagged_and_the_broken_check_is_named() {
     assert_eq!(
         reconciled(books.journal(), CHECKING),
         ["old deposit", "pay"]
+    );
+    // The deposit was reconciled by then, and the check never cleared.
+    assert!(
+        text.contains(
+            "reconciled:2026-02-28, statement:1030.00, from-import:\n    \
+             assets:bank:checking  $0.00  = $1025.00\n"
+        ),
+        "{text}"
+    );
+    assert_checks_pass(books.journal());
+
+    // And earlier still, and on the very day.
+    import(
+        &mut books,
+        &[
+            entry("2024-06-01", "older", "* ", "7.00"),
+            entry("2026-02-28", "that day", "* ", "2.00"),
+        ]
+        .concat(),
+    );
+    let text = books.text();
+    assert!(text.contains("statement:1039.00, from-import:"), "{text}");
+    assert!(text.contains("= $1032.00\n"), "{text}");
+    assert_checks_pass(books.journal());
+}
+
+#[test]
+fn a_corrected_balance_keeps_the_line_endings_of_its_file() {
+    let mut first = editor("");
+    import(&mut first, &entry("2026-02-28", "pay", "* ", "1000.00"));
+    let mut books = editor(&first.text().replace('\n', "\r\n"));
+    import(&mut books, &entry("2025-06-01", "old", "* ", "30.00"));
+    let text = books.text();
+    assert!(
+        text.contains("statement:1030.00, from-import:\r\n"),
+        "{text}"
+    );
+    assert!(text.contains("= $1030.00\r\n"), "{text}");
+    assert_eq!(text.matches('\n').count(), text.matches("\r\n").count());
+    assert_checks_pass(books.journal());
+}
+
+/// A statement's balance that a person typed is the bank's. What is imported
+/// later wasn't on it, whatever the other app says.
+#[test]
+fn lines_added_to_a_period_a_person_closed_are_not_on_its_statement() {
+    let mut books = editor(&entry("2026-02-10", "pay", "", "1000.00"));
+    books
+        .add_checkpoint(&closing(CHECKING, "2026-02-28", "1000"))
+        .expect("reconciled");
+    let accounts = import(
+        &mut books,
+        &[
+            entry("2025-06-01", "old deposit", "* ", "30.00"),
+            entry("2025-05-01", "old check", "", "-5.00"),
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        accounts[0].corrects,
+        Some(Corrected {
+            date: "2026-02-28".to_string(),
+            computed: false,
+        })
+    );
+    assert_eq!(accounts[0].balance, Some(dollars("30")));
+    let text = books.text();
+    assert!(text.contains("$30.00  ; reconciled:2026-03-01\n"), "{text}");
+    assert!(
+        text.contains(
+            "reconciled:2026-02-28, statement:1000.00\n    \
+             assets:bank:checking  $0.00  = $1025.00\n"
+        ),
+        "{text}"
+    );
+    assert_eq!(
+        on_statement(books.journal(), CHECKING, "2026-02-28"),
+        ["pay"]
+    );
+    assert_checks_pass(books.journal());
+
+    // An import that changes what was on it is asked about. The books are kept
+    // right, and the statement's figure stays: it is the bank's.
+    let before = Standing::of(books.journal()).expect("adds up");
+    let mut changed = books.clone();
+    let pay = changed
+        .journal()
+        .transactions
+        .iter()
+        .find(|txn| txn.description == "pay")
+        .expect("is there")
+        .clone();
+    let print = changed
+        .transaction_fingerprint(pay.index)
+        .expect("is there");
+    let mut other = parse(&entry("2026-02-10", "pay", "", "900.00")).transactions[0].clone();
+    other.index = pay.index;
+    changed
+        .apply_batch(&[(pay.index, print, vec![EditOp::Replace(Box::new(other))])])
+        .expect("replaced");
+    before.keep(&mut changed).expect("corrected");
+    assert_eq!(check_balance_assertions(changed.journal()), Ok(Vec::new()));
+    let text = changed.text();
+    assert!(text.contains("statement:1000.00\n"), "{text}");
+    assert!(text.contains("= $925.00\n"), "{text}");
+    let affected = affected_by_import(books.journal(), changed.journal()).expect("adds up");
+    assert_eq!(
+        into_reconciled(&affected).as_deref(),
+        Some(
+            "This changes entries in a period you have already reconciled: checking through Feb \
+             28, 2026, and it won't match its statement until you have put it right."
+        )
+    );
+}
+
+#[test]
+fn a_balance_a_person_wrote_is_never_corrected() {
+    let mut books =
+        editor("2026-01-31 balance\n    assets:bank:checking  $0.00 = $0.00\n    equity:opening\n");
+    let before = Standing::of(books.journal()).expect("adds up");
+    let new = parse(&entry("2025-06-01", "old", "", "-5.00"));
+    books
+        .add_transactions(&new.transactions, InsertPosition::DateOrdered)
+        .expect("added");
+    before.keep(&mut books).expect("nothing to correct");
+    let refused = before.still_passes(books.journal()).expect_err("refused");
+    assert_eq!(
+        refused.to_string(),
+        "Your journal says assets:bank:checking holds $0.00 on Jan 31, 2026, and with these \
+         entries it would hold $-5.00, so nothing was imported. Correct or remove that balance \
+         (the amount after = in main.journal, line 6), or leave out the entries before it."
     );
 }
 
@@ -471,6 +622,30 @@ fn books_imported_before_marks_were_kept_are_left_alone_until_something_is_added
 }
 
 #[test]
+fn marks_can_be_recorded_on_books_that_hold_every_entry_already() {
+    let known = [
+        entry("2026-01-05", "pay", "* ", "1000.00"),
+        entry("2026-01-06", "cafe", "", "-10.00"),
+        entry("2026-01-07", "rent", "* ", "-200.00"),
+        entry("2026-01-09", "books", "", "-7.00"),
+    ]
+    .concat();
+    let mut books = editor(&known.replace("    * ", "    "));
+    let record = |books: &mut JournalEditor| {
+        try_import(books, &known, HeldLines::Record).expect("the marks are written")
+    };
+    let accounts = record(&mut books);
+    assert_eq!((accounts[0].recorded, accounts[0].unrecorded), (2, 0));
+    assert_eq!(accounts[0].no_checkpoint, None);
+    assert_eq!(reconciled(books.journal(), CHECKING), ["pay", "rent"]);
+    assert_checks_pass(books.journal());
+
+    let written = books.text();
+    assert_eq!(record(&mut books), []);
+    assert_eq!(books.text(), written);
+}
+
+#[test]
 fn a_reconciled_line_of_units_is_tagged_without_a_checkpoint() {
     let mut books = editor("");
     let accounts = import(
@@ -487,7 +662,7 @@ fn a_reconciled_line_of_units_is_tagged_without_a_checkpoint() {
         text.contains("4 ACME @ $10.00  ; reconciled:2026-01-05\n"),
         "{text}"
     );
-    assert!(text.contains("statement:-40.00\n"), "{text}");
+    assert!(text.contains("statement:-40.00, from-import:\n"), "{text}");
 }
 
 // ---------------------------------------------------------------------------
@@ -555,6 +730,7 @@ fn closing(account: &str, date: &str, statement: &str) -> CheckpointSpec {
         statement: dollars(statement),
         only_tagged: false,
         inclusive: false,
+        computed: false,
     }
 }
 

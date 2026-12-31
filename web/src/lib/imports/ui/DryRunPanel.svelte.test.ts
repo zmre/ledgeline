@@ -124,9 +124,36 @@ describe("COMPONENT DryRunPanel — rows matched by id", () => {
     it("shows nothing when there is an id column but nothing worth reporting", () => {
         const run = dryRun(null);
         if (!run.ok) throw new Error("unreachable");
-        mount({...run, idMatches: {new: 4, unchanged: 6, statusChanged: [], statusChangedTotal: 0, conflicting: [], conflictingTotal: 0}});
+        mount({...run, idMatches: {new: 4, unchanged: 6, statusChanged: [], statusChangedTotal: 0, conflicting: [], conflictingTotal: 0, fill: null}});
 
         expect(screen.queryByTestId("imports-id-matches")).toBeNull();
+    });
+
+    it("offers what the entries already held are missing of the statement, and lists it", async () => {
+        const run = dryRun(null);
+        if (!run.ok) throw new Error("unreachable");
+        const entry = {
+            index: 4,
+            date: "2026-01-06",
+            description: "Corner Bakery",
+            added: [{kind: "check-number" as const, text: "1042", account: null}],
+            kept: [],
+            editable: true,
+        };
+        const fill = {entries: 2, notes: 0, checkNumbers: 2, classes: 0, tags: 0, kept: 0, notEditable: 0, list: [entry]};
+        const ids = {new: 0, unchanged: 6, statusChanged: [], statusChangedTotal: 0, conflicting: [], conflictingTotal: 0, fill};
+        const onFilling = vi.fn();
+        const {rerender} = mount({...run, count: 0, idMatches: ids});
+        await rerender({onFilling});
+        expect(screen.getByTestId("fill-offer").textContent).toContain("missing 2 check numbers that this statement has");
+        expect(screen.getByText(/Every row is already in your journal/).textContent).toContain("nothing new to import");
+        await fireEvent.click(screen.getByTestId("fill-show"));
+        expect(screen.getByTestId("fill-entry").textContent).toContain("Check number: 1042");
+        expect(screen.getByTestId("fill").textContent).toContain("And 1 more.");
+        await fireEvent.click(screen.getByTestId("fill-details"));
+        expect(onFilling).toHaveBeenCalledWith(true);
+        await rerender({filling: true});
+        expect(screen.getByText(/Every row is already in your journal/).textContent).toContain("only fills in what is missing");
     });
 
     it("reports a status sync without alarm", () => {
@@ -141,6 +168,7 @@ describe("COMPONENT DryRunPanel — rows matched by id", () => {
                 statusChangedTotal: 1,
                 conflicting: [],
                 conflictingTotal: 0,
+                fill: null,
             },
         });
 
@@ -167,6 +195,7 @@ describe("COMPONENT DryRunPanel — rows matched by id", () => {
                 statusChangedTotal: 0,
                 conflicting: [{id: "FIT0002", index: 4, diffs: [{field: "amount", existing: "-35.60", incoming: "-32.10"}]}],
                 conflictingTotal: 1,
+                fill: null,
             },
         });
 

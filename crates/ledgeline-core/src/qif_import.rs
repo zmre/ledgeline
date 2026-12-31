@@ -31,7 +31,7 @@
 //! A `/` inside the brackets of `L[Joint A/B]` belongs to the name. A class
 //! (`LFood/Household`) becomes the posting's `class:` tag. Quicken
 //! writes its tags in the same place, several of them as `A:B`: see
-//! [`Names::classes`].
+//! [`Names::classes`]. A split record's own class: see [`keep_own_class`].
 //!
 //! # What each name is
 //!
@@ -167,7 +167,9 @@ pub fn parse_and_import_with(
     fixes: &[RecordFix],
 ) -> Result<QbJournal, QifError> {
     let mut parsed = import(&qif::parse_with(bytes, fixes)?, &fallback_account(name))?;
-    parsed.raw = Some(audit::count_qif(bytes));
+    let mut raw = audit::count_qif(bytes);
+    raw.correct(fixes);
+    parsed.raw = Some(raw);
     Ok(parsed)
 }
 
@@ -881,20 +883,17 @@ impl Built {
     /// `copy`'s own account, at `leg`.
     fn absorb(&mut self, leg: usize, copy: &Built) {
         self.copied.push((leg, copy.mark));
-        let theirs = copy.postings.iter().flat_map(|posting| {
-            let more = posting.more_notes.iter();
-            posting.memo.iter().chain(more).cloned()
-        });
+        let theirs = copy.postings.iter().flat_map(QbPosting::notes);
+        let theirs = theirs.map(str::to_string);
         let number = copy
             .number
             .as_ref()
             .filter(|number| self.number.as_ref() != Some(number))
             .map(|number| format!("No. {number}"));
         for note in theirs.chain(number) {
-            let known = [0, leg].into_iter().any(|at| {
-                let posting = &self.postings[at];
-                posting.memo.as_ref() == Some(&note) || posting.more_notes.contains(&note)
-            });
+            let known = [0, leg]
+                .into_iter()
+                .any(|at| self.postings[at].notes().any(|known| known == note));
             if !known {
                 self.postings[leg].more_notes.push(note);
             }
@@ -1000,13 +999,16 @@ fn build(
     } else {
         banking(names, register, record, base)?
     };
-    // Beside the memo: a sale's is on its shares, which come last.
+    // A sale's memo is on its shares, which come last. Anywhere else it is on
+    // the first line, with what the record moved.
     let noted = row
         .postings
         .iter()
         .position(|posting| posting.memo.is_some() && posting.memo == record.memo);
     if let Some(posting) = row.postings.get_mut(noted.unwrap_or(0)) {
         posting.more_notes.clone_from(&record.more_notes);
+        let noted = posting.notes().next().is_some();
+        posting.notes_on_entry = noted;
     }
     let splits = record.splits.iter().map(|split| &split.category);
     for raw in std::iter::once(&record.category).chain(splits).flatten() {
@@ -1063,6 +1065,7 @@ fn banking(
             ..posting(names.source(&target), amount, split.memo.clone(), class)
         });
     }
+    keep_own_class(names, record, &mut postings);
     let remainder = total.sub(split_sum)?;
     if !remainder.is_zero() {
         postings.push(posting(
@@ -1073,6 +1076,42 @@ fn banking(
         ));
     }
     Ok(base.with(String::new(), postings, None, None))
+}
+
+/// Give `postings` (the account's own, then one for each split) the class a
+/// split record's own `L` line says, when no split says it.
+///
+/// Quicken writes the first split's category there, so the class belongs to
+/// the splits in that category. With no such split it is about the whole
+/// record: it goes on each split that has no class, or on the account's own
+/// line when every split has another.
+fn keep_own_class(names: &Names, record: &QifRecord, postings: &mut [QbPosting]) {
+    let (category, class) = category_and_class(record.category.as_deref().unwrap_or(""));
+    for class in names.classes(class) {
+        if postings.iter().any(|p| p.classes().any(|c| c == class)) {
+            continue;
+        }
+        let splits = || record.splits.iter().zip(1..);
+        let mut legs: Vec<usize> = splits()
+            .filter(|(split, _)| {
+                let theirs = category_and_class(split.category.as_deref().unwrap_or("")).0;
+                !category.is_empty() && theirs == category
+            })
+            .map(|(_, leg)| leg)
+            .collect();
+        if legs.is_empty() {
+            legs = splits()
+                .filter(|(_, leg)| postings[*leg].class.is_none())
+                .map(|(_, leg)| leg)
+                .collect();
+        }
+        if legs.is_empty() {
+            legs.push(0);
+        }
+        for leg in legs {
+            postings[leg].add_class(&class);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1114,8 +1153,8 @@ fn action_of(raw: &str) -> (Action, bool) {
             "rtrncap" => Action::ReturnOfCapital,
             "shrsin" => Action::SharesIn,
             "shrsout" => Action::SharesOut,
-            "xin" => Action::TransferIn,
-            "xout" => Action::TransferOut,
+            "xin" | "contrib" | "contribx" => Action::TransferIn,
+            "xout" | "withdrw" | "withdrwx" => Action::TransferOut,
             "cash" => Action::Cash,
             "margint" | "miscexp" => Action::Expense,
             _ => return None,
@@ -2368,6 +2407,41 @@ mod tests {
         let posting = &journal.transactions[0].postings[2];
         assert_eq!(posting.memo.as_deref(), Some("Monthly"));
         assert_eq!(posting.more_notes, ["Holiday fund"]);
+    }
+
+    #[test]
+    fn a_split_records_own_class_is_kept() {
+        let classes = |own: &str, splits: &str| -> Vec<Vec<String>> {
+            let file = format!("!Type:Bank\nD1/5/26\nT-3\n{own}\n{splits}\n^\n");
+            let journal = parse_and_import("x.qif", file.as_bytes()).expect("imports");
+            journal.transactions[0]
+                .postings
+                .iter()
+                .map(|p| p.classes().map(str::to_string).collect())
+                .collect()
+        };
+        let none: Vec<String> = Vec::new();
+        let lake = vec!["Lake".to_string()];
+        assert_eq!(
+            classes("LBooks/Lake", "SDining\n$-1\nSBooks\n$-2"),
+            [none.clone(), none.clone(), lake.clone()],
+            "on the split in the same category"
+        );
+        assert_eq!(
+            classes("LBooks/Lake", "SBooks/Lake\n$-1\nSBooks\n$-2"),
+            [none.clone(), lake.clone(), none.clone()],
+            "already said"
+        );
+        assert_eq!(
+            classes("LOther/Lake", "SDining/Kids\n$-1\nSBooks\n$-2"),
+            [none.clone(), vec!["Kids".to_string()], lake.clone()],
+            "on the splits with no class"
+        );
+        assert_eq!(
+            classes("LOther/Lake", "SDining/Kids\n$-3"),
+            [lake, vec!["Kids".to_string()]],
+            "on the account's own line"
+        );
     }
 
     #[test]

@@ -12,10 +12,13 @@
     let {
         arrival,
         saved,
+        fillable = false,
     }: {
         arrival: Arrival;
         /** The import has been made. */
         saved: boolean;
+        /** "Fill in missing details" is offered beside this. */
+        fillable?: boolean;
     } = $props();
 
     const missing = $derived(newlyMissing(arrival));
@@ -106,9 +109,9 @@
             </ul>
         {/if}
     </details>
-    {#if earlierNote(arrival) !== null}
+    {#if earlierNote(arrival, fillable) !== null}
         <details class="text-sm" data-testid="arrival-earlier">
-            <summary class="cursor-pointer">{earlierNote(arrival)}</summary>
+            <summary class="cursor-pointer">{earlierNote(arrival, fillable)}</summary>
             <div class="mt-2">{@render lines(earlier)}</div>
         </details>
     {/if}

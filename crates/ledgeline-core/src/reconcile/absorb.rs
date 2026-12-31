@@ -20,7 +20,6 @@ use crate::assertions::{
 use crate::decimal::Dec;
 use crate::edit::{EditOp, JournalEditor};
 use crate::model::{Commodity, Journal, Tindex, Transaction};
-use crate::reports::periods::add_days;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -122,13 +121,16 @@ impl Closed {
 /// # Errors
 /// [`ReconcileError::Edit`] when a sum overflows.
 pub fn affected(before: &Journal, after: &Journal) -> Result<Vec<Affected>, ReconcileError> {
-    let was = Closed::all(before)?;
+    changed_from(&Closed::all(before)?, after)
+}
+
+fn changed_from(was: &[Closed], after: &Journal) -> Result<Vec<Affected>, ReconcileError> {
     if was.is_empty() {
         return Ok(Vec::new());
     }
     let is = Closed::all(after)?;
     let mut found: Vec<Affected> = Vec::new();
-    for old in &was {
+    for old in was {
         let checkpoint = &old.checkpoint;
         if found
             .iter()
@@ -181,93 +183,43 @@ pub fn affected(before: &Journal, after: &Journal) -> Result<Vec<Affected>, Reco
     Ok(found)
 }
 
-/// What to ask before an import that puts `added` into `journal`, and changes
-/// the periods in `affected` by its edits to what is there. One yes answers for
-/// both, so both are in it, and an account that both reach is named once. `None`
-/// when neither reaches a period that is already reconciled, and there is
-/// nothing to ask.
-#[must_use]
-pub fn into_reconciled<'a>(
-    journal: &Journal,
-    added: impl IntoIterator<Item = &'a Transaction>,
-    affected: &[Affected],
-) -> Option<String> {
-    let checkpoints = Checkpoints::find(journal);
-    let mut entries = 0;
-    let mut accounts: BTreeMap<String, String> = BTreeMap::new();
-    // How much they move each balance check. One of the check's own day goes in
-    // after it, and only the next one sees it.
-    let mut moved: HashMap<(&str, &Commodity, &str), Option<Dec>> = HashMap::new();
-    for txn in added {
-        let mut reaches = false;
-        for posting in &txn.postings {
-            for amount in posting.amounts.iter().filter(|a| !a.quantity.is_zero()) {
-                let account = posting.account.0.as_str();
-                let date = effective_date(txn, posting);
-                if checkpoints
-                    .first_from(account, &amount.commodity, date)
-                    .is_none()
-                {
-                    continue;
-                }
-                reaches = true;
-                let next_day = add_days(date, 1);
-                if let Some(next) = checkpoints.first_from(account, &amount.commodity, &next_day) {
-                    let total = moved
-                        .entry((&next.account.0, &next.commodity, &next.date))
-                        .or_insert_with(|| Some(Dec::zero()));
-                    *total = total.and_then(|total| total.add(amount.quantity).ok());
-                }
-                if let Some(newest) = checkpoints.latest(account, &amount.commodity) {
-                    accounts.insert(newest.account.0.clone(), newest.date.clone());
-                }
-            }
-        }
-        entries += usize::from(reaches);
-    }
-    let (same, others): (Vec<&Affected>, Vec<&Affected>) = affected
-        .iter()
-        .partition(|one| accounts.contains_key(&one.account));
-    let new = (entries > 0).then(|| {
-        let (are, them) = if entries == 1 {
-            ("is", "it")
-        } else {
-            ("are", "them")
-        };
-        let fails = same.iter().any(|one| !one.book.is_zero())
-            || moved
-                .values()
-                .any(|total| total.is_none_or(|total| !total.is_zero()));
-        format!(
-            "{entries} of these entries {are} dated in a period you have already reconciled: {}. \
-             Importing {them} changes what the books say about it, and {} until you have put it \
-             right.",
-            through(&accounts),
-            consequence(fails),
-        )
-    });
-    let changed = changed_in(&others, new.is_some());
-    match (new, changed) {
-        (Some(new), Some(changed)) => Some(format!("{new} {changed}")),
-        (new, changed) => new.or(changed),
-    }
+/// [`affected`], of the statements a person reconciled. An import puts the
+/// others right by itself ([`super::keep`]).
+///
+/// # Errors
+/// As [`affected`].
+pub fn affected_by_import(
+    before: &Journal,
+    after: &Journal,
+) -> Result<Vec<Affected>, ReconcileError> {
+    let mut was = Closed::all(before)?;
+    was.retain(|closed| !closed.checkpoint.computed);
+    changed_from(&was, after)
 }
 
-/// The same for what isn't only new entries. `also`: it comes after that.
-fn changed_in(affected: &[&Affected], also: bool) -> Option<String> {
+/// Whether `after` a change a period no longer matches that did `before`.
+///
+/// # Errors
+/// As [`affected`].
+pub fn breaks(before: &Journal, after: &Journal) -> Result<bool, ReconcileError> {
+    let mut was = Closed::all(before)?;
+    was.retain(Closed::holds);
+    Ok(!changed_from(&was, after)?.is_empty())
+}
+
+/// What to ask before an import that changes the periods in `affected`. `None`
+/// when there are none, and nothing to ask. New entries alone change none: they
+/// weren't on those statements, and are tagged so.
+#[must_use]
+pub fn into_reconciled(affected: &[Affected]) -> Option<String> {
     let accounts = affected
         .iter()
         .map(|one| (one.account.clone(), one.date.clone()))
         .collect();
     (!affected.is_empty()).then(|| {
         format!(
-            "{} entries in a period you have already reconciled: {}, and {} until you have put it \
-             right.",
-            if also {
-                "It also changes"
-            } else {
-                "This changes"
-            },
+            "This changes entries in a period you have already reconciled: {}, and {} until you \
+             have put it right.",
             through(&accounts),
             consequence(affected.iter().any(|one| !one.book.is_zero())),
         )

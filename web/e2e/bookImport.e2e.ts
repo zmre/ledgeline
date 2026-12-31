@@ -139,10 +139,9 @@ test("moves eleven years in from the keyboard, and shows that everything arrived
     await page.goto("/reconcile");
     await expect(page.getByTestId("reconcile-accounts")).toContainText("Reconciled through");
 
-    // So one more entry from those years is asked about first.
+    // One more entry from those years corrects what the import worked out, so there is nothing to ask.
     await open(page, onDisk("Late.qif", "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD3/4'20\nT-9.75\nPJuniper Clinic\nLHealth\n^\n"));
     await page.getByTestId("qb-commit").click();
-    await expect(page.getByTestId("reconciled-guard")).toContainText("already reconciled");
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("qb-commit-error")).toContainText("Nothing was imported.");
+    await expect(page.getByTestId("qb-imported")).toBeVisible({timeout: 30_000});
+    await expect(page.getByTestId("reconciled-guard")).toHaveCount(0);
 });

@@ -2510,14 +2510,8 @@ async fn a_statement_before_the_newest_one_is_checked_and_not_recorded() {
         "{OPENING}\n2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, \
          statement:2143.55\n    assets:bank:checking  $0.00  = $2143.55\n"
     ));
-    let mut body = with_balance(&tree, "2143.55").await;
-    body["intoReconciled"] = json!(true);
-    let mut asked = body.clone();
-    asked
-        .as_object_mut()
-        .expect("an object")
-        .remove("intoReconciled");
-    let balance = balance_of_dry_run(&tree, &asked).await;
+    let body = with_balance(&tree, "2143.55").await;
+    let balance = balance_of_dry_run(&tree, &body).await;
     assert_eq!(balance["matches"], json!(true), "{balance}");
     assert!(
         as_text(&balance["note"]).contains("already reconciled through Jan 31, 2026"),
@@ -2525,6 +2519,9 @@ async fn a_statement_before_the_newest_one_is_checked_and_not_recorded() {
     );
     let journal = recorded(&tree, &body).await;
     assert_eq!(journal.matches("Statement balance").count(), 1, "{journal}");
+    // It was off without them, so they are what was on it.
+    assert!(!journal.contains("outstanding"), "{journal}");
+    assert!(journal.contains("$0.00  = $2143.55\n"), "{journal}");
     both_accept(&journal, "a statement filled in behind another");
 }
 
@@ -3074,39 +3071,133 @@ async fn a_back_dated_import_is_detected_and_can_be_re_sorted() {
     assert_eq!(response["moved"], json!(0));
 }
 
-/// A month that is already reconciled gets nothing new without being asked,
-/// and the question comes before the CSV is saved.
-#[tokio::test]
-async fn a_statement_for_a_reconciled_month_is_asked_about_first() {
-    require_hledger!();
-    let tree = Tree::with_rules();
-    let text = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
-    let closed = "\n2026-01-17 * Statement balance  ; assert:, reconciled:2026-01-17, \
-                  statement:1000.00\n    assets:bank:checking  $0.00 = $1000.00\n";
-    std::fs::write(tree.path("main.journal"), text + closed).expect("rewrite the journal");
-    let tree = Tree {
-        state: open_journal(tree.path("main.journal")).expect("reopens"),
-        dir: tree.dir,
-    };
-    let before = tree.snapshot();
+/// `name`'s balance check, `date`'s statement, with `more` tags on it.
+fn closed(date: &str, balance: &str, more: &str) -> String {
+    format!(
+        "\n{date} * Statement balance  ; assert:, reconciled:{date}, statement:{balance}{more}\n    \
+         assets:bank:checking  $0.00 = ${balance}\n"
+    )
+}
 
+/// The journal of `tree`, once every balance check in it passes in hledger and
+/// every statement is what its entries come to.
+fn sound(tree: &Tree) -> String {
+    let path = tree.path("main.journal");
+    let output = std::process::Command::new("hledger")
+        .args(["--no-conf", "-f"])
+        .arg(&path)
+        .arg("check")
+        .output()
+        .expect("runs");
+    let text = std::fs::read_to_string(&path).expect("journal");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{said}\n{text}");
+    let journal = ledgeline_core::parse_journal(&text, "main.journal").expect("parses");
+    let checkpoints = ledgeline_core::reconcile::Checkpoints::find(&journal);
+    let totals = checkpoints.statement_totals(&journal);
+    for (checkpoint, total) in checkpoints.all().iter().zip(totals) {
+        assert_eq!(checkpoint.statement, total, "{text}");
+    }
+    text
+}
+
+/// Entries for a month that is already reconciled weren't on its statement,
+/// whoever recorded it. They are marked so, the balance check is corrected, and
+/// there is nothing to ask.
+#[tokio::test]
+async fn a_statement_for_a_reconciled_month_leaves_its_balances_right() {
+    require_hledger!();
+    for (more, sorts) in [("", false), (", from-import:", false), ("", true)] {
+        let tree = Tree::with_rules();
+        let text = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+        let text =
+            text + &closed("2026-01-17", "1000.00", more) + &closed("2026-02-28", "1000.00", more);
+        std::fs::write(tree.path("main.journal"), text).expect("rewrite the journal");
+        let settings = format!("[ui]\nautoSortJournal = {sorts}\n");
+        std::fs::write(tree.path("ledgeline.toml"), settings).expect("settings");
+        let tree = Tree {
+            state: open_journal(tree.path("main.journal")).expect("reopens"),
+            dir: tree.dir,
+        };
+
+        let (_, staged) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
+        let id = staged["stageId"].as_str().expect("a stageId");
+        let mut body = dry_run_body(id, "import/bank.csv.rules");
+        body["writeAssertion"] = json!(false);
+        let (status, response) = post(&tree, "/api/import/commit", body).await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        assert_eq!(response["imported"], json!(3));
+        let text = sound(&tree);
+        assert_eq!(text.matches("statement:1000.00").count(), 2, "{text}");
+        assert_eq!(text.matches("; outstanding:2026-0").count(), 3, "{text}");
+        assert!(!text.contains("= $1000.00"), "{text}");
+    }
+}
+
+/// Rows from before the last statement are on this one, and recording it says
+/// so.
+#[tokio::test]
+async fn a_statement_with_rows_from_before_the_last_one_is_recorded() {
+    require_hledger!();
+    let text = format!("{OPENING}{}", closed("2026-01-17", "1000.00", ""));
+    let tree = tree_of(&text);
+    let body = with_balance(&tree, "2143.55").await;
+    let balance = balance_of_dry_run(&tree, &body).await;
+    assert_eq!(balance["matches"], json!(true), "{balance}");
+    assert_eq!(balance["note"], Value::Null, "{balance}");
+    recorded(&tree, &body).await;
+    let text = sound(&tree);
+    assert_eq!(text.matches("reconciled:2026-01-20").count(), 3, "{text}");
+    assert!(text.contains("statement:2143.55"), "{text}");
+    assert!(text.contains("statement:1000.00"), "{text}");
+}
+
+/// An OFX file goes the same way as a CSV one.
+#[tokio::test]
+async fn an_ofx_statement_for_a_reconciled_month_leaves_its_balances_right() {
+    require_hledger!();
+    let tree = tree_of(&format!("{OPENING}{}", closed("2030-12-31", "1000.00", "")));
+    let ofx = std::fs::read(fixtures_dir().join("import/ofx/balances.ofx")).expect("fixture");
+    let (_, staged) = upload(&tree, "statement.ofx", ofx).await;
+    let id = staged["stageId"].as_str().expect("a stageId");
+    std::fs::write(
+        tree.path("import/statement.csv.rules"),
+        "skip 1\nfields date, amount, description\ncurrency $\naccount1 assets:bank:checking\n",
+    )
+    .expect("write rules");
+    let mut body = dry_run_body(id, "import/statement.csv.rules");
+    body["writeAssertion"] = json!(false);
+    let (status, response) = post(&tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    let text = sound(&tree);
+    let added = response["imported"].as_u64().expect("a count");
+    assert!(added > 0, "{response}");
+    let aside = text.matches("outstanding:2030-12-31").count();
+    assert_eq!(u64::try_from(aside).expect("fits"), added, "{text}");
+}
+
+/// A balance written by hand is nobody's to correct: an import that would make
+/// it wrong says which it is, and writes nothing.
+#[tokio::test]
+async fn a_statement_before_a_balance_written_by_hand_is_refused() {
+    require_hledger!();
+    let tree = tree_of(&format!(
+        "{OPENING}\n2026-06-30 Half year\n    assets:bank:checking  $0.00 = $1000.00\n"
+    ));
     let (_, staged) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
     let id = staged["stageId"].as_str().expect("a stageId");
     let mut body = dry_run_body(id, "import/bank.csv.rules");
     body["writeAssertion"] = json!(false);
-    let (status, question) = post(&tree, "/api/import/commit", body.clone()).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{question}");
-    let question = question.to_string();
+    let before = tree.snapshot();
+    let (status, refused) = post(&tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    let refused = as_text(&refused);
     assert!(
-        question.contains("already reconciled: checking through Jan 17, 2026"),
-        "{question}"
+        refused.contains("Your journal says assets:bank:checking holds $1000.00 on Jun 30, 2026")
+            && refused.contains("in main.journal, line "),
+        "{refused}"
     );
     assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
-
-    body["intoReconciled"] = json!(true);
-    let (status, response) = post(&tree, "/api/import/commit", body).await;
-    assert_eq!(status, StatusCode::OK, "{response}");
-    assert_eq!(response["imported"], json!(3));
 }
 
 /// With `autoSortJournal` on, the same back-dated import lands in date order
@@ -5110,6 +5201,65 @@ async fn a_status_sync_writes_only_the_import_s_own_target() {
     );
 }
 
+/// Rules that learn to read more of a statement give the rest to the entries it
+/// was imported as before, once, and leave what the user wrote.
+#[tokio::test]
+async fn filling_in_adds_what_the_rules_read_now_to_the_entries_held() {
+    require_hledger!();
+    let tree = reimport_tree("bank.csv.rules");
+    import_statement(&tree, "first.ofx").await;
+    let journal = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    let mine = journal
+        .replace("COFFEE SHOP  ;", "Coffee with Ann  ;")
+        .replace("GROCERY MART  ;", "GROCERY MART  ; for the party,");
+    std::fs::write(tree.path("main.journal"), &mine).expect("write");
+    let rules = tree.path("import/bank.csv.rules");
+    let text = std::fs::read_to_string(&rules).expect("rules");
+    let more = text.replace(
+        "comment id:%fitid",
+        "comment read %fitid, id:%fitid\ncode %fitid",
+    );
+    assert_ne!(more, text);
+    std::fs::write(&rules, more).expect("write");
+    tree.state.reopen_editor();
+
+    let fill = |answer: &Value| {
+        let fill = &answer["idMatches"]["fill"];
+        ["entries", "notes", "checkNumbers", "kept"].map(|key| fill[key].as_u64().unwrap_or(99))
+    };
+    let preview = preview_statement(&tree, "first.ofx").await;
+    assert_eq!(fill(&preview), [2, 1, 2, 1], "{preview}");
+    assert_eq!(
+        preview["idMatches"]["fill"]["list"][1]["added"],
+        json!([{"kind": "check-number", "text": "FIT0002", "account": null}])
+    );
+    // Not without being asked.
+    import_statement(&tree, "first.ofx").await;
+    assert_eq!(
+        std::fs::read_to_string(tree.path("main.journal")).expect("journal"),
+        mine
+    );
+
+    let (_, staged) = upload(&tree, "first.ofx", statement("first.ofx")).await;
+    let id = staged["stageId"].as_str().expect("a stageId").to_string();
+    let mut body = dry_run_body(&id, "import/bank.csv.rules");
+    body["fillDetails"] = json!(true);
+    let (status, commit) = post(&tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::OK, "{commit}");
+    assert_eq!(fill(&commit), [2, 1, 2, 1], "{commit}");
+    let filled = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    assert_eq!(
+        filled,
+        mine.replace(
+            "Coffee with Ann  ; id:",
+            "(FIT0001) Coffee with Ann  ; read FIT0001, id:"
+        )
+        .replace("GROCERY MART", "(FIT0002) GROCERY MART")
+    );
+    let preview = preview_statement(&tree, "first.ofx").await;
+    assert_eq!(fill(&preview), [0, 0, 0, 1], "{preview}");
+}
+
 /// Re-importing the identical statement is a no-op that says so.
 ///
 /// Without an id this is only true because `.latest` happens to cover it; with
@@ -5132,6 +5282,16 @@ async fn re_importing_the_same_statement_reports_every_row_unchanged() {
             "statusChangedTotal": 0,
             "conflicting": [],
             "conflictingTotal": 0,
+            "fill": {
+                "entries": 0,
+                "notes": 0,
+                "checkNumbers": 0,
+                "classes": 0,
+                "tags": 0,
+                "kept": 0,
+                "notEditable": 0,
+                "list": [],
+            },
         }),
         "the whole statement is already in the journal, and identically: {preview}"
     );
@@ -5634,9 +5794,16 @@ async fn journal_edits_that_change_a_reconciled_month_are_asked_about_first() {
     );
     assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
 
+    // Told to, the books are kept right. The statement stays as the bank said
+    // it, for a person to put right.
     body["intoReconciled"] = json!(true);
     let (status, response) = post(&tree, "/api/import/commit", body).await;
     assert_eq!(status, StatusCode::OK, "{response}");
+    let text = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    assert!(text.contains("statement:1000.00\n"), "{text}");
+    let journal = ledgeline_core::parse_journal(&text, "main.journal").expect("parses");
+    let failing = ledgeline_core::assertions::check_balance_assertions(&journal);
+    assert_eq!(failing, Ok(Vec::new()), "{text}");
 
     // One that leaves the statement right is not asked about.
     let tree = tree_of(&format!(
@@ -5651,10 +5818,10 @@ async fn journal_edits_that_change_a_reconciled_month_are_asked_about_first() {
     assert_eq!(status, StatusCode::OK, "{response}");
 }
 
-/// One yes answers for the rows of the file and for the edits, so the question
-/// is about both.
+/// The edits are asked about. The rows of the file are not: they can't have
+/// been on a statement.
 #[tokio::test]
-async fn rows_and_edits_that_reach_two_statements_are_one_question() {
+async fn only_the_statement_an_edit_changes_is_asked_about() {
     let closed = |account: &str, date: &str, balance: &str| {
         format!(
             "\n{date} * Statement balance  ; assert:, reconciled:{date}, statement:{balance}\n    \
@@ -5675,13 +5842,23 @@ async fn rows_and_edits_that_reach_two_statements_are_one_question() {
         "ops": [{"op": "setDate", "date": "2026-01-14"}],
     }]);
     let before = tree.snapshot();
-    let (status, question) = post(&tree, "/api/import/commit", body).await;
+    let (status, question) = post(&tree, "/api/import/commit", body.clone()).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{question}");
     let question = as_text(&question);
-    for named in ["checking through Jan 31, 2026", "visa through Jan 12, 2026"] {
-        assert!(question.contains(named), "{named}: {question}");
-    }
+    assert!(
+        question.contains("already reconciled: visa through Jan 12, 2026, and it won't match"),
+        "{question}"
+    );
     assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+
+    body["intoReconciled"] = json!(true);
+    let (status, response) = post(&tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    let text = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    let journal = ledgeline_core::parse_journal(&text, "main.journal").expect("parses");
+    let failing = ledgeline_core::assertions::check_balance_assertions(&journal);
+    assert_eq!(failing, Ok(Vec::new()), "{text}");
+    assert!(text.contains("outstanding:2026-01-31"), "{text}");
 }
 
 /// An import that fails puts its edits back, and there is nothing of it to

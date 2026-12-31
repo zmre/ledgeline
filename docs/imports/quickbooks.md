@@ -240,7 +240,7 @@ This means you can export **All dates** every time, or overlapping periods, with
 
 Each row in that list shows its Trans #, the journal's date and description, and a table of what differs: **Field**, **In your journal** and **In the QuickBooks export**, with the differing words highlighted. A date from another year shows its year, such as Nov 17, 2025. **Show whole transactions** shows the journal's transaction and the export's in full, side by side. **Open in journal** opens the journal's copy in the editor. If the journal has changed since the list was made, so that the transaction is no longer the one with that Trans #, Ledgeline reads the export again instead of opening the wrong one. The list also refreshes by itself whenever the journal changes.
 
-Each row has a choice: **Keep mine** (the default) or **Use the export's**. **Keep all mine** and **Use all the export's** set every row at once. Nothing is written until you press **Import**, which then replaces each row set to **Use the export's** with the export's dates, description, postings and memos (`--update-changed` from a terminal replaces every one). Its cleared or pending status, code, secondary date and the comment beside its `id:` tag are kept, because QuickBooks doesn't export them. Keep yours for any transaction you recategorized by hand, because the update would put the export's accounts back. The result panel lists the Trans # of each transaction it replaced.
+Each row has a choice: **Keep mine** (the default) or **Use the export's**. **Keep all mine** and **Use all the export's** set every row at once. Nothing is written until you press **Import**, which then replaces each row set to **Use the export's** with the export's dates, description, postings and memos (`--update-changed` from a terminal replaces every one). Its cleared or pending status, code, secondary date and the comment beside its `id:` tag are kept, because QuickBooks doesn't export them. So are a line's `reconciled:` and `outstanding:` tags, unless its amount changes: then it is no longer marked reconciled, and the result says so. Keep yours for any transaction you recategorized by hand, because the update would put the export's accounts back. The result panel lists the Trans # of each transaction it replaced.
 
 Some rows can't take the export's version, and say why:
 
@@ -248,6 +248,8 @@ Some rows can't take the export's version, and say why:
 - Only the status, code or comment differs. A replacement keeps all three, so it would change nothing.
 
 A difference usually means you edited the transaction after importing it, so Ledgeline keeps your version. That includes marking it cleared with `*`, and changing an account mapping after the first import. Both make the old transactions differ from what the export now produces. It also happens when the transaction changed in QuickBooks after you imported it, for example when someone added a line to a journal entry. Your journal keeps the old version until you update it.
+
+Two more things can happen when books and export overlap. **Fill in missing details** adds what the export has and an entry imported before doesn't, such as a memo, only where nothing is written. **Probably the same** lists new transactions that look like ones you typed yourself, and leaves them out. Both work [as they do for QIF](qif.md#fill-in-missing-details).
 
 Matching by Trans # has one limit. QuickBooks numbers transactions per company, so the same Trans # can exist in two different companies. Import each company into its own journal.
 
@@ -259,7 +261,7 @@ You can run the same import from the command line:
 ledgeline import -i Journal.xlsx -j main.journal
 ```
 
-Ledgeline detects the QuickBooks format from the file. The `-o`, `-r` and balance options are refused for this format, because there is no CSV, rules file or single statement balance. `ledgeline import --help` lists the remaining options, including `--dry-run` and `--update-changed`.
+Ledgeline detects the QuickBooks format from the file. The `-o`, `-r` and balance options are refused for this format, because there is no CSV, rules file or single statement balance. `ledgeline import --help` lists the remaining options, including `--dry-run`, `--update-changed` and `--fill-details`.
 
 `--names keep` or `--names rename` picks the mode. Without it, the command uses the mode the panel would suggest. `--account-list FILE` reads the Account List:
 

@@ -1015,6 +1015,8 @@ All of these are under `/api/import/qb-journal/{stageId}`, for every whole-book 
 | `POST …/preview` | The preview with `mapping` applied |
 | `GET …/examples?name=` | A few entries that use one name |
 | `POST …/entries` | The entries as review rows, a page at a time |
+| `POST …/details` | What the entries imported before are missing of the file, a page at a time |
+| `POST …/similar` | New entries that look like ones the journal has from somewhere else, a page at a time |
 | `GET …/problems?offset=&limit=` | The records that can't be read, a page at a time |
 | `PUT …` | The file read again, after the user corrected it |
 
@@ -1022,7 +1024,7 @@ The preview stays small whatever the size of the file: it has the names and the 
 
 **The preview.** `POST …/preview` with the answers so far. A name may have a `kind` and no `account` yet, which changes what is suggested for it. A commit refuses such a name.
 
-With `"suggested": true`, a name with no answer counts as going where it is suggested to, so `idMatches`, `review` and `arrival` are those of importing now. The screen always asks this way. `"fixes": [{"id": "…", "date": "2026-01-11"}]` corrects records that can't be read, each with a `date` or an `amount`, by the `id` it has in `problems`. The `entries` and commit requests take `fixes` too.
+With `"suggested": true`, a name with no answer counts as going where it is suggested to, so `idMatches`, `review` and `arrival` are those of importing now. The screen always asks this way. `"fixes": [{"id": "…", "date": "2026-01-11"}]` corrects records that can't be read, each with a `date`, an `amount` or both, by the `id` it has in `problems`. The `entries` and commit requests take `fixes` too.
 
 ```json
 {"mapping": {"Food": {"account": "expenses:food"}, "Checking": {"kind": "cash"}}}
@@ -1147,6 +1149,50 @@ Both previews have these among their fields. Two of the four `sources` are shown
 - `total` counts every page. `index` is the entry's place among all of them, counted from 1, whatever page or `show` it came from.
 - Each entry is a whole review row, as `/api/review/queue` has it; the example leaves out its postings and tags. Its `id` and `fingerprint` go in the commit's `overrides`.
 
+**Missing details.** The preview's `fill` counts what the entries imported before are missing of what their file says: `entries`, `notes`, `checkNumbers`, `classes`, `tags`, `accounts` and `marked`, the lines that would be marked reconciled. `kept` counts what isn't added because something else is there, and `notEditable` the entries in a file Ledgeline doesn't change. `reconciled` and `reconciledNotes` in it are the preview's own two fields as they would be with the details filled in. `POST …/details` lists the entries, with `"kept": true` those that keep something of their own:
+
+```json
+{
+    "total": 1,
+    "entries": [
+        {
+            "index": 2,
+            "date": "2026-01-13",
+            "description": "Lunch out",
+            "added": [{"kind": "note", "text": "Lunch / with Ann", "account": null}],
+            "kept": [],
+            "editable": true
+        }
+    ],
+    "accounts": []
+}
+```
+
+A commit with `"fillDetails": true` adds them, in the same save as the import, and answers with `filled`. `import/details.rs` decides what one entry is missing. It pairs the entry's lines with the file's by account and amount, then by amount alone. `filling_in_only_ever_adds` checks that nothing written is lost and that the second time changes nothing. A bank statement's dry run has the same counts and list in `idMatches.fill`, and its commit takes `fillDetails` too.
+
+Filling in also marks lines reconciled that an ordinary import leaves alone. `plan_flags_with(…, HeldLines::Record)` plans those as a first import would have.
+
+**Probably the same.** The preview's `similar` counts the new entries that look like one the journal has from somewhere else, and `POST …/similar` lists them:
+
+```json
+{
+    "total": 1,
+    "entries": [
+        {
+            "id": "qif-2f03a57c7b60d46d",
+            "date": "2026-02-07",
+            "description": "MARKET 0042",
+            "amount": "$-42.10",
+            "account": "assets:bank:checking",
+            "existing": {"index": 1, "date": "2026-02-07", "description": "Corner Market", "amount": "$-42.10"},
+            "same": ["date", "amount"]
+        }
+    ]
+}
+```
+
+A commit adds them all unless it says otherwise. `"same": {"count": 1, "except": []}` leaves out every one but those in `except`, and gives the journal's entries their ids. `count` is how many the user was shown. When the journal has another number by then the commit is a `409` and writes nothing. `import/lookalikes.rs` finds the pairs, each entry in one pair at most, the most alike first.
+
 **Problems.** `GET …/problems?offset=200&limit=200` has the next ones after the preview's, in the same two fields, `problemCount` and `problems`. The limits are the same as for entries.
 
 **Reading the file again.** `PUT …` takes the corrected file as the upload that staged it did: its bytes, with its name in `X-Ledgeline-Filename`. The stage keeps its id and its Account List, so the answers made so far still apply.
@@ -1163,9 +1209,9 @@ A payee's suggestions come from every entry it has in the journal. `ReviewIndex:
 
 ### Counting a file's own lines
 
-Someone's notes once went missing in an import, and nothing said so. `import/audit.rs` counts a QIF file's transactions, notes, check numbers and classes from its raw lines, and `audit_rows.rs` the check numbers and memos of a CSV or OFX statement. Neither shares anything with the readers: a mistake made in both places would agree with itself. Each thing is then looked for in the entry its record became, by `id:` for QIF, and by amount and text for a statement.
+Someone's notes once went missing in an import, and nothing said so. `import/audit.rs` counts a QIF file's transactions, notes, check numbers and classes from its raw lines, and compares each record's `D` and `T` with its entry, and `audit_rows.rs` the check numbers and memos of a CSV or OFX statement. Neither shares anything with the readers: a mistake made in both places would agree with itself. Each thing is then looked for in the entry its record became, by `id:` for QIF, and by amount and text for a statement.
 
-It runs on what would be written, and again on the files read back from disk after the save. `--strict` makes anything missing an error. The tests break the reader on purpose, once for each way a note was ever lost, and check that the count names the line.
+It runs on what would be written, and again on the files read back from disk after the save. A statement's rows are looked for in the whole journal as it was reopened, because a file with `include` lines can't be read by itself. `arrivalFailed` says why when that isn't possible. `--strict` makes anything missing an error. The tests break the reader on purpose, once for each way a note was ever lost, and check that the count names the line.
 
 ### Moving names out of aliases
 
@@ -1193,7 +1239,7 @@ It runs on what would be written, and again on the files read back from disk aft
 
 ## Reconciled marks from an export
 
-QIF, YNAB and GnuCash say of each line whether it is reconciled. `ledgeline_core::reconcile` turns that into plain hledger: one `Statement balance` entry per account and commodity, called a **checkpoint**, and a tag on the lines that need one. What it looks like is on the user page, [Reconciled entries](../imports/qif.md#reconciled-entries). Four tag names are used, each defined once in `reconcile/mod.rs`: `reconciled:`, `outstanding:`, `statement:` and `only-tagged:`.
+QIF, YNAB and GnuCash say of each line whether it is reconciled. `ledgeline_core::reconcile` turns that into plain hledger: one `Statement balance` entry per account and commodity, called a **checkpoint**, and a tag on the lines that need one. What it looks like is on the user page, [Reconciled entries](../imports/qif.md#reconciled-entries). Five tag names are used, each defined once in `reconcile/mod.rs`: `reconciled:`, `outstanding:`, `statement:`, `only-tagged:` and `from-import:`.
 
 A posting is reconciled as of a day by the first of these that applies:
 
@@ -1205,6 +1251,16 @@ A posting is reconciled as of a day by the first of these that applies:
 `plan_flags` picks the shorter way to say an account's marks. It tags the outstanding lines when there are no more of them than reconciled ones, and the reconciled lines, with `only-tagged:`, otherwise. It also takes the second way when the journal has lines of its own in the period, because nothing says whether those are reconciled.
 
 A failing balance assertion makes hledger refuse the whole journal, so a checkpoint is written only when it is shown to pass. The commit makes every edit in one `JournalEditor`: tags, replaced entries, new entries, checkpoints, then the sort into date order. It then checks each new checkpoint against the running balance in hledger's own order. If one fails, the edits are thrown away and made again without it, keeping its account's tags. There is one save at the end, so a failure leaves every file as it was.
+
+Later imports add entries before earlier checkpoints: people export one file per account or per year. `reconcile/keep.rs` takes the `Standing` of every checkpoint before the edits and puts them right after the new entries are in, before the new checkpoints:
+
+- One tagged `from-import:` was worked out from entries, so both its figures are worked out again.
+- Without the tag, a person's `statement:` figure is the bank's and never changes. `plan_flags` tags the new lines so that they aren't on that statement (`reconciled:` the day after it, or `outstanding:`), and only the asserted balance moves. An import that changes an entry on that statement leaves it not matching, so the commit answers `422` with a question until it is sent `intoReconciled`. New entries never cause the question.
+- If every balance assertion passed before and one doesn't at the end, the import is refused. That covers assertions which are not checkpoints.
+
+A CSV or OFX file doesn't say what is reconciled, so its new rows are never put on a closed statement. `statement::require_room` tries the import on a copy before anything is written, and `statement::land` makes the same change once the rows are in: `reconcile::settle` tags them `outstanding:` and moves the asserted balances. A period that didn't match before is left alone, because the rows may be what it was missing. A sync has nobody to refuse to, so it adds the rows and logs a hand-written balance that they make wrong.
+
+A line added on the statement's own day goes below the checkpoint. It counts towards the statement, not the asserted balance.
 
 `tests/reconcile.rs` writes random marks and reads the same set back. With `LEDGELINE_HLEDGER_IMPORT_CHECK=1` it also runs `hledger check` on the result, with hledger 1 too when it is installed as `hledger1`.
 

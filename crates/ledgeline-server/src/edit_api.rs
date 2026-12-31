@@ -100,7 +100,7 @@ use ledgeline_core::model::{
     Amount, CostKind, Journal, Posting, PostingType, Status, Tindex, Transaction,
 };
 use ledgeline_core::periodic::MAX_ACCOUNT_BYTES;
-use ledgeline_core::reconcile::{self, CheckpointSpec};
+use ledgeline_core::reconcile::{self, CheckpointSpec, KeepError};
 use ledgeline_core::{EditError, JournalEditor};
 use serde::{Deserialize, Serialize};
 
@@ -704,8 +704,6 @@ pub(crate) struct ImportWritten {
     /// How many transactions the `autoSortJournal` preference moved.
     pub(crate) sorted: usize,
     pub(crate) imported: usize,
-    /// What it added.
-    added: Vec<Transaction>,
     pub(crate) replaced_ids: Vec<String>,
     pub(crate) declared: crate::qb_accounts_api::WireQbDeclared,
 }
@@ -716,8 +714,10 @@ pub(crate) struct ImportWritten {
 /// `edits` (a review's edits to entries already there) are in. It goes in as:
 /// account declarations, tags on existing entries, replacements, additions, then the entries that
 /// close a reconciled period, which need everything else in place to know what
-/// the books hold. A multi-year import has thousands of additions, so they are
-/// one bulk edit ([`JournalEditor::add_transactions`]), not one reparse each.
+/// the books hold. The ones of earlier periods that it adds entries before are
+/// corrected first ([`reconcile::keep`]). A multi-year import has thousands of
+/// additions, so they are one bulk edit ([`JournalEditor::add_transactions`]),
+/// not one reparse each.
 ///
 /// With `autoSortJournal` on, the files this changed are then put in date
 /// order, as [`keep_sorted`] does. The rows are placed in order already, but
@@ -729,6 +729,8 @@ pub(crate) struct ImportWritten {
 /// shown to pass is not written. `plan` is then asked again, with the accounts
 /// it was for: how else to record what is reconciled is its decision.
 ///
+/// One that was there already, passed, and wouldn't now stops the import.
+///
 /// # Naming which one failed
 ///
 /// A failure that belongs to one addition is reported under its label: an
@@ -738,8 +740,10 @@ pub(crate) struct ImportWritten {
 ///
 /// # A period that is already reconciled
 ///
-/// Without `into_reconciled`, an import that reaches one is refused with
-/// [`AppError::IntoReconciled`], which says what it would change.
+/// New entries go in beside it, marked as not on its statement. One that
+/// changes an entry on a statement a person reconciled is refused without
+/// `into_reconciled`, with [`AppError::IntoReconciled`], which says what it
+/// would change.
 ///
 /// On any failure the editor is re-synced from disk, so what it holds and what
 /// is served never diverge from the files.
@@ -757,7 +761,7 @@ pub(crate) fn write_import(
         let before = (!into_reconciled).then(|| Arc::clone(editor.journal()));
         let applied = apply_import(state, editor, edits, position, plan, &refused);
         let applied = applied.and_then(|written| match &before {
-            Some(before) => ask_first(before, editor, &written).map(|()| written),
+            Some(before) => ask_first(before, editor).map(|()| written),
             None => Ok(written),
         });
         match applied {
@@ -786,18 +790,12 @@ pub(crate) fn write_import(
     Ok(written)
 }
 
-/// An error with the question to ask, when what `editor` now holds changes a
-/// period that was reconciled `before`.
-fn ask_first(
-    before: &Journal,
-    editor: &JournalEditor,
-    written: &ImportWritten,
-) -> Result<(), ImportFailure> {
-    let affected = reconcile::affected(before, editor.journal()).map_err(AppError::from)?;
-    if affected.is_empty() {
-        return Ok(());
-    }
-    match reconcile::into_reconciled(before, &written.added, &affected) {
+/// An error with the question to ask, when a statement a person reconciled
+/// `before` no longer matches what `editor` holds.
+fn ask_first(before: &Journal, editor: &JournalEditor) -> Result<(), ImportFailure> {
+    let affected =
+        reconcile::affected_by_import(before, editor.journal()).map_err(AppError::from)?;
+    match reconcile::into_reconciled(&affected) {
         Some(question) => Err(AppError::IntoReconciled(question).into()),
         None => Ok(()),
     }
@@ -837,6 +835,8 @@ fn apply_import(
     plan: &mut PlanImport<'_>,
     refused: &BTreeSet<String>,
 ) -> Result<ImportWritten, ImportFailure> {
+    let before = reconcile::keep::Standing::of(editor.journal())
+        .map_err(|error| AppError::from(EditError::from(error)))?;
     // While every index these name still means what it meant when the client
     // read it.
     if !edits.is_empty() {
@@ -845,7 +845,7 @@ fn apply_import(
     let write = plan(editor, refused)?;
     let declared = crate::qb_accounts_api::apply_declarations(editor, write.declarations)?;
     apply_tags(editor, &write.tags)
-        .map_err(|error| labeled(error, "marking what is reconciled".to_string()))?;
+        .map_err(|error| labeled(error, "changing the entries you have".to_string()))?;
     apply_replacements(editor, &write.replacements)
         .map_err(|(label, error)| labeled(error, format!("transaction {label}")))?;
     apply_additions(editor, &write.additions, position).map_err(|(index, error)| {
@@ -865,6 +865,13 @@ fn apply_import(
         };
         labeled(error, context)
     })?;
+    let kept = |result: Result<(), KeepError>| {
+        result.map_err(|error| match error {
+            KeepError::Edit(error) => labeled(error, "correcting a reconciled period".to_string()),
+            other => AppError::BadRequest(other.to_string()),
+        })
+    };
+    kept(before.keep(editor))?;
     let checked = |result: Result<(), EditError>| {
         result.map_err(|error| match error {
             EditError::CheckpointRefused { accounts } => ImportFailure::Checkpoints(accounts),
@@ -880,6 +887,7 @@ fn apply_import(
     if sorted > 0 {
         checked(editor.verify_checkpoints(&write.checkpoints))?;
     }
+    kept(before.still_passes(editor.journal()))?;
     Ok(ImportWritten {
         touched: editor
             .dirty_files()
@@ -888,7 +896,6 @@ fn apply_import(
             .collect(),
         sorted,
         imported: write.additions.len(),
-        added: write.additions,
         replaced_ids: write.replaced_ids,
         declared,
     })

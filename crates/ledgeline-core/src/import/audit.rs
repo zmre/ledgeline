@@ -12,6 +12,8 @@
 //! | In the file                          | In the entry                       |
 //! |--------------------------------------|------------------------------------|
 //! | a record                             | an entry with the record's id      |
+//! | its date (`D`)                       | the entry's date                   |
+//! | its total (`T`, or `U`)              | the amount of one of its lines     |
 //! | a note (`M`, a split's `E`, the message line of an address, and whatever wrapped below one) | the text, in a comment, or as the description |
 //! | a check number (`N`)                 | the code, or `No. 12` in a comment |
 //! | a class (after the `/` of `L`, `S`)  | a `class:` tag                     |
@@ -26,12 +28,17 @@
 //! A record in [`QbJournal::problems`] was skipped, and says so there. The
 //! second copy of a transfer is in the entry that has the first. A line the
 //! reader says it didn't use ([`QbJournal::ignored`]) is listed as left out. A
-//! line that is none of these, and is nowhere in the entry, is missing.
+//! line that is none of these, and is nowhere in the entry, is missing. A date
+//! or a total is never explained by the reader saying it didn't use it: a
+//! record with two of either is two records, and one of them is lost.
 
+use crate::decimal::Dec;
 use crate::model::{Posting, Transaction};
-use crate::qb_journal::{IgnoredLines, QbJournal};
+use crate::qb_journal::{IgnoredLines, QbJournal, QbTransaction, RecordFix};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use std::cell::OnceCell;
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 /// How many missing things are listed. All of them are counted.
@@ -41,6 +48,29 @@ pub(super) const LISTED: usize = 200;
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct RawFile {
     pub records: Vec<RawRecord>,
+    /// The mark most totals have before their cents.
+    pub mark: Option<char>,
+}
+
+impl RawFile {
+    /// Expect what `fixes` say in place of what the records they name say.
+    pub(crate) fn correct(&mut self, fixes: &[RecordFix]) {
+        for fix in fixes {
+            let named = |record: &&mut RawRecord| (record.first..=record.last).contains(&fix.line);
+            let Some(record) = self.records.iter_mut().find(named) else {
+                continue;
+            };
+            if let Some(date) = &fix.date {
+                record.dates = vec![RawText {
+                    line: fix.line,
+                    text: date.clone(),
+                    whole: format!("D{date}"),
+                    may_wrap: false,
+                }];
+            }
+            record.given.clone_from(&fix.amount);
+        }
+    }
 }
 
 /// One transaction's lines.
@@ -56,6 +86,14 @@ pub struct RawRecord {
     pub unread_section: Option<String>,
     /// An investment's `N` says what was done, not a check number.
     pub investment: bool,
+    /// What was done.
+    pub action: Option<RawText>,
+    /// Each line that dates it. Two that differ are two records.
+    pub dates: Vec<RawText>,
+    /// Each line that gives its total.
+    pub totals: Vec<RawText>,
+    /// The amount a person gave for the one that can't be read, with a `.`.
+    pub given: Option<String>,
     pub notes: Vec<RawText>,
     pub numbers: Vec<RawText>,
     pub classes: Vec<RawText>,
@@ -150,6 +188,8 @@ pub enum Reason {
     Section,
     /// The format defines it, and a journal has no place for it.
     NoPlace,
+    /// A share split. The entry has a note of it, and as many shares as before.
+    ShareSplit,
     /// Nothing says what it is.
     Unknown,
 }
@@ -322,6 +362,10 @@ impl LeftOut {
             Reason::Address => "payees' addresses".to_string(),
             Reason::Section => return format!("{section}, which holds no transactions"),
             Reason::NoPlace => format!("{code:?}, which a journal has no place for"),
+            Reason::ShareSplit => {
+                return "a share split. The number of shares isn't changed, so correct it yourself"
+                    .to_string();
+            }
             Reason::Unknown => format!("{code:?}, which isn't part of the format"),
         };
         format!("{what}, in {section}")
@@ -359,6 +403,12 @@ pub fn check(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) -> Op
 
     let mut tallies = Tallies::default();
     let mut missing: Vec<Missing> = Vec::new();
+    let mut share_splits: Vec<&RawText> = Vec::new();
+    let as_read: OnceCell<HashMap<&str, &QbTransaction>> = OnceCell::new();
+    let as_read = |id: &str| {
+        let by_id = || parsed.transactions.iter().map(|t| (t.id.as_str(), t));
+        as_read.get_or_init(|| by_id().collect()).get(id).copied()
+    };
     for record in &raw.records {
         let place = places.get(&record.first).copied();
         let written = place.and_then(|(id, _)| entries.by_id.get(id));
@@ -447,10 +497,36 @@ pub fn check(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) -> Op
             transactions.in_books += 1;
         }
 
+        let is_edited = place.is_some_and(|(id, _)| known.edited.contains(id));
+        if !is_edited {
+            let dates = record.dates.iter().filter(|date| !said.is_dated(date));
+            let added_up = || {
+                let read = place.and_then(|(id, _)| as_read(id));
+                read.filter(|read| read.postings.len() > said.lines)
+            };
+            let totals = record.totals.iter().filter(|total| {
+                let wanted = record.amounts_of(total, raw.mark);
+                !said.moves(&wanted)
+                    && !added_up().is_some_and(|read| {
+                        let mut postings = read.postings.iter();
+                        postings.any(|posting| wanted.contains(&key(posting.amount)))
+                    })
+            });
+            let mut seen = HashSet::new();
+            let lines = dates
+                .chain(totals)
+                .filter(|line| !said.is_in_a_note(line) && seen.insert(same_value(&line.whole)));
+            missing.extend(lines.map(|line| lost(Part::Line, line.line, &line.whole)));
+        }
+        share_splits.extend(
+            record
+                .action
+                .iter()
+                .filter(|action| action.text.eq_ignore_ascii_case("StkSplit")),
+        );
         if parts.iter().all(|(_, texts)| texts.is_empty()) {
             continue;
         }
-        let is_edited = place.is_some_and(|(id, _)| known.edited.contains(id));
         for (part, texts) in parts {
             for text in texts {
                 let there = is_edited
@@ -486,6 +562,15 @@ pub fn check(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) -> Op
         reason: reason(lines),
         lines: lines.clone(),
     });
+    let share_splits = share_splits.first().map(|first| LeftOut {
+        reason: Reason::ShareSplit,
+        lines: IgnoredLines {
+            section: "!Type:Invst".to_string(),
+            code: 'N',
+            lines: share_splits.iter().map(|action| action.line).collect(),
+            example: first.whole.clone(),
+        },
+    });
     Some(Check {
         transactions: tallies.transactions,
         notes: tallies.notes,
@@ -494,7 +579,8 @@ pub fn check(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) -> Op
         missing,
         missing_total,
         missing_earlier,
-        left_out: left_out.collect(),
+        // What a person has to do something about comes first.
+        left_out: share_splits.into_iter().chain(left_out).collect(),
     })
 }
 
@@ -617,16 +703,20 @@ impl Squeezed {
 }
 
 /// What the entries of one id say, ready to be searched.
-struct Written {
+pub(super) struct Written {
     comments: Squeezed,
     descriptions: Vec<String>,
     codes: Vec<String>,
     /// Each `class:` tag, without its commas, which a tag can't hold.
     classes: HashSet<String>,
+    dates: Vec<[u32; 3]>,
+    amounts: HashSet<Figure>,
+    /// How many lines there are. Lines that say the same are added up into one.
+    lines: usize,
 }
 
 impl Written {
-    fn of(entries: &[&Transaction]) -> Self {
+    pub(super) fn of(entries: &[&Transaction]) -> Self {
         let mut comments = Squeezed::default();
         let mut classes = HashSet::new();
         for txn in entries {
@@ -651,10 +741,28 @@ impl Written {
                 .collect(),
             codes: entries.iter().map(|txn| squeeze(&txn.code)).collect(),
             classes,
+            dates: entries.iter().filter_map(|txn| day_of(&txn.date)).collect(),
+            amounts: entries
+                .iter()
+                .flat_map(|txn| &txn.postings)
+                .flat_map(|posting| &posting.amounts)
+                .map(|amount| key(amount.quantity))
+                .collect(),
+            lines: entries.iter().map(|txn| txn.postings.len()).sum(),
         }
     }
 
-    fn says(&self, text: &str) -> bool {
+    /// Is an entry dated `date`, in whatever order that has its numbers?
+    fn is_dated(&self, date: &RawText) -> bool {
+        day_of(&date.text).is_some_and(|day| self.dates.contains(&day))
+    }
+
+    /// Does a line of the entry move one of `amounts`?
+    fn moves(&self, amounts: &[Figure]) -> bool {
+        amounts.iter().any(|amount| self.amounts.contains(amount))
+    }
+
+    pub(super) fn says(&self, text: &str) -> bool {
         let text = squeeze(text);
         text.is_empty() || self.comments.has(&text) || self.descriptions.contains(&text)
     }
@@ -672,12 +780,16 @@ impl Written {
     }
 
     fn has_number(&self, text: &RawText) -> bool {
+        self.has_code(&text.text) || self.is_in_a_note(text)
+    }
+
+    /// Whether `number` is a code, or a transfer's other number.
+    pub(super) fn has_code(&self, number: &str) -> bool {
         // The code is written without brackets, which would end it.
-        let code = squeeze(&text.text).replace(['(', ')'], "");
+        let code = squeeze(number).replace(['(', ')'], "");
         code.is_empty()
             || self.codes.contains(&code)
-            || self.comments.has(&squeeze(&format!("No. {}", text.text)))
-            || self.is_in_a_note(text)
+            || self.comments.has(&squeeze(&format!("No. {number}")))
     }
 
     fn has_class(&self, text: &RawText) -> bool {
@@ -736,7 +848,11 @@ pub(super) fn decoded(bytes: &[u8]) -> Cow<'_, str> {
 /// Count what a QIF file's own lines hold.
 #[must_use]
 pub fn count_qif(bytes: &[u8]) -> RawFile {
-    let text = decoded(bytes);
+    let mut text = decoded(bytes);
+    if !text.contains('\n') {
+        // Very old files end every line with a bare carriage return.
+        text = text.replace('\r', "\n").into();
+    }
     let mut file = RawFile::default();
     let mut section = Section::Unknown;
     let mut header = String::new();
@@ -746,7 +862,7 @@ pub fn count_qif(bytes: &[u8]) -> RawFile {
         lines.clear();
     };
     for (at, line) in text.split('\n').enumerate() {
-        // Very old files end a line with a bare carriage return.
+        // One among other line ends still ends a line.
         for line in line.split('\r') {
             let line = visible(line);
             if line == "^" {
@@ -763,7 +879,108 @@ pub fn count_qif(bytes: &[u8]) -> RawFile {
         }
     }
     finish(&mut lines, &section, &header);
+    let totals = || file.records.iter().flat_map(|record| &record.totals);
+    let with = |mark: char| totals().filter(|t| has_cents(&t.text, mark)).count();
+    file.mark = match with('.').cmp(&with(',')) {
+        Ordering::Greater => Some('.'),
+        Ordering::Less => Some(','),
+        Ordering::Equal => None,
+    };
     file
+}
+
+/// Does `value` end in `mark` and one or two digits?
+fn has_cents(value: &str, mark: char) -> bool {
+    value.rsplit_once(mark).is_some_and(|(_, cents)| {
+        matches!(cents.len(), 1..=2) && cents.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+
+/// An amount, the same however many zeros it ends in.
+type Figure = (i128, u32);
+
+fn key(amount: Dec) -> Figure {
+    let amount = amount.normalized();
+    (amount.mantissa, amount.places)
+}
+
+impl RawRecord {
+    /// What the entry of a record with this `total` moves: more than one
+    /// amount when the total can be read in more than one way.
+    fn amounts_of(&self, total: &RawText, mark: Option<char>) -> Vec<Figure> {
+        let given = self.given.as_deref();
+        let given = given.and_then(|given| Dec::parse_with_mark(given, Some('.')).ok());
+        let both_ways = |amount: Dec| {
+            // An investment's action says which way it went, not its sign.
+            let back = amount.neg().ok().filter(|_| self.investment);
+            [Some(amount), back]
+        };
+        figures(&total.text, mark)
+            .into_iter()
+            .chain(given)
+            .flat_map(both_ways)
+            .flatten()
+            .map(key)
+            .collect()
+    }
+}
+
+/// The amounts `value` can be, in a file with `mark` before the cents.
+fn figures(value: &str, mark: Option<char>) -> Vec<Dec> {
+    let Some(last) = value.rfind(['.', ',']) else {
+        return read_figure(value, None).into_iter().collect();
+    };
+    let own = &value[last..=last];
+    let end = value.len() - last - 1;
+    let same = value.matches(own).count();
+    let either = value.matches(['.', ',']).count();
+    let (cents, thousands) = (read_figure(value, Some(last)), read_figure(value, None));
+    if same > 1 {
+        thousands.into_iter().collect()
+    } else if either > 1 || end != 3 {
+        cents.into_iter().collect()
+    } else if mark.is_some_and(|mark| !own.starts_with(mark)) && !leads_with_zero(value) {
+        thousands.into_iter().collect()
+    } else if mark.is_some() || leads_with_zero(value) {
+        cents.into_iter().collect()
+    } else {
+        [cents, thousands].into_iter().flatten().collect()
+    }
+}
+
+fn leads_with_zero(value: &str) -> bool {
+    value
+        .trim_start_matches(|c: char| !c.is_ascii_digit())
+        .starts_with('0')
+}
+
+/// `value`'s digits, with its cents after the byte `mark` is at.
+fn read_figure(value: &str, mark: Option<usize>) -> Option<Dec> {
+    let digits = |text: &str| -> String { text.chars().filter(char::is_ascii_digit).collect() };
+    let cents = mark.map_or(0, |at| digits(&value[at..]).len());
+    let whole: i128 = digits(value).parse().ok()?;
+    let sign = if value.contains('-') { -1 } else { 1 };
+    Some(Dec::new(sign * whole, u32::try_from(cents).ok()?))
+}
+
+/// A date's three numbers, smallest first and without a century, so that it is
+/// the same day however it is written. `None` when it isn't three numbers.
+fn day_of(date: &str) -> Option<[u32; 3]> {
+    let apart = |c: char| is_blank(c) || "/-.'".contains(c);
+    let runs = date.split(apart).filter(|run| !run.is_empty());
+    let mut runs: Vec<&str> = runs.collect();
+    if let [whole] = runs[..]
+        && whole.len() == 8
+        && whole.is_ascii()
+    {
+        runs = vec![&whole[..4], &whole[4..6], &whole[6..]];
+    }
+    let numbers = runs
+        .iter()
+        .map(|run| run.parse::<u32>().ok().map(|number| number % 100));
+    let mut day: [u32; 3] = numbers.collect::<Option<Vec<_>>>()?.try_into().ok()?;
+    day.sort_unstable();
+    Some(day)
 }
 
 /// `!Option:AutoSwitch` and `!Clear:AutoSwitch` begin no section.
@@ -844,13 +1061,31 @@ fn record(section: &Section, header: &str, lines: &[(usize, &str)]) -> Option<Ra
         others: Vec::new(),
         repeated: Vec::new(),
         investment,
+        action: None,
+        dates: Vec::new(),
+        totals: Vec::new(),
+        given: None,
     };
+    let has = |wanted: char| {
+        let mut all = fields.iter();
+        all.any(|(_, code, value, _)| *code == wanted && is_a_number(value))
+    };
+    let total = if has('T') {
+        'T'
+    } else if has('U') {
+        'U'
+    } else {
+        // What a trade without a total comes to is its shares times the price.
+        '$'
+    };
+    let is_total =
+        |code: char| code == total && (code != '$' || (investment && !(has('Q') && has('I'))));
     // A field that says one thing about the record, and the lines that give it.
     let mut single: HashMap<char, Vec<RawText>> = HashMap::new();
     let mut address = 0;
     let mut below = Below::Nothing;
     let mut of_a_split = false;
-    for (line, code, value, whole) in fields {
+    for &(line, code, value, whole) in &fields {
         let above = below;
         let was_below = above != Below::Nothing;
         if above == Below::Note {
@@ -891,6 +1126,8 @@ fn record(section: &Section, header: &str, lines: &[(usize, &str)]) -> Option<Ra
                 }
             }
             'S' if starts_split => record.classes.extend(class_of(value).map(entry)),
+            'D' if day_of(value).is_some() => record.dates.push(entry(value)),
+            _ if is_total(code) && is_a_number(value) => record.totals.push(entry(value)),
             'L' | 'N' | 'P' | 'D' if !value.is_empty() => {
                 single.entry(code).or_default().push(entry(value));
             }
@@ -914,6 +1151,9 @@ fn record(section: &Section, header: &str, lines: &[(usize, &str)]) -> Option<Ra
         }
     }
 
+    if investment {
+        record.action = single.get(&'N').map(|lines| lines[0].clone());
+    }
     for (code, lines) in single {
         let first = same_value(&lines[0].text);
         if lines.iter().any(|line| same_value(&line.text) != first) {
@@ -983,6 +1223,10 @@ fn is_figure(value: &str) -> bool {
         c.is_ascii_digit() || is_blank(c) || "+-.,'\u{2019}$".contains(c)
     });
     plain && (digits || value.is_empty())
+}
+
+fn is_a_number(value: &str) -> bool {
+    is_figure(value) && value.contains(|c: char| c.is_ascii_digit())
 }
 
 /// What a `C` line can say.

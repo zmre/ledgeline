@@ -53,6 +53,24 @@ export function bookArrival(over: Record<string, unknown> = {}): Record<string, 
     };
 }
 
+/** What entries imported before are missing of the file: one note, unless `over` says otherwise. */
+export function bookFill(over: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        entries: 1,
+        notes: 1,
+        checkNumbers: 0,
+        classes: 0,
+        tags: 0,
+        kept: 0,
+        notEditable: 0,
+        accounts: 0,
+        marked: 0,
+        reconciled: [],
+        reconciledNotes: [],
+        ...over,
+    };
+}
+
 export function bookPreview(stageId: string, over: Record<string, unknown> = {}): Record<string, unknown> {
     return {
         stageId,
@@ -74,6 +92,8 @@ export function bookPreview(stageId: string, over: Record<string, unknown> = {})
         reconciledNotes: [],
         sources: [],
         arrival: null,
+        fill: null,
+        similar: 0,
         ...over,
     };
 }
@@ -91,6 +111,8 @@ export function bookCommit(over: Record<string, unknown> = {}): Record<string, u
         arrival: null,
         arrivalFailed: null,
         balances: [],
+        filled: null,
+        same: 0,
         ...over,
     };
 }

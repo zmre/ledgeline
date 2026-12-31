@@ -21,7 +21,7 @@
 //! screen when something goes wrong, so they pass through a
 //! [`Redactor`](crate::redact::Redactor) that rewrites the paths we know.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,15 +33,16 @@ use crate::aliases;
 use crate::book_import;
 use crate::convert::{self, ConvertError, Tabular};
 use crate::decimal::Dec;
-use crate::edit::Fingerprint;
+use crate::edit::{Fingerprint, JournalEditor};
 use crate::edit_wire::BatchEditIn;
 use crate::hledger::{Hledger, Invocation, Output};
 use crate::hledger_conf;
 use crate::journals::JournalTarget;
 use crate::location::{JournalLocation, NoLocalPath};
-use crate::model::{Commodity, Status};
+use crate::model::{Commodity, Journal, Status, Transaction};
 use crate::qb_journal::{self, ImportSource, QbJournal};
-use crate::reconcile::{self, Affected, Checkpoints};
+use crate::reconcile;
+use crate::reconcile::keep::{KeepError, Standing};
 use crate::redact::Redactor;
 use crate::reimport::{self, RowClassification};
 use crate::rules::exec::{Conversion, Dedup, ExecError, dedup};
@@ -52,6 +53,7 @@ use crate::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
 use super::ImportError;
 use super::audit::Check;
 use super::audit_rows;
+use super::details;
 use super::engine::{self, CliAliases, ImpliedCosts, NativeInput, WriteStyle};
 use super::handles::{quoted, resolve_rules, unresolved, validate_relative_id};
 use super::headless::{
@@ -60,7 +62,7 @@ use super::headless::{
 use super::host::{EditorGuard, ImportHost, SPREADSHEETS_UNSUPPORTED, bound, set_statuses};
 use super::review::{self, StagedPlace, StagedText, WireOverride, WireRecords, WireStagedTxn};
 use super::stage::{self, RUN_BARE, RUN_WITH_LATEST, Stage, StageId};
-use super::statement::{self, WireBalance};
+use super::statement::{self, Landed, WireBalance};
 
 /// Longest accepted statement balance / account string. Both are echoed into
 /// error messages and one of them is written into a journal, so both are bounded
@@ -377,6 +379,21 @@ pub struct WireIdMatches {
     pub conflicting: Vec<WireConflict>,
     /// How many there are, whether or not they all fit in the list.
     pub conflicting_total: usize,
+    /// What a commit with `fillDetails` adds to the entries held already, or
+    /// added.
+    pub fill: WireRowFill,
+}
+
+/// What entries imported before are missing of what this statement's rows say
+/// now: a check number the rules file has only since learned to read, a memo.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireRowFill {
+    #[serde(flatten)]
+    pub counts: details::Counts,
+    /// The entries that gain something. Capped at [`MAX_ID_REPORTS`];
+    /// `entries` is the real number.
+    pub list: Vec<details::Listed>,
 }
 
 /// One clearing status this statement moved.
@@ -448,6 +465,10 @@ pub struct WireCommit {
     /// journal as it was saved. As [`WireProposal::arrival`], but the rows this
     /// import didn't add count as skipped.
     pub arrival: Option<Check>,
+    /// Why the journal couldn't be looked in, or `null` when it was, or when
+    /// the file has nothing to look for. What was imported is written all the
+    /// same.
+    pub arrival_failed: Option<String>,
 }
 
 /// Whether the journal is still in date order after the import, and what a
@@ -541,11 +562,19 @@ pub struct WireCommitRequest {
     pub write_assertion: bool,
     #[serde(default)]
     pub journal_edits: Vec<BatchEditIn>,
-    /// Go ahead though some entries are dated in a period that is already
-    /// reconciled. Without it such a commit is refused
+    /// Go ahead though a review edit changes an entry on a statement that is
+    /// already reconciled. Without it such a commit is refused
     /// ([`ImportError::IntoReconciled`]) and writes nothing.
     #[serde(default)]
     pub into_reconciled: bool,
+    /// Nobody is there to read a refusal: a bank's entries go in though a
+    /// balance written in the journal is not true with them.
+    #[serde(skip)]
+    pub unattended: bool,
+    /// Also give the entries this statement's rows were imported as before what
+    /// they are missing. In the same write as `journalEdits`.
+    #[serde(default)]
+    pub fill_details: bool,
 }
 
 /// A short single-line field, bounded and free of anything that could not belong
@@ -2149,7 +2178,6 @@ pub fn run_dry_run(
         &plan,
         bare.as_ref()
             .map_or(proposal.as_str(), |bare| bare.entries.as_str()),
-        None,
     );
 
     // The choices this REQUEST carries and no others: a dry-run has not been
@@ -2386,6 +2414,33 @@ pub struct IdReconciliation {
     /// Rows `.latest` hides from the proposal that the journal already holds
     /// by id — what [`skipped_by_dedup`] must not report as missing.
     pub held_behind_latest: usize,
+    /// Every row this statement proposes, for [`rows_missing`].
+    pub rows: Vec<Transaction>,
+    /// What the entries held already are missing.
+    pub missing: Vec<details::Found>,
+    /// The first [`MAX_ID_REPORTS`] of them that can be filled in, to show.
+    pub listed: Vec<details::Listed>,
+}
+
+/// What `journal`'s entries are missing of `rows`, those with the same ids. Only
+/// one in `target`, the file an import writes to, can be filled in.
+fn rows_missing(journal: &Journal, rows: &[Transaction], target: &Path) -> Vec<details::Found> {
+    let index = reimport::build_index(journal, reimport::ID_TAG);
+    rows.iter()
+        .filter_map(|row| {
+            let id = reimport::id_of(row, reimport::ID_TAG)?;
+            let (entry, 1) = index.get(id)? else {
+                return None;
+            };
+            let missing = details::missing(entry, row, None);
+            (!missing.is_empty() || !missing.kept.is_empty()).then(|| details::Found {
+                id: id.to_string(),
+                index: entry.index,
+                missing,
+                editable: entry.source_file == target,
+            })
+        })
+        .collect()
 }
 
 /// One clearing status this statement moved.
@@ -2452,6 +2507,10 @@ impl IdReconciliation {
                 })
                 .collect(),
             conflicting_total: self.conflicting.len(),
+            fill: WireRowFill {
+                counts: details::Counts::of(&self.missing),
+                list: self.listed.clone(),
+            },
         }
     }
 }
@@ -2583,6 +2642,7 @@ pub fn reconcile_ids(
     let held_behind_latest = dedup_free.as_ref().map_or(0, |journal| {
         held(&journal.transactions).saturating_sub(held(&proposed.transactions))
     });
+    let missing = rows_missing(&snapshot.raw, classified, &plan.target_key());
     IdOutcome::Matched(IdReconciliation {
         entries: kept.into_owned(),
         count,
@@ -2591,6 +2651,17 @@ pub fn reconcile_ids(
         unchanged,
         conflicting,
         held_behind_latest,
+        listed: missing
+            .iter()
+            .filter(|found| found.is_filled())
+            .filter_map(|found| {
+                let (entry, _) = index.get(&found.id)?;
+                Some(found.listed(entry, &|text| reported(&plan.redactor, text)))
+            })
+            .take(MAX_ID_REPORTS)
+            .collect(),
+        missing,
+        rows: classified.clone(),
     })
 }
 
@@ -3064,11 +3135,13 @@ pub fn run_commit(
     //
     // A statement balance that does not match refuses the whole commit here
     // too, against that same proposal.
-    let asks = !request.into_reconciled && !Checkpoints::find(&state.books().raw).all().is_empty();
+    // New rows can come before a balance the journal gives. The ones that close
+    // a statement are put right; any other refuses the import.
+    let fits = !request.unattended && has_assertions(&state.books().raw);
     let records = request.write_assertion && request.plan.balance.is_some();
     let mut balance = None;
-    let mut added = None;
-    if (asks || records || !request.plan.overrides.is_empty())
+    let mut rows = None;
+    if (fits || records || !request.plan.overrides.is_empty())
         && let Some(preflight) = preflight(state, &plan, &request.plan)?
     {
         if records {
@@ -3077,19 +3150,19 @@ pub fn run_commit(
         if let Some(asked) = &balance {
             statement::require_match(state, &plan, asked, &preflight.reviewed.text)?;
         }
-        added = preflight.reviewed.staged;
+        rows = Some(preflight.reviewed.text);
     }
-    let affected = if request.journal_edits.is_empty() {
-        Vec::new()
+    let edited = if request.journal_edits.is_empty() {
+        None
     } else {
-        preflight_journal_edits(state, &request.journal_edits, asks)?
+        let (edited, question) = preflight_journal_edits(state, &request.journal_edits)?;
+        if let Some(question) = question.filter(|_| !request.into_reconciled) {
+            return Err(ImportError::IntoReconciled(question));
+        }
+        Some(edited)
     };
-    let added = added
-        .iter()
-        .flat_map(|staged| &staged.current().transactions);
-    if asks && let Some(question) = reconcile::into_reconciled(&state.books().raw, added, &affected)
-    {
-        return Err(ImportError::IntoReconciled(question));
+    if fits && let Some(rows) = &rows {
+        statement::require_room(state, &plan, edited, rows)?;
     }
 
     // A broken import state stops the import here, before the CSV is written.
@@ -3174,10 +3247,17 @@ pub fn run_commit(
     // have landed: one lock, and either all of it lands or none of it does.
     // `undo` holds each edited file's bytes from before, for the roll-back.
     let journal_edited = request.journal_edits.len();
-    let mut held = if request.journal_edits.is_empty() {
+    let fills =
+        ids.filter(|ids| request.fill_details && ids.missing.iter().any(details::Found::is_filled));
+    let mut held = if request.journal_edits.is_empty() && fills.is_none() {
         None
     } else {
-        Some(save_journal_edits(state, &request.journal_edits)?)
+        let fill = |journal: &Journal| {
+            fills.map_or_else(Vec::new, |ids| {
+                rows_missing(journal, &ids.rows, &plan.target_key())
+            })
+        };
+        Some(save_journal_edits(state, &request.journal_edits, &fill)?)
     };
     // The edits may have rewritten the target itself; the append must build on
     // what is there now. (The editor's save refused a target changed since it
@@ -3239,9 +3319,16 @@ pub fn run_commit(
         eprintln!("ledgeline: the journal could not be re-read after an import: {error}");
     }
 
-    if let Some(asked) = &balance {
-        statement::record(state, &plan, asked, &before)?;
-    }
+    statement::land(
+        state,
+        &plan,
+        &Landed {
+            before: &before,
+            added: !appended.is_empty(),
+            asked: balance.as_ref(),
+            unattended: request.unattended,
+        },
+    )?;
 
     // The status sync, and it is deliberately the LAST write: the rows it
     // touches are ones this import did not import, so nothing above depends on
@@ -3292,9 +3379,24 @@ pub fn run_commit(
     // next transaction edit sees a stale fingerprint and reports a conflict the
     // user did not cause. A failure here is reported to the log rather than to
     // the client — the import itself landed, and the file watcher will retry.
-    if let Some(Err(error)) = state.reopen_editor() {
+    let reopened = state.reopen_editor();
+    if let Some(Err(error)) = &reopened {
         eprintln!("ledgeline: the journal could not be re-read after an import: {error}");
     }
+    let saved = match reopened {
+        Some(Ok(())) => Ok(state.books().raw),
+        Some(Err(error)) => Err(error.to_string()),
+        // No editor to have read it.
+        None => plan
+            .location
+            .reparse(&HashMap::new())
+            .map(Arc::new)
+            .map_err(|error| error.to_string()),
+    };
+    let (arrival, arrival_failed) = match arrival_in(&plan, &reviewed.text, saved) {
+        Ok(check) => (check, None),
+        Err(why) => (None, Some(plan.redactor.apply(&why))),
+    };
 
     Ok(WireCommit {
         csv_written: request.plan.csv_path.clone(),
@@ -3307,31 +3409,56 @@ pub fn run_commit(
         id_matches: ids.map(|ids| ids.wire(&plan.redactor, true)),
         overrides: request.plan.overrides.len(),
         journal_edited,
-        arrival: arrival(&plan, &reviewed.text, Some(&text)),
+        arrival,
+        arrival_failed,
     })
 }
 
 /// The check numbers and memos of `plan`'s statement, looked for in `entries`,
-/// or in those of them that `saved`, the journal's file after the import, has.
-/// `None` when the file has none to look for, or either can't be read back.
-fn arrival(plan: &Plan, entries: &str, saved: Option<&str>) -> Option<Check> {
+/// what the import would add. `None` when the file has none to look for, or the
+/// entries can't be read back.
+fn arrival(plan: &Plan, entries: &str) -> Option<Check> {
     let rows = plan.staged.rows()?;
-    let read = |text: &str| crate::parse_journal(text, "arrival").ok();
-    let entries = read(entries)?.transactions;
-    let check = match saved {
-        None => audit_rows::check(rows, &entries),
-        Some(saved) => {
-            let ours: HashSet<(&str, &str)> = entries
-                .iter()
-                .map(|txn| (txn.date.as_str(), txn.description.as_str()))
-                .collect();
-            let saved = read(saved)?.transactions;
-            let saved = saved
-                .iter()
-                .filter(|txn| ours.contains(&(txn.date.as_str(), txn.description.as_str())));
-            audit_rows::check(rows, saved)
-        }
+    let entries = crate::parse_journal(entries, "arrival").ok()?.transactions;
+    worth_saying(audit_rows::check(rows, &entries))
+}
+
+/// [`arrival`] once `entries` are written, in those of them that `saved`, the
+/// journal read again, has in the file they went to.
+///
+/// # Errors
+/// Why there is nothing to compare with: the journal or the entries can't be
+/// read, or the entries aren't there.
+fn arrival_in(
+    plan: &Plan,
+    entries: &str,
+    saved: Result<Arc<Journal>, String>,
+) -> Result<Option<Check>, String> {
+    let Some(rows) = plan.staged.rows() else {
+        return Ok(None);
     };
+    let ours = crate::parse_journal(entries, "arrival").map_err(|error| error.to_string())?;
+    let ours: HashSet<(&str, &str)> = ours
+        .transactions
+        .iter()
+        .map(|txn| (txn.date.as_str(), txn.description.as_str()))
+        .collect();
+    let saved = saved?;
+    let file = plan.location.key(&plan.target_path);
+    let written: Vec<&Transaction> = saved
+        .transactions
+        .iter()
+        .filter(|txn| ours.contains(&(txn.date.as_str(), txn.description.as_str())))
+        .filter(|txn| txn.source_file == file)
+        .collect();
+    if written.is_empty() && !ours.is_empty() {
+        return Err("the new entries aren't in the journal".to_string());
+    }
+    Ok(worth_saying(audit_rows::check(rows, written)))
+}
+
+/// `check`, unless the file had nothing to look for.
+fn worth_saying(check: Check) -> Option<Check> {
     (check.check_numbers.in_file + check.notes.in_file > 0).then_some(check)
 }
 
@@ -3383,28 +3510,42 @@ fn preflight(
     Ok(Some(Preflight { reviewed, rows }))
 }
 
+/// Whether `journal` gives a balance anywhere.
+pub(super) fn has_assertions(journal: &Journal) -> bool {
+    let mut lines = journal.transactions.iter().flat_map(|txn| &txn.postings);
+    lines.any(|posting| posting.balance_assertion.is_some())
+}
+
 /// The commit's journal-edit check, before anything is written: every
-/// fingerprint still current, every index there. When the commit `asks` about
-/// reconciled periods, the edits are made to a copy, and the answer is the ones
-/// they change; otherwise no op is built.
+/// fingerprint still current, every index there, and the edits made to a copy,
+/// which comes back with what to ask first when they change a statement a person
+/// reconciled.
 pub fn preflight_journal_edits(
     state: &dyn ImportHost,
     edits: &[BatchEditIn],
-    asks: bool,
-) -> Result<Vec<Affected>, ImportError> {
+) -> Result<(JournalEditor, Option<String>), ImportError> {
     let guard = state.lock_editor()?;
     let editor = guard.as_ref().ok_or_else(crate::import::editing_disabled)?;
     let indices: Vec<_> = edits.iter().map(BatchEditIn::index).collect();
     for (edit, current) in edits.iter().zip(editor.transaction_fingerprints(&indices)) {
         crate::edit_wire::check_fingerprint(edit, current.as_ref())?;
     }
-    if !asks {
-        return Ok(Vec::new());
-    }
     let mut edited = editor.clone();
+    let before = Standing::of(editor.journal()).map_err(kept)?;
     crate::edit_wire::apply_edits(&mut edited, edits)?;
-    reconcile::affected(editor.journal(), edited.journal())
-        .map_err(|error| ImportError::BadRequest(error.to_string()))
+    before.keep(&mut edited).map_err(kept)?;
+    before.still_passes(edited.journal()).map_err(kept)?;
+    let affected = reconcile::affected_by_import(editor.journal(), edited.journal())
+        .map_err(|error| ImportError::BadRequest(error.to_string()))?;
+    Ok((edited, reconcile::into_reconciled(&affected)))
+}
+
+/// Why the balances of the journal can't be kept true.
+pub(super) fn kept(error: impl Into<KeepError>) -> ImportError {
+    match error.into() {
+        KeepError::Edit(error) => error.into(),
+        error => ImportError::BadRequest(error.to_string()),
+    }
 }
 
 /// The review edits a commit saved, and what it takes to take them back: the
@@ -3460,15 +3601,40 @@ impl HeldEdits<'_> {
 }
 
 /// Apply and save an import's `journalEdits` — the batch
-/// route's edits — keeping the editor locked for the rest of the commit.
+/// route's edits — keeping the editor locked for the rest of the commit. Then,
+/// in the same save, what `fill` says the entries of the journal it is given
+/// are missing.
 pub fn save_journal_edits<'a>(
     state: &'a dyn ImportHost,
     edits: &[BatchEditIn],
+    fill: &dyn Fn(&Journal) -> Vec<details::Found>,
 ) -> Result<HeldEdits<'a>, ImportError> {
     let mut guard = state.lock_editor()?;
     let editor = bound(&mut guard)?;
+    let before = Standing::of(editor.journal()).map_err(kept)?;
     // In memory, all or nothing: on any error the editor is unchanged.
     crate::edit_wire::apply_edits(editor, edits)?;
+    let filled: Vec<details::Found> = fill(editor.journal())
+        .into_iter()
+        .filter(details::Found::is_filled)
+        .collect();
+    let indices: Vec<_> = filled.iter().map(|entry| entry.index).collect();
+    let batch: Vec<_> = editor
+        .transaction_fingerprints(&indices)
+        .into_iter()
+        .zip(filled)
+        .filter_map(|(print, entry)| Some((entry.index, print?, entry.missing.ops)))
+        .collect();
+    if !batch.is_empty()
+        && let Err(error) = editor.apply_batch(&batch)
+    {
+        state.resync_from_disk(&mut guard)?;
+        return Err(error.into());
+    }
+    if let Err(error) = before.keep(editor) {
+        state.resync_from_disk(&mut guard)?;
+        return Err(kept(error));
+    }
     let vault = Arc::clone(editor.vault());
     let undo = editor
         .dirty_sources()
@@ -3964,9 +4130,10 @@ pub fn headless_commit(
             plan: headless_request(import),
             write_assertion: false,
             journal_edits: Vec::new(),
-            // Nobody is there to ask. The entries are the bank's, so they are
-            // recorded, and the changed period is a problem to look at.
+            // No edits, so there is nothing to ask.
             into_reconciled: true,
+            unattended: true,
+            fill_details: false,
         },
     )?
     .imported;

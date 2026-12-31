@@ -1,6 +1,6 @@
 //! What an import does with the lines its source marks reconciled.
 //!
-//! [`ledgeline_core::reconcile::plan_flags`] decides what to write. This lines
+//! [`ledgeline_core::reconcile::plan_flags_with`] decides what to write. This lines
 //! an export's entries up with the journal's for it, and says the result in
 //! words, the same ones for the preview, the commit and the command line.
 
@@ -9,19 +9,22 @@ use std::path::PathBuf;
 
 use ledgeline_core::edit::{EditOp, render_amount};
 use ledgeline_core::edit_wire::infer_style;
+use ledgeline_core::import::details::{Found, pair_postings};
 use ledgeline_core::model::{Amount, Commodity, Journal, Posting, Tindex, Transaction};
 use ledgeline_core::qb_journal::{ImportSource, QbJournal, SourceRole};
 use ledgeline_core::reconcile::{
-    AccountFlags, CheckpointSpec, FlaggedEntry, NoCheckpoint, Place, plan_flags,
+    AccountFlags, CheckpointSpec, FlaggedEntry, HeldLines, NoCheckpoint, Place, plan_flags_with,
+    words::date as readable_date,
 };
-use ledgeline_core::reimport::{IdIndex, RowClassification};
+use ledgeline_core::reimport::{ID_TAG, IdIndex, RowClassification};
 use ledgeline_core::{Dec, JournalEditor};
 use serde::Serialize;
 
 use crate::Snapshot;
 use crate::edit_api::{ImportWrite, Replacement};
 use crate::error::AppError;
-use crate::qb_journal_api::{Classified, UpdateScope, replacement_for};
+use crate::import_details;
+use crate::qb_journal_api::{Classified, UpdateScope, replaced_lines, replacement_for};
 use crate::redact::Redactor;
 
 /// What an export says about reconciling, besides its lines.
@@ -44,18 +47,16 @@ struct Fed {
 }
 
 impl Marks {
-    /// What `parsed` says, or `None` for a source that doesn't mark lines
-    /// reconciled. `renamed` is `parsed` with the names its lines are looked up
+    /// What `parsed` says. A source that doesn't mark lines reconciled says
+    /// nothing, but what it adds can still fall in a period that is closed.
+    /// `renamed` is `parsed` with the names its lines are looked up
     /// under ([`ledgeline_core::qb_import::under_earlier_names`]), and
     /// `resolve` the journal account each is.
     pub(crate) fn of(
         parsed: &QbJournal,
         renamed: &QbJournal,
         resolve: impl Fn(&str) -> Option<String>,
-    ) -> Option<Self> {
-        if !parsed.source.marks_reconciled() {
-            return None;
-        }
+    ) -> Self {
         let mut accounts: HashMap<&str, Option<String>> = HashMap::new();
         let mut money: BTreeMap<String, Fed> = BTreeMap::new();
         let mut holdings: BTreeMap<String, Fed> = BTreeMap::new();
@@ -107,11 +108,11 @@ impl Marks {
                 ..fed
             });
         }
-        Some(Self {
+        Self {
             source: parsed.source,
             fed: money,
             unplaced: unplaced(parsed),
-        })
+        }
     }
 
     fn tags_only(&self, refused: &BTreeSet<String>) -> BTreeMap<String, NoCheckpoint> {
@@ -124,30 +125,6 @@ impl Marks {
             .map(|account| (account.clone(), NoCheckpoint::CannotPass))
             .chain(known)
             .collect()
-    }
-
-    /// The accounts `planned` has something to say about, ready to send.
-    pub(crate) fn report(
-        &self,
-        journal: &Journal,
-        planned: &PlannedMarks,
-        redactor: &Redactor,
-    ) -> WireMarks {
-        let mut notes = self.unplaced.clone();
-        if planned.unmatched > 0 {
-            notes.push(format!(
-                "{} not marked reconciled: the journal's copy has another amount or account.",
-                counted(planned.unmatched, "line is", "lines are")
-            ));
-        }
-        WireMarks {
-            reconciled: planned
-                .accounts
-                .iter()
-                .map(|account| self.wire(journal, account, redactor))
-                .collect(),
-            reconciled_notes: notes.iter().map(|note| redactor.apply(note)).collect(),
-        }
     }
 
     fn wire(&self, journal: &Journal, flags: &AccountFlags, redactor: &Redactor) -> WireReconciled {
@@ -168,7 +145,7 @@ impl Marks {
             checkpoint: flags.no_checkpoint.is_none() && flags.through.is_some(),
             recorded: flags.recorded,
             unrecorded: flags.unrecorded,
-            breaks: flags.breaks.clone(),
+            corrects: flags.corrects.as_ref().map(|check| check.date.clone()),
             message: redactor.apply(&message),
         }
     }
@@ -183,8 +160,9 @@ impl Marks {
         match (&flags.no_checkpoint, &through, balance) {
             (Some(NoCheckpoint::NotRecorded), ..) => said.push(format!(
                 "{name}: {} reconciled in {file}, and in the journal already without saying so. \
-                 Importing again doesn't add it.",
-                counted(flags.unrecorded, "entry is", "entries are")
+                 Fill in missing details to mark {}.",
+                counted(flags.unrecorded, "entry is", "entries are"),
+                if flags.unrecorded == 1 { "it" } else { "them" }
             )),
             (Some(NoCheckpoint::Units), Some(through), _) => said.push(format!(
                 "{name}: {} reconciled in {file} through {through}. Shares are marked but have \
@@ -229,21 +207,87 @@ impl Marks {
                 counted(flags.unrecorded, "entry is", "entries are")
             ));
         }
-        if let Some(date) = &flags.breaks {
+        if let Some(corrected) = &flags.corrects {
             let about = if said.is_empty() {
                 format!("{name}: this")
             } else {
                 "This".to_string()
             };
-            said.push(format!(
-                "{about} adds entries from before {date}, which the journal says is reconciled. \
-                 The balance check of that day will fail, and hledger won't read the journal \
-                 until it is corrected.",
-                date = readable_date(date)
-            ));
+            let date = readable_date(&corrected.date);
+            said.push(if corrected.computed {
+                format!(
+                    "{about} adds entries from before {date}, so the balance an earlier import \
+                     wrote for that day is corrected to include them."
+                )
+            } else {
+                format!(
+                    "{about} adds entries from before {date}, when you last reconciled this \
+                     account. They are marked as not on that statement. Its balance stays as you \
+                     entered it, and the balance check of that day is corrected."
+                )
+            });
         }
         said.join(" ")
     }
+}
+
+/// What `planned` comes to, ready to send: the accounts it has something to say
+/// about, and the marks that aren't kept. `marks` is `None` for a source that
+/// doesn't say what is reconciled; the journal can have marks all the same.
+pub(crate) fn report(
+    marks: Option<&Marks>,
+    journal: &Journal,
+    planned: &PlannedMarks,
+    redactor: &Redactor,
+) -> WireMarks {
+    let mut notes = marks.map_or_else(Vec::new, |marks| marks.unplaced.clone());
+    if planned.unmatched > 0 {
+        notes.push(format!(
+            "{} not marked reconciled: the journal's copy has another amount or account.",
+            counted(planned.unmatched, "line is", "lines are")
+        ));
+    }
+    if let Some((date, description)) = &planned.first_dropped {
+        let one = planned.dropped == 1;
+        notes.push(format!(
+            "{} no longer marked reconciled: the file has another amount for {}. {} in {} \
+             {description}.",
+            counted(planned.dropped, "line is", "lines are"),
+            if one { "it" } else { "them" },
+            if one { "It is" } else { "The first is" },
+            readable_date(date)
+        ));
+    }
+    let accounts = marks.map_or_else(Vec::new, |marks| {
+        let accounts = planned.accounts.iter();
+        accounts
+            .map(|account| marks.wire(journal, account, redactor))
+            .collect()
+    });
+    WireMarks {
+        reconciled: accounts,
+        reconciled_notes: notes.iter().map(|note| redactor.apply(note)).collect(),
+    }
+}
+
+/// How many of `existing`'s reconciled lines aren't after `incoming` replaces
+/// them, and `flags` don't say that they are.
+fn dropped_marks(existing: &[Posting], incoming: &[Posting], flags: &[Option<bool>]) -> usize {
+    let lines = replaced_lines(existing, incoming);
+    let kept = |was: usize| {
+        lines.iter().enumerate().any(|(at, line)| {
+            let is_reconciled = || flags.get(at).copied().flatten() == Some(true);
+            line.is_some_and(|(from, same)| from == was && (same || is_reconciled()))
+        })
+    };
+    let was_reconciled = |line: &Posting| {
+        ledgeline_core::accrual::tag_value(&line.tags, ledgeline_core::reconcile::RECONCILED)
+            .is_some()
+    };
+    let lines = existing.iter().enumerate();
+    lines
+        .filter(|(at, line)| was_reconciled(line) && !kept(*at))
+        .count()
 }
 
 /// The marks with no line to go on, one sentence per account.
@@ -279,21 +323,6 @@ fn file_name(source: ImportSource) -> &'static str {
 
 fn counted(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
-}
-
-/// `2026-01-12` as `Jan 12, 2026`; anything else as it is.
-fn readable_date(iso: &str) -> String {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let mut parts = iso.splitn(3, '-');
-    let read = || {
-        let (year, month, day) = (parts.next()?, parts.next()?, parts.next()?);
-        let month = MONTHS.get(month.parse::<usize>().ok()?.checked_sub(1)?)?;
-        Some(format!("{month} {}, {year}", day.parse::<u8>().ok()?))
-    };
-    let read: Option<String> = { read }();
-    read.unwrap_or_else(|| iso.to_string())
 }
 
 /// `quantity` of `commodity`, as `journal` writes it.
@@ -351,8 +380,9 @@ pub(crate) struct WireReconciled {
     recorded: usize,
     /// How many are reconciled in the export and not in the journal afterwards.
     unrecorded: usize,
-    /// The day of an existing balance check that the import makes fail.
-    breaks: Option<String>,
+    /// The day of the first balance check in the journal that is corrected for
+    /// what the import adds before it.
+    corrects: Option<String>,
     /// All of this in words.
     message: String,
 }
@@ -364,6 +394,22 @@ pub(crate) struct PlannedMarks {
     /// Reconciled lines of entries the journal holds with another amount or
     /// account.
     unmatched: usize,
+    /// Lines the journal has as reconciled and that an update gives another
+    /// amount, so they aren't any more.
+    dropped: usize,
+    /// The date and the description of the first entry with one.
+    first_dropped: Option<(String, String)>,
+    /// What the entries the journal holds are missing, when they are to get it.
+    pub(crate) found: Vec<Found>,
+}
+
+impl PlannedMarks {
+    /// How many lines of entries the journal had already are newly recorded as
+    /// reconciled.
+    pub(crate) fn recorded_held(&self) -> usize {
+        let held = self.accounts.iter().map(|account| account.recorded_held);
+        held.sum()
+    }
 }
 
 /// `flags`, which are about `from`, for the same lines in `to`: the line with
@@ -375,49 +421,34 @@ pub(crate) fn carried_flags(
     to: &[Posting],
     moved: bool,
 ) -> Vec<Option<bool>> {
-    let same_amounts = |a: &Posting, b: &Posting| {
-        a.amounts.len() == b.amounts.len()
-            && a.amounts
-                .iter()
-                .zip(&b.amounts)
-                .all(|(a, b)| a.commodity == b.commodity && a.quantity == b.quantity)
-    };
-    let mut left: Vec<Option<&Posting>> = from.iter().map(Some).collect();
     let mut carried: Vec<Option<bool>> = vec![None; to.len()];
-    let mut open = vec![true; to.len()];
-    let mut pair = |matches: &dyn Fn(&Posting, &Posting) -> bool| {
-        for (at, posting) in to.iter().enumerate() {
-            if !open[at] {
-                continue;
-            }
-            let was = left
-                .iter()
-                .position(|was| was.is_some_and(|was| matches(was, posting)));
-            if let Some(was) = was {
-                left[was] = None;
-                open[at] = false;
-                carried[at] = flags.get(was).copied().flatten();
-            }
+    let pairs = pair_postings(from, to, moved);
+    for (was, now) in pairs.into_iter().enumerate() {
+        if let Some(now) = now {
+            carried[now] = flags.get(was).copied().flatten();
         }
-    };
-    pair(&|was, now| was.account == now.account && same_amounts(was, now));
-    if moved {
-        pair(&same_amounts);
     }
     carried
 }
 
 /// Work out everything an import of `rows` writes to `journal`: the entries
-/// `scope` covers, and what records the source's reconciled marks. Each
-/// account in `refused` gets no balance check.
+/// `scope` covers, and what records the source's reconciled marks. With `fill`
+/// the entries it holds also get what they are missing of what the source says.
+/// A new entry that is one the journal has already isn't added: that one gets
+/// its id. Each account in `refused` gets no balance check.
 ///
 /// # Errors
 /// `500` when a total overflows.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a different thing to know"
+)]
 pub(crate) fn plan(
     journal: &Journal,
     index: &IdIndex<'_>,
     rows: &[Classified],
     scope: &UpdateScope,
+    fill: bool,
     marks: Option<&Marks>,
     editable: &dyn Fn(&Transaction) -> bool,
     refused: &BTreeSet<String>,
@@ -426,6 +457,10 @@ pub(crate) fn plan(
     let mut replacements: Vec<(Replacement, &Classified)> = Vec::new();
     let mut held: Vec<(usize, &Classified)> = Vec::new();
     for row in rows {
+        if let Some(index) = row.same {
+            held.extend(position_of(journal, index).map(|position| (position, row)));
+            continue;
+        }
         if row.classification == RowClassification::New {
             additions.push((row.transaction.clone(), row));
             continue;
@@ -436,7 +471,7 @@ pub(crate) fn plan(
             .flatten();
         if let Some(replacement) = replacement {
             replacements.push((replacement, row));
-        } else if marks.is_some()
+        } else if (marks.is_some() || fill)
             && let Some((existing, _)) = index.get(&row.id)
         {
             held.extend(position_of(journal, existing.index).map(|position| (position, row)));
@@ -446,6 +481,31 @@ pub(crate) fn plan(
     let mut planned = PlannedMarks::default();
     let mut tags: BTreeMap<u32, Vec<EditOp>> = BTreeMap::new();
     let mut checkpoints: Vec<CheckpointSpec> = Vec::new();
+    if fill {
+        planned.found = import_details::find(journal, index, &held, editable);
+        for entry in planned.found.iter().filter(|entry| entry.is_filled()) {
+            tags.insert(entry.index.0, entry.missing.ops.clone());
+        }
+    }
+    for &(position, row) in held.iter().filter(|(_, row)| row.same.is_some()) {
+        let entry = &journal.transactions[position];
+        if editable(entry) {
+            add_id(tags.entry(entry.index.0).or_default(), &row.id);
+        }
+    }
+    for (replacement, row) in &replacements {
+        let written = &replacement.transaction;
+        let dropped = position_of(journal, replacement.index).map_or(0, |position| {
+            let existing = &journal.transactions[position].postings;
+            dropped_marks(existing, &written.postings, &row.flags)
+        });
+        if dropped > 0 {
+            planned.dropped += dropped;
+            planned
+                .first_dropped
+                .get_or_insert_with(|| (written.date.clone(), written.description.clone()));
+        }
+    }
     if let Some(marks) = marks {
         let new = additions.iter().map(|(transaction, row)| FlaggedEntry {
             transaction,
@@ -478,7 +538,12 @@ pub(crate) fn plan(
             .zip(&entries[additions.len() + replacements.len()..])
             .map(|((_, row), entry)| claims(&row.flags) - claims(&entry.flags))
             .sum();
-        let plan = plan_flags(journal, &entries, &marks.tags_only(refused))
+        let held_lines = if fill {
+            HeldLines::Record
+        } else {
+            HeldLines::Leave
+        };
+        let plan = plan_flags_with(journal, &entries, &marks.tags_only(refused), held_lines)
             .map_err(|error| AppError::Internal(error.to_string()))?;
         drop(entries);
         for tag in &plan.tags {
@@ -529,8 +594,24 @@ pub(crate) fn plan(
     ))
 }
 
+/// Give the entry `ops` are for the id `id`: in the comment they write, when they
+/// write one, since that is the whole of it.
+fn add_id(ops: &mut Vec<EditOp>, id: &str) {
+    let written = ops.iter_mut().find_map(|op| match op {
+        EditOp::SetHeaderComment(comment) => Some(comment),
+        _ => None,
+    });
+    match written {
+        Some(comment) => comment.push_str(&format!(", {ID_TAG}:{id}")),
+        None => ops.push(EditOp::AddTxnTagValue {
+            name: ID_TAG.to_string(),
+            value: id.to_string(),
+        }),
+    }
+}
+
 /// A `Tindex` is its 1-based place in the file order; the scan is the backstop.
-fn position_of(journal: &Journal, index: Tindex) -> Option<usize> {
+pub(crate) fn position_of(journal: &Journal, index: Tindex) -> Option<usize> {
     let transactions = &journal.transactions;
     (index.0 as usize)
         .checked_sub(1)

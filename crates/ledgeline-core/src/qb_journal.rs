@@ -247,6 +247,10 @@ pub struct QbPosting {
     /// read must not look changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub more_notes: Vec<String>,
+    /// [`QbPosting::memo`] and [`QbPosting::more_notes`] are about the whole
+    /// entry rather than this line, so they are written on its first line.
+    #[serde(default)]
+    pub notes_on_entry: bool,
     /// Classes besides [`QbPosting::class`], for a source that lets a line
     /// have several.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -281,11 +285,17 @@ impl QbPosting {
             name: None,
             units: None,
             more_notes: Vec::new(),
+            notes_on_entry: false,
             more_classes: Vec::new(),
             status: None,
             reconciled: false,
             misread_as: None,
         }
+    }
+
+    /// Every note it has, in order.
+    pub fn notes(&self) -> impl Iterator<Item = &str> {
+        self.memo.iter().chain(&self.more_notes).map(String::as_str)
     }
 
     /// Every class it has.
@@ -537,6 +547,15 @@ pub enum ProblemReason {
     MissingAmount,
     #[error("{value:?} isn't an amount")]
     UnreadableAmount { value: String },
+    /// `1,234`, in a file where nothing says what a comma is.
+    #[error("{value:?} can be a number in the thousands or one with three decimals")]
+    UnclearAmount { value: String },
+    #[error("{count} amounts can't be read")]
+    SeveralBadAmounts { count: usize },
+    #[error("two dates, {first:?} and {second:?}: they look like two transactions run together")]
+    TwoDates { first: String, second: String },
+    #[error("two amounts, {first:?} and {second:?}: they look like two transactions run together")]
+    TwoAmounts { first: String, second: String },
     #[error("the amounts are too large to add up")]
     AmountOverflow,
 }
@@ -557,8 +576,13 @@ impl ProblemReason {
             Self::MissingDate | Self::UnreadableDate { .. } | Self::DateOrder { .. } => {
                 Some(FixablePart::Date)
             }
-            Self::MissingAmount | Self::UnreadableAmount { .. } => Some(FixablePart::Amount),
-            Self::AmountOverflow => None,
+            Self::MissingAmount | Self::UnreadableAmount { .. } | Self::UnclearAmount { .. } => {
+                Some(FixablePart::Amount)
+            }
+            Self::SeveralBadAmounts { .. }
+            | Self::TwoDates { .. }
+            | Self::TwoAmounts { .. }
+            | Self::AmountOverflow => None,
         }
     }
 }

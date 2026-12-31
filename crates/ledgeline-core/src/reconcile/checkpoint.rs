@@ -1,6 +1,6 @@
 //! Checkpoints: reading them, and the rule for what is on a statement.
 
-use super::{ASSERT, DESCRIPTION, ONLY_TAGGED, OUTSTANDING, RECONCILED, STATEMENT};
+use super::{ASSERT, DESCRIPTION, FROM_IMPORT, ONLY_TAGGED, OUTSTANDING, RECONCILED, STATEMENT};
 use crate::accrual::tag_value;
 use crate::assertions::effective_date;
 use crate::decimal::{Dec, DecError};
@@ -28,6 +28,9 @@ pub struct Checkpoint {
     pub only_tagged: bool,
     /// The statement covers the account's subaccounts too.
     pub inclusive: bool,
+    /// An import worked out its figures, so they may be worked out again. A
+    /// person's stay as they are.
+    pub computed: bool,
 }
 
 /// What a posting's own tags say about statements.
@@ -139,6 +142,7 @@ impl Checkpoints {
                 let statement = tag_value(&txn.tags, STATEMENT)
                     .and_then(|value| Dec::parse_strict(value, '.').ok());
                 let only_tagged = tag_value(&txn.tags, ONLY_TAGGED).is_some();
+                let computed = tag_value(&txn.tags, FROM_IMPORT).is_some();
                 txn.postings.iter().filter_map(move |posting| {
                     let assertion = posting.balance_assertion.as_ref()?;
                     Some(Checkpoint {
@@ -149,6 +153,7 @@ impl Checkpoints {
                         statement,
                         only_tagged,
                         inclusive: assertion.inclusive,
+                        computed,
                     })
                 })
             })
@@ -197,6 +202,23 @@ impl Checkpoints {
             .filter_map(|(name, all)| {
                 let mut newest = all.iter().rev().copied();
                 newest.find(|&at| self.applies(at, name, account, commodity))
+            })
+            .max()
+            .map(|at| &self.all[at])
+    }
+
+    /// The newest one with a person's figures ([`Checkpoint::computed`]).
+    pub(super) fn latest_theirs(
+        &self,
+        account: &str,
+        commodity: &Commodity,
+    ) -> Option<&Checkpoint> {
+        self.covering(account)
+            .filter_map(|(name, all)| {
+                let mut newest = all.iter().rev().copied();
+                newest.find(|&at| {
+                    !self.all[at].computed && self.applies(at, name, account, commodity)
+                })
             })
             .max()
             .map(|at| &self.all[at])
@@ -494,6 +516,8 @@ pub struct CheckpointSpec {
     pub only_tagged: bool,
     /// The statement covers the account's subaccounts too.
     pub inclusive: bool,
+    /// An import worked out the statement's balance from its entries.
+    pub computed: bool,
 }
 
 /// The entry that records `spec`, asserting `book_balance`: what the books hold
@@ -513,8 +537,13 @@ pub fn checkpoint_entry(
     } else {
         String::new()
     };
+    let from_import = if spec.computed {
+        format!(", {FROM_IMPORT}:")
+    } else {
+        String::new()
+    };
     let comment = format!(
-        "{ASSERT}:, {RECONCILED}:{}, {STATEMENT}:{}{only_tagged}\n",
+        "{ASSERT}:, {RECONCILED}:{}, {STATEMENT}:{}{only_tagged}{from_import}\n",
         spec.date,
         render_dec(written(spec.statement)?, '.'),
     );

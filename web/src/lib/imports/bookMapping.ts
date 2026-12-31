@@ -8,7 +8,7 @@
 
 import type {QbMapping} from "#lib/api/native.js";
 import {validateName} from "#ui/accounts/model.js";
-import type {BookSource, QbIdMatches, QbKeepPlan, QbReconciled, SourceKind} from "./importTypes";
+import type {BookBalance, BookSource, QbIdMatches, QbKeepPlan, QbReconciled, SourceKind} from "./importTypes";
 
 /** What the user said a name is. A kind alone asks for another suggestion. */
 export interface Answer {
@@ -110,6 +110,26 @@ function kindAfter(account: string, was: SourceKind | null): SourceKind | null {
     const now = kindOfAccount(account);
     if (now === null) return was;
     return was !== null && KINDS_UNDER[now]?.includes(was) === true ? was : now;
+}
+
+/**
+ * The answers once `names` are given `answer`. A picked kind asks for an
+ * account again. A typed account can say that the name isn't the kind it was
+ * taken for (`expenses:fees` for what looked like a transfer), and then the
+ * kind is said with it: the engine declares the account by its kind.
+ */
+export function answeredWith(answers: Answers, sources: readonly BookSource[], names: readonly string[], answer: Answer): Answers {
+    const {account} = answer;
+    if (answer.kind !== undefined || account === undefined) return {...answers, ...Object.fromEntries(names.map((name) => [name, answer]))};
+    const kinds = new Map(sources.map(({name, kind}) => [name, kind]));
+    const given = names.map((name): readonly [string, Answer] => {
+        const picked = answers[name]?.kind;
+        const was = picked ?? kinds.get(name) ?? null;
+        const now = kindAfter(account, was);
+        const said = now !== null && was !== null && (picked !== undefined || now !== was);
+        return [name, said ? {account, kind: now} : {account}];
+    });
+    return {...answers, ...Object.fromEntries(given)};
 }
 
 // ---------------------------------------------------------------------------
@@ -227,8 +247,11 @@ export function sameAmount(a: string, b: string): boolean {
     return bare(a) === bare(b);
 }
 
+/** An amount's minus sign, before its currency (`-$40.00`) or after it (`$-40.00`). */
+const MINUS = /-(?=\D{0,4}\d)/;
+
 function unsigned(amount: string): string {
-    return groupDigits(amount.replace(/^-/, ""));
+    return groupDigits(amount.replace(MINUS, ""));
 }
 
 function isZero(amount: string): boolean {
@@ -239,7 +262,7 @@ function isZero(amount: string): boolean {
 export function totalWords(row: Pick<MapRow, "kind"> & {readonly source: Pick<BookSource, "total">}): string {
     const {total} = row.source;
     if (total === null) return "";
-    const negative = total.startsWith("-") && !isZero(total);
+    const negative = MINUS.test(total) && !isZero(total);
     switch (row.kind) {
         case "credit-card":
         case "other-liability":
@@ -254,6 +277,12 @@ export function totalWords(row: Pick<MapRow, "kind"> & {readonly source: Pick<Bo
         default:
             return groupDigits(total);
     }
+}
+
+/** An account's balance after the import, in the words its name's row used. */
+export function balanceWords({names, balance}: Pick<BookBalance, "names" | "balance">, rows: readonly MapRow[]): string {
+    const kind = rows.find((row) => names.includes(row.source.name))?.kind;
+    return kind === undefined ? groupDigits(balance) : totalWords({kind, source: {total: balance}});
 }
 
 export function counted(count: number, one: string, many = `${one}s`): string {
@@ -324,22 +353,33 @@ export function bookSummary(transactions: number, sources: readonly BookSource[]
 }
 
 /** How many of a file's transactions the journal has from an earlier import, and what is left for this one. Null for a first import. */
-export function heldAlready(idMatches: QbIdMatches | null): string | null {
+export function heldAlready(idMatches: QbIdMatches | null, same = 0): string | null {
     if (idMatches === null) return null;
     const held = idMatches.unchanged + idMatches.conflictingTotal;
     if (held === 0) return null;
     if (idMatches.new === 0) return "Every one that can be read is in your journal already, so there is nothing new to import.";
-    return `${groupDigits(String(held))} ${held === 1 ? "is" : "are"} in your journal already, so ${counted(idMatches.new, "new one")} would be added.`;
+    return `${groupDigits(String(held))} ${held === 1 ? "is" : "are"} in your journal already, so ${counted(idMatches.new - same, "new one")} would be added.`;
 }
 
 /** Beside Import: what is still open, and what pressing it does about that. */
-export function importNote({open, problems, missing}: {readonly open: number; readonly problems: number; readonly missing: number}): string {
+export function importNote({
+    open,
+    problems,
+    missing,
+    button = "Import",
+}: {
+    readonly open: number;
+    readonly problems: number;
+    readonly missing: number;
+    /** What the button is called. */
+    readonly button?: string;
+}): string {
     if (missing > 0) return `${counted(missing, "name")} ${missing === 1 ? "needs" : "need"} an account first.`;
     const left = [
         open > 0 ? `${counted(open, "name")} to check, which ${open === 1 ? "goes" : "go"} in as shown` : null,
         problems > 0 ? `${counted(problems, "record")} that can't be read, which ${problems === 1 ? "is" : "are"} left out` : null,
     ].filter((part) => part !== null);
-    return left.length === 0 ? "Nothing is written until you press Import." : `Still ${left.join(", and ")}.`;
+    return left.length === 0 ? `Nothing is written until you press ${button}.` : `Still ${left.join(", and ")}.`;
 }
 
 /** The names that become one account, or null: said before the import, because they can't be told apart afterwards. */

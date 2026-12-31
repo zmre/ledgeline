@@ -90,6 +90,23 @@ describe("COMPONENT keymap guards", () => {
         box.remove();
     });
 
+    it("leaves the arrows to a focused radio, and takes the other keys", () => {
+        const fired: string[] = [];
+        const bindings = ["ArrowUp", "j"].map((keys) => ({keys, label: keys, group: "Journal" as const, run: () => fired.push(keys)}));
+        render(KeysProbe, {props: {layerOf: () => ({id: "list", bindings})}});
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        document.body.append(radio);
+
+        // Not prevented either, or the browser wouldn't move the choice.
+        expect(press("ArrowUp", radio).defaultPrevented).toBe(false);
+        press("j", radio);
+        press("ArrowUp");
+
+        expect(fired).toEqual(["j", "ArrowUp"]);
+        radio.remove();
+    });
+
     it("defers to a handler that already claimed the key", () => {
         // `<svelte:window>` is the bubble phase, so the four pre-existing
         // element-scoped handlers run first. `defaultPrevented` is how they say

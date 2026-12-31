@@ -276,6 +276,28 @@ async fn a_mapped_qif_commits_once_and_reimports_as_unchanged() {
     assert_eq!(body["idMatches"]["unchanged"], 10, "{body}");
 }
 
+/// Import pressed twice, or in two windows: each is prepared against the
+/// journal as it was, and the later ones find the entries there when they come
+/// to write.
+#[tokio::test]
+async fn imports_made_at_once_write_each_entry_once() {
+    let tree = Tree::bare();
+    map(&tree, &BANKTIVITY_MAPPING).await;
+    let stage_id = staged(&tree, "banktivity.qif").await;
+    let all = tokio::join!(
+        commit(&tree, &stage_id),
+        commit(&tree, &stage_id),
+        commit(&tree, &stage_id),
+        commit(&tree, &stage_id),
+    );
+    let imported: Vec<u64> = [all.0, all.1, all.2, all.3]
+        .iter()
+        .map(|body| body["imported"].as_u64().expect("a count"))
+        .collect();
+    assert_eq!(imported.iter().sum::<u64>(), 10, "{imported:?}");
+    assert_eq!(tree.journal_text().matches("id: qif-").count(), 10);
+}
+
 #[tokio::test]
 async fn a_check_number_becomes_the_transaction_code() {
     let tree = Tree::bare();
@@ -476,11 +498,15 @@ async fn text_that_means_something_in_a_journal_is_only_text() {
             for posting in &txn.postings {
                 assert_eq!((&posting.date, posting.tags.len()), (&None, 0), "{text}");
             }
-            let comments: String = txn.postings.iter().map(|p| p.comment.as_str()).collect();
+            let [(name, _)] = &txn.tags[..] else {
+                panic!("one tag: {:?}\n{text}", txn.tags);
+            };
+            assert_eq!(name, "id", "{text}");
+            let note = txn.comment.split(", id: ").next().unwrap_or_default();
             (
                 txn.description.as_str(),
                 category.account.0.as_str(),
-                comments.trim_end().to_string(),
+                note.to_string(),
             )
         })
         .collect();
@@ -794,21 +820,21 @@ async fn each_line_is_written_with_its_own_mark_and_every_note() {
         "2026-01-01 * Opening Balance  ; id: qif-1e30fb4bfdffb358\n\
          \x20   assets:bank:checking  $1000  ; reconciled:2026-01-20\n\
          \x20   equity:opening        $-1000\n",
-        "2026-01-13 * Harbor Cafe  ; id: qif-e8493871fc7c78bf\n\
-         \x20   assets:bank:checking  $-5  ; Lunch / with Ann, reconciled:2026-01-20\n\
+        "2026-01-13 * Harbor Cafe  ; Lunch / with Ann, id: qif-e8493871fc7c78bf\n\
+         \x20   assets:bank:checking  $-5  ; reconciled:2026-01-20\n\
          \x20   expenses:food         $5  ; class: Ann, class: Lake\n",
         "2026-01-14 Corner Shop  ; id: qif-72d92ecd680a7e67\n\
          \x20   assets:bank:checking    $-6\n\
          \x20   expenses:uncategorized  $6\n",
-        "2026-01-15 Rent share  ; id: qif-9b28475f27611c2d\n\
-         \x20   assets:bank:checking  $-20  ; Half\n\
+        "2026-01-15 Rent share  ; Half, id: qif-9b28475f27611c2d\n\
+         \x20   assets:bank:checking  $-20\n\
          \x20   assets:old            $20\n",
         "2026-01-16 Adjustment  ; id: qif-e7e199d0357de6be\n\
          \x20   assets:bank:checking  $-7\n\
          \x20   equity:adjustments    $7\n",
         // Only one side is, so the mark is on its line.
-        "2026-01-20 (12) To savings  ; id: qif-42d7a0da2a5cea0f\n\
-         \x20   * assets:bank:checking  $-50  ; Roof, reconciled:2026-01-20\n\
+        "2026-01-20 (12) To savings  ; Roof, id: qif-42d7a0da2a5cea0f\n\
+         \x20   * assets:bank:checking  $-50  ; reconciled:2026-01-20\n\
          \x20   assets:bank:savings     $50  ; Roof fund / No. 88\n",
         // Two lines to savings: one is reconciled there, the other is unknown.
         "2026-01-21 * Monthly  ; id: qif-fc9e12428a099514\n\
@@ -907,8 +933,125 @@ async fn marks_made_since_the_import_are_no_conflict_and_survive_an_update() {
     assert_eq!(result["updated"], 2, "{result}");
     let text = tree.journal_text();
     assert!(text.contains("! assets:old"), "{text}");
-    assert!(text.contains("$-20  ; Half"), "{text}");
+    assert!(text.contains("Rent share  ; Half, id:"), "{text}");
     assert!(text.contains("2026-01-14 * Corner"), "{text}");
+}
+
+#[tokio::test]
+async fn an_update_adds_the_note_and_the_number_the_entry_never_had() {
+    let changed = IMPORTED_BY_0_5_1
+        .replace("$-20  ; Half", "$-21")
+        .replace("$20\n", "$21\n")
+        .replace("(12) To savings  ; id:", "To savings  ; mine, id:")
+        .replace("$-50  ; Roof", "$-51")
+        .replace("$50\n", "$51\n");
+    let tree = Tree::with_journal(&changed);
+    let stage_id = stage_text(&tree, BOOKS).await;
+    let commit = json!({"stageId": stage_id, "updateChanged": true});
+    let (status, result) = with_json(&tree, "POST", "/api/import/qb-journal/commit", commit).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["updated"], 2, "{result}");
+    let text = tree.journal_text();
+    assert!(text.contains("Rent share  ; Half, id: qif-"), "{text}");
+    // A note of the user's own stays.
+    assert!(text.contains("(12) To savings  ; mine, id: qif-"), "{text}");
+}
+
+async fn fill(tree: &Tree, stage_id: &str) -> Value {
+    let request = json!({"stageId": stage_id, "fillDetails": true});
+    let (status, body) = with_json(tree, "POST", "/api/import/qb-journal/commit", request).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+#[tokio::test]
+async fn filling_in_adds_what_is_missing_and_changes_nothing_else() {
+    // Since the import: a payee, a category, a note and a number of the user's
+    // own.
+    let held = format!("alias ? (category) = expenses:uncategorized\n{IMPORTED_BY_0_5_1}")
+        .replace("Harbor Cafe  ;", "Lunch out  ;")
+        .replace(
+            "assets:bank:checking  $-5  ; Lunch",
+            "assets:bank:checking  $-5",
+        )
+        .replace("assets:old            $6", "expenses:gifts        $6")
+        .replace("(12) To savings  ;", "(99) To savings  ; mine,");
+    let tree = Tree::with_journal(&held);
+    let stage_id = stage_text(&tree, BOOKS).await;
+
+    let body = preview(&tree, &stage_id).await;
+    let counts = |fill: &Value| {
+        [
+            "entries",
+            "notes",
+            "checkNumbers",
+            "classes",
+            "marked",
+            "kept",
+        ]
+        .map(|key| fill[key].as_u64().unwrap_or(u64::MAX))
+    };
+    assert_eq!(counts(&body["fill"]), [2, 2, 0, 0, 3, 1], "{body}");
+    let uri = format!("/api/import/qb-journal/{stage_id}/details");
+    let (status, list) = with_json(&tree, "POST", &uri, json!({})).await;
+    assert_eq!((status, &list["total"]), (StatusCode::OK, &json!(2)));
+    assert_eq!(list["entries"][0]["description"], "Lunch out");
+    assert_eq!(
+        list["entries"][0]["added"],
+        json!([{"kind": "note", "text": "Lunch / with Ann", "account": null}])
+    );
+    let (_, list) = with_json(&tree, "POST", &uri, json!({"kept": true})).await;
+    assert_eq!(list["entries"][0]["description"], "To savings", "{list}");
+    assert_eq!(tree.journal_text(), held);
+
+    let result = fill(&tree, &stage_id).await;
+    assert_eq!(counts(&result["filled"]), [2, 2, 0, 0, 3, 1], "{result}");
+    assert_eq!(
+        (&result["imported"], &result["updated"]),
+        (&json!(0), &json!(0))
+    );
+    let text = tree.journal_text();
+    for entry in [
+        "2026-01-13 * Lunch out  ; Lunch / with Ann, id: qif-e8493871fc7c78bf\n\
+         \x20   assets:bank:checking  $-5\n\
+         \x20   expenses:food         $5  ; class: Ann:Lake\n",
+        "2026-01-14 Corner Shop  ; id: qif-72d92ecd680a7e67\n\
+         \x20   assets:bank:checking  $-6  ; outstanding:2026-01-20\n\
+         \x20   expenses:gifts        $6\n",
+        "2026-01-20 * (99) To savings  ; mine, id: qif-42d7a0da2a5cea0f\n\
+         \x20   assets:bank:checking  $-50  ; Roof\n\
+         \x20   assets:bank:savings   $50  ; Roof fund / No. 88\n",
+        "2026-01-20 * Statement balance  ; assert:, reconciled:2026-01-20, statement:945.00, from-import:\n\
+         \x20   assets:bank:checking  $0.00  = $912.00\n",
+    ] {
+        assert!(text.contains(entry), "{entry}\nis not in\n{text}");
+    }
+    hledger_accepts(&tree);
+
+    // Once is enough.
+    let again = stage_text(&tree, BOOKS).await;
+    let body = preview(&tree, &again).await;
+    assert_eq!(counts(&body["fill"]), [0, 0, 0, 0, 0, 1], "{body}");
+    fill(&tree, &again).await;
+    assert_eq!(tree.journal_text(), text);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn filling_in_leaves_a_file_outside_the_folder_alone() {
+    let (main, shared) = IMPORTED_BY_0_5_1
+        .split_once("2026-01-15")
+        .expect("is there");
+    let shared = format!("2026-01-15{shared}");
+    let main = format!("include shared.journal\n\n{main}");
+    let (tree, outside) = tree_with_a_shared_file(&main, &shared);
+    let stage_id = stage_text(&tree, BOOKS).await;
+    let result = fill(&tree, &stage_id).await;
+    assert_eq!(result["filled"]["entries"], 1, "{result}");
+    assert_eq!(result["filled"]["notEditable"], 1, "{result}");
+    let linked = outside.path().join("shared.journal");
+    assert_eq!(std::fs::read_to_string(linked).expect("read"), shared);
+    hledger_accepts(&tree);
 }
 
 /// Two accounts, one with a `/` in its name.
@@ -1045,7 +1188,7 @@ async fn a_reconciled_account_is_closed_with_its_statement_balance() {
             "checkpoint": true,
             "recorded": 2,
             "unrecorded": 0,
-            "breaks": null,
+            "corrects": null,
             "message": "Checking: reconciled in the QIF file through Jan 12, 2026, balance \
                         $800.00. Does that match your last statement?",
         },
@@ -1057,7 +1200,7 @@ async fn a_reconciled_account_is_closed_with_its_statement_balance() {
             "checkpoint": true,
             "recorded": 1,
             "unrecorded": 0,
-            "breaks": null,
+            "corrects": null,
             "message": "Savings: reconciled in the QIF file through Jan 25, 2026, balance \
                         $1.00. Does that match your last statement?",
         },
@@ -1079,12 +1222,12 @@ async fn a_reconciled_account_is_closed_with_its_statement_balance() {
          2026-01-12 To savings\n\
          \x20   * assets:bank:checking  $-200.00\n\
          \x20   assets:bank:savings     $200.00  ; outstanding:2026-01-25\n\n\
-         2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, statement:800.00\n\
+         2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, statement:800.00, from-import:\n\
          \x20   assets:bank:checking  $0.00  = $760.00\n\n\
          2026-01-25 * Interest\n\
          \x20   assets:bank:savings  $1.00\n\
          \x20   income:salary        $-1.00\n\n\
-         2026-01-25 * Statement balance  ; assert:, reconciled:2026-01-25, statement:1.00\n\
+         2026-01-25 * Statement balance  ; assert:, reconciled:2026-01-25, statement:1.00, from-import:\n\
          \x20   assets:bank:savings  $0.00  = $201.00\n"
     );
     hledger_accepts(&tree);
@@ -1131,7 +1274,7 @@ async fn an_account_hardly_ever_reconciled_tags_what_is() {
          \x20   assets:bank:checking  $1000.00  ; reconciled:2026-01-31\n\
          \x20   income:salary         $-1000.00\n\n\
          2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, statement:1000.00, \
-         only-tagged:\n\
+         only-tagged:, from-import:\n\
          \x20   assets:bank:checking  $0.00  = $950.00\n"
     );
     hledger_accepts(&tree);
@@ -1152,7 +1295,7 @@ async fn an_account_hardly_ever_reconciled_tags_what_is() {
         text.contains("$-40.00  ; reconciled:2026-02-28\n"),
         "{text}"
     );
-    assert!(text.contains("statement:965.00\n"), "{text}");
+    assert!(text.contains("statement:965.00, from-import:\n"), "{text}");
     hledger_accepts(&tree);
 }
 
@@ -1172,7 +1315,7 @@ async fn importing_again_keeps_what_was_reconciled_since() {
 
     // The user reconciles February in Ledgeline: the groceries cleared.
     let finished = format!(
-        "{}\n2026-02-28 * Statement balance  ; assert:, reconciled:2026-02-28, statement:760.00\n    \
+        "{}\n2026-02-28 * Statement balance  ; assert:, reconciled:2026-02-28, statement:760.00, from-import:\n    \
          assets:bank:checking  $0.00 = $760.00\n",
         once.replace("outstanding:2026-01-12", "reconciled:2026-02-28")
             .replace("2026-01-08 Groceries", "2026-01-08 * Groceries")
@@ -1185,7 +1328,8 @@ async fn importing_again_keeps_what_was_reconciled_since() {
     commit(&tree, &stage_id).await;
     assert_eq!(tree.journal_text(), finished);
 
-    // Updating an entry from the file keeps its mark and its tag.
+    // Updating an entry from the file keeps its mark. What a statement had with
+    // another amount isn't known to be on it any more, and that is said.
     let tree = Tree::with_journal(
         &finished
             .replace("$40.00", "$41.00")
@@ -1200,7 +1344,45 @@ async fn importing_again_keeps_what_was_reconciled_since() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{result}");
-    assert_eq!(tree.journal_text(), finished);
+    assert_eq!(
+        tree.journal_text(),
+        finished.replace("  ; reconciled:2026-02-28", "  ; outstanding:2026-02-28")
+    );
+    assert_eq!(
+        result["reconciledNotes"],
+        json!([
+            "1 line is no longer marked reconciled: the file has another amount for it. \
+             It is in Jan 8, 2026 Groceries."
+        ]),
+        "{result}"
+    );
+}
+
+/// The offer is about what the journal has; what is recorded is all of it.
+#[tokio::test]
+async fn a_preview_of_filling_in_counts_what_the_import_then_writes() {
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    let paycheck = record("1/5/26", "1000.00", "", "Paycheck", "Salary");
+    let stage_id = stage_text(&tree, &registers(&[("Checking", &paycheck)])).await;
+    commit(&tree, &stage_id).await;
+
+    // Since then the paycheck was reconciled, and so was a new entry.
+    let records = [
+        record("1/5/26", "1000.00", "X", "Paycheck", "Salary"),
+        record("1/8/26", "-40.00", "X", "Groceries", "Food"),
+    ];
+    let stage_id = stage_text(&tree, &registers(&[("Checking", &records.concat())])).await;
+    let shown = preview(&tree, &stage_id).await;
+    assert_eq!(shown["fill"]["marked"], 1, "{shown}");
+    let account = shown["fill"]["reconciled"][0].clone();
+    assert_eq!(account["recorded"], 2, "{shown}");
+    assert_eq!(account["through"], "2026-01-08", "{shown}");
+    assert_eq!(account["balance"], "$960.00", "{shown}");
+
+    let result = fill(&tree, &stage_id).await;
+    assert_eq!(result["filled"]["marked"], 1, "{result}");
+    assert_eq!(result["reconciled"][0], account, "{result}");
+    hledger_accepts(&tree);
 }
 
 #[tokio::test]
@@ -1243,7 +1425,7 @@ async fn a_reconciled_record_that_cannot_be_read_is_missing_from_the_balance() {
     );
     commit(&tree, &stage_id).await;
     let text = tree.journal_text();
-    assert!(text.contains("statement:-200.00\n"), "{text}");
+    assert!(text.contains("statement:-200.00, from-import:\n"), "{text}");
     hledger_accepts(&tree);
 }
 
@@ -1271,7 +1453,10 @@ async fn an_opening_balance_nobody_reconciled_and_a_partial_export_show_their_fi
     commit(&tree, &stage_id).await;
     let text = tree.journal_text();
     assert!(text.contains(before), "never changed: {text}");
-    assert!(text.contains("statement:800.00, only-tagged:\n"), "{text}");
+    assert!(
+        text.contains("statement:800.00, only-tagged:, from-import:\n"),
+        "{text}"
+    );
     assert!(text.contains("= $1060.00\n"), "{text}");
     hledger_accepts(&tree);
 }
@@ -1427,7 +1612,7 @@ async fn a_balance_check_passes_after_the_journal_is_sorted() {
 }
 
 #[tokio::test]
-async fn entries_added_before_a_reconciled_day_are_asked_about_first() {
+async fn entries_added_before_a_day_an_import_closed_correct_its_balance() {
     let tree = Tree::with_journal(RECONCILE_ALIASES);
     let stage_id = stage_text(&tree, &mostly_reconciled()).await;
     commit(&tree, &stage_id).await;
@@ -1438,33 +1623,300 @@ async fn entries_added_before_a_reconciled_day_are_asked_about_first() {
     let stage_id = stage_text(&tree, &earlier).await;
     let body = preview(&tree, &stage_id).await;
     let account = &body["reconciled"][0];
-    assert_eq!(account["breaks"], "2026-01-12", "{body}");
+    assert_eq!(account["corrects"], "2026-01-12", "{body}");
     assert_eq!(
         account["message"],
         "Checking: reconciled in the QIF file through Jun 1, 2025, balance $30.00. Does that \
          match your last statement? The journal is reconciled through Jan 12, 2026 already, so \
          the entries are marked and no balance check is added. This adds entries from before Jan \
-         12, 2026, which the journal says is reconciled. The balance check of that day will fail, \
-         and hledger won't read the journal until it is corrected."
+         12, 2026, so the balance an earlier import wrote for that day is corrected to include \
+         them."
     );
-    let before = tree.journal_text();
-    let mut request = json!({"stageId": stage_id});
+    // An import worked that balance out, so there is nothing to ask.
+    commit(&tree, &stage_id).await;
+    let text = tree.journal_text();
+    assert!(text.contains("$30.00  ; reconciled:2025-06-01\n"), "{text}");
+    assert!(text.contains("statement:830.00, from-import:\n"), "{text}");
+    assert!(text.contains("$0.00  = $790.00\n"), "{text}");
+    hledger_accepts(&tree);
+}
+
+/// `tree`'s journal, once its balance checks are known to pass here and in
+/// hledger, and each statement to be what its tags add up to.
+fn sound(tree: &Tree) -> ledgeline_core::Journal {
+    let text = tree.journal_text();
+    let journal = ledgeline_core::parse_journal(&text, "main.journal").expect("parses");
+    let failing = ledgeline_core::assertions::check_balance_assertions(&journal).expect("adds up");
+    assert_eq!(failing, [], "{text}");
+    let checkpoints = ledgeline_core::reconcile::Checkpoints::find(&journal);
+    for checkpoint in checkpoints.all() {
+        assert_eq!(
+            Some(
+                checkpoints
+                    .statement_total(&journal, checkpoint)
+                    .expect("adds up")
+            ),
+            checkpoint.statement,
+            "{checkpoint:?}\n{text}"
+        );
+    }
+    hledger_accepts(tree);
+    journal
+}
+
+/// The one thing an import asks about: it takes the file's version of an entry
+/// that was on a statement a person reconciled.
+#[tokio::test]
+async fn an_update_to_an_entry_on_a_persons_statement_is_asked_about() {
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    let stage_id = stage_text(&tree, &mostly_reconciled()).await;
+    commit(&tree, &stage_id).await;
+    let theirs = tree
+        .journal_text()
+        .replace(", from-import:", "")
+        .replace("1000.00\n", "990.00\n")
+        .replace("1000.00  ;", "990.00  ;")
+        .replace("statement:800.00", "statement:790.00")
+        .replace("$0.00  = $760.00", "$0.00  = $750.00")
+        .replace("commodity $990.00", "commodity $1000.00");
+    let tree = Tree::with_journal(&theirs);
+    sound(&tree);
+
+    let stage_id = stage_text(&tree, &mostly_reconciled()).await;
     let uri = "/api/import/qb-journal/commit";
+    let mut request = json!({"stageId": stage_id, "updateChanged": true});
     let (status, question) = with_json(&tree, "POST", uri, request.clone()).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{question}");
     assert_eq!(
         question,
-        "1 of these entries is dated in a period you have already reconciled: checking through \
-         Jan 12, 2026. Importing it changes what the books say about it, and hledger won't read \
-         the journal until you have put it right."
+        "This changes entries in a period you have already reconciled: checking through Jan 12, \
+         2026, and it won't match its statement until you have put it right."
     );
-    assert_eq!(tree.journal_text(), before, "asking writes nothing");
+    assert_eq!(tree.journal_text(), theirs, "asking writes nothing");
 
     request["intoReconciled"] = json!(true);
     let (status, result) = with_json(&tree, "POST", uri, request).await;
     assert_eq!(status, StatusCode::OK, "{result}");
     let text = tree.journal_text();
-    assert!(text.contains("$30.00  ; reconciled:2025-06-01\n"), "{text}");
+    assert!(
+        text.contains("statement:790.00\n    assets:bank:checking  $0.00  = $760.00\n"),
+        "{text}"
+    );
+    hledger_accepts(&tree);
+}
+
+async fn session(tree: &Tree, account: &str, date: &str) -> Value {
+    let uri =
+        format!("/api/reconcile/session?account={account}&commodity=$&date={date}&reopen={date}");
+    let (status, session) = with_json(tree, "GET", &uri, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{session}");
+    session
+}
+
+/// The Reconcile page can redo or take back a statement an import wrote. Done
+/// by a person it is theirs: no later import works its figure out again.
+#[tokio::test]
+async fn an_imported_statement_can_be_done_again_and_taken_back() {
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    let stage_id = stage_text(&tree, &mostly_reconciled()).await;
+    commit(&tree, &stage_id).await;
+    sound(&tree);
+
+    let again = session(&tree, "assets:bank:checking", "2026-01-12").await;
+    let cents = |cents: &str| json!({"mantissa": cents, "places": 2});
+    assert_eq!(again["statement"], cents("80000"), "{again}");
+    let rows = again["rows"].as_array().expect("rows");
+    let ticked: Vec<&Value> = rows.iter().filter(|row| row["ticked"] == true).collect();
+    assert_eq!(ticked.len(), 2, "{again}");
+    // The bank has the groceries after all.
+    let mut request = json!({
+        "account": again["account"],
+        "commodity": again["commodity"],
+        "date": again["date"],
+        "revision": again["revision"],
+        "statement": cents("76000"),
+        "ticked": rows.iter().map(|row| &row["id"]).collect::<Vec<_>>(),
+        "reopen": again["date"],
+    });
+    let finish = "/api/reconcile/finish";
+    let (status, done) = with_json(&tree, "POST", finish, request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    sound(&tree);
+    let text = tree.journal_text();
+    assert!(
+        text.contains("reconciled:2026-01-12, statement:760.00\n"),
+        "{text}"
+    );
+
+    let earlier = registers(&[(
+        "Checking",
+        &record("6/1/25", "30.00", "X", "Old deposit", "Salary"),
+    )]);
+    let stage_id = stage_text(&tree, &earlier).await;
+    commit(&tree, &stage_id).await;
+    sound(&tree);
+    let text = tree.journal_text();
+    assert!(
+        text.contains(
+            "reconciled:2026-01-12, statement:760.00\n    assets:bank:checking  $0.00  = $790.00\n"
+        ),
+        "{text}"
+    );
+
+    // Taken back, whoever's it is.
+    for (account, date) in [
+        ("assets:bank:checking", "2026-01-12"),
+        ("assets:bank:savings", "2026-01-25"),
+    ] {
+        request = json!({"account": account, "commodity": "$", "date": date});
+        let remove = "/api/reconcile/remove";
+        let (status, removed) = with_json(&tree, "POST", remove, request).await;
+        assert_eq!(status, StatusCode::OK, "{removed}");
+        sound(&tree);
+    }
+    let text = tree.journal_text();
+    assert!(!text.contains("Statement balance"), "{text}");
+    assert!(!text.contains("from-import"), "{text}");
+}
+
+/// People save a file per account, or per year, and import them in any order.
+#[tokio::test]
+async fn files_import_in_any_order_and_every_balance_check_still_passes() {
+    let split = "D3/4/25\nT-60.00\nCX\nPCard and savings\nS[Savings]\n$-45.00\nSFood\n$-15.00\n^\n";
+    let split_back =
+        "D2/3/25\nT25.00\nCX\nPFrom two places\nS[Checking]\n$20.00\nSSalary\n$5.00\n^\n";
+    let files = [
+        // Checking, this year and last year.
+        registers(&[(
+            "Checking",
+            &[
+                record("1/5/26", "500.00", "X", "Paycheck", "Salary"),
+                record("1/9/26", "-7.00", "", "Not cleared", "Food"),
+                record("1/20/26", "-20.00", "X", "Groceries", "Food"),
+            ]
+            .concat(),
+        )]),
+        registers(&[(
+            "Checking",
+            &[
+                record("2/1/25", "-5.00", "X", "Cafe", "Food"),
+                split.to_string(),
+                record("3/9/25", "-3.00", "", "Lost check", "Food"),
+            ]
+            .concat(),
+        )]),
+        // Savings, with a split and a transfer into checking, both ways.
+        registers(&[(
+            "Savings",
+            &[
+                split_back.to_string(),
+                record("5/1/25", "-11.00", "X", "To checking", "[Checking]"),
+                record("1/25/26", "1.00", "R", "Interest", "Salary"),
+            ]
+            .concat(),
+        )]),
+        // Both, for the year before.
+        registers(&[
+            (
+                "Checking",
+                &record("6/1/24", "-9.00", "X", "To savings", "[Savings]"),
+            ),
+            (
+                "Savings",
+                &record("6/1/24", "9.00", "X", "To savings", "[Checking]"),
+            ),
+        ]),
+    ];
+    let orders = [
+        [0, 1, 2, 3],
+        [0, 2, 3, 1],
+        [2, 0, 1, 3],
+        [2, 1, 3, 0],
+        [3, 0, 2, 1],
+        [1, 3, 0, 2],
+    ];
+    let mut ended = Vec::new();
+    for order in orders {
+        let tree = Tree::with_journal(RECONCILE_ALIASES);
+        for file in order {
+            let stage_id = stage_text(&tree, &files[file]).await;
+            commit(&tree, &stage_id).await;
+            sound(&tree);
+        }
+        // And again: nothing is added, and nothing moves.
+        let before = tree.journal_text();
+        for file in order {
+            let stage_id = stage_text(&tree, &files[file]).await;
+            commit(&tree, &stage_id).await;
+        }
+        assert_eq!(tree.journal_text(), before, "{order:?}");
+        let journal = sound(&tree);
+        let checking = journal
+            .transactions
+            .iter()
+            .flat_map(|txn| &txn.postings)
+            .filter(|posting| posting.account.0 == "assets:bank:checking")
+            .flat_map(|posting| &posting.amounts)
+            .try_fold(ledgeline_core::Dec::zero(), |sum, a| sum.add(a.quantity))
+            .expect("adds up");
+        ended.push(checking);
+    }
+    assert!(ended.windows(2).all(|two| two[0] == two[1]), "{ended:?}");
+}
+
+/// A person took the balance from the bank's statement: it isn't Ledgeline's to
+/// change, and the entries weren't on it.
+#[tokio::test]
+async fn entries_added_before_a_day_a_person_reconciled_are_not_on_that_statement() {
+    let by_hand = "2026-01-05 * Pay\n    assets:bank:checking  $500.00\n    income:salary\n\n\
+        2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, statement:500.00\n    \
+        assets:bank:checking  $0.00 = $500.00\n";
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{by_hand}"));
+    let earlier = registers(&[(
+        "Checking",
+        &record("6/1/25", "30.00", "X", "Old deposit", "Salary"),
+    )]);
+    let stage_id = stage_text(&tree, &earlier).await;
+    let body = preview(&tree, &stage_id).await;
+    let said = body["reconciled"][0]["message"].as_str().expect("said");
+    assert!(
+        said.ends_with(
+            "This adds entries from before Jan 31, 2026, when you last reconciled this account. \
+             They are marked as not on that statement. Its balance stays as you entered it, and \
+             the balance check of that day is corrected."
+        ),
+        "{said}"
+    );
+    commit(&tree, &stage_id).await;
+    let text = tree.journal_text();
+    assert!(text.contains("$30.00  ; reconciled:2026-02-01\n"), "{text}");
+    assert!(text.contains("statement:500.00\n"), "{text}");
+    assert!(text.contains("= $530.00\n"), "{text}");
+    sound(&tree);
+}
+
+#[tokio::test]
+async fn an_import_that_a_balance_in_the_journal_rules_out_writes_nothing() {
+    let by_hand = "2026-01-05 * Pay\n    assets:bank:checking  $500.00 = $500.00\n    \
+        income:salary\n";
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{by_hand}"));
+    let before = tree.journal_text();
+    let earlier = registers(&[(
+        "Checking",
+        &record("6/1/25", "30.00", "", "Old deposit", "Salary"),
+    )]);
+    let stage_id = stage_text(&tree, &earlier).await;
+    let body = json!({"stageId": stage_id});
+    let (status, said) = with_json(&tree, "POST", "/api/import/qb-journal/commit", body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{said}");
+    assert!(
+        said.to_string().contains(
+            "Your journal says assets:bank:checking holds $500.00 on Jan 5, 2026, and with these \
+             entries it would hold $530.00, so nothing was imported."
+        ),
+        "{said}"
+    );
+    assert_eq!(tree.journal_text(), before);
 }
 
 /// A journal that includes `shared.journal`, a link to a file in another folder,
@@ -1543,7 +1995,7 @@ async fn a_balance_check_counts_what_a_file_outside_the_folder_holds() {
     assert!(
         text.contains(
             "2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, \
-             statement:800.00, only-tagged:\n\
+             statement:800.00, only-tagged:, from-import:\n\
              \x20   assets:bank:checking  $0.00  = $753.00\n"
         ),
         "{text}"
@@ -1578,7 +2030,7 @@ async fn ynab_and_gnucash_marks_are_recorded_the_same_way() {
          2026-01-15 * Acme Payroll\n\
          \x20   assets:bank:checking  $2500.00\n\
          \x20   income:salary         $-2500.00\n\n\
-         2026-01-15 * Statement balance  ; assert:, reconciled:2026-01-15, statement:2500.00\n\
+         2026-01-15 * Statement balance  ; assert:, reconciled:2026-01-15, statement:2500.00, from-import:\n\
          \x20   assets:bank:checking  $0.00  = $2496.00\n"
     );
     hledger_accepts(&tree);
@@ -1611,7 +2063,7 @@ async fn ynab_and_gnucash_marks_are_recorded_the_same_way() {
         "2026-01-05 * (101) Corner Grocer\n\
          \x20   expenses:rest         $84.12  ; organic produce\n\
          \x20   assets:bank:checking  $-84.12\n\n\
-         2026-01-05 * Statement balance  ; assert:, reconciled:2026-01-05, statement:-84.12\n\
+         2026-01-05 * Statement balance  ; assert:, reconciled:2026-01-05, statement:-84.12, from-import:\n\
          \x20   assets:bank:checking  $0.00  = $-84.12\n\n\
          2026-01-15 * Acme Payroll\n\
          \x20   assets:bank:checking  $3104.55\n\
@@ -1621,4 +2073,143 @@ async fn ynab_and_gnucash_marks_are_recorded_the_same_way() {
          \x20   assets:bank:checking  $-500.00\n"
     );
     hledger_accepts(&tree);
+}
+
+/// Books kept by hand before the export: groceries typed with a payee of the
+/// person's own, a check the bank dated two days later, and one that only
+/// happened once.
+const TYPED: &str = "2025-02-07 Corner Market  ; milk\n    assets:bank:checking  $-42.10\n    \
+    expenses:groceries\n\n2025-02-12 Garden Shop\n    assets:bank:checking  $-30.00\n    \
+    expenses:garden\n\n2025-02-20 Barber\n    assets:bank:checking  $-18.00\n    \
+    expenses:hair\n\n";
+
+#[tokio::test]
+async fn entries_typed_before_the_export_are_listed_and_get_its_ids() {
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{TYPED}"));
+    let text = registers(&[(
+        "Checking",
+        &[
+            record("2/7'25", "-42.10", "X", "MARKET 0042", "Food"),
+            record("2/10'25", "-30.00", "", "Garden Shop", "Food"),
+            record("2/21'25", "-55.00", "", "Bookstore", "Food"),
+        ]
+        .concat(),
+    )]);
+    let stage_id = stage_text(&tree, &text).await;
+    let shown = preview(&tree, &stage_id).await;
+    assert_eq!(shown["similar"], 2, "{shown}");
+    let uri = format!("/api/import/qb-journal/{stage_id}/similar");
+    let (status, list) = with_json(&tree, "POST", &uri, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["total"], 2, "{list}");
+    let garden = &list["entries"][1];
+    assert_eq!(garden["same"], json!(["payee", "amount"]), "{list}");
+    assert_eq!(
+        garden["existing"],
+        json!({"index": 2, "date": "2025-02-12", "description": "Garden Shop", "amount": "$-30.00"})
+    );
+    let garden_id = garden["id"].as_str().expect("an id").to_string();
+
+    // A list of another length was made for other books.
+    let send = |body: Value| with_json(&tree, "POST", "/api/import/qb-journal/commit", body);
+    let stale = send(json!({"stageId": stage_id, "same": {"count": 3}})).await;
+    assert_eq!(stale.0, StatusCode::CONFLICT, "{}", stale.1);
+
+    // The groceries are the same; the garden shop was a second visit.
+    let same = json!({"count": 2, "except": [garden_id]});
+    let (status, result) =
+        send(json!({"stageId": stage_id, "same": same, "fillDetails": true})).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!([&result["imported"], &result["same"]], [2, 1], "{result}");
+    let written = tree.journal_text();
+    assert!(
+        written.contains("2025-02-07 Corner Market  ; milk, id:qif-"),
+        "{written}"
+    );
+    assert!(!written.contains("MARKET 0042"), "{written}");
+    assert_eq!(written.matches("Garden Shop").count(), 2, "{written}");
+    assert!(
+        written.contains("reconciled:2025-02-07"),
+        "what the file says is reconciled reaches the typed entry: {written}"
+    );
+    hledger_accepts(&tree);
+
+    // Known from now on.
+    let again = stage_text(&tree, &text).await;
+    let shown = preview(&tree, &again).await;
+    assert_eq!(shown["idMatches"]["new"], 0, "{shown}");
+    assert_eq!(shown["similar"], 0, "{shown}");
+}
+
+#[tokio::test]
+async fn an_entry_that_is_the_same_gets_the_files_note_beside_its_id() {
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{TYPED}"));
+    let shop = "D2/12'25\nT-30.00\nN88\nPGarden Shop\nMSeeds, and a rake\nLFood\n^\n";
+    let stage_id = stage_text(&tree, &registers(&[("Checking", shop)])).await;
+    let request = json!({"stageId": stage_id, "same": {"count": 1}, "fillDetails": true});
+    let (status, result) = with_json(&tree, "POST", "/api/import/qb-journal/commit", request).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    let text = tree.journal_text();
+    assert!(
+        text.contains("2025-02-12 (88) Garden Shop  ; Seeds, and a rake, id:qif-"),
+        "{text}"
+    );
+    hledger_accepts(&tree);
+}
+
+/// Each part of a record is corrected by itself, and it is read once all are.
+#[tokio::test]
+async fn a_record_with_two_faults_is_listed_until_both_are_corrected() {
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    let bad = "Dsomeday\nTmuch\nPGarden Shop\nLFood\n^\n";
+    let stage_id = stage_text(&tree, &registers(&[("Checking", bad)])).await;
+    let first = preview(&tree, &stage_id).await["problems"][0].clone();
+    let uri = format!("/api/import/qb-journal/{stage_id}/preview");
+    let mut fix = json!({"id": first["id"], "date": "2025-02-12"});
+    let (_, shown) = with_json(&tree, "POST", &uri, json!({"fixes": [fix]})).await;
+    let second = &shown["problems"][0];
+    assert_eq!([&first["fix"], &second["fix"]], ["date", "amount"]);
+    assert_eq!(first["id"], second["id"]);
+    fix["amount"] = json!("-12.50");
+    let (_, shown) = with_json(&tree, "POST", &uri, json!({"fixes": [fix]})).await;
+    assert_eq!(shown["problemCount"], 0, "{shown}");
+}
+
+#[tokio::test]
+async fn an_entry_that_looks_the_same_and_was_reviewed_is_added() {
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{TYPED}"));
+    let text = registers(&[(
+        "Checking",
+        &record("2/7'25", "-42.10", "", "MARKET 0042", "Food"),
+    )]);
+    let stage_id = stage_text(&tree, &text).await;
+    let uri = format!("/api/import/qb-journal/{stage_id}/entries");
+    let (_, page) = with_json(&tree, "POST", &uri, json!({"show": "all"})).await;
+    let entry = &page["entries"][0];
+    let payee = json!([{"op": "setDescription", "description": "Corner Market, again"}]);
+    let request = json!({
+        "stageId": stage_id,
+        "same": {"count": 1},
+        "overrides": [{
+            "id": entry["id"],
+            "fingerprint": entry["fingerprint"],
+            "ops": payee,
+        }],
+    });
+    let (status, result) = with_json(&tree, "POST", "/api/import/qb-journal/commit", request).await;
+    assert_eq!(status, StatusCode::OK, "{result} {page}");
+    assert_eq!([&result["imported"], &result["same"]], [1, 0], "{result}");
+    assert!(tree.journal_text().contains("Corner Market, again"));
+}
+
+#[tokio::test]
+async fn entries_that_look_the_same_are_added_unless_it_is_said_that_they_are() {
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{TYPED}"));
+    let text = registers(&[(
+        "Checking",
+        &record("2/7'25", "-42.10", "", "MARKET 0042", "Food"),
+    )]);
+    let stage_id = stage_text(&tree, &text).await;
+    let result = commit(&tree, &stage_id).await;
+    assert_eq!([&result["imported"], &result["same"]], [1, 0], "{result}");
 }

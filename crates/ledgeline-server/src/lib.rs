@@ -67,10 +67,12 @@ mod fx_rates;
 mod hledger;
 mod import_api;
 mod import_arrival;
+mod import_details;
 mod import_fixes;
 mod import_host;
 mod import_mail;
 mod import_marks;
+mod import_similar;
 mod import_sources_api;
 mod intraday;
 mod invoicer_api;
@@ -2157,6 +2159,14 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route(
             "/api/import/qb-journal/{stageId}/entries",
             post(import_sources_api::entries),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/details",
+            post(import_sources_api::details),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/similar",
+            post(import_sources_api::similar),
         )
         .route(
             "/api/import/qb-journal/{stageId}/examples",

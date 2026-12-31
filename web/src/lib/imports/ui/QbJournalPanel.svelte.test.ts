@@ -198,9 +198,10 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
         expect(screen.getByTestId("qb-commit-error").textContent).toContain("3000 Member Equity");
     });
 
-    it("asks before it adds to a reconciled period, and keeps the answers when told not to", async () => {
+    it("asks before it changes a reconciled period, and keeps the answers when told not to", async () => {
         const stageId = "commit-reconciled";
-        const question = "1 of these entries is dated in a period you have already reconciled: checking through Jan 12, 2026.";
+        const question =
+            "This changes entries in a period you have already reconciled: checking through Jan 12, 2026, and it won't match its statement until you have put it right.";
         const idMatches = {new: 2, unchanged: 0, conflicting: [], conflictingTotal: 0};
         const bodies: {intoReconciled?: boolean}[] = [];
         vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {

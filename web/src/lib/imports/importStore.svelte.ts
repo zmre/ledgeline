@@ -23,6 +23,7 @@
 
 import {classify, type EditFailure, type EditResult} from "#lib/api/editFailure.js";
 import {LedgelineApi, type ImportRunBody} from "#lib/api/native.js";
+import {canFill} from "./bookFill";
 import {decodeRulePreview} from "#lib/api/importReviewDecode.js";
 import {
     decodeCandidatesRefresh,
@@ -156,6 +157,8 @@ let balanceDate = $state("");
  */
 let balanceAccountTouched = $state(false);
 let writeAssertion = $state(true);
+/** Whether to fill in what the entries held already are missing, as the user said; null while they haven't. */
+let fillPick = $state<boolean | null>(null);
 
 // --- creating a rules file --------------------------------
 //
@@ -270,6 +273,7 @@ function resetFlow(): void {
     balanceDate = "";
     balanceAccountTouched = false;
     writeAssertion = true;
+    fillPick = null;
     dryRunRequested = false;
     writeRequested = false;
     sortMoved = null;
@@ -351,7 +355,15 @@ function writeRequest(): WriteRequest | null {
     const run = runBody();
     if (run === null) return {kind: "saveCsv", body: {stageId: file.stageId, csvPath: csvPath.trim()}};
     const journalEdits = edits.journalEdits;
-    return {kind: "import", body: {...run, writeAssertion, ...(journalEdits.length === 0 ? {} : {journalEdits: [...journalEdits]})}};
+    return {
+        kind: "import",
+        body: {
+            ...run,
+            writeAssertion,
+            ...(journalEdits.length === 0 ? {} : {journalEdits: [...journalEdits]}),
+            ...(importStore.filling ? {fillDetails: true} : {}),
+        },
+    };
 }
 
 /** Drop the draft and everything derived from it. */
@@ -573,6 +585,19 @@ export const importStore = {
     },
     get dryRunError(): Error | null {
         return dryRun.error;
+    },
+    /**
+     * Whether the write fills in what the entries held already are missing. It
+     * changes no line of the dry run, so it doesn't ask for another. With no
+     * new row it is all the write could do, so it is on until the user says
+     * otherwise.
+     */
+    get filling(): boolean {
+        const run = sameRunRequest(dryRun.query, runBody()) ? dryRun.value : null;
+        return run !== null && run.ok && canFill(run.idMatches?.fill ?? null) && (fillPick ?? run.count === 0);
+    },
+    setFilling(fill: boolean): void {
+        fillPick = fill;
     },
     /** The dry run is running right now. Never `dryRunView === "loading"` — see `isInFlight`. */
     get dryRunInFlight(): boolean {
@@ -871,6 +896,11 @@ export const importStore = {
     },
     get committed(): CommitResult | null {
         return committed.value;
+    },
+    /** The write that landed was asked to fill in missing details. */
+    get filled(): boolean {
+        const {query} = committed;
+        return query?.kind === "import" && query.body.fillDetails === true;
     },
     get committedError(): Error | null {
         return committed.error;

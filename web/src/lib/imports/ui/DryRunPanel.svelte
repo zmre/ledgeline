@@ -50,8 +50,10 @@
     import {balanceVerdict, canWrite, idMatchesSummary, skippedByRulesNote, skippedWarning, unavailableNotes} from "../importModel";
     import type {AliasEntry, ConfWritten, DryRunResult} from "../importTypes";
     import type {StagedReviewProps} from "../stagedReview";
+    import {hasFill} from "../bookFill";
     import AliasEffectPanel from "./AliasEffectPanel.svelte";
     import ConflictList from "./ConflictList.svelte";
+    import FillDetails from "./FillDetails.svelte";
     import StagedEditsNote from "./StagedEditsNote.svelte";
     import StagedReviewButtons from "./StagedReviewButtons.svelte";
     import UnusedByRules from "./UnusedByRules.svelte";
@@ -70,6 +72,8 @@
         onWrite,
         onInstallConf,
         review = null,
+        filling = false,
+        onFilling = () => {},
     }: {
         view: import("#lib/stores/loadState.js").DataView;
         result: DryRunResult | null;
@@ -89,6 +93,9 @@
         onInstallConf: (revision: string) => void;
         /** Review before writing: the counts, the queued edits and the launch. Null hides it. */
         review?: StagedReviewProps | null;
+        /** The write fills in what the entries held already are missing. */
+        filling?: boolean;
+        onFilling?: (filling: boolean) => void;
     } = $props();
 
     /** The "Copy"/"Copied!" latch for the equivalent command line. */
@@ -201,6 +208,18 @@
                     {/if}
                 {/if}
 
+                {#if hasFill(run.idMatches?.fill ?? null)}
+                    {@const fill = run.idMatches?.fill ?? null}
+                    <FillDetails
+                        {fill}
+                        file="statement"
+                        {filling}
+                        disabled={writing}
+                        added={fill === null ? null : {total: fill.entries, entries: fill.list}}
+                        {onFilling}
+                    />
+                {/if}
+
                 <div>
                     <h3 class="mb-1 text-xs font-semibold tracking-tight">
                         {run.count} transaction{run.count === 1 ? "" : "s"} would be added
@@ -225,7 +244,11 @@
                         Write changes
                     </button>
                     {#if run.count === 0}
-                        <span class="text-xs text-muted">There is nothing new to import — every row is already in your journal.</span>
+                        <span class="text-xs text-muted">
+                            Every row is already in your journal, {filling
+                                ? "so this only fills in what is missing from the entries you have."
+                                : "so there is nothing new to import."}
+                        </span>
                     {/if}
                 </div>
                 {#if review !== null}

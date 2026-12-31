@@ -348,6 +348,9 @@ fn print_csv_report(report: &ledgeline::CliImportReport) {
     // a log of an unattended run still says what it did in a re-runnable form.
     eprintln!("ledgeline: {}", report.command);
     println!("{}", report.status.trim_end());
+    for line in &report.filled {
+        println!("{line}");
+    }
     print_arrival(&report.arrival);
     match &report.written {
         None => println!(
@@ -496,8 +499,16 @@ fn print_qb_report(report: &ledgeline::CliQbReport) {
             );
         }
     }
-    for line in &report.reconciled {
+    for line in report.filled.iter().chain(&report.reconciled) {
         println!("{line}");
+    }
+    if report.similar > 0 {
+        println!(
+            "{} of the new transactions look{} like ones the journal has from somewhere else. \
+             The import screen lists them, and can leave them out.",
+            report.similar,
+            if report.similar == 1 { "s" } else { "" },
+        );
     }
     print_arrival(&report.arrival);
     match &report.written {

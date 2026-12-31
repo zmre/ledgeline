@@ -736,36 +736,59 @@ fn a_dry_run_writes_nothing_at_all() {
     assert!(!tree.path("import/.latest.bank.csv").exists());
 }
 
-/// Entries for a month that is already reconciled are not slipped into it.
+/// Entries for a month that is already reconciled weren't on its statement. They
+/// are marked so, and the balance there is corrected.
 #[test]
-fn a_reconciled_period_is_not_added_to_without_the_flag() {
+fn entries_for_a_reconciled_period_go_in_and_its_balance_is_corrected() {
     require_hledger!();
     let tree = Tree::split_year();
     let target = tree.path("2026/2026.journal");
     let text = std::fs::read_to_string(&target).expect("target");
     let closed = "\n2026-12-31 * Statement balance  ; assert:, reconciled:2026-12-31, \
-                  statement:0.00\n    assets:bank:checking  $0.00 = $0.00\n";
+                  statement:5668.05\n    assets:bank:checking  $0.00 = $5,668.05\n";
     std::fs::write(&target, text + closed).expect("write");
+
+    let done = tree.import(&tree.standard_args());
+    assert!(done.status.success(), "{}", transcript(&done));
+    let text = std::fs::read_to_string(&target).expect("target");
+    assert_eq!(text.matches("outstanding:2026-12-31").count(), 2, "{text}");
+    assert!(text.contains("statement:5668.05\n"), "{text}");
+    assert!(text.contains("= $7277.55\n"), "{text}");
+    hledger_checks(&tree.path("main.journal"));
+}
+
+/// A balance written by hand is nobody's to correct, so an import that would
+/// make it wrong writes nothing.
+#[test]
+fn entries_before_a_balance_written_by_hand_are_refused() {
+    require_hledger!();
+    let tree = Tree::split_year();
+    let target = tree.path("2026/2026.journal");
+    let text = std::fs::read_to_string(&target).expect("target");
+    let balance = "\n2026-12-31 Year end\n    assets:bank:checking  $0.00 = $5,668.05\n";
+    std::fs::write(&target, text + balance).expect("write");
     let before = tree.snapshot();
 
     let refused = tree.import(&tree.standard_args());
     assert!(!refused.status.success(), "{}", transcript(&refused));
     let said = stderr(&refused);
     assert!(
-        said.contains("2 of these entries are dated in a period you have already reconciled")
-            && said.contains("--into-reconciled"),
+        said.contains("holds $5668.05 on Dec 31, 2026") && said.contains("in 2026.journal, line "),
         "{said}"
     );
     assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+}
 
-    let args = [&tree.standard_args()[..], &["--into-reconciled"]].concat();
-    let done = tree.import(&args);
-    assert!(done.status.success(), "{}", transcript(&done));
-    assert!(
-        stderr(&done).contains("--into-reconciled"),
-        "the echoed line does the same again:\n{}",
-        stderr(&done)
-    );
+/// `hledger check` of `journal` and nothing else.
+fn hledger_checks(journal: &Path) {
+    let output = Command::new("hledger")
+        .arg("--no-conf")
+        .arg("-f")
+        .arg(journal)
+        .arg("check")
+        .output()
+        .expect("runs");
+    assert!(output.status.success(), "{}", transcript(&output));
 }
 
 /// A back-dated import leaves the journal out of date order, and `--sort` puts
@@ -1265,6 +1288,30 @@ fn check_numbers_and_memos_the_rules_dont_use_are_named() {
         "{said}"
     );
     assert!(said.contains("2 notes: 0 in the journal, 2 not"), "{said}");
+}
+
+/// A journal that includes others can't be read by itself, so what arrived is
+/// looked for in the whole tree.
+#[test]
+fn what_arrived_is_found_in_a_journal_that_includes_others() {
+    require_hledger!();
+    let tree = with_checks(&format!("{RULES}{USES_BOTH}"));
+    let args = tree.standard_args();
+    let target = "2026/2026.journal";
+    let text = std::fs::read_to_string(tree.path(target)).expect("the journal");
+    std::fs::write(
+        tree.path(target),
+        format!("include prices/*.journal\n{text}"),
+    )
+    .expect("writes");
+    let prices = tree.path(target).with_file_name("prices");
+    std::fs::create_dir(&prices).expect("a folder");
+    std::fs::write(prices.join("2026.journal"), "P 2026-01-01 EUR $1.10\n").expect("the prices");
+
+    let output = tree.import(&[&args[..], &["--strict"]].concat());
+    assert!(output.status.success(), "{}", transcript(&output));
+    let said = stdout(&output);
+    assert!(said.contains("1 check number: 1 in the journal"), "{said}");
 }
 
 #[test]

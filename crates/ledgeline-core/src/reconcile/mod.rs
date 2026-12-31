@@ -19,7 +19,8 @@
 //! else dated by then is on the statement.
 //!
 //! [`checkpoint`] reads and builds these; [`flags`] works out what to write for
-//! the reconciled marks another app exported; [`periods`] tells whether each
+//! the reconciled marks another app exported, and [`keep`] keeps the periods
+//! closed before an import right; [`periods`] tells whether each
 //! still matches its statement, and [`entries`] which entries that settles.
 //! [`overview`](mod@overview) lists the accounts there are
 //! to reconcile. [`session`] is one statement to tick entries against, [`finish`](mod@finish) closes it and takes it back, and [`absorb`]
@@ -37,12 +38,15 @@ pub mod entries;
 pub mod explain;
 pub mod finish;
 pub mod flags;
+pub mod keep;
 pub mod overview;
 pub mod periods;
 pub mod session;
 pub mod words;
 
-pub use absorb::{Affected, Touched, affected, into_reconciled, set_aside, settle};
+pub use absorb::{
+    Affected, Touched, affected, affected_by_import, breaks, into_reconciled, set_aside, settle,
+};
 pub use adjust::{Adjust, adjust, usual_account};
 pub use checkpoint::{Checkpoint, CheckpointSpec, Checkpoints, checkpoint_entry};
 pub use draft::{Draft, Drafts, Tick};
@@ -50,8 +54,10 @@ pub use entries::Reconciled;
 pub use explain::{Explained, Fix, Idea, explain};
 pub use finish::{Books, Finish, Finished, finish, open, remove};
 pub use flags::{
-    AccountFlags, FlagPlan, FlaggedEntry, LineTag, NoCheckpoint, Place, plan_flags, set_tag,
+    AccountFlags, Corrected, FlagPlan, FlaggedEntry, HeldLines, LineTag, NoCheckpoint, Place,
+    plan_flags, plan_flags_with, set_tag,
 };
+pub use keep::KeepError;
 
 pub use overview::{AccountKind, Newest, Standing, overview};
 pub use session::{Ask, Group, Locked, Previous, ReconcileError, Row, Session};
@@ -71,6 +77,10 @@ pub const STATEMENT: &str = "statement";
 /// On a checkpoint: only postings tagged [`RECONCILED`] are on its statement.
 /// Written by an import when most of an account's lines were never reconciled.
 pub const ONLY_TAGGED: &str = "only-tagged";
+
+/// On a checkpoint: an import wrote it, and worked out its figures from the
+/// entries there were. Without it the figures are a person's, and stay.
+pub const FROM_IMPORT: &str = "from-import";
 
 /// On a checkpoint: hledger's own convention for an entry that is there for its
 /// balance assertion.

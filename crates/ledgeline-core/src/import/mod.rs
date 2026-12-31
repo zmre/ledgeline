@@ -13,11 +13,13 @@
 
 pub mod audit;
 pub mod audit_rows;
+pub mod details;
 pub mod engine;
 pub mod error;
 pub mod handles;
 pub mod headless;
 pub mod host;
+pub mod lookalikes;
 pub mod pipeline;
 pub mod review;
 pub mod sources;

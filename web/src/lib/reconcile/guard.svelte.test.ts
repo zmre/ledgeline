@@ -245,8 +245,9 @@ describe("COMPONENT the mark of a reconciled entry", () => {
     });
 });
 
-describe("COMPONENT an import into a reconciled period", () => {
-    const QUESTION = "1 of these entries is dated in a period you have already reconciled: checking through Jan 12, 2026.";
+describe("COMPONENT an import that changes a reconciled period", () => {
+    const QUESTION =
+        "This changes entries in a period you have already reconciled: checking through Jan 12, 2026, and it won't match its statement until you have put it right.";
 
     /** A whole-book import's commit, refused until it says `intoReconciled`. */
     async function connectImport(): Promise<unknown[]> {

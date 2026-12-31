@@ -716,24 +716,22 @@ fn find_style_for(journal: &Journal, commodity: &Commodity) -> Option<AmountStyl
         return Some(style.clone());
     }
     // 2. The first amount in this commodity anywhere: posting amounts (and any
-    //    nested cost amounts), balance assertions, and price directives.
-    let mut amounts: Vec<&Amount> = Vec::new();
-    for txn in &journal.transactions {
+    //    nested cost amounts), balance assertions, and price directives. It
+    //    stops at the first: an import asks once for every amount it writes.
+    journal
+        .transactions
+        .iter()
+        .flat_map(|txn| &txn.postings)
         // A posting an `=` rule generated is skipped: its style is borrowed
         // and its precision an exact product nobody typed.
-        for posting in txn.postings.iter().filter(|p| p.generated.is_none()) {
-            for amount in &posting.amounts {
-                collect_amounts(amount, &mut amounts);
-            }
-            if let Some(assertion) = &posting.balance_assertion {
-                collect_amounts(&assertion.amount, &mut amounts);
-            }
-        }
-    }
-    amounts
-        .into_iter()
-        .find(|amount| &amount.commodity == commodity)
-        .map(|amount| amount.style.clone())
+        .filter(|posting| posting.generated.is_none())
+        .flat_map(|posting| {
+            let asserted = posting.balance_assertion.as_ref();
+            let asserted = asserted.map(|assertion| &assertion.amount);
+            posting.amounts.iter().chain(asserted)
+        })
+        .find_map(|amount| style_in(amount, commodity))
+        .cloned()
         // Price directives come last, in the order they were declared.
         .or_else(|| {
             journal
@@ -744,12 +742,14 @@ fn find_style_for(journal: &Journal, commodity: &Commodity) -> Option<AmountStyl
         })
 }
 
-/// Push `amount` and every amount nested in its cost chain onto `out`.
-fn collect_amounts<'a>(amount: &'a Amount, out: &mut Vec<&'a Amount>) {
-    out.push(amount);
-    if let Some(cost) = &amount.cost {
-        collect_amounts(&cost.amount, out);
+/// The style `amount`, or the first amount nested in its cost chain, writes
+/// `commodity` in.
+fn style_in<'a>(amount: &'a Amount, commodity: &Commodity) -> Option<&'a AmountStyle> {
+    if &amount.commodity == commodity {
+        return Some(&amount.style);
     }
+    let cost = amount.cost.as_ref()?;
+    style_in(&cost.amount, commodity)
 }
 
 /// A default style for a commodity the journal has never seen: a symbol-only

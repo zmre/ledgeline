@@ -183,6 +183,7 @@ pub fn finish(
         statement: finish.statement,
         only_tagged: false,
         inclusive: session.inclusive,
+        computed: false,
     };
     apply(&mut scratch, &edits)?;
     scratch.add_checkpoint(&spec).map_err(|error| match error {

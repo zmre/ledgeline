@@ -208,7 +208,7 @@ fn what_the_file_says_is_reconciled_is_told_before_and_after() {
     let stdout = String::from_utf8_lossy(&done.stdout);
     assert!(stdout.contains(line), "{}", transcript(&done));
     let text = tree.journal_text();
-    assert!(text.contains("statement:800.00\n"), "{text}");
+    assert!(text.contains("statement:800.00, from-import:\n"), "{text}");
 
     let again = tree.import(&args);
     let stdout = String::from_utf8_lossy(&again.stdout);
@@ -263,4 +263,24 @@ fn what_is_missing_is_named_and_strict_refuses_it() {
         assert!(stderr.contains(named), "{stderr}");
     }
     assert_eq!(tree.journal_text(), without);
+
+    // Asked to, it adds the note to the entry it has, and is then complete.
+    let output = run(&["--fill-details", "--dry-run", "--strict"]);
+    assert!(output.status.success(), "{}", transcript(&output));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("1 note would be added to 1 entry"),
+        "{stdout}"
+    );
+    assert_eq!(tree.journal_text(), without);
+    let output = run(&["--fill-details", "--strict"]);
+    assert!(output.status.success(), "{}", transcript(&output));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("1 note added to 1 entry"), "{stdout}");
+    let filled = tree.journal_text();
+    assert!(filled.contains("two coffees"), "{filled}");
+    let output = run(&["--fill-details"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("nothing is missing"), "{stdout}");
+    assert_eq!(tree.journal_text(), filled);
 }

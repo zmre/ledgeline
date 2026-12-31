@@ -64,8 +64,9 @@ You don't have to write the command by hand. Set the import up on the New Transa
 | `--balance-date DATE`       | The day that balance is for. Left out, it is the date the file gives for its balance, or that of its newest row.                            |
 | `--write-assertion`         | Also record the statement in the journal: a `Statement balance` entry, with what the bank hadn't seen by then tagged `outstanding:`.        |
 | `--strict`                  | Write nothing if the rules file doesn't use a check number or a memo the statement has. Without it, they are listed.                          |
+| `--fill-details`            | Also add this statement's notes, check numbers and tags to transactions imported before that have none.                                     |
 | `--sort`                    | Put the journal back in date order if the import left it out of order.                                                                      |
-| `--into-reconciled`         | Import even when it changes a period you have [reconciled](../journal/reconciling.md). Without it, nothing is written and it says which.    |
+| `--into-reconciled`         | Import even when it changes an entry on a statement you have [reconciled](../journal/reconciling.md). Without it, nothing is written and it says which. |
 | `--dry-run`                 | Say what would be imported, and write nothing.                                                                                              |
 
 Running the same import twice is safe. The second run finds nothing new and appends 0 transactions. See [Re-downloading a statement](../imports/new-transactions.md#re-downloading-a-statement).
@@ -93,7 +94,8 @@ ledgeline import -i Journal.xlsx -j main.journal --dry-run
 | `--names keep\|rename` | QuickBooks only. Keep the export's own account names, or map each one through your aliases and `original:` tags. Default: whichever the journal already does, and `keep` for an empty one. |
 | `--account-list FILE`  | QuickBooks only. The Account List report, which gives the accounts their types.                                                                                       |
 | `--update-changed`     | Replace transactions you imported before that the export now shows differently. Without it, they are listed and left alone.                                           |
-| `--strict`             | QIF only. Write nothing if a transaction, note, check number or class of the file wouldn't be in the journal. Without it, anything missing is listed.                 |
+| `--fill-details`       | Also [fill in what transactions imported before are missing](../imports/qif.md#fill-in-missing-details): notes, check numbers, classes and reconciled marks.          |
+| `--strict`             | QIF only. Write nothing if a transaction, date, total, note, check number or class of the file wouldn't be in the journal. Without it, anything missing is listed.    |
 | `--skip-problems`      | QIF only. Import the rest of a file when some of its records can't be read. Without it, those records are listed and nothing is written.                             |
 
 The command can't ask you what an account is. If one has no type yet, or no alias and no `original:` tag, nothing is written and the error names it. The first import of a set of books is easier in the app, where you choose these. After that, the command can repeat it.

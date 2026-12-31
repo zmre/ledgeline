@@ -162,7 +162,9 @@ hledger reads `%` followed by a letter, digit, `_` or `-` in a rule's value as a
 
 Press **Write changes**. Ledgeline appends the text you just saw, unaltered, to the journal you chose. It applies any review edits to transactions already in the journal in the same write. It then tells hledger to record the import so the same rows aren't proposed again. If that last step fails, Ledgeline restores the journal to how it was and reports the whole import as failed.
 
-If any of the new transactions belong to a period you have already [reconciled](../journal/reconciling.md), or you changed an entry in one, Ledgeline asks first, because that statement would stop adding up. New ones are often duplicates.
+New transactions can belong to a period you have already [reconciled](../journal/reconciling.md). They weren't on that statement, so Ledgeline tags them `outstanding:` and corrects the balance recorded for that day. They wait for the next statement, where a duplicate stands out because the bank never has it. If a review edit changes an entry that was on a statement, Ledgeline asks first, because that statement would stop adding up.
+
+If you wrote a balance in the journal yourself (`= $500.00`) and the new transactions would make it wrong, nothing is imported, and the message says which balance it is. hledger would refuse to read the journal otherwise.
 
 The result panel lists every file it wrote.
 
@@ -216,6 +218,10 @@ The dry run lists the status changes and conflicts before you write anything. Ea
 Status changes only apply when the rules file sets a `status` field, and only to transactions in the file you are importing into. Rules files without an `id:` line keep hledger's date-based behaviour exactly.
 
 If Ledgeline can't read the transactions hledger proposes, it can't check their ids against the journal. The dry run then says so, gives the reason, and **Write changes** is disabled, because writing could duplicate rows you already have. The same reason explains when the review buttons are missing. [Matching a re-download by row id](../development/imports-internals.md#matching-a-re-download-by-row-id) has the details.
+
+### Fill in missing details
+
+When you change a rules file to keep more, a check number or a memo for example, the transactions you imported before don't have it. Import their statement again with the new rules. The dry run then offers to **Fill in missing details**, with a list of what each transaction would get. It adds a note, check number or tag only where the transaction has none, and changes nothing else. A transaction that already has something else there keeps it, and is counted. This needs the `id:` line above, and works on transactions in the file you are importing into. From a terminal, use `--fill-details`.
 
 ## Doing it from a terminal
 

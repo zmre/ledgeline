@@ -110,12 +110,18 @@ import type {
     HledgerStatus,
     HledgerUnavailableReason,
     IdMatches,
+    BookFill,
+    FillCounts,
+    FoundDetail,
+    FoundEntry,
+    FoundPage,
     ImportCapabilities,
     JournalTarget,
     MovedAlias,
     OrderingReport,
     Prefs,
     ProposedTxn,
+    SimilarPage,
     Arrival,
     ArrivalPart,
     ArrivalTally,
@@ -1540,6 +1546,8 @@ interface RawIdMatches {
     statusChangedTotal?: number;
     conflicting?: RawConflict[];
     conflictingTotal?: number;
+    // Absent from an engine that predates filling in missing details.
+    fill?: unknown;
 }
 
 interface RawDryRun {
@@ -1671,6 +1679,10 @@ interface RawQbPreview {
     // Absent from an engine that predates the mapping screen.
     sources?: unknown;
     arrival?: unknown;
+    // Absent from an engine that predates filling in missing details.
+    fill?: unknown;
+    // Null while a name has no account.
+    similar?: number | null;
 }
 
 interface RawQbFileOrdering {
@@ -1701,6 +1713,9 @@ interface RawQbCommitResult {
     balances?: unknown;
     overrides?: number;
     journalEdited?: number;
+    filled?: unknown;
+    // Absent from an engine that doesn't look for entries held already.
+    same?: number;
 }
 
 interface RawPrefs {
@@ -5235,6 +5250,114 @@ function decodeIdMatches(raw: RawIdMatches | null | undefined, context: string):
         statusChangedTotal: num(raw.statusChangedTotal, `${context} statusChangedTotal`),
         conflicting: frozen((raw.conflicting ?? []).map((conflict, i) => decodeConflict(conflict, `${context} conflicting[${i}]`))),
         conflictingTotal: num(raw.conflictingTotal, `${context} conflictingTotal`),
+        fill: decodeRowFill(raw.fill, `${context} fill`),
+    });
+}
+
+function decodeFillCounts(raw: Readonly<Record<string, unknown>>, context: string): FillCounts {
+    return {
+        entries: num(raw.entries, `${context} entries`),
+        notes: num(raw.notes, `${context} notes`),
+        checkNumbers: num(raw.checkNumbers, `${context} checkNumbers`),
+        classes: num(raw.classes, `${context} classes`),
+        tags: num(raw.tags, `${context} tags`),
+        kept: num(raw.kept, `${context} kept`),
+        notEditable: num(raw.notEditable, `${context} notEditable`),
+    };
+}
+
+const DETAIL_KINDS: readonly FoundDetail["kind"][] = ["note", "check-number", "class", "tag"];
+
+function decodeFoundEntry(raw: unknown, context: string): FoundEntry {
+    const entry = qbObject(raw, context);
+    const details = (value: unknown, at: string): readonly FoundDetail[] =>
+        frozen(
+            qbArray(value, at).map((item, i) => {
+                const detail = qbObject(item, `${at}[${i}]`);
+                return Object.freeze({
+                    kind: decodeEnum(DETAIL_KINDS, detail.kind as string, `${at}[${i}] kind`),
+                    text: str(detail.text, `${at}[${i}] text`),
+                    account: optStr(detail.account, `${at}[${i}] account`),
+                });
+            })
+        );
+    return Object.freeze({
+        index: num(entry.index, `${context} index`),
+        date: str(entry.date, `${context} date`),
+        description: optStr(entry.description, `${context} description`) ?? "",
+        added: details(entry.added, `${context} added`),
+        kept: details(entry.kept, `${context} kept`),
+        editable: entry.editable === true,
+    });
+}
+
+function decodeRowFill(raw: unknown, context: string): IdMatches["fill"] {
+    if (raw === undefined || raw === null) return null;
+    const fill = qbObject(raw, context);
+    return Object.freeze({
+        ...decodeFillCounts(fill, context),
+        list: frozen(qbArray(fill.list, `${context} list`).map((item, i) => decodeFoundEntry(item, `${context} list[${i}]`))),
+    });
+}
+
+/** What filling in changes in a whole-book export's entries and accounts, or null when nothing says. */
+function decodeBookFill(raw: unknown, context: string): BookFill | null {
+    if (raw === undefined || raw === null) return null;
+    const fill = qbObject(raw, context);
+    return Object.freeze({
+        ...decodeFillCounts(fill, context),
+        accounts: num(fill.accounts, `${context} accounts`),
+        marked: num(fill.marked, `${context} marked`),
+        ...decodeQbReconciled(fill, context),
+    });
+}
+
+/** `POST …/details` → one page of the entries that are missing something. */
+export function decodeFoundPage(raw: unknown): FoundPage {
+    const page = qbObject(raw, "details");
+    return Object.freeze({
+        total: num(page.total, "details total"),
+        entries: frozen(qbArray(page.entries, "details entries").map((item, i) => decodeFoundEntry(item, `details entries[${i}]`))),
+        accounts: frozen(
+            qbArray(page.accounts, "details accounts").map((item, i) => {
+                const at = `details accounts[${i}]`;
+                const account = qbObject(item, at);
+                return Object.freeze({
+                    account: str(account.account, `${at} account`),
+                    note: optStr(account.note, `${at} note`),
+                    tags: frozen(decodeStrings(qbArray(account.tags, `${at} tags`), `${at} tags`)),
+                });
+            })
+        ),
+    });
+}
+
+const ALIKE = ["payee", "date", "amount"] as const;
+
+/** `POST …/similar` → one page of the new entries that look like ones held already. */
+export function decodeSimilarPage(raw: unknown): SimilarPage {
+    const page = qbObject(raw, "similar");
+    return Object.freeze({
+        total: num(page.total, "similar total"),
+        entries: frozen(
+            qbArray(page.entries, "similar entries").map((item, i) => {
+                const at = `similar entries[${i}]`;
+                const entry = qbObject(item, at);
+                const existing = qbObject(entry.existing, `${at} existing`);
+                const side = (from: typeof entry, context: string) => ({
+                    date: str(from.date, `${context} date`),
+                    description: optStr(from.description, `${context} description`) ?? "",
+                    amount: str(from.amount, `${context} amount`),
+                });
+                return Object.freeze({
+                    id: str(entry.id, `${at} id`),
+                    ...side(entry, at),
+                    account: str(entry.account, `${at} account`),
+                    existing: Object.freeze({index: num(existing.index, `${at} existing index`), ...side(existing, `${at} existing`)}),
+                    same: frozen(qbArray(entry.same, `${at} same`).map((part, n) => decodeEnum(ALIKE, part as string, `${at} same[${n}]`))),
+                });
+            })
+        ),
     });
 }
 
@@ -5719,6 +5842,8 @@ export function decodeQbPreview(raw: unknown): QbPreview {
         ...decodeQbReconciled(preview, "qb preview"),
         sources: frozen(qbArray(preview.sources, "qb preview sources").map((item, i) => decodeBookSource(item, `qb preview sources[${i}]`))),
         arrival: decodeArrival(preview.arrival, "qb preview arrival"),
+        fill: decodeBookFill(preview.fill, "qb preview fill"),
+        similar: optNum(preview.similar, "qb preview similar") ?? 0,
     });
 }
 
@@ -5769,6 +5894,8 @@ export function decodeQbCommitResult(raw: unknown): QbCommitResult {
         balances: frozen(qbArray(result.balances, "qb commit result balances").map((item, i) => decodeBookBalance(item, `qb commit result balances[${i}]`))),
         overrides: optNum(result.overrides, "qb commit result overrides") ?? 0,
         journalEdited: optNum(result.journalEdited, "qb commit result journalEdited") ?? 0,
+        filled: decodeBookFill(result.filled, "qb commit result filled"),
+        same: optNum(result.same, "qb commit result same") ?? 0,
     });
 }
 

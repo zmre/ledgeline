@@ -90,11 +90,11 @@
     /** The reconciled total of each account the source says one for, beside the first name it goes by. */
     const reconciled = $derived(
         new Map<string, QbReconciled>(
-            (preview?.reconciled ?? []).flatMap((entry) => (entry.sources[0] === undefined ? [] : [[entry.sources[0], entry] as const]))
+            qbJournalStore.marks.reconciled.flatMap((entry) => (entry.sources[0] === undefined ? [] : [[entry.sources[0], entry] as const]))
         )
     );
 
-    const unplaced = $derived((preview?.reconciled ?? []).filter((entry) => !rows.some((row) => row.source.name === entry.sources[0])));
+    const unplaced = $derived(qbJournalStore.marks.reconciled.filter((entry) => !rows.some((row) => row.source.name === entry.sources[0])));
 
     function inSection(section: MapSection): Item[] {
         const mine = found.filter((row) => row.section === section);
@@ -138,9 +138,13 @@
             const row = element(key);
             if (focus) row?.focus({preventScroll: true});
             // One too tall for the window shows its beginning.
-            const tall = (row?.offsetHeight ?? 0) > window.innerHeight * 0.7;
-            row?.scrollIntoView?.({block: tall ? "start" : "nearest"});
+            row?.scrollIntoView?.({block: isTall(row.offsetHeight) ? "start" : "nearest"});
         });
+    }
+
+    /** Too tall for the window to show with room around it. */
+    function isTall(height: number): boolean {
+        return height > window.innerHeight * 0.7;
     }
 
     function moveTo(at: number): void {
@@ -154,7 +158,9 @@
         const row = current === null ? null : element(current.key);
         if (row === null) return false;
         const box = row.getBoundingClientRect();
-        if (box.top >= 0 && box.bottom <= window.innerHeight) return true;
+        // One too tall to be seen whole is seen when it begins in the upper half.
+        const end = isTall(box.height) ? box.top + window.innerHeight / 2 : box.bottom;
+        if (box.top >= 0 && end <= window.innerHeight) return true;
         show();
         return false;
     }
@@ -492,7 +498,7 @@
                 enabled: () => opened !== null || selected.size > 0 || finding,
                 run: escape,
             },
-            {keys: "mod+Enter", label: "Import", group: "Imports", enabled: () => !disabled, run: () => pressImport()},
+            {keys: "mod+Enter", label: "Import", group: "Imports", once: true, enabled: () => !disabled, run: () => pressImport()},
         ],
     });
 

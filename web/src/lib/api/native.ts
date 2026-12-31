@@ -109,7 +109,7 @@ function unmappedFailure(status: number, message: string, statusLine: string): E
 export {ConflictError, NotFoundError, ValidationError};
 
 /**
- * 422 on an import's commit: some entries are dated in a period that is already
+ * 422 on an import's commit: it changes an entry on a statement a person
  * reconciled, and the message says which. Nothing was written; the same body
  * with `intoReconciled` writes it.
  */
@@ -677,13 +677,15 @@ export interface WireQbOverride {
 /** `POST /api/import/commit` — the dry-run body plus whether to write the balance assertion. */
 export interface ImportCommitBody extends ImportRunBody {
     writeAssertion: boolean;
-    /** Write entries into a period that is already reconciled. Without it the engine asks first ({@link IntoReconciledError}). */
+    /** Change entries on a statement that is already reconciled. Without it the engine asks first ({@link IntoReconciledError}). */
     intoReconciled?: boolean;
     /**
      * Edits to similar EXISTING journal transactions, applied under the
      * same lock and in the same write as the append. Omitted when none.
      */
     journalEdits?: WireBatchEdit[];
+    /** Add what the entries held already are missing of the statement, in the same write. Omitted means off. */
+    fillDetails?: boolean;
 }
 
 /** `POST /api/import/rule-preview` — the dry run's four handles plus the candidate rule. */
@@ -815,6 +817,10 @@ export interface QbJournalCommitBody {
     overrides?: WireQbOverride[];
     /** Edits to similar existing journal transactions, in the same write. Omitted when none. */
     journalEdits?: WireBatchEdit[];
+    /** Add what the entries held already are missing of the file, in the same write. Omitted means off. */
+    fillDetails?: boolean;
+    /** Don't add the entries that are probably the same as ones held already: how many were listed, and the ids to add after all. Omitted adds every one. */
+    same?: {count: number; except: string[]};
 }
 
 /** What the export's names are. A `kind` alone settles nothing but what is suggested, so only a preview takes one. */
@@ -834,6 +840,18 @@ export interface QbPreviewBody {
     fixes?: QbFixBody[];
     /** Count every open suggestion as the answer, so the counts are those of importing now. */
     suggested?: boolean;
+}
+
+/** `POST /api/import/qb-journal/{stageId}/details` — the entries held already that are missing something, a page at a time. */
+export interface QbDetailsBody {
+    mode?: "rename" | "keep";
+    mapping?: QbMapping;
+    fixes?: QbFixBody[];
+    /** Those that don't get something, because something else is there, instead of those that do. */
+    kept?: boolean;
+    offset: number;
+    /** At most 1000. */
+    limit: number;
 }
 
 /** `POST /api/import/qb-journal/{stageId}/entries` — which of the entries an import would write, a page at a time. */
@@ -2838,6 +2856,16 @@ export class LedgelineApi {
     /** The entries a staged export would write, as review cards. → 200 `{total, entries}`; 400 while any account is unmapped. */
     qbJournalEntries(stageId: string, body: QbEntriesBody): Promise<unknown> {
         return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/entries`, 200, body);
+    }
+
+    /** What the entries imported before are missing of a staged export (decode with `decodeFoundPage`). */
+    qbJournalDetails(stageId: string, body: QbDetailsBody): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/details`, 200, body);
+    }
+
+    /** The new entries of a staged export that look like ones held already (decode with `decodeSimilarPage`). */
+    qbJournalSimilar(stageId: string, body: Omit<QbDetailsBody, "kept">): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/similar`, 200, body);
     }
 
     /**

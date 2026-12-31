@@ -6,7 +6,7 @@
 // project rather than jsdom mounts.
 
 import {describe, expect, it} from "vitest";
-import {isTypingTarget, TYPING_ATTRIBUTE, type TargetLike} from "./target";
+import {isTypingTarget, ownsKey, TYPING_ATTRIBUTE, type KeyLike, type TargetLike} from "./target";
 
 function target(tagName: string, extra: Partial<TargetLike> = {}): TargetLike {
     return {tagName, closest: () => null, ...extra};
@@ -59,5 +59,30 @@ describe("UNIT isTypingTarget", () => {
         const marked = target("LI", {closest: (selector) => (selector === `[${TYPING_ATTRIBUTE}]` ? {} : null)});
 
         expect(isTypingTarget(marked)).toBe(true);
+    });
+});
+
+describe("UNIT ownsKey", () => {
+    const press = (key: string, extra: Partial<KeyLike> = {}): KeyLike => ({key, altKey: false, ctrlKey: false, metaKey: false, ...extra});
+
+    it("leaves the arrows and Space to a radio", () => {
+        for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "]) {
+            expect(ownsKey(target("INPUT", {type: "radio"}), press(key))).toBe(true);
+        }
+    });
+
+    it("leaves the arrows, the page keys and the ends to a slider", () => {
+        for (const key of ["ArrowUp", "ArrowRight", "PageDown", "Home", "End"]) {
+            expect(ownsKey(target("INPUT", {type: "range"}), press(key))).toBe(true);
+        }
+    });
+
+    it("lets the app have every other key", () => {
+        expect(ownsKey(target("INPUT", {type: "radio"}), press("j"))).toBe(false);
+        expect(ownsKey(target("INPUT", {type: "radio"}), press("Enter"))).toBe(false);
+        expect(ownsKey(target("INPUT", {type: "radio"}), press("ArrowUp", {altKey: true}))).toBe(false);
+        expect(ownsKey(target("INPUT", {type: "checkbox"}), press("ArrowUp"))).toBe(false);
+        expect(ownsKey(target("BUTTON"), press("ArrowUp"))).toBe(false);
+        expect(ownsKey(null, press("ArrowUp"))).toBe(false);
     });
 });

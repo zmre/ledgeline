@@ -2075,9 +2075,9 @@ pub struct CliImport {
     #[arg(long)]
     dry_run: bool,
 
-    /// Import even when some of the entries are dated in a period that is
-    /// already reconciled. Without it, nothing is written and the message says
-    /// which accounts and how many.
+    /// Import even when it changes an entry on a statement that is already
+    /// reconciled. Without it, nothing is written and the message says which
+    /// statement.
     #[arg(long)]
     into_reconciled: bool,
 
@@ -2088,6 +2088,13 @@ pub struct CliImport {
     /// difference usually means you fixed the transaction up by hand.
     #[arg(long)]
     update_changed: bool,
+
+    /// Also give the entries imported before what they are missing of what the
+    /// file says: a note, a check number, a class or tag, and whether each is
+    /// reconciled. Only what is empty is filled. A date, a payee, a category,
+    /// an amount or a note of your own is never changed.
+    #[arg(long)]
+    fill_details: bool,
 
     /// QIF and QMTF files only: import the rest of a file when some of its
     /// records can't be read (no date, an amount that isn't a number). Without
@@ -2158,6 +2165,8 @@ pub struct CliImportReport {
     /// The check numbers and memos in the file's own lines, and which of them
     /// the rules file uses, a line each. Empty when the file has none.
     pub arrival: Vec<String>,
+    /// As [`CliQbReport::filled`].
+    pub filled: Vec<String>,
     /// As [`CliQbReport::incomplete`].
     pub incomplete: Option<String>,
     /// `None` on `--dry-run`, where the whole point is that there is nothing to
@@ -2197,7 +2206,7 @@ pub struct CliImportWritten {
 /// decides everything else about rendering.
 #[derive(Debug, Clone)]
 pub enum CliRunReport {
-    Csv(CliImportReport),
+    Csv(Box<CliImportReport>),
     QbJournal(Box<CliQbReport>),
 }
 
@@ -2240,6 +2249,12 @@ pub struct CliQbReport {
     /// What the source says is reconciled, and what the run does about it, one
     /// line per account. Empty for a source that doesn't say.
     pub reconciled: Vec<String>,
+    /// What `--fill-details` adds to the entries already there, in words.
+    /// Empty without it.
+    pub filled: Vec<String>,
+    /// How many of the new entries look like ones the journal has from
+    /// elsewhere. They are added all the same.
+    pub similar: usize,
     /// How many of `conflicts` `--update-changed` would replace: an id
     /// carried by more than one transaction, or one differing only in what an
     /// update keeps (status, code, secondary date, header comment), is not.
@@ -2427,7 +2442,7 @@ fn cli_import(state: &AppState, args: &CliImport) -> Result<CliRunReport, AppErr
             .map(|report| CliRunReport::QbJournal(Box::new(report)));
     }
     cli_import_csv(state, args, &location, &journal_id, &root_id, &name, &bytes)
-        .map(CliRunReport::Csv)
+        .map(|report| CliRunReport::Csv(Box::new(report)))
 }
 
 /// The CSV/OFX/spreadsheet branch of [`cli_import`] — everything
@@ -2529,8 +2544,22 @@ fn cli_import_csv(
     if args.strict {
         command.push_str(" --strict");
     }
+    if args.fill_details {
+        command.push_str(" --fill-details");
+    }
 
-    let (count, status, balance, arrival) = match run_dry_run(state, &request)? {
+    let filled = |ids: Option<&WireIdMatches>, done: bool| {
+        let counts = ids
+            .filter(|_| args.fill_details)
+            .map(|ids| &ids.fill.counts);
+        counts.map_or_else(Vec::new, |counts| {
+            let added = counts.added(done);
+            let added =
+                added.unwrap_or_else(|| "nothing is missing from the entries you have".to_string());
+            std::iter::once(added).chain(counts.left()).collect()
+        })
+    };
+    let (count, status, balance, arrival, ids) = match run_dry_run(state, &request)? {
         WireDryRun::Failed(failed) => {
             return Err(AppError::BadRequest(format!(
                 "the import preview failed and nothing was written:\n{}",
@@ -2575,7 +2604,13 @@ fn cli_import_csv(
                     check.missing_report().join("\n")
                 )));
             }
-            (proposal.count, proposal.status, balance, proposal.arrival)
+            (
+                proposal.count,
+                proposal.status,
+                balance,
+                proposal.arrival,
+                proposal.id_matches,
+            )
         }
     };
 
@@ -2586,6 +2621,7 @@ fn cli_import_csv(
             count,
             balance,
             arrival: told(arrival.as_ref(), false),
+            filled: filled(ids.as_ref(), false),
             incomplete: None,
             written: None,
         });
@@ -2599,6 +2635,8 @@ fn cli_import_csv(
             write_assertion: args.write_assertion,
             journal_edits: Vec::new(),
             into_reconciled: args.into_reconciled,
+            unattended: false,
+            fill_details: args.fill_details,
         },
     )
     .map_err(|error| cli_asks(error.into()))?;
@@ -2629,9 +2667,13 @@ fn cli_import_csv(
         // A file with nothing to count, or whose rows were all there already,
         // is as complete as it can be.
         incomplete: (args.strict && arrival.is_some())
-            .then(|| incomplete(&commit.arrival))
+            .then(|| incomplete(commit.arrival.as_ref(), commit.arrival_failed.as_deref()))
             .flatten(),
-        arrival: told(commit.arrival.as_ref(), true),
+        arrival: match &commit.arrival_failed {
+            Some(why) => vec![unread_again(why)],
+            None => told(commit.arrival.as_ref(), true),
+        },
+        filled: filled(commit.id_matches.as_ref(), true),
         written: Some(CliImportWritten {
             csv: commit.csv_written,
             journal: commit.journal_written,
@@ -2781,6 +2823,7 @@ fn cli_import_qb_journal(
             dry_run: args.dry_run,
             update_changed: args.update_changed,
             into_reconciled: args.into_reconciled,
+            fill_details: args.fill_details,
             skip_problems: args.skip_problems,
             strict: args.strict,
             names: mode.as_str(),
@@ -2801,6 +2844,7 @@ fn cli_import_qb_journal(
         batch,
         declaring,
         list: list_ref,
+        fill: args.fill_details,
         ..Default::default()
     };
     let report =
@@ -2836,6 +2880,10 @@ fn cli_import_qb_journal(
             update_changed: args.update_changed,
             problems: parsed.problems,
             reconciled: report.marks.sentences(),
+            filled: report
+                .fill
+                .map_or_else(Vec::new, |fill| fill.sentences(false)),
+            similar: report.similar,
             updatable: report.updatable,
             names: mode.as_str(),
             account_list,
@@ -2922,6 +2970,10 @@ fn cli_import_qb_journal(
         update_changed: args.update_changed,
         problems: parsed.problems,
         reconciled: commit.marks.sentences(),
+        filled: commit
+            .filled
+            .map_or_else(Vec::new, |fill| fill.sentences(true)),
+        similar: report.similar,
         updatable: report.updatable,
         names: mode.as_str(),
         account_list,
@@ -2933,10 +2985,13 @@ fn cli_import_qb_journal(
             .into_iter()
             .map(|skip| (skip.account, skip.reason))
             .collect(),
-        incomplete: args.strict.then(|| incomplete(&commit.arrival)).flatten(),
+        incomplete: args
+            .strict
+            .then(|| incomplete(commit.arrival.as_ref(), commit.arrival_failed.as_deref()))
+            .flatten(),
         arrival: match (commit.arrival, commit.arrival_failed) {
             (Some(check), _) => check.report(true),
-            (None, Some(why)) => vec![format!("the journal couldn't be read again: {why}")],
+            (None, Some(why)) => vec![unread_again(&why)],
             (None, None) => Vec::new(),
         },
         written: Some(CliQbWritten {
@@ -2949,9 +3004,23 @@ fn cli_import_qb_journal(
     })
 }
 
-/// Why a `--strict` run that wrote has failed, or `None`.
-fn incomplete(arrival: &Option<ledgeline_core::import::audit::Check>) -> Option<String> {
-    let complete = arrival.as_ref().is_some_and(|check| check.is_complete());
+fn unread_again(why: &str) -> String {
+    format!("couldn't be checked afterwards: {why}")
+}
+
+/// Why a `--strict` run that wrote has failed, or `None`. `failed` is why the
+/// journal couldn't be looked in: then nothing is known to be missing.
+fn incomplete(
+    arrival: Option<&ledgeline_core::import::audit::Check>,
+    failed: Option<&str>,
+) -> Option<String> {
+    if let Some(why) = failed {
+        return Some(format!(
+            "the import was written, but whether everything in the file is in the journal \
+             couldn't be checked afterwards (--strict): {why}"
+        ));
+    }
+    let complete = arrival.is_none_or(ledgeline_core::import::audit::Check::is_complete);
     (!complete).then(|| {
         "the import was written, but not everything in the file could be found in the journal \
          afterwards (--strict)"
@@ -2983,6 +3052,7 @@ struct QbCliFlags<'a> {
     dry_run: bool,
     update_changed: bool,
     into_reconciled: bool,
+    fill_details: bool,
     skip_problems: bool,
     strict: bool,
     names: &'static str,
@@ -3100,6 +3170,7 @@ fn qb_cli_invocation(
         dry_run,
         update_changed,
         into_reconciled,
+        fill_details,
         skip_problems,
         strict,
         names,
@@ -3124,6 +3195,9 @@ fn qb_cli_invocation(
     }
     if into_reconciled {
         argv.push("--into-reconciled".to_string());
+    }
+    if fill_details {
+        argv.push("--fill-details".to_string());
     }
     if skip_problems {
         argv.push("--skip-problems".to_string());
@@ -4426,6 +4500,9 @@ mod tests {
                 })
                 .collect(),
             held_behind_latest: 0,
+            rows: Vec::new(),
+            missing: Vec::new(),
+            listed: Vec::new(),
         };
 
         let redactor = Redactor::default();

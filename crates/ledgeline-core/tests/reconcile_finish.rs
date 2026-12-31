@@ -8,11 +8,12 @@
 use ledgeline_core::assertions::check_balance_assertions;
 use ledgeline_core::edit::{EditOp, JournalEditor};
 use ledgeline_core::model::{Commodity, Status, Tindex};
+use ledgeline_core::reconcile::keep::Standing;
 use ledgeline_core::reconcile::periods::{PeriodState, check_periods};
 use ledgeline_core::reconcile::{
     Adjust, Ask, Books, Checkpoints, Finish, Finished, Group, Locked, ReconcileError, Session,
-    Touched, adjust, affected, finish, into_reconciled, open, remove, set_aside, settle,
-    usual_account,
+    Touched, adjust, affected, affected_by_import, finish, into_reconciled, open, remove,
+    set_aside, settle, usual_account,
 };
 use ledgeline_core::{Dec, Journal};
 use proptest::prelude::*;
@@ -1692,49 +1693,20 @@ fn only_what_moves_a_reconciled_balance_is_asked_about() {
 }
 
 /// What an import is asked about says hledger will refuse the books only when
-/// it will: a balance check comes before whatever is added on its own day.
+/// it will.
 #[test]
 fn the_question_says_what_would_become_of_the_books() {
     let books = two_months_and("");
-    let journal = books.editor.journal();
-    let asked = |added: &str| {
-        let added = ledgeline_core::parse_journal(added, "new.journal").expect("parses");
-        into_reconciled(journal, &added.transactions, &[]).expect("a question")
-    };
-    let of = |date: &str, amount: &str| entry(date, "New", amount);
-    for refuses in [
-        of("2026-03-12", "5.00"),
-        // The end of March is before April's check.
-        of("2026-03-31", "5.00"),
-        of("2026-03-12", "5.00") + &of("2026-04-12", "-5.00"),
-    ] {
-        assert!(
-            asked(&refuses).contains("hledger won't read the journal until"),
-            "{refuses}"
-        );
-    }
-    for passes in [
-        of("2026-04-30", "5.00"),
-        of("2026-03-12", "5.00") + &of("2026-03-13", "-5.00"),
-    ] {
-        assert!(
-            asked(&passes).contains("it won't match its statement until"),
-            "{passes}"
-        );
-    }
-
+    assert_eq!(into_reconciled(&[]), None);
     let asked = |(editor, before, _): (JournalEditor, Arc<Journal>, Touched)| {
-        let affected = affected(&before, editor.journal()).expect("adds up");
-        into_reconciled(&before, [], &affected).expect("a question")
+        let affected = affected_by_import(&before, editor.journal()).expect("adds up");
+        into_reconciled(&affected).expect("a question")
     };
-    let to_may = EditOp::SetDate("2026-05-12".into());
-    let question = asked(setting(&books, "Groceries", to_may));
-    assert!(
-        question.contains(
-            "checking through Mar 31, 2026, and hledger won't read the journal until you have put \
-             it right."
-        ),
-        "{question}"
+    let to_may = || EditOp::SetDate("2026-05-12".into());
+    assert_eq!(
+        asked(setting(&books, "Groceries", to_may())),
+        "This changes entries in a period you have already reconciled: checking through Mar 31, \
+         2026, and hledger won't read the journal until you have put it right."
     );
     let figure = EditOp::SetTxnTag {
         name: "statement".into(),
@@ -1746,19 +1718,29 @@ fn the_question_says_what_would_become_of_the_books() {
         "{question}"
     );
 
-    // New entries that come to nothing, and an edit that doesn't: one account,
-    // said once, and what is worse of the two.
-    let to_may = EditOp::SetDate("2026-05-12".into());
-    let (editor, before, _) = setting(&books, "Groceries", to_may);
-    let affected = affected(&before, editor.journal()).expect("adds up");
-    let added = of("2026-03-12", "5.00") + &of("2026-03-13", "-5.00");
-    let added = ledgeline_core::parse_journal(&added, "new.journal").expect("parses");
-    let question = into_reconciled(&before, &added.transactions, &affected).expect("a question");
-    assert_eq!(question.matches("checking").count(), 1, "{question}");
+    // Corrected, the books read. A statement an import worked out is put right
+    // whole, so there is nothing to ask.
+    let imported = Folder::one(
+        &books
+            .editor
+            .text()
+            .replace("assert:, reconciled:", "assert:, from-import:, reconciled:"),
+    );
+    let kept = |(mut editor, before, touched): (JournalEditor, Arc<Journal>, Touched)| {
+        let standing = Standing::of(&before).expect("adds up");
+        standing.keep(&mut editor).expect("corrected");
+        assert_eq!(check_balance_assertions(editor.journal()), Ok(Vec::new()));
+        (editor, before, touched)
+    };
+    let question = asked(kept(setting(&books, "Groceries", to_may())));
     assert!(
-        question.contains("hledger won't read the journal until"),
+        question.contains("it won't match its statement"),
         "{question}"
     );
+    let (editor, before, _) = kept(setting(&imported, "Groceries", to_may()));
+    assert_true(editor.journal());
+    let affected = affected_by_import(&before, editor.journal()).expect("adds up");
+    assert_eq!(affected, []);
 }
 
 #[test]

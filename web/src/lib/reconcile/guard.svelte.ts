@@ -173,8 +173,8 @@ export async function saveBatch(api: LedgelineApi, edits: WireBatchEdit[]): Prom
 }
 
 /**
- * Commit an import, asking first when some of its entries fall in a period that
- * is already reconciled. `commit` is called again with the answer.
+ * Commit an import, asking first when it changes an entry on a statement that is
+ * already reconciled. `commit` is called again with the answer.
  */
 export async function importAsking<T>(commit: (answer: {intoReconciled?: true}) => Promise<T>): Promise<T> {
     try {

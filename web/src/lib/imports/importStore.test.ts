@@ -398,6 +398,36 @@ describe("UNIT importStore — writing", () => {
         expect(bodyOf(fetchMock, "/commit")).not.toHaveProperty("balanceDate");
     });
 
+    it("fills in missing details when that is all there is to do, and otherwise only when asked", async () => {
+        const fill = {entries: 1, notes: 1, checkNumbers: 0, classes: 0, tags: 0, kept: 0, notEditable: 0, list: []};
+        const idMatches = {new: 0, unchanged: 3, statusChanged: [], statusChangedTotal: 0, conflicting: [], conflictingTotal: 0, fill};
+        const table = (count: number): Record<string, unknown> => ({
+            ...BASE_ROUTES,
+            "/api/import/stage": STAGE,
+            "/api/import/dry-run": {...DRY_RUN, count, idMatches},
+            "/api/import/commit": {...COMMIT, imported: count, idMatches},
+        });
+        const nothingNew = routes(table(0));
+        vi.stubGlobal("fetch", nothingNew);
+        await importStore.offerFile(upload("bank.csv"));
+        expect(importStore.filling).toBe(false);
+        await importStore.runDryRun();
+        expect(importStore.filling).toBe(true);
+        await importStore.writeChanges();
+        expect(bodyOf(nothingNew, "/commit")).toMatchObject({fillDetails: true});
+        expect(importStore.filled).toBe(true);
+
+        const some = routes(table(3));
+        vi.stubGlobal("fetch", some);
+        await importStore.offerFile(upload("bank.csv"));
+        await importStore.runDryRun();
+        expect(importStore.filling).toBe(false);
+        importStore.setFilling(true);
+        expect(importStore.dryRunView).toBe("data");
+        await importStore.writeChanges();
+        expect(bodyOf(some, "/commit")).toMatchObject({fillDetails: true});
+    });
+
     it("takes the save-csv route, with a two-field body, when no rules file is chosen", async () => {
         const fetchMock = routes({...BASE_ROUTES, "/api/import/stage": STAGE, "/api/import/save-csv": {csvWritten: "import/2026/whatever.csv"}});
         vi.stubGlobal("fetch", fetchMock);

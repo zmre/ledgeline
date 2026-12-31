@@ -7,7 +7,6 @@
 //! that is no mismatch. What is recorded is what the page's Finish records.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -19,18 +18,21 @@ use crate::holdings::shown::same_currency;
 use crate::model::{Commodity, Journal, Transaction};
 use crate::reconcile::explain::{Kind, TIME_LIMIT};
 use crate::reconcile::finish::locks;
+use crate::reconcile::keep::Standing;
 use crate::reconcile::session::{has_come, latest_today};
 use crate::reconcile::words::{self, Money};
 use crate::reconcile::{
-    self, Ask, Checkpoints, Finish, Group, Locked, ReconcileError, Row, Session,
+    self, Ask, Checkpoints, Finish, Group, Locked, ReconcileError, Row, Session, Touched,
 };
+
+use crate::vault::VaultPath;
 
 use super::ImportError;
 use super::handles::quoted;
 use super::host::{ImportHost, bound};
 use super::pipeline::{
-    Amount, Plan, WireDryRunRequest, appended_text, argument_field, journal_unreadable,
-    plain_field, read_text, split_amount,
+    Amount, Plan, WireDryRunRequest, appended_text, argument_field, has_assertions,
+    journal_unreadable, kept, plain_field, read_text, split_amount,
 };
 
 /// The entries named one by one in a note. Past this they are counted.
@@ -159,9 +161,15 @@ pub fn check(
         let appended = with_line_terminator(&appended, terminator);
         given.insert(plan.target_path.clone(), format!("{text}{appended}"));
     }
-    let imported = Imported::after(plan, text.as_bytes());
     match JournalEditor::open_with(Arc::clone(vault), plan.location.main().clone(), &given) {
-        Ok(mut editor) => settle(&mut editor, asked, &imported, books(state)).map(|(wire, _)| wire),
+        Ok(mut editor) => {
+            let imported = imported(editor.journal(), plan, text.as_bytes());
+            // What this can't do refuses the commit, which says why.
+            if let Ok(before) = on_disk(plan, &HashMap::new()) {
+                let _ = set_rows_aside(&mut editor, &before, &imported, books(state));
+            }
+            settle(&mut editor, asked, &imported, books(state))
+        }
         Err(error) => Ok(unknown(
             asked,
             String::new(),
@@ -192,44 +200,155 @@ pub fn require_match(
     )))
 }
 
-/// Record `asked` in the journal the import has just been written to, which
-/// was `before` until then. Nothing is written when it can't be recorded:
+/// Refuse, before a commit writes anything, when `entries` can't go in without
+/// making a balance in the journal wrong. `edited` holds the commit's edits to
+/// the entries already there.
+///
+/// # Errors
+/// [`ImportError::BadRequest`] naming the balance, or why it can't be put right.
+pub fn require_room(
+    state: &dyn ImportHost,
+    plan: &Plan,
+    edited: Option<JournalEditor>,
+    entries: &str,
+) -> Result<(), ImportError> {
+    let appended = appended_text(entries);
+    if appended.is_empty() {
+        return Ok(());
+    }
+    let vault = plan.location.vault();
+    let mut given = HashMap::new();
+    let before = match edited {
+        Some(mut edited) => {
+            for file in edited.dirty_sources() {
+                let text = edited.source_text(&file)?;
+                given.insert(file, text);
+            }
+            Arc::clone(edited.journal())
+        }
+        None => on_disk(plan, &given)?,
+    };
+    let text = match given.remove(&plan.target_path) {
+        Some(text) => text,
+        None => read_text(&**vault, &plan.target_path).map_err(journal_unreadable)?,
+    };
+    let terminator = dominant_line_terminator(text.as_bytes());
+    let appended = with_line_terminator(&appended, terminator);
+    given.insert(plan.target_path.clone(), format!("{text}{appended}"));
+    let mut editor =
+        JournalEditor::open_with(Arc::clone(vault), plan.location.main().clone(), &given)?;
+    let imported = imported(editor.journal(), plan, text.as_bytes());
+    set_rows_aside(&mut editor, &before, &imported, books(state))
+}
+
+/// The journal as its files are now, but for the text of those in `given`. What
+/// the host holds can be behind them.
+fn on_disk(plan: &Plan, given: &HashMap<VaultPath, String>) -> Result<Arc<Journal>, ImportError> {
+    let read = plan.location.reparse(given).map(Arc::new);
+    read.map_err(|error| ImportError::BadRequest(plan.redactor.apply(&error.to_string())))
+}
+
+/// The entries of `imported` that come before a statement already closed were
+/// not on it: tag them so, and correct the balances asserted from there on. A
+/// statement that didn't match before may have been missing them, so it is left
+/// for a person to look at.
+fn set_rows_aside(
+    editor: &mut JournalEditor,
+    before: &Arc<Journal>,
+    imported: &HashSet<usize>,
+    books: reconcile::Books,
+) -> Result<(), ImportError> {
+    if reconcile::breaks(before, editor.journal()).map_err(|error| refused(&error))? {
+        let touched: Vec<Touched> = imported
+            .iter()
+            .map(|&position| Touched {
+                old: None,
+                new: Some(position),
+            })
+            .collect();
+        reconcile::settle(editor, before, &touched, books).map_err(|error| refused(&error))?;
+    }
+    let standing = Standing::of(before).map_err(kept)?;
+    standing.still_passes(editor.journal()).map_err(kept)
+}
+
+/// What there is to put right in the journal an import has just been written
+/// to.
+pub struct Landed<'a> {
+    /// The text of the file it was added to, without it.
+    pub before: &'a [u8],
+    /// It added entries.
+    pub added: bool,
+    /// The statement balance to record.
+    pub asked: Option<&'a Asked>,
+    /// Nobody is there to read an error, so a balance that is off is logged.
+    pub unattended: bool,
+}
+
+/// Put the balances of the journal right after an import, and record the one
+/// it was imported with. That is not written when it can't be recorded:
 /// [`check`] said so, and why.
 ///
 /// # Errors
 /// The journal has changed since and no longer matches, or can't be saved. The
 /// import itself stays.
-pub fn record(
-    state: &dyn ImportHost,
-    plan: &Plan,
-    asked: &Asked,
-    before: &[u8],
-) -> Result<(), ImportError> {
-    let landed = |error: ImportError| {
-        let message =
-            format!("{error} The import itself was applied, and its balance was not recorded.");
+pub fn land(state: &dyn ImportHost, plan: &Plan, landed: &Landed) -> Result<(), ImportError> {
+    let without = || {
+        let text = String::from_utf8_lossy(landed.before).into_owned();
+        let given = HashMap::from([(plan.target_path.clone(), text)]);
+        on_disk(plan, &given).ok().filter(|it| has_assertions(it))
+    };
+    let before = landed.added.then(without).flatten();
+    if before.is_none() && landed.asked.is_none() {
+        return Ok(());
+    }
+    let what = if landed.asked.is_some() {
+        "its balance was not recorded"
+    } else {
+        "a balance in your journal may be wrong"
+    };
+    let applied = |error: ImportError| {
+        let message = format!("{error} The import itself was applied, and {what}.");
         error.with_message(message)
     };
     if let Some(Err(error)) = state.reopen_editor() {
-        return Err(landed(ImportError::Internal(format!(
+        return Err(applied(ImportError::Internal(format!(
             "the journal could not be re-read: {}.",
             plan.redactor.apply(&error.to_string())
         ))));
     }
-    let mut guard = state.lock_editor().map_err(landed)?;
-    let editor = bound(&mut guard).map_err(landed)?;
-    let imported = Imported::after(plan, before);
-    let (found, recorded) = settle(editor, asked, &imported, books(state)).map_err(landed)?;
-    if !found.matches {
-        return Err(landed(ImportError::Conflict(format!(
+    let mut guard = state.lock_editor().map_err(applied)?;
+    let editor = bound(&mut guard).map_err(applied)?;
+    let imported = imported(editor.journal(), plan, landed.before);
+    if let Some(before) = before {
+        match set_rows_aside(editor, &before, &imported, books(state)) {
+            Err(error) if landed.unattended => {
+                eprintln!("ledgeline: a balance in the journal is off after an import: {error}");
+            }
+            done => done.map_err(applied)?,
+        }
+    }
+    let set_aside = !editor.dirty_files().is_empty();
+    let found = landed
+        .asked
+        .map(|asked| settle(editor, asked, &imported, books(state)))
+        .transpose()
+        .map_err(applied)?;
+    if !editor.dirty_files().is_empty()
+        && let Some(save) = state.save_and_publish(&mut guard).map_err(applied)?
+        && set_aside
+    {
+        // Undone with the new entries still there, it would make a balance
+        // wrong.
+        state.forget_save(save);
+    }
+    match found {
+        Some(found) if !found.matches => Err(applied(ImportError::Conflict(format!(
             "the statement balance does not match the journal. {}",
             found.said()
-        ))));
+        )))),
+        _ => Ok(()),
     }
-    if recorded {
-        state.save_and_publish(&mut guard).map_err(landed)?;
-    }
-    Ok(())
 }
 
 fn books(state: &dyn ImportHost) -> reconcile::Books {
@@ -239,43 +358,37 @@ fn books(state: &dyn ImportHost) -> reconcile::Books {
     }
 }
 
-/// Which entries of the journal this import wrote.
-struct Imported {
-    file: PathBuf,
-    /// The lines its file had before.
-    lines: usize,
-}
-
-impl Imported {
-    fn after(plan: &Plan, before: &[u8]) -> Self {
-        Self {
-            file: plan.target_key(),
-            lines: before.iter().filter(|byte| **byte == b'\n').count(),
-        }
-    }
-
-    fn has(&self, journal: &Journal, position: usize) -> bool {
-        let txn = &journal.transactions[position];
-        txn.source_file == self.file
-            && usize::try_from(txn.source_span.0.line).is_ok_and(|line| line > self.lines)
-    }
+/// The positions in `journal` of the entries this import wrote after `before`,
+/// the text of their file.
+fn imported(journal: &Journal, plan: &Plan, before: &[u8]) -> HashSet<usize> {
+    let file = plan.target_key();
+    let lines = before.iter().filter(|byte| **byte == b'\n').count();
+    let ours = |txn: &Transaction| {
+        txn.source_file == file
+            && usize::try_from(txn.source_span.0.line).is_ok_and(|line| line > lines)
+    };
+    let entries = journal.transactions.iter().enumerate();
+    entries
+        .filter(|(_, txn)| ours(txn))
+        .map(|(position, _)| position)
+        .collect()
 }
 
 /// Check `asked` against `editor`'s journal, and when it matches and can be
-/// recorded, record it there: unsaved, and the `bool` is whether it was.
+/// recorded, record it there, unsaved.
 fn settle(
     editor: &mut JournalEditor,
     asked: &Asked,
-    imported: &Imported,
+    imported: &HashSet<usize>,
     books: reconcile::Books,
-) -> Result<(WireBalance, bool), ImportError> {
+) -> Result<WireBalance, ImportError> {
     let journal = Arc::clone(editor.journal());
     let journal = &*journal;
     match crate::parse::check_transaction_balances(journal) {
-        Err(error) => return Ok((unknown(asked, String::new(), error.to_string()), false)),
+        Err(error) => return Ok(unknown(asked, String::new(), error.to_string())),
         Ok(unbalanced) => {
             if let Some(problem) = unbalanced.first() {
-                return Ok((unknown(asked, String::new(), problem.message()), false));
+                return Ok(unknown(asked, String::new(), problem.message()));
             }
         }
     }
@@ -286,7 +399,7 @@ fn settle(
             "{} is not one amount, written with `.` for the decimal point",
             quoted(&asked.balance)
         );
-        return Ok((unknown(asked, String::new(), note), false));
+        return Ok(unknown(asked, String::new(), note));
     };
     let commodity = match commodity_of(journal, &asked.account, &typed) {
         Ok(commodity) => commodity,
@@ -295,7 +408,7 @@ fn settle(
                 "{} holds more than one currency. Type the balance with its symbol",
                 words::name(&asked.account)
             );
-            return Ok((unknown(asked, held, note), false));
+            return Ok(unknown(asked, held, note));
         }
     };
 
@@ -316,12 +429,14 @@ fn settle(
             // subaccounts do, and that has been tried.
             Err(_) if off.is_some() => break,
             Err(error) => {
-                let checked = by_the_rule(journal, &ask, statement, &error, &locks(editor));
-                return checked.map(|wire| (wire, false));
+                return by_the_rule(journal, &ask, statement, &error, &locks(editor));
             }
         };
         for row in &mut session.rows {
-            row.from_bank |= imported.has(journal, row.position);
+            // One set aside from an earlier statement can only be on this one.
+            let new = imported.contains(&row.position);
+            row.from_bank |= new;
+            row.on |= new;
         }
         let tried = Tried::of(journal, &session, statement).map_err(|error| refused(&error))?;
         let shown = Shown {
@@ -351,7 +466,7 @@ fn settle(
                 notes.push(cannot_record(error));
             }
             let note = (!notes.is_empty()).then(|| notes.join(" "));
-            return Ok((shown.wire(note)?, done.is_ok()));
+            return shown.wire(note);
         }
         let whole = session.inclusive;
         off.get_or_insert(shown.wire(tried.note)?);
@@ -359,8 +474,7 @@ fn settle(
             break;
         }
     }
-    off.map(|wire| (wire, false))
-        .ok_or_else(|| ImportError::Internal("no statement balance was checked".to_string()))
+    off.ok_or_else(|| ImportError::Internal("no statement balance was checked".to_string()))
 }
 
 /// Which entries are taken to be on the statement, and what that leaves.

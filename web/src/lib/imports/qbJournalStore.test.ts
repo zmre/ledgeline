@@ -13,7 +13,7 @@
 // test's stage already primed, exactly the kind of cross-test bleed
 // `importStore.test.ts`'s own "fresh store" test guards against.
 
-import {bookUnmapped} from "#lib/testing/bookFixture.js";
+import {bookSource, bookUnmapped} from "#lib/testing/bookFixture.js";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {qbStagedTxnWire, txnFixture} from "#lib/testing/reviewFixture.js";
 
@@ -260,6 +260,160 @@ describe("UNIT qbJournalStore — commit", () => {
         expect(qbJournalStore.commitView).toBe("error");
 
         vi.useRealTimers();
+    });
+});
+
+describe("UNIT qbJournalStore — answers, checks and presses that cross", () => {
+    const URL = "http://engine.test";
+    const GARDEN = bookSource("Garden", {group: "check", check: {reason: "name-suggests-other", message: "Is it?"}});
+    const NAMES = {...PREVIEW_MAPPED, canKeep: true, sources: [GARDEN]};
+
+    /** The preview as the engine answers it: in the mode it is asked for, with how many answers it was given as its count. */
+    const engine = (body: unknown): unknown => {
+        const {mode, mapping} = body as {mode?: string; mapping?: Record<string, unknown>};
+        return {...NAMES, mode: mode ?? "rename", transactionCount: Object.keys(mapping ?? {}).length};
+    };
+    const commits = (mock: ReturnType<typeof vi.fn>): unknown[] =>
+        calls(mock).flatMap(([url, init]) => (url.endsWith("/commit") ? [JSON.parse(init?.body as string) as unknown] : []));
+
+    it("imports once however often Import is pressed", async () => {
+        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1/preview": engine, "/api/import/qb-journal/commit": COMMIT});
+        await store.ensurePreview(URL, "s1");
+        store.answer(URL, "s1", ["Garden"], {account: "expenses:garden"});
+        const first = store.commitStage(URL, "s1");
+        expect(store.committing).toBe(true);
+        await Promise.all([first, store.commitStage(URL, "s1")]);
+        expect(commits(fetchMock)).toHaveLength(1);
+        expect(store.committing).toBe(false);
+    });
+
+    it("keeps the names when that is chosen while an answer is being checked, and imports them so", async () => {
+        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1/preview": engine, "/api/import/qb-journal/commit": COMMIT});
+        await store.ensurePreview(URL, "s1");
+        store.answer(URL, "s1", ["Garden"], {account: "expenses:garden"});
+        const switched = store.setMode(URL, "s1", "keep");
+        await store.commitStage(URL, "s1");
+        await switched;
+        expect(store.mode).toBe("keep");
+        expect(commits(fetchMock)[0]).toMatchObject({mode: "keep"});
+        expect(store.checking).toBe(false);
+    });
+
+    it("ends in the mode chosen last", async () => {
+        const {store} = await freshStore({"/api/import/qb-journal/s1/preview": engine});
+        await store.ensurePreview(URL, "s1");
+        const kept = store.setMode(URL, "s1", "keep");
+        await Promise.all([kept, store.setMode(URL, "s1", "rename")]);
+        expect(store.mode).toBe("rename");
+    });
+
+    it("doesn't put older counts back when a quiet re-read is overtaken by an answer", async () => {
+        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1/preview": engine});
+        await store.ensurePreview(URL, "s1");
+        const answerAsUsual = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+        let release = (): void => {};
+        fetchMock.mockImplementationOnce((url: string, init?: RequestInit) => new Promise((done) => (release = () => done(answerAsUsual(url, init)))));
+        const quiet = store.refreshPreviewQuietly(URL, "s1");
+        await vi.waitFor(() => expect(calls(fetchMock).filter(([url]) => url.endsWith("/preview"))).toHaveLength(2));
+        store.answer(URL, "s1", ["Garden"], {account: "expenses:garden"});
+        await store.settled();
+        expect(store.preview?.transactionCount).toBe(1);
+        release();
+        await quiet;
+        expect(store.preview?.transactionCount).toBe(1);
+    });
+
+    it("sends both corrections of a record that had two faults", async () => {
+        const asked: unknown[] = [];
+        const problem = {id: "p-1", line: 4, account: "Everyday", text: "Dsomeday", reason: "no date", fix: "date", amount: null, reconciled: false};
+        const {store} = await freshStore({
+            "/s1/preview": (body: {fixes?: {date?: string; amount?: string}[]}) => {
+                asked.push(body.fixes);
+                const fix = body.fixes?.[0];
+                const problems = fix?.date === undefined ? [problem] : fix.amount === undefined ? [{...problem, reason: "no amount", fix: "amount"}] : [];
+                return {...PREVIEW_MAPPED, problems, problemCount: problems.length};
+            },
+        });
+        await store.ensurePreview(URL, "s1");
+        store.fix(URL, "s1", {id: "p-1", date: "2025-02-12"});
+        await store.settled();
+        expect(store.problems.map(({state, problem: {reason}}) => [state, reason])).toEqual([["open", "no amount"]]);
+        store.fix(URL, "s1", {id: "p-1", amount: "-12.50"});
+        await store.settled();
+        expect(store.problems.map(({state}) => state)).toEqual(["fixed"]);
+        expect(asked.at(-1)).toEqual([{id: "p-1", date: "2025-02-12", amount: "-12.50"}]);
+    });
+
+    it("asks about the answers again when Import is pressed after that failed", async () => {
+        const {store, fetchMock} = await freshStore({"/s1/preview": engine, "/api/import/qb-journal/commit": COMMIT});
+        await store.ensurePreview(URL, "s1");
+        const down = (): Promise<Response> => Promise.resolve(new Response("busy", {status: 500}));
+        fetchMock.mockImplementationOnce(down);
+        store.answer(URL, "s1", ["Garden"], {account: "expenses:garden"});
+        await store.settled();
+        expect(store.answerError).not.toBeNull();
+        await store.commitStage(URL, "s1");
+        expect(store.answerError).toBeNull();
+        expect(commits(fetchMock)).toHaveLength(1);
+    });
+
+    it("reads the preview again when the journal moved on while one was being read", async () => {
+        const {store, fetchMock} = await freshStore({"/s1/preview": engine});
+        await store.ensurePreview(URL, "s1");
+        await store.followJournal(URL, "s1", "g1");
+        const loading = store.refreshPreview(URL, "s1");
+        await store.followJournal(URL, "s1", "g2");
+        await loading;
+        expect(calls(fetchMock).filter(([url]) => url.endsWith("/preview"))).toHaveLength(3);
+    });
+
+    it("leaves the next file's choices alone when an import ends after it was opened", async () => {
+        const {store, fetchMock} = await freshStore({
+            "/s1/preview": engine,
+            "/s2/preview": {...PREVIEW_CONFLICTS, stageId: "s2"},
+            "/api/import/qb-journal/commit": COMMIT,
+        });
+        await store.ensurePreview(URL, "s1");
+        const asUsual = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+        let release = (): void => {};
+        fetchMock.mockImplementationOnce((url: string, init?: RequestInit) => new Promise((done) => (release = () => done(asUsual(url, init)))));
+        const importing = store.commitStage(URL, "s1");
+        await vi.waitFor(() => expect(commits(fetchMock)).toHaveLength(1));
+        await store.ensurePreview(URL, "s2");
+        store.setUpdateAll(true);
+        const chosen = store.updateCount;
+        expect(chosen).toBeGreaterThan(0);
+        release();
+        await importing;
+        expect(store.updateCount).toBe(chosen);
+    });
+
+    it("doesn't import what it couldn't show after the file was read again", async () => {
+        const table: Record<string, unknown> = {"/s1/preview": engine, "/api/import/qb-journal/s1": {stageId: "s1"}, "/commit": COMMIT};
+        const {store, fetchMock} = await freshStore(table);
+        await store.ensurePreview(URL, "s1");
+        const asUsual = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+        fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+            url.endsWith("/preview") ? Promise.resolve(new Response("busy", {status: 500})) : asUsual(url, init)
+        );
+        expect(await store.reread(URL, "s1", new File(["!Type:Bank"], "a.qif"))).toBe("refused");
+        await store.commitStage(URL, "s1");
+        expect(commits(fetchMock)).toHaveLength(0);
+        expect(store.answerError).not.toBeNull();
+    });
+
+    it("reads the first entries again after a failure, when it is asked to", async () => {
+        const table: Record<string, unknown> = {"/s1/preview": engine, "/s1/entries": new Response("busy", {status: 500})};
+        const {store} = await freshStore(table);
+        await store.ensurePreview(URL, "s1");
+        await store.loadSample(URL);
+        expect(store.sampleEntries).toBe("failed");
+        table["/s1/entries"] = {total: 1, entries: [qbStagedTxnWire(txnFixture(1, "Office supplies"), "1042")]};
+        const {settings} = await import("#lib/stores/settings.svelte.js");
+        expect(settings.serverUrl).toBe(URL);
+        vi.stubGlobal("fetch", routes({"/version": "1.52", ...table}));
+        await store.loadSample(URL);
+        expect(store.sampleEntries).toHaveLength(1);
     });
 });
 
