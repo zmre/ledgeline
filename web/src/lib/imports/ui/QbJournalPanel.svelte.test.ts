@@ -16,6 +16,7 @@
 // cached preview instead of the response its own fetch stub describes.
 
 import {settings} from "#lib/stores/settings.svelte.js";
+import {bookEngine, bookUnmapped} from "#lib/testing/bookFixture.js";
 import {connectFakeEngine, FAKE_ENGINE} from "#lib/testing/fakeEngine.js";
 import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
@@ -41,6 +42,7 @@ function previewUnmapped(stageId: string): Record<string, unknown> {
         unmappedAccounts: ["3000 Member Equity"],
         sample: [{id: "441", date: "2026-01-05", description: "Deposit", postings: ["assets:bank:checking  1000.00", "3000 Member Equity  -1000.00"]}],
         idMatches: null,
+        sources: [bookUnmapped("3000 Member Equity")],
     };
 }
 
@@ -49,21 +51,16 @@ function previewMapped(stageId: string): Record<string, unknown> {
     return {
         ...previewUnmapped(stageId),
         unmappedAccounts: [],
+        sources: [],
         idMatches: {new: 2, unchanged: 0, conflicting: [], conflictingTotal: 0},
     };
 }
-
-/** `GET /api/aliases` — one writable file with nothing declared yet. */
-const ALIASES = {
-    editable: true,
-    files: [{journalId: "main.journal", label: "main.journal", revision: "rev-1", writable: true, aliases: []}],
-};
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("COMPONENT QbJournalPanel — the export instructions", () => {
     it("tells the user where the export comes from and that re-downloading is safe", async () => {
-        await connectFakeEngine({"/api/import/qb-journal/help-1": previewUnmapped("help-1")});
+        await connectFakeEngine({"/api/import/qb-journal/help-1/preview": previewUnmapped("help-1")});
 
         render(QbJournalPanel, {props: {stageId: "help-1", accountNames: []}});
 
@@ -75,79 +72,50 @@ describe("COMPONENT QbJournalPanel — the export instructions", () => {
     });
 });
 
-describe("COMPONENT QbJournalPanel — resolving unmapped accounts", () => {
-    it("lists every unmapped account and keeps the Import button disabled while any remain", async () => {
-        await connectFakeEngine({"/api/import/qb-journal/unmapped-1": previewUnmapped("unmapped-1")});
+describe("COMPONENT QbJournalPanel — QuickBooks accounts nothing maps", () => {
+    it("lists every one and keeps the Import button disabled while any remain", async () => {
+        await connectFakeEngine({"/api/import/qb-journal/unmapped-1/preview": previewUnmapped("unmapped-1")});
 
         render(QbJournalPanel, {props: {stageId: "unmapped-1", accountNames: []}});
 
         await vi.waitFor(() => expect(screen.getByTestId("qb-unmapped")).toBeTruthy());
-        expect(screen.getByDisplayValue("3000 Member Equity")).toBeDefined();
+        expect(screen.getByTestId("qb-unmapped").textContent).toContain("3000 Member Equity");
         expect((screen.getByTestId("qb-commit") as HTMLButtonElement).disabled).toBe(true);
-        expect(screen.getByText("Map every account above before importing.")).toBeDefined();
+        expect(screen.getByText("1 name needs an account first.")).toBeDefined();
     });
 
-    it("submits a typed mapping through the existing alias wire and removes the account once it resolves", async () => {
+    it("holds a typed account until Import, which writes it with everything else", async () => {
         const stageId = "unmapped-2";
-        const fetchMock = vi.fn((url: string) => {
-            if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
-            if (url.endsWith("/api/aliases/main.journal")) return Promise.resolve(json({...ALIASES.files[0], revision: "rev-2"}));
-            if (url.endsWith("/api/aliases")) return Promise.resolve(json(ALIASES));
-            if (url.endsWith(`/qb-journal/${stageId}`)) return Promise.resolve(json(previewUnmapped(stageId)));
-            return Promise.resolve(new Response("no route", {status: 404}));
-        });
-        vi.stubGlobal("fetch", fetchMock);
+        const engine = bookEngine(
+            {
+                preview: {...previewUnmapped(stageId), problems: [], problemCount: 0},
+                commit: {
+                    imported: 2,
+                    updated: 0,
+                    idMatches: {new: 2, unchanged: 0, conflicting: [], conflictingTotal: 0},
+                    ordering: {inOrder: true, files: []},
+                },
+            },
+            {"/version": "1.52"}
+        );
+        vi.stubGlobal("fetch", engine.fetch);
         if (settings.serverUrl === null) await settings.setServerUrl(FAKE_ENGINE);
-
         render(QbJournalPanel, {props: {stageId, accountNames: []}});
-        await vi.waitFor(() => expect(screen.getByTestId("qb-unmapped")).toBeTruthy());
+        await vi.waitFor(() => expect(screen.getByTestId("book-account")).toBeTruthy());
 
-        const input = screen.getByRole("combobox", {name: "Account"}) as HTMLInputElement;
+        await fireEvent.click(screen.getByTestId("book-account"));
+        const input = screen.getByRole("combobox", {name: "Account for 3000 Member Equity"}) as HTMLInputElement;
         await fireEvent.input(input, {target: {value: "equity:opening"}});
+        await fireEvent.keyDown(input, {key: "Escape"});
+        await fireEvent.keyDown(input, {key: "Enter"});
+        await vi.waitFor(() => expect((screen.getByTestId("qb-commit") as HTMLButtonElement).disabled).toBe(false));
+        // Nothing but previews so far: no alias, no declaration.
+        expect(engine.asked.filter(({method}) => method !== "GET").every(({path}) => path.endsWith("/preview"))).toBe(true);
 
-        // From here the preview must answer MAPPED — the account resolved.
-        fetchMock.mockImplementation((url: string) => {
-            if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
-            if (url.endsWith("/api/aliases/main.journal")) return Promise.resolve(json({...ALIASES.files[0], revision: "rev-2"}));
-            if (url.endsWith("/api/aliases")) return Promise.resolve(json(ALIASES));
-            if (url.endsWith(`/qb-journal/${stageId}`)) return Promise.resolve(json(previewMapped(stageId)));
-            return Promise.resolve(new Response("no route", {status: 404}));
-        });
-
-        await fireEvent.click(screen.getByTestId("qb-map-accounts"));
-
-        await vi.waitFor(() => expect(screen.queryByTestId("qb-unmapped")).toBeNull());
-        // The alias write went to the EXISTING wire, with a plain (non-regex)
-        // append naming the QuickBooks account as the pattern.
-        const saveCall = (fetchMock.mock.calls as unknown as FetchCall[]).find(([url]) => url.endsWith("/api/aliases/main.journal"));
-        expect(saveCall).toBeDefined();
-        const body = JSON.parse(saveCall?.[1]?.body as string);
-        expect(body).toEqual({
-            revision: "rev-1",
-            edits: [{kind: "append", pattern: "3000 Member Equity", replacement: "equity:opening", regex: false}],
-        });
-        expect((screen.getByTestId("qb-commit") as HTMLButtonElement).disabled).toBe(false);
-    });
-
-    it("reuses the alias-editing wire, not a second one — no request reaches it before anything is typed", async () => {
-        const stageId = "unmapped-3";
-        const fetchMock = vi.fn((url: string) => {
-            if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
-            if (url.endsWith("/api/aliases")) return Promise.resolve(json(ALIASES));
-            if (url.endsWith(`/qb-journal/${stageId}`)) return Promise.resolve(json(previewUnmapped(stageId)));
-            return Promise.resolve(new Response("no route", {status: 404}));
-        });
-        vi.stubGlobal("fetch", fetchMock);
-        if (settings.serverUrl === null) await settings.setServerUrl(FAKE_ENGINE);
-
-        render(QbJournalPanel, {props: {stageId, accountNames: []}});
-        await vi.waitFor(() => expect(screen.getByTestId("qb-unmapped")).toBeTruthy());
-
-        // Nothing typed yet — pressing "Map accounts" must not reach the network at all.
-        await fireEvent.click(screen.getByTestId("qb-map-accounts"));
-
-        expect(fetchMock.mock.calls.some(([url]) => (url as string).includes("/api/aliases/"))).toBe(false);
-        expect(screen.getByTestId("qb-mapping-error").textContent).toMatch(/type an account/i);
+        await fireEvent.click(screen.getByTestId("qb-commit"));
+        await vi.waitFor(() => expect(screen.getByTestId("qb-result")).toBeTruthy());
+        const commit = engine.asked.find(({path}) => path.endsWith("/commit"));
+        expect(commit?.body).toEqual({stageId, mode: "rename", mapping: {"3000 Member Equity": {account: "equity:opening"}}});
     });
 });
 
@@ -157,7 +125,7 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
         const idMatches = {new: 2, unchanged: 0, conflicting: [], conflictingTotal: 0};
         const commit = {imported: 2, updated: 0, idMatches, ordering: {inOrder: true, files: []}};
         await connectFakeEngine({
-            [`/api/import/qb-journal/${stageId}`]: {...previewMapped(stageId), idMatches},
+            [`/api/import/qb-journal/${stageId}/preview`]: {...previewMapped(stageId), idMatches},
             "/api/import/qb-journal/commit": commit,
         });
 
@@ -185,7 +153,7 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
         };
         const fetchMock = vi.fn((url: string) => {
             if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
-            if (url.endsWith(`/qb-journal/${stageId}`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
+            if (url.endsWith(`/qb-journal/${stageId}/preview`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
             if (url.endsWith("/qb-journal/commit")) return Promise.resolve(json(commitOutOfOrder));
             if (url.endsWith("/api/import/sort")) return Promise.resolve(json({moved: 1}));
             return Promise.resolve(new Response("no route", {status: 404}));
@@ -213,7 +181,7 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
         const idMatches = {new: 0, unchanged: 0, conflicting: [], conflictingTotal: 0};
         const fetchMock = vi.fn((url: string) => {
             if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
-            if (url.endsWith(`/qb-journal/${stageId}`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
+            if (url.endsWith(`/qb-journal/${stageId}/preview`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
             if (url.endsWith("/qb-journal/commit")) return Promise.resolve(new Response(refusal, {status: 400}));
             return Promise.resolve(new Response("no route", {status: 404}));
         });
@@ -256,7 +224,7 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
         const commit = {imported: 0, updated: 1, updatedIds: ["7720"], idMatches, ordering: {inOrder: true, files: []}};
         const fetchMock = vi.fn((url: string) => {
             if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
-            if (url.endsWith(`/qb-journal/${stageId}`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
+            if (url.endsWith(`/qb-journal/${stageId}/preview`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
             if (url.endsWith("/qb-journal/commit")) return Promise.resolve(json(commit));
             return Promise.resolve(new Response("no route", {status: 404}));
         });
@@ -319,7 +287,7 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
         const holding = (index: number, id: string): Response => json(wireRow({...txnFixture(index, "Held"), tags: [["id", id]]}));
         const fetchMock = vi.fn((url: string) => {
             if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
-            if (url.endsWith(`/qb-journal/${stageId}`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
+            if (url.endsWith(`/qb-journal/${stageId}/preview`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
             // Index 8 now holds some other row; index 9 still holds 7731.
             if (url.includes("/api/transactions/8")) return Promise.resolve(holding(8, "9999"));
             if (url.includes("/api/transactions/9")) return Promise.resolve(holding(9, "7731"));
@@ -333,7 +301,8 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
         await vi.waitFor(() => expect(screen.getAllByTestId("conflict-row").map((row) => row.dataset.id)).toEqual(["7730", "7731"]));
         const [moved, held] = screen.getAllByTestId("conflict-row") as HTMLElement[];
         if (moved === undefined || held === undefined) throw new Error("two rows");
-        const previewReads = (): number => (fetchMock.mock.calls as unknown as FetchCall[]).filter(([url]) => url.endsWith(`/qb-journal/${stageId}`)).length;
+        const previewReads = (): number =>
+            (fetchMock.mock.calls as unknown as FetchCall[]).filter(([url]) => url.endsWith(`/qb-journal/${stageId}/preview`)).length;
         const before = previewReads();
 
         await fireEvent.click(within(moved).getByTestId("conflict-open"));
@@ -367,7 +336,7 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
         };
         const fetchMock = vi.fn((url: string) => {
             if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
-            if (url.endsWith(`/qb-journal/${stageId}`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
+            if (url.endsWith(`/qb-journal/${stageId}/preview`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
             if (url.endsWith(`/qb-journal/${stageId}/entries`))
                 return Promise.resolve(json({total: 1, entries: [qbStagedTxnWire(txnFixture(1, "Deposit 2"), "7740", {classification: "changed"})]}));
             if (url.includes("/api/transactions/11")) return Promise.resolve(json(wireRow({...txnFixture(11, "Deposit"), tags: [["id", "7740"]]})));
@@ -393,7 +362,7 @@ describe("COMPONENT QbJournalPanel — reconciled entries", () => {
         const idMatches = {new: 0, unchanged: 2, conflicting: [], conflictingTotal: 0};
         await connectFakeEngine({
             "/api/import/qb-journal/commit": {imported: 0, updated: 0, idMatches, ordering: {inOrder: true, files: []}, ...marks},
-            [`/api/import/qb-journal/${stageId}`]: {...previewMapped(stageId), idMatches, ...marks},
+            [`/api/import/qb-journal/${stageId}/preview`]: {...previewMapped(stageId), idMatches, ...marks},
         });
 
         render(QbJournalPanel, {props: {stageId, accountNames: []}});
@@ -407,7 +376,16 @@ describe("COMPONENT QbJournalPanel — reconciled entries", () => {
 });
 
 describe("COMPONENT QbJournalPanel — records that can't be read", () => {
-    const problem = (line: number): Record<string, unknown> => ({line, account: "Checking", text: "T-41.10\nPHardware", reason: "no date"});
+    const problem = (line: number): Record<string, unknown> => ({
+        id: `p-${line}`,
+        fix: "date",
+        amount: "-41.10",
+        reconciled: false,
+        line,
+        account: "Checking",
+        text: "T-41.10\nPHardware",
+        reason: "no date",
+    });
 
     it("lists them before Import, which stays open, and again in the result", async () => {
         const stageId = "problems-1";
@@ -420,29 +398,28 @@ describe("COMPONENT QbJournalPanel — records that can't be read", () => {
                 ordering: {inOrder: true, files: []},
                 ...listed,
             },
-            [`/api/import/qb-journal/${stageId}`]: {...previewMapped(stageId), ...listed},
+            [`/api/import/qb-journal/${stageId}/preview`]: {...previewMapped(stageId), ...listed},
         });
 
         render(QbJournalPanel, {props: {stageId, accountNames: []}});
 
         await vi.waitFor(() => expect(screen.getAllByTestId("qb-problem")).toHaveLength(2));
-        expect(screen.getByText("2 records can't be read, and will be left out.")).toBeDefined();
+        expect(screen.getByRole("heading", {name: "2 records can't be read"})).toBeDefined();
         const [first, second] = screen.getAllByTestId("qb-problem").map((item) => item.textContent ?? "");
         expect(first).toContain("Line 11, Checking: no date");
-        expect(first).toContain("T-41.10\nPHardware");
         expect(second).toContain("Line 48: no date");
         const button = screen.getByTestId("qb-commit") as HTMLButtonElement;
         expect(button.disabled).toBe(false);
 
         await fireEvent.click(button);
         await vi.waitFor(() => expect(within(screen.getByTestId("qb-result")).getAllByTestId("qb-problem")).toHaveLength(2));
-        expect(within(screen.getByTestId("qb-result")).getByText("2 records were left out, because they can't be read.")).toBeDefined();
+        expect(within(screen.getByTestId("qb-result")).getByText("2 records left out, because they can't be read")).toBeDefined();
     });
 
-    it("folds a long list and says how many it doesn't show", async () => {
+    it("says how many it doesn't list, and offers them", async () => {
         const stageId = "problems-2";
         await connectFakeEngine({
-            [`/api/import/qb-journal/${stageId}`]: {
+            [`/api/import/qb-journal/${stageId}/preview`]: {
                 ...previewMapped(stageId),
                 problemCount: 250,
                 problems: Array.from({length: 200}, (_, i) => problem(i + 1)),
@@ -451,14 +428,13 @@ describe("COMPONENT QbJournalPanel — records that can't be read", () => {
 
         render(QbJournalPanel, {props: {stageId, accountNames: []}});
 
-        await vi.waitFor(() => expect(screen.getByText("250 records can't be read, and will be left out.")).toBeDefined());
-        expect(screen.getByTestId("qb-problems").querySelector("details")?.open).toBe(false);
-        expect(screen.getByText("And 50 more.")).toBeDefined();
+        await vi.waitFor(() => expect(screen.getByRole("heading", {name: "250 records can't be read"})).toBeDefined());
+        expect(screen.getByTestId("book-more-problems").textContent).toContain("50 left");
     });
 
     it("says nothing when every record was read", async () => {
         const stageId = "problems-3";
-        await connectFakeEngine({[`/api/import/qb-journal/${stageId}`]: previewUnmapped(stageId)});
+        await connectFakeEngine({[`/api/import/qb-journal/${stageId}/preview`]: previewUnmapped(stageId)});
         render(QbJournalPanel, {props: {stageId, accountNames: []}});
         await vi.waitFor(() => expect(screen.getByTestId("qb-unmapped")).toBeTruthy());
         expect(screen.queryByTestId("qb-problems")).toBeNull();
@@ -468,18 +444,22 @@ describe("COMPONENT QbJournalPanel — records that can't be read", () => {
 // Last in the file: the store is shared, and a test after this one would
 // briefly see the QIF preview before its own arrives.
 describe("COMPONENT QbJournalPanel — a QIF export", () => {
-    it("speaks of QIF, not QuickBooks, in its heading, help and mapping table", async () => {
+    it("speaks of QIF, not QuickBooks, anywhere on the screen", async () => {
         await connectFakeEngine({
-            "/api/import/qb-journal/qif-1": {...previewUnmapped("qif-1"), source: "qif", sourceLabel: "QIF", unmappedAccounts: ["Food:Groceries"]},
+            "/api/import/qb-journal/qif-1/preview": {
+                ...previewUnmapped("qif-1"),
+                source: "qif",
+                sourceLabel: "QIF",
+                unmappedAccounts: ["Food:Groceries"],
+                sources: [bookUnmapped("Food:Groceries")],
+            },
         });
 
         render(QbJournalPanel, {props: {stageId: "qif-1", format: "qif", accountNames: []}});
 
         // Waits for THIS stage's preview: the store is shared by every test here.
-        await vi.waitFor(() => expect(screen.getByDisplayValue("Food:Groceries")).toBeTruthy());
+        await vi.waitFor(() => expect(screen.getByTestId("book-row").dataset.name).toBe("Food:Groceries"));
         expect(screen.getByRole("heading", {name: "QIF export"})).toBeDefined();
-        expect(screen.getByRole("heading", {name: "Map QIF accounts"})).toBeDefined();
-        expect(screen.getByText("QIF account")).toBeDefined();
         const help = screen.getByTestId("qb-export-help").textContent ?? "";
         expect(help).toMatch(/QIF/);
         expect(help).not.toMatch(/QuickBooks/);

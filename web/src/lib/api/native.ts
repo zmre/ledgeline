@@ -783,6 +783,10 @@ export interface PrefsBody {
  */
 export interface QbJournalCommitBody {
     stageId: string;
+    /** What each of the export's names is: every one the preview only suggested, and every one the user changed. */
+    mapping?: QbMapping;
+    /** Corrections to records the file has wrong. Omitted when none. */
+    fixes?: QbFixBody[];
     /** `rename` or `keep`: how accounts are named. Omitted means the journal's default (`QbPreview.defaultMode`). */
     mode?: "rename" | "keep";
     /** Replace transactions the journal already holds differently with the export's version. Omitted means off. */
@@ -795,9 +799,30 @@ export interface QbJournalCommitBody {
     journalEdits?: WireBatchEdit[];
 }
 
+/** What the export's names are. A `kind` alone settles nothing but what is suggested, so only a preview takes one. */
+export type QbMapping = Record<string, {account?: string; kind?: string; type?: string}>;
+
+/** What a record that can't be read should have said. */
+export interface QbFixBody {
+    id: string;
+    date?: string;
+    amount?: string;
+}
+
+/** `POST /api/import/qb-journal/{stageId}/preview` — the preview with the answers so far. */
+export interface QbPreviewBody {
+    mode?: "rename" | "keep";
+    mapping?: QbMapping;
+    fixes?: QbFixBody[];
+    /** Count every open suggestion as the answer, so the counts are those of importing now. */
+    suggested?: boolean;
+}
+
 /** `POST /api/import/qb-journal/{stageId}/entries` — which of the entries an import would write, a page at a time. */
 export interface QbEntriesBody {
     mode?: "rename" | "keep";
+    mapping?: QbMapping;
+    fixes?: QbFixBody[];
     /** Every entry, or those whose category is unknown. */
     show: "all" | "unknown";
     /** Only these entries, by id. */
@@ -805,18 +830,6 @@ export interface QbEntriesBody {
     offset: number;
     /** At most 1000. */
     limit: number;
-}
-
-/** `POST /api/import/qb-journal/declare` — declarations for a staged QuickBooks export's accounts. */
-export interface QbDeclareBody {
-    stageId: string;
-    mode: "rename" | "keep";
-    /**
-     * Keep: the accounts to declare (export names), each with its confirmed
-     * type letter. Rename: the QuickBooks accounts just mapped (type unused);
-     * their new target accounts are declared from the Account List.
-     */
-    accounts: {source: string; type?: string}[];
 }
 
 /**
@@ -2726,17 +2739,27 @@ export class LedgelineApi {
     }
 
     /**
-     * A staged QuickBooks Journal export's parsed groups and which accounts are
-     * still unmapped (decode with `decodeQbPreview`).
-     *
-     * Read-only and idempotent — call it again after adding an alias through
-     * `saveAliases` to see `unmappedAccounts` shrink. `stageId` never contains a
-     * slash (see `StageId::parse`), so a plain `encodeURIComponent` is enough —
-     * unlike a rules/alias id, there is no path-segment structure to preserve.
+     * What a staged whole-book export holds, with the answers so far (decode
+     * with `decodeQbPreview`). Writes nothing, and can be asked again.
+     * `stageId` never contains a slash (see `StageId::parse`).
      */
-    qbJournalPreview(stageId: string, mode?: "rename" | "keep"): Promise<unknown> {
-        const query = mode === undefined ? "" : `?mode=${mode}`;
-        return this.getJson(`/api/import/qb-journal/${encodeURIComponent(stageId)}${query}`);
+    qbJournalPreview(stageId: string, body: QbPreviewBody): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/preview`, 200, body);
+    }
+
+    /** A few entries that use one of the export's names (decode with `decodeSourceExamples`). */
+    qbJournalExamples(stageId: string, name: string): Promise<unknown> {
+        return this.getJson(`/api/import/qb-journal/${encodeURIComponent(stageId)}/examples?name=${encodeURIComponent(name)}`);
+    }
+
+    /** The records that can't be read, from `offset` (decode with `decodeQbProblemPage`). */
+    qbJournalProblems(stageId: string, offset: number): Promise<unknown> {
+        return this.getJson(`/api/import/qb-journal/${encodeURIComponent(stageId)}/problems?offset=${offset}`);
+    }
+
+    /** Read a staged export's file again, after the user corrected it. The stage keeps its id. 400 leaves it as it was. */
+    qbJournalReread(stageId: string, filename: string, bytes: ArrayBuffer | Uint8Array): Promise<unknown> {
+        return this.upload(`/api/import/qb-journal/${encodeURIComponent(stageId)}`, filename, bytes, {}, "PUT");
     }
 
     /** The entries a staged export would write, as review cards. → 200 `{total, entries}`; 400 while any account is unmapped. */
@@ -2756,15 +2779,6 @@ export class LedgelineApi {
     /** Let go of the Account List held with a staged export. */
     qbJournalRemoveAccountList(stageId: string): Promise<unknown> {
         return this.mutate<unknown>("DELETE", `/api/import/qb-journal/${encodeURIComponent(stageId)}/account-list`, 200);
-    }
-
-    /**
-     * Write `account` declarations for a staged export's accounts (decode
-     * with `decodeQbDeclareResult`). Never redeclares an account the journal
-     * declares; 409 when an account is no longer pending.
-     */
-    qbJournalDeclare(body: QbDeclareBody): Promise<unknown> {
-        return this.mutate<unknown>("POST", "/api/import/qb-journal/declare", 200, body);
     }
 
     /**
@@ -3184,7 +3198,7 @@ export class LedgelineApi {
     }
 
     /**
-     * POST raw bytes with the source filename in a header — the ONE upload
+     * Send raw bytes with the source filename in a header — the ONE upload
      * primitive, and the reason it cannot go through `mutate`.
      *
      * `mutate` sends `JSON.stringify(body)`; a workbook is not JSON and
@@ -3195,7 +3209,13 @@ export class LedgelineApi {
      * The size check is local courtesy only: the engine's `DefaultBodyLimit`
      * answers 413 and that is the actual enforcement, mapped below.
      */
-    private async upload<T>(route: string, filename: string, bytes: ArrayBuffer | Uint8Array, extraHeaders: Record<string, string> = {}): Promise<T> {
+    private async upload<T>(
+        route: string,
+        filename: string,
+        bytes: ArrayBuffer | Uint8Array,
+        extraHeaders: Record<string, string> = {},
+        method: "POST" | "PUT" = "POST"
+    ): Promise<T> {
         const size = bytes.byteLength;
         if (size > MAX_UPLOAD_BYTES) {
             throw new ValidationError(`That file is ${Math.round(size / (1024 * 1024))} MB; Ledgeline accepts up to ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB.`);
@@ -3209,7 +3229,7 @@ export class LedgelineApi {
         });
         // A Uint8Array view is passed through as-is: BodyInit accepts it, and
         // copying to an ArrayBuffer would double the peak memory for a 16 MiB file.
-        return this.send<T>("POST", route, 200, headers, bytes as BodyInit, {
+        return this.send<T>(method, route, 200, headers, bytes as BodyInit, {
             // 413 only reaches this route, and "your file is too big" is a
             // refusal the user can act on — the generic branch would report it
             // as an unreachable engine.

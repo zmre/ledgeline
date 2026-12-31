@@ -13,6 +13,7 @@
 // test's stage already primed, exactly the kind of cross-test bleed
 // `importStore.test.ts`'s own "fresh store" test guards against.
 
+import {bookUnmapped} from "#lib/testing/bookFixture.js";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {qbStagedTxnWire, txnFixture} from "#lib/testing/reviewFixture.js";
 
@@ -21,9 +22,10 @@ const json = (body: unknown): Response => new Response(JSON.stringify(body), {st
 type FetchCall = [string, RequestInit | undefined];
 
 function routes(table: Record<string, unknown>): ReturnType<typeof vi.fn> {
-    return vi.fn((url: string) => {
+    return vi.fn((url: string, init?: RequestInit) => {
         const key = Object.keys(table).find((route) => url.endsWith(route));
-        const body = key === undefined ? undefined : table[key];
+        const held = key === undefined ? undefined : table[key];
+        const body = typeof held === "function" ? (held as (asked: unknown) => unknown)(JSON.parse(init?.body as string)) : held;
         if (body === undefined) return Promise.resolve(new Response("no route", {status: 404}));
         return Promise.resolve(body instanceof Response ? body : json(body));
     });
@@ -94,11 +96,6 @@ const PREVIEW_CONFLICTS = {
     },
 };
 
-const ALIASES = {
-    editable: true,
-    files: [{journalId: "main.journal", label: "main.journal", revision: "rev-1", writable: true, aliases: []}],
-};
-
 const COMMIT = {
     imported: 2,
     updated: 0,
@@ -111,7 +108,7 @@ const COMMIT = {
 
 describe("UNIT qbJournalStore — preview", () => {
     it("loads the preview for a stage and reports which accounts are unmapped", async () => {
-        const {store} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_UNMAPPED});
+        const {store} = await freshStore({"/api/import/qb-journal/s1/preview": PREVIEW_UNMAPPED});
         await store.ensurePreview("http://engine.test", "s1");
 
         expect(store.previewView).toBe("data");
@@ -120,140 +117,27 @@ describe("UNIT qbJournalStore — preview", () => {
     });
 
     it("fetches once per stage — a repeated call for the same stage is a no-op", async () => {
-        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_UNMAPPED});
+        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1/preview": PREVIEW_UNMAPPED});
         await store.ensurePreview("http://engine.test", "s1");
         await store.ensurePreview("http://engine.test", "s1");
 
-        expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1")).length).toBe(1);
+        expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1/preview")).length).toBe(1);
     });
 
     it("refreshPreview always refetches, unlike ensurePreview", async () => {
-        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_UNMAPPED});
+        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1/preview": PREVIEW_UNMAPPED});
         await store.ensurePreview("http://engine.test", "s1");
         await store.refreshPreview("http://engine.test", "s1");
 
-        expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1")).length).toBe(2);
+        expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1/preview")).length).toBe(2);
     });
 
     it("reports a stage the server does not recognise as an error surface", async () => {
-        const {store} = await freshStore({"/api/import/qb-journal/gone": new Response("not staged", {status: 404})});
+        const {store} = await freshStore({"/api/import/qb-journal/gone/preview": new Response("not staged", {status: 404})});
         await store.ensurePreview("http://engine.test", "gone");
 
         expect(store.previewView).toBe("error");
         expect(store.previewError).not.toBeNull();
-    });
-});
-
-describe("UNIT qbJournalStore — resolving unmapped accounts", () => {
-    it("refuses to submit when nothing was typed, without making a request", async () => {
-        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_UNMAPPED, "/api/aliases": ALIASES});
-        await store.ensurePreview("http://engine.test", "s1");
-
-        const ok = await store.saveMappings("http://engine.test", "s1", PREVIEW_UNMAPPED.unmappedAccounts);
-
-        expect(ok).toBe(false);
-        expect(store.mappingError).toMatch(/type an account/i);
-        expect(calls(fetchMock).some(([url]) => url.includes("/api/aliases/"))).toBe(false);
-    });
-
-    it("submits every typed row through the EXISTING alias-editing wire, then re-fetches the preview", async () => {
-        const {store, fetchMock} = await freshStore({
-            "/api/import/qb-journal/s1": PREVIEW_UNMAPPED,
-            "/api/aliases": ALIASES,
-            "/api/aliases/main.journal": {...ALIASES.files[0], revision: "rev-2"},
-        });
-        await store.ensurePreview("http://engine.test", "s1");
-        store.setDraft("Riverbank BUSINESS CHECKING (0002)", "assets:bank:checking");
-        store.setDraft("3000 Member Equity", "equity:opening");
-
-        // A repeated call for /api/import/qb-journal/s1 must answer the MAPPED
-        // shape the second time (the refresh after the save), so swap the fetch
-        // stub's route to that once the alias write has happened.
-        fetchMock.mockImplementation((url: string) => {
-            if (url.endsWith("/api/aliases/main.journal")) return Promise.resolve(json({...ALIASES.files[0], revision: "rev-2"}));
-            if (url.endsWith("/api/aliases")) return Promise.resolve(json(ALIASES));
-            if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
-            if (url.endsWith("/qb-journal/s1")) return Promise.resolve(json(PREVIEW_MAPPED));
-            return Promise.resolve(new Response("no route", {status: 404}));
-        });
-
-        const ok = await store.saveMappings("http://engine.test", "s1", PREVIEW_UNMAPPED.unmappedAccounts);
-
-        expect(ok).toBe(true);
-        expect(store.mappingError).toBeNull();
-        const sent = bodyOf(fetchMock, "/api/aliases/main.journal") as {revision: string; edits: unknown[]};
-        expect(sent).toEqual({
-            revision: "rev-1",
-            edits: [
-                {kind: "append", pattern: "Riverbank BUSINESS CHECKING (0002)", replacement: "assets:bank:checking", regex: false},
-                {kind: "append", pattern: "3000 Member Equity", replacement: "equity:opening", regex: false},
-            ],
-        });
-        // The preview was re-fetched, and the accounts that resolved are gone.
-        expect(store.preview?.unmappedAccounts).toEqual([]);
-    });
-
-    it("pre-fills each row with the engine's suggestion, lets a typed value or a cleared field win, and submits the suggestions", async () => {
-        const suggested = {
-            ...PREVIEW_UNMAPPED,
-            suggestedAccounts: {"Riverbank BUSINESS CHECKING (0002)": "assets:bank:Riverbank", "3000 Member Equity": "equity:Member Equity"},
-        };
-        const {store, fetchMock} = await freshStore({
-            "/api/import/qb-journal/s1": suggested,
-            "/api/aliases": ALIASES,
-            "/api/aliases/main.journal": {...ALIASES.files[0], revision: "rev-2"},
-        });
-        await store.ensurePreview("http://engine.test", "s1");
-        expect(store.draftFor("Riverbank BUSINESS CHECKING (0002)")).toBe("assets:bank:Riverbank");
-        store.setDraft("3000 Member Equity", "equity:opening");
-        expect(store.draftFor("3000 Member Equity")).toBe("equity:opening");
-        store.setDraft("3000 Member Equity", "");
-        expect(store.draftFor("3000 Member Equity")).toBe("");
-
-        const ok = await store.saveMappings("http://engine.test", "s1", suggested.unmappedAccounts);
-
-        expect(ok).toBe(true);
-        const sent = bodyOf(fetchMock, "/api/aliases/main.journal") as {edits: unknown[]};
-        expect(sent.edits).toEqual([{kind: "append", pattern: "Riverbank BUSINESS CHECKING (0002)", replacement: "assets:bank:Riverbank", regex: false}]);
-    });
-
-    it("surfaces a conflict (the journal changed underneath the edit) as a mapping error, and leaves the preview alone", async () => {
-        const {store, fetchMock} = await freshStore({
-            "/api/import/qb-journal/s1": PREVIEW_UNMAPPED,
-            "/api/aliases": ALIASES,
-            "/api/aliases/main.journal": new Response("the file changed on disk", {status: 409}),
-        });
-        await store.ensurePreview("http://engine.test", "s1");
-        store.setDraft("Riverbank BUSINESS CHECKING (0002)", "assets:bank:checking");
-
-        const ok = await store.saveMappings("http://engine.test", "s1", PREVIEW_UNMAPPED.unmappedAccounts);
-
-        expect(ok).toBe(false);
-        expect(store.mappingError).toMatch(/changed/i);
-        // Only ONE call to the preview route — the initial load. A conflict does
-        // not trigger the post-save refresh, since nothing was actually written.
-        expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1")).length).toBe(1);
-    });
-
-    it("saves against the journal's current revision, so trying again after a conflict works", async () => {
-        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_UNMAPPED, "/api/aliases": ALIASES});
-        await store.ensurePreview("http://engine.test", "s1");
-        store.setDraft("Riverbank BUSINESS CHECKING (0002)", "assets:bank:checking");
-        let current = "rev-1";
-        let editDuringSave = true;
-        fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-            if (url.endsWith("/api/aliases")) return Promise.resolve(json({...ALIASES, files: [{...ALIASES.files[0], revision: current}]}));
-            if (url.endsWith("/qb-journal/s1")) return Promise.resolve(json(PREVIEW_MAPPED));
-            if (!url.endsWith("/api/aliases/main.journal")) return Promise.resolve(new Response("no route", {status: 404}));
-            // Another program writes the file between the listing and the first save.
-            if (editDuringSave) current = "rev-2";
-            editDuringSave = false;
-            const sent = (JSON.parse(String(init?.body)) as {revision: string}).revision;
-            return Promise.resolve(sent === current ? json({...ALIASES.files[0], revision: "rev-3"}) : new Response("the file changed on disk", {status: 409}));
-        });
-
-        expect(await store.saveMappings("http://engine.test", "s1", PREVIEW_UNMAPPED.unmappedAccounts)).toBe(false);
-        expect(await store.saveMappings("http://engine.test", "s1", PREVIEW_UNMAPPED.unmappedAccounts)).toBe(true);
     });
 });
 
@@ -283,7 +167,7 @@ describe("UNIT qbJournalStore — commit", () => {
 
     it("keeps every row by default and sends the rows chosen to take the export's version", async () => {
         const {store, fetchMock} = await freshStore({
-            "/api/import/qb-journal/s1": PREVIEW_CONFLICTS,
+            "/api/import/qb-journal/s1/preview": PREVIEW_CONFLICTS,
             "/api/import/qb-journal/commit": {...COMMIT, updated: 1, updatedIds: ["441"]},
         });
         await store.ensurePreview("http://engine.test", "s1");
@@ -299,7 +183,7 @@ describe("UNIT qbJournalStore — commit", () => {
     });
 
     it("chooses every replaceable row at once, and none", async () => {
-        const {store} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_CONFLICTS});
+        const {store} = await freshStore({"/api/import/qb-journal/s1/preview": PREVIEW_CONFLICTS});
         await store.ensurePreview("http://engine.test", "s1");
         store.setUpdateAll(true);
         expect(store.isUpdating("441")).toBe(true);
@@ -310,11 +194,13 @@ describe("UNIT qbJournalStore — commit", () => {
     });
 
     it("drops a choice for a row that no longer conflicts once the preview is read again", async () => {
-        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_CONFLICTS});
+        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1/preview": PREVIEW_CONFLICTS});
         await store.ensurePreview("http://engine.test", "s1");
         store.setUpdate("441", true);
         fetchMock.mockImplementation((url: string) =>
-            Promise.resolve(url.endsWith("/version") ? json("1.52") : url.endsWith("/qb-journal/s1") ? json(PREVIEW_MAPPED) : new Response("", {status: 404}))
+            Promise.resolve(
+                url.endsWith("/version") ? json("1.52") : url.endsWith("/qb-journal/s1/preview") ? json(PREVIEW_MAPPED) : new Response("", {status: 404})
+            )
         );
         await store.refreshPreview("http://engine.test", "s1");
         expect(store.isUpdating("441")).toBe(false);
@@ -322,14 +208,14 @@ describe("UNIT qbJournalStore — commit", () => {
 
     it("re-reads the preview when a choice went stale under the commit", async () => {
         const {store, fetchMock} = await freshStore({
-            "/api/import/qb-journal/s1": PREVIEW_CONFLICTS,
+            "/api/import/qb-journal/s1/preview": PREVIEW_CONFLICTS,
             "/api/import/qb-journal/commit": new Response("QuickBooks transaction 441 no longer differs from the journal", {status: 409}),
         });
         await store.ensurePreview("http://engine.test", "s1");
         store.setUpdate("441", true);
         await store.commitStage("http://engine.test", "s1");
         expect(store.commitView).toBe("error");
-        expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1")).length).toBe(2);
+        expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1/preview")).length).toBe(2);
     });
 
     it("surfaces the 400 refusal naming unmapped accounts as an error, not a thrown crash", async () => {
@@ -401,7 +287,7 @@ describe("UNIT qbJournalStore — review edits", () => {
     const REVIEWED = {op: "setTxnTag", name: "reviewed", value: "2026-10-30"} as const;
     const PREVIEW_STAGED = {...PREVIEW_MAPPED, review: {all: 1, unknown: 1}};
     const ENTRIES = {total: 1, entries: [qbStagedTxnWire(txnFixture(1, "Office supplies"), "1042")]};
-    const STAGED = {"/api/import/qb-journal/s1": PREVIEW_STAGED, "/api/import/qb-journal/s1/entries": ENTRIES};
+    const STAGED = {"/api/import/qb-journal/s1/preview": PREVIEW_STAGED, "/api/import/qb-journal/s1/entries": ENTRIES};
 
     /** The bodies of every request for entries, in order. */
     const asked = (mock: ReturnType<typeof vi.fn>): unknown[] =>
@@ -496,7 +382,7 @@ describe("UNIT qbJournalStore — review edits", () => {
         const card = (await store.entriesFor("http://engine.test", "all"))?.[0];
         if (card === undefined) throw new Error("no card");
         store.reviewSink.stage({overrides: [{item: card, ops: [REVIEWED]}], journalEdits: []});
-        vi.stubGlobal("fetch", routes({"/version": "1.52", "/api/import/qb-journal/s1": PREVIEW_STAGED}));
+        vi.stubGlobal("fetch", routes({"/version": "1.52", "/api/import/qb-journal/s1/preview": PREVIEW_STAGED}));
         await store.refreshPreview("http://engine.test", "s1");
         expect(store.overrideCount).toBe(1);
     });
@@ -504,9 +390,9 @@ describe("UNIT qbJournalStore — review edits", () => {
 
 describe("UNIT qbJournalStore — following the journal", () => {
     it("reads the preview again when the journal's generation moves on, not on the first sighting", async () => {
-        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_CONFLICTS});
+        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1/preview": PREVIEW_CONFLICTS});
         await store.ensurePreview("http://engine.test", "s1");
-        const reads = (): number => calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1")).length;
+        const reads = (): number => calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1/preview")).length;
 
         await store.followJournal("http://engine.test", "s1", "g1");
         expect(reads()).toBe(1);
@@ -517,7 +403,7 @@ describe("UNIT qbJournalStore — following the journal", () => {
     });
 
     it("keeps the preview on screen when a re-read it was not asked for fails", async () => {
-        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_CONFLICTS});
+        const {store, fetchMock} = await freshStore({"/api/import/qb-journal/s1/preview": PREVIEW_CONFLICTS});
         await store.ensurePreview("http://engine.test", "s1");
         await store.followJournal("http://engine.test", "s1", "g1");
         fetchMock.mockImplementation((url: string) => Promise.resolve(url.endsWith("/version") ? json("1.52") : new Response("down", {status: 500})));
@@ -569,13 +455,11 @@ const PREVIEW_KEEP = {
 
 const PREVIEW_KEEP_DONE = {...PREVIEW_MAPPED, mode: "keep", defaultMode: "keep", canKeep: true, keep: {accounts: [], declared: [], aliased: 0, sanitized: []}};
 
-const DECLARED = {declared: ["3000 Member Equity", "Riverbank BUSINESS CHECKING (0002)"], tagged: [], skipped: [], files: ["main.journal"]};
-
 describe("UNIT qbJournalStore — naming mode", () => {
     it("reads the same stage again in the other mode", async () => {
-        const {store, fetchMock} = await freshStore({
-            "/api/import/qb-journal/s1": {...PREVIEW_UNMAPPED, mode: "rename", defaultMode: "rename", canKeep: true},
-            "/api/import/qb-journal/s1?mode=keep": PREVIEW_KEEP,
+        const {store} = await freshStore({
+            "/api/import/qb-journal/s1/preview": ({mode}: {mode?: string}) =>
+                mode === "keep" ? PREVIEW_KEEP : {...PREVIEW_UNMAPPED, mode: "rename", defaultMode: "rename", canKeep: true},
         });
         await store.ensurePreview("http://engine.test", "s1");
         expect(store.mode).toBe("rename");
@@ -584,12 +468,42 @@ describe("UNIT qbJournalStore — naming mode", () => {
 
         expect(store.mode).toBe("keep");
         expect(store.preview?.keep?.accounts).toHaveLength(2);
-        expect(calls(fetchMock).some(([url]) => url.endsWith("/api/import/qb-journal/s1?mode=keep"))).toBe(true);
+    });
+
+    it("keeps each mode's answers to itself", async () => {
+        const asked: {mode?: string; mapping?: Record<string, unknown>}[] = [];
+        const {store} = await freshStore({
+            "/api/import/qb-journal/s1/preview": (body: {mode?: string; mapping?: Record<string, unknown>}) => {
+                asked.push(body);
+                return body.mode === "rename"
+                    ? {
+                          ...PREVIEW_UNMAPPED,
+                          mode: "rename",
+                          defaultMode: "keep",
+                          canKeep: true,
+                          sources: PREVIEW_UNMAPPED.unmappedAccounts.map((name) => bookUnmapped(name)),
+                      }
+                    : PREVIEW_KEEP;
+            },
+        });
+        await store.ensurePreview("http://engine.test", "s1");
+        store.setType("http://engine.test", "s1", "3000 Member Equity", "E");
+
+        // A kept name is not an account of the user's: renaming begins with nothing said.
+        await store.setMode("http://engine.test", "s1", "rename");
+        expect(asked.at(-1)).not.toHaveProperty("mapping");
+
+        store.answer("http://engine.test", "s1", [PREVIEW_UNMAPPED.unmappedAccounts[0]], {account: "equity:opening"});
+        await store.setMode("http://engine.test", "s1", "keep");
+        expect(JSON.stringify(asked.at(-1))).not.toContain("equity:opening");
+        // And they are still there on the way back.
+        await store.setMode("http://engine.test", "s1", "rename");
+        expect(asked.at(-1)?.mapping).toEqual({[PREVIEW_UNMAPPED.unmappedAccounts[0]]: {account: "equity:opening"}});
     });
 
     it("commits in the mode the preview was built in", async () => {
         const {store, fetchMock} = await freshStore({
-            "/api/import/qb-journal/s1": PREVIEW_KEEP_DONE,
+            "/api/import/qb-journal/s1/preview": PREVIEW_KEEP_DONE,
             "/api/import/qb-journal/commit": COMMIT,
         });
         await store.ensurePreview("http://engine.test", "s1");
@@ -598,54 +512,10 @@ describe("UNIT qbJournalStore — naming mode", () => {
     });
 });
 
-describe("UNIT qbJournalStore — declaring kept accounts", () => {
-    it("refuses until every account has a type, then declares each with its type and reads the preview again", async () => {
-        const {store, fetchMock} = await freshStore({
-            "/api/import/qb-journal/s1": PREVIEW_KEEP,
-            "/api/import/qb-journal/declare": DECLARED,
-        });
-        await store.ensurePreview("http://engine.test", "s1");
-        expect(store.typeFor("3000 Member Equity")).toBe("E");
-        expect(store.typeFor("Riverbank BUSINESS CHECKING (0002)")).toBeNull();
-
-        expect(await store.declareKept("http://engine.test", "s1")).toBe(false);
-        expect(store.declareError).toMatch(/type/);
-        expect(calls(fetchMock).some(([url]) => url.endsWith("/declare"))).toBe(false);
-
-        store.setType("Riverbank BUSINESS CHECKING (0002)", "C");
-        expect(store.declareError).toBeNull();
-        expect(await store.declareKept("http://engine.test", "s1")).toBe(true);
-
-        expect(bodyOf(fetchMock, "/api/import/qb-journal/declare")).toEqual({
-            stageId: "s1",
-            mode: "keep",
-            accounts: [
-                {source: "3000 Member Equity", type: "E"},
-                {source: "Riverbank BUSINESS CHECKING (0002)", type: "C"},
-            ],
-        });
-        expect(store.lastDeclare?.declared).toHaveLength(2);
-        expect(store.typePicks).toEqual({});
-        expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1")).length).toBe(2);
-    });
-
-    it("shows the engine's refusal and keeps the picks", async () => {
-        const {store} = await freshStore({
-            "/api/import/qb-journal/s1": PREVIEW_KEEP,
-            "/api/import/qb-journal/declare": new Response("3000 Member Equity doesn't need declaring any more", {status: 409}),
-        });
-        await store.ensurePreview("http://engine.test", "s1");
-        store.setType("Riverbank BUSINESS CHECKING (0002)", "C");
-        expect(await store.declareKept("http://engine.test", "s1")).toBe(false);
-        expect(store.declareError).not.toBeNull();
-        expect(store.typePicks).toEqual({"Riverbank BUSINESS CHECKING (0002)": "C"});
-    });
-});
-
 describe("UNIT qbJournalStore — the Account List", () => {
     it("uploads the list's bytes under its name, then reads the preview again", async () => {
         const {store, fetchMock} = await freshStore({
-            "/api/import/qb-journal/s1": PREVIEW_KEEP,
+            "/api/import/qb-journal/s1/preview": PREVIEW_KEEP,
             "/api/import/qb-journal/s1/account-list": {fileName: "account-list.csv", accounts: 3},
         });
         await store.ensurePreview("http://engine.test", "s1");
@@ -657,42 +527,17 @@ describe("UNIT qbJournalStore — the Account List", () => {
         expect(call?.[1]?.method).toBe("POST");
         expect(new Headers(call?.[1]?.headers).get("X-Ledgeline-Filename")).toBe("account-list.csv");
         expect(store.listError).toBeNull();
-        expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1")).length).toBe(2);
+        expect(calls(fetchMock).filter(([url]) => url.endsWith("/qb-journal/s1/preview")).length).toBe(2);
     });
 
     it("reports a file that is not an Account List", async () => {
         const {store} = await freshStore({
-            "/api/import/qb-journal/s1": PREVIEW_KEEP,
+            "/api/import/qb-journal/s1/preview": PREVIEW_KEEP,
             "/api/import/qb-journal/s1/account-list": new Response("no Account List header row", {status: 400}),
         });
         await store.ensurePreview("http://engine.test", "s1");
         const file = new File(["a,b\n"], "notes.csv");
         expect(await store.uploadList("http://engine.test", "s1", file)).toBe(false);
         expect(store.listError).toMatch(/Account List/);
-    });
-
-    it("declares the new targets from the list after a mapping save", async () => {
-        const withList = {
-            ...PREVIEW_UNMAPPED,
-            canKeep: true,
-            accountList: {fileName: "account-list.xlsx", accounts: 49, unused: [], missing: []},
-        };
-        const {store, fetchMock} = await freshStore({
-            "/api/import/qb-journal/s1": withList,
-            "/api/aliases": ALIASES,
-            "/api/aliases/main.journal": {...ALIASES.files[0], revision: "rev-2"},
-            "/api/import/qb-journal/declare": {declared: ["equity:opening"], tagged: [], skipped: [], files: ["main.journal"]},
-        });
-        await store.ensurePreview("http://engine.test", "s1");
-        store.setDraft("3000 Member Equity", "equity:opening");
-
-        expect(await store.saveMappings("http://engine.test", "s1", withList.unmappedAccounts)).toBe(true);
-
-        expect(bodyOf(fetchMock, "/api/import/qb-journal/declare")).toEqual({
-            stageId: "s1",
-            mode: "rename",
-            accounts: [{source: "3000 Member Equity"}],
-        });
-        expect(store.lastDeclare?.declared).toEqual(["equity:opening"]);
     });
 });

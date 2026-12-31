@@ -446,6 +446,15 @@ export const importStore = {
         seedFrom(result, capabilities.value?.journals ?? []);
     },
 
+    /** The file the user last offered, to read it again. */
+    get offeredFile(): File | null {
+        return offeredFile;
+    },
+    /** `file` is the offered one, picked again after it was changed. */
+    replaceOfferedFile(file: File): void {
+        offeredFile = file;
+    },
+
     /**
      * Re-upload the file already offered (the staged section's Retry).
      *

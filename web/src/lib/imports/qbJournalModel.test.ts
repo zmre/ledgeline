@@ -2,12 +2,11 @@ import {describe, expect, it} from "vitest";
 import {
     accountListSummary,
     accountTypeLabel,
-    canDeclareKept,
     commitBlockedHint,
-    keepDeclareBody,
     keepHasWork,
     keptTagsFor,
     keptTypeFor,
+    listTypeWords,
     modeHelp,
     tagsText,
     typeSourceLabel,
@@ -17,20 +16,15 @@ import {
     bookSourceLabel,
     canCommitQbJournal,
     dateFormatNotice,
-    defaultAliasTargetFile,
     filesNeedingSort,
-    hasMappingsToSave,
     isBookImportFormat,
     isBookImportStage,
     isQuickbooksJournalFormat,
     isQuickbooksJournalStage,
-    mappingDraft,
-    mappingEdits,
-    mappingProblems,
     qbIdMatchesSummary,
     qbReorderOffer,
 } from "./qbJournalModel";
-import type {AliasFile, QbFileOrdering, QbIdMatches, QbKeepAccount, QbKeepPlan, QbOrdering, QbPreview, StagedFile} from "./importTypes";
+import type {QbFileOrdering, QbIdMatches, QbKeepAccount, QbKeepPlan, QbOrdering, QbPreview, StagedFile} from "./importTypes";
 
 // Literal domain objects, not built through the decoder — the same discipline
 // `aliasModel.test.ts` follows (`alias()`), so a test cannot pass because a
@@ -50,10 +44,6 @@ function staged(format: string): StagedFile {
         candidatesRevision: null,
         defaults: {csvPath: "", uploadCsvPath: "", journalId: null},
     };
-}
-
-function aliasFile(over: Partial<AliasFile> = {}): AliasFile {
-    return {journalId: "main.journal", label: "main.journal", revision: "rev-1", writable: true, aliases: [], ...over};
 }
 
 function idMatches(over: Partial<QbIdMatches> = {}): QbIdMatches {
@@ -112,60 +102,11 @@ describe("UNIT qbJournalModel — the date-format ambiguity affordance", () => {
         expect(dateFormatNotice({format: "%m/%d/%Y", ambiguous: false})).toBeNull();
     });
 
-    it("names the format and asks the user to check the sample when ambiguous", () => {
+    it("says how the dates were read and where to look when ambiguous", () => {
         const notice = dateFormatNotice({format: "%m/%d/%Y", ambiguous: true});
-        expect(notice).not.toBeNull();
-        expect(notice).toContain("%m/%d/%Y");
-        expect(notice).toContain("sample below");
-    });
-});
-
-describe("UNIT qbJournalModel — resolving unmapped accounts", () => {
-    it("builds a draft with the account as a FIXED pattern and the typed text as the replacement", () => {
-        const draft = mappingDraft("3000 Member Equity", "equity:opening");
-        expect(draft).toEqual({index: null, pattern: "3000 Member Equity", replacement: "equity:opening", regex: false, deleted: false, locked: false});
-    });
-
-    it("has no problems for a well-formed replacement", () => {
-        expect(mappingProblems("3000 Member Equity", "equity:opening")).toEqual([]);
-    });
-
-    it("reuses the alias editor's own validation — an empty replacement is refused the same way", () => {
-        const problems = mappingProblems("3000 Member Equity", "");
-        expect(problems.length).toBeGreaterThan(0);
-        expect(problems.some((p) => p.includes("cannot be empty"))).toBe(true);
-    });
-
-    it("builds one append edit per account with a valid, non-blank typed replacement", () => {
-        const edits = mappingEdits(["a", "b", "c"], {a: "assets:a", b: "  ", c: "assets:c"});
-        expect(edits).toEqual([
-            {kind: "append", pattern: "a", replacement: "assets:a", regex: false},
-            {kind: "append", pattern: "c", replacement: "assets:c", regex: false},
-        ]);
-    });
-
-    it("skips a row whose typed replacement fails the engine's own rules rather than refusing the whole submit", () => {
-        const edits = mappingEdits(["a", "b"], {a: "assets:a", b: "has;semicolon"});
-        expect(edits).toEqual([{kind: "append", pattern: "a", replacement: "assets:a", regex: false}]);
-    });
-
-    it("has nothing to save when every row is blank or untyped", () => {
-        expect(hasMappingsToSave(["a", "b"], {})).toBe(false);
-        expect(hasMappingsToSave(["a"], {a: "   "})).toBe(false);
-    });
-
-    it("has something to save once at least one row is valid", () => {
-        expect(hasMappingsToSave(["a", "b"], {a: "assets:a"})).toBe(true);
-    });
-
-    it("picks the first WRITABLE alias file, in listing order", () => {
-        const files = [aliasFile({journalId: "readonly.journal", writable: false}), aliasFile({journalId: "main.journal", writable: true})];
-        expect(defaultAliasTargetFile(files)?.journalId).toBe("main.journal");
-    });
-
-    it("is null when nothing here can be written to", () => {
-        expect(defaultAliasTargetFile([aliasFile({writable: false})])).toBeNull();
-        expect(defaultAliasTargetFile([])).toBeNull();
+        expect(notice).toContain("month first");
+        expect(notice).toContain("What will be written");
+        expect(dateFormatNotice({format: "%d/%m/%Y", ambiguous: true})).toContain("day first");
     });
 });
 
@@ -190,7 +131,10 @@ describe("UNIT qbJournalModel — the commit gate", () => {
         review: null,
         problemCount: 0,
         reconciled: [],
+        reconciledNotes: [],
         problems: [],
+        sources: [],
+        arrival: null,
     });
 
     it("is blocked before a preview has answered", () => {
@@ -295,23 +239,12 @@ describe("UNIT qbJournalModel — keeping QuickBooks names", () => {
 
     it("waits for every account to have a type", () => {
         expect(untypedAccounts([account(), untyped], {})).toEqual([untyped]);
-        expect(canDeclareKept(plan([account(), untyped]), {})).toBe(false);
-        expect(canDeclareKept(plan([account(), untyped]), {Legacy: "C"})).toBe(true);
-        expect(keepDeclareBody("s1", plan([account(), untyped]), {})).toBeNull();
-        expect(keepDeclareBody("s1", plan([account(), untyped]), {Legacy: "C"})).toEqual({
-            stageId: "s1",
-            mode: "keep",
-            accounts: [
-                {source: "6000 Sales and Marketing", type: "X"},
-                {source: "Legacy", type: "C"},
-            ],
-        });
+        expect(untypedAccounts([account(), untyped], {Legacy: "C"})).toEqual([]);
     });
 
     it("has work when only the list's tags are to be added", () => {
         const tagsOnly = plan([], {declared: [{source: "A", name: "A", addTags: [{name: "type", value: "C"}], differs: null}]});
         expect(keepHasWork(tagsOnly)).toBe(true);
-        expect(canDeclareKept(tagsOnly, {})).toBe(true);
         const conflictOnly = plan([], {declared: [{source: "A", name: "A", addTags: [], differs: "declared L, the list says C"}]});
         expect(keepHasWork(conflictOnly)).toBe(false);
         expect(keepHasWork(plan([]))).toBe(false);
@@ -323,7 +256,7 @@ describe("UNIT qbJournalModel — keeping QuickBooks names", () => {
         expect(accountTypeLabel("?")).toBe("?");
         expect(typeSourceLabel("list")).toBe("Account List");
         expect(typeSourceLabel("number")).toBe("account number");
-        expect(typeSourceLabel("sign")).toBe("postings");
+        expect(typeSourceLabel("sign")).toBe("a guess from its entries");
         expect(typeSourceLabel("children")).toBe("sub-accounts");
         expect(typeSourceLabel(null)).toBe("nothing to go on");
         expect(
@@ -336,12 +269,17 @@ describe("UNIT qbJournalModel — keeping QuickBooks names", () => {
     });
 
     it("says what each mode writes, and why the default was picked", () => {
-        expect(modeHelp({mode: "keep", defaultMode: "keep"})).toContain("No aliases");
+        expect(modeHelp({mode: "keep", defaultMode: "keep"})).toContain("a type you confirm");
         expect(modeHelp({mode: "keep", defaultMode: "keep"})).toContain("Picked from this ledger");
-        expect(modeHelp({mode: "rename", defaultMode: "keep"})).toContain("plain alias");
+        expect(modeHelp({mode: "rename", defaultMode: "keep"})).toContain("becomes an account of yours");
         expect(modeHelp({mode: "rename", defaultMode: "keep"})).not.toContain("Picked");
-        expect(commitBlockedHint("keep")).toContain("Declare");
-        expect(commitBlockedHint("rename")).toContain("Map");
+        expect(commitBlockedHint("keep")).toContain("type");
+        expect(commitBlockedHint("rename")).toContain("account");
+    });
+
+    it("says what the Account List has for a name", () => {
+        expect(listTypeWords({type: "E", qbType: "Equity", detailType: "Owner's Equity", tags: [], note: ""})).toBe("Equity (Owner's Equity)");
+        expect(listTypeWords({type: "X", qbType: "Expenses", detailType: null, tags: [{name: "kpi", value: "travel"}], note: ""})).toBe("Expense, kpi: travel");
     });
 
     it("summarizes how the Account List lines up with the export", () => {

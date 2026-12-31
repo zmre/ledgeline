@@ -120,6 +120,7 @@ export function dryRun(aliases: AliasEffect | null): DryRunResult {
         skipped: null,
         balance: null,
         aliases,
+        arrival: null,
         cliCommand: "ledgeline import -i bank.csv -o import/bank.csv -r import/bank.csv.rules -j 2026/2026.journal",
         idMatches: null,
         txns: [],

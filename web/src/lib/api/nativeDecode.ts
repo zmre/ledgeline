@@ -116,10 +116,16 @@ import type {
     OrderingReport,
     Prefs,
     ProposedTxn,
+    Arrival,
+    ArrivalPart,
+    ArrivalTally,
+    BookBalance,
+    BookSource,
+    SourceExample,
+    SourceKind,
     QbAccountListFit,
     QbCommitResult,
     QbDateFormat,
-    QbDeclareResult,
     QbEntries,
     QbKeepAccount,
     QbKeepDeclared,
@@ -1560,6 +1566,8 @@ interface RawDryRun {
     overrides?: number;
     cliNote?: string | null;
     rulesRevision?: string | null;
+    // The file's own check numbers and memos, against what the rules made.
+    arrival?: unknown;
     // Additive and nullable: why id matching / the review queue is off for a
     // proposal the engine could not read back. See WireProposal.
     idMatchingUnavailable?: string | null;
@@ -1592,6 +1600,7 @@ interface RawCommitResult {
     // Review overrides applied, existing transactions edited.
     overrides?: number;
     journalEdited?: number;
+    arrival?: unknown;
 }
 
 interface RawSortResult {
@@ -1657,6 +1666,9 @@ interface RawQbPreview {
     // Absent from an engine that predates reconciled marks.
     reconciled?: unknown;
     reconciledNotes?: unknown;
+    // Absent from an engine that predates the mapping screen.
+    sources?: unknown;
+    arrival?: unknown;
 }
 
 interface RawQbFileOrdering {
@@ -1682,6 +1694,9 @@ interface RawQbCommitResult {
     problems?: unknown;
     reconciled?: unknown;
     reconciledNotes?: unknown;
+    arrival?: unknown;
+    arrivalFailed?: string | null;
+    balances?: unknown;
     overrides?: number;
     journalEdited?: number;
 }
@@ -5307,6 +5322,7 @@ export function decodeDryRun(raw: unknown): DryRunResult {
         idMatchingUnavailable: optStr(run.idMatchingUnavailable, "dry run idMatchingUnavailable"),
         reviewUnavailable: optStr(run.reviewUnavailable, "dry run reviewUnavailable"),
         skippedByRules: skippedByRules(run.records),
+        arrival: decodeArrival(run.arrival, "dry run arrival"),
     });
 }
 
@@ -5345,6 +5361,7 @@ export function decodeCommitResult(raw: unknown): CommitResult {
         idMatches: decodeIdMatches(result.idMatches, "commit result idMatches"),
         overrides: optNum(result.overrides, "commit result overrides") ?? 0,
         journalEdited: optNum(result.journalEdited, "commit result journalEdited") ?? 0,
+        arrival: decodeArrival(result.arrival, "commit result arrival"),
     });
 }
 
@@ -5495,25 +5512,6 @@ function decodeQbListTypes(raw: unknown, context: string): Readonly<Record<strin
     return Object.freeze(Object.fromEntries(entries));
 }
 
-/** `POST /api/import/qb-journal/declare` → what was written. */
-export function decodeQbDeclareResult(raw: unknown): QbDeclareResult {
-    const result = qbObject(raw, "qb declare result");
-    return Object.freeze({
-        declared: frozen(decodeStrings(qbArray(result.declared, "qb declare result declared"), "qb declare result declared")),
-        tagged: frozen(decodeStrings(qbArray(result.tagged, "qb declare result tagged"), "qb declare result tagged")),
-        skipped: frozen(
-            qbArray(result.skipped, "qb declare result skipped").map((item, i) => {
-                const skip = qbObject(item, `qb declare result skipped[${i}]`);
-                return Object.freeze({
-                    account: str(skip.account, `qb declare result skipped[${i}] account`),
-                    reason: str(skip.reason, `qb declare result skipped[${i}] reason`),
-                });
-            })
-        ),
-        files: frozen(decodeStrings(qbArray(result.files, "qb declare result files"), "qb declare result files")),
-    });
-}
-
 /** The records an export holds that can't be read: on the preview and on the commit's answer. */
 function decodeQbProblems(raw: {problemCount?: number; problems?: unknown}, context: string): Pick<QbPreview, "problemCount" | "problems"> {
     return {
@@ -5522,32 +5520,174 @@ function decodeQbProblems(raw: {problemCount?: number; problems?: unknown}, cont
             (raw.problems === undefined ? [] : qbArray(raw.problems, `${context} problems`)).map((item, i) => {
                 const problem = qbObject(item, `${context} problems[${i}]`);
                 return Object.freeze({
+                    // Absent from an engine that takes no fixes: the line is as good a name.
+                    id: optStr(problem.id, `${context} problems[${i}] id`) ?? `line ${String(problem.line)}`,
                     line: num(problem.line, `${context} problems[${i}] line`),
                     account: optStr(problem.account, `${context} problems[${i}] account`),
                     text: str(problem.text, `${context} problems[${i}] text`),
                     reason: str(problem.reason, `${context} problems[${i}] reason`),
+                    fix: problem.fix === "date" || problem.fix === "amount" ? problem.fix : null,
+                    amount: optStr(problem.amount, `${context} problems[${i}] amount`),
+                    reconciled: problem.reconciled === true,
                 });
             })
         ),
     };
 }
 
-/** What an export says is reconciled, in words: each account's, then the marks that are not kept. */
-function decodeQbReconciled(raw: {reconciled?: unknown; reconciledNotes?: unknown}, context: string): Pick<QbPreview, "reconciled"> {
-    const accounts = raw.reconciled === undefined ? [] : qbArray(raw.reconciled, `${context} reconciled`);
+/** What an export says is reconciled: each account's, and the marks that are not kept. */
+function decodeQbReconciled(raw: {reconciled?: unknown; reconciledNotes?: unknown}, context: string): Pick<QbPreview, "reconciled" | "reconciledNotes"> {
     const notes = raw.reconciledNotes === undefined ? [] : qbArray(raw.reconciledNotes, `${context} reconciledNotes`);
     return {
-        reconciled: frozen([
-            ...accounts.map((item, i) => {
-                const account = qbObject(item, `${context} reconciled[${i}]`);
-                return str(account.message, `${context} reconciled[${i}] message`);
-            }),
-            ...decodeStrings(notes, `${context} reconciledNotes`),
-        ]),
+        reconciled: frozen(
+            qbArray(raw.reconciled, `${context} reconciled`).map((item, i) => {
+                const at = `${context} reconciled[${i}]`;
+                const account = qbObject(item, at);
+                return Object.freeze({
+                    account: optStr(account.account, `${at} account`) ?? "",
+                    sources: frozen(decodeStrings(qbArray(account.sources, `${at} sources`), `${at} sources`)),
+                    through: optStr(account.through, `${at} through`),
+                    balance: optStr(account.balance, `${at} balance`),
+                    message: str(account.message, `${at} message`),
+                });
+            })
+        ),
+        reconciledNotes: frozen(decodeStrings(notes, `${context} reconciledNotes`)),
     };
 }
 
-/** `GET /api/import/qb-journal/{stageId}` → the parsed groups and which accounts are still unmapped. */
+const SOURCE_KINDS: readonly SourceKind[] = [
+    "bank",
+    "cash",
+    "credit-card",
+    "other-asset",
+    "other-liability",
+    "investment",
+    "tracked",
+    "income",
+    "expense",
+    "equity",
+    "opening-balance",
+    "adjustment",
+    "transfers",
+    "no-category",
+];
+
+function decodeBookSource(raw: unknown, context: string): BookSource {
+    const source = qbObject(raw, context);
+    const check = source.check === undefined || source.check === null ? null : qbObject(source.check, `${context} check`);
+    const statement = source.statement === undefined || source.statement === null ? null : qbObject(source.statement, `${context} statement`);
+    return Object.freeze({
+        name: str(source.name, `${context} name`),
+        role:
+            source.role === undefined || source.role === null
+                ? null
+                : decodeEnum(["account", "transfer-target", "category", "derived"] as const, source.role as string, `${context} role`),
+        kind: source.kind === undefined || source.kind === null ? null : decodeEnum(SOURCE_KINDS, source.kind as string, `${context} kind`),
+        group: decodeEnum(["accounts", "check", "sure"] as const, source.group as string, `${context} group`),
+        check: check === null ? null : Object.freeze({reason: str(check.reason, `${context} reason`), message: str(check.message, `${context} message`)}),
+        description: optStr(source.description, `${context} description`),
+        entries: num(source.entries, `${context} entries`),
+        firstDate: optStr(source.firstDate, `${context} firstDate`) ?? "",
+        lastDate: optStr(source.lastDate, `${context} lastDate`) ?? "",
+        total: optStr(source.total, `${context} total`),
+        account: optStr(source.account, `${context} account`),
+        answeredBy: optStr(source.answeredBy, `${context} answeredBy`),
+        statement:
+            statement === null
+                ? null
+                : Object.freeze({date: str(statement.date, `${context} statement date`), balance: str(statement.balance, `${context} statement balance`)}),
+    });
+}
+
+/** `GET …/examples?name=` → a few entries that use one name, newest first. */
+export function decodeSourceExamples(raw: unknown): readonly SourceExample[] {
+    const answer = qbObject(raw, "examples");
+    return frozen(
+        qbArray(answer.examples, "examples").map((item, i) => {
+            const at = `examples[${i}]`;
+            const example = qbObject(item, at);
+            return Object.freeze({
+                date: str(example.date, `${at} date`),
+                payee: optStr(example.payee, `${at} payee`) ?? "",
+                memo: optStr(example.memo, `${at} memo`),
+                number: optStr(example.number, `${at} number`),
+                amount: optStr(example.amount, `${at} amount`),
+                others: frozen(decodeStrings(qbArray(example.others, `${at} others`), `${at} others`)),
+            });
+        })
+    );
+}
+
+/** `GET …/problems?offset=` → one page of the records that can't be read. */
+export function decodeQbProblemPage(raw: unknown): Pick<QbPreview, "problemCount" | "problems"> {
+    return Object.freeze(decodeQbProblems(qbObject(raw, "problems"), "problems"));
+}
+
+const ARRIVAL_PARTS: readonly ArrivalPart[] = ["transaction", "note", "check-number", "class", "line"];
+
+function decodeTally(raw: unknown, context: string): ArrivalTally {
+    const tally = qbObject(raw, context);
+    return Object.freeze({
+        inFile: num(tally.inFile, `${context} inFile`),
+        inBooks: num(tally.inBooks, `${context} inBooks`),
+        joined: num(tally.joined, `${context} joined`),
+        skipped: num(tally.skipped, `${context} skipped`),
+        missing: num(tally.missing, `${context} missing`),
+    });
+}
+
+/** The comparison of a file's own lines with the journal, or null when there is none. */
+function decodeArrival(raw: unknown, context: string): Arrival | null {
+    if (raw === undefined || raw === null) return null;
+    const check = qbObject(raw, context);
+    return Object.freeze({
+        transactions: decodeTally(check.transactions, `${context} transactions`),
+        notes: decodeTally(check.notes, `${context} notes`),
+        checkNumbers: decodeTally(check.checkNumbers, `${context} checkNumbers`),
+        classes: decodeTally(check.classes, `${context} classes`),
+        missing: frozen(
+            qbArray(check.missing, `${context} missing`).map((item, i) => {
+                const at = `${context} missing[${i}]`;
+                const missing = qbObject(item, at);
+                return Object.freeze({
+                    part: decodeEnum(ARRIVAL_PARTS, missing.part as string, `${at} part`),
+                    line: num(missing.line, `${at} line`),
+                    text: optStr(missing.text, `${at} text`) ?? "",
+                    date: optStr(missing.date, `${at} date`) ?? "",
+                    payee: optStr(missing.payee, `${at} payee`) ?? "",
+                    earlier: missing.earlier === true,
+                });
+            })
+        ),
+        missingTotal: num(check.missingTotal, `${context} missingTotal`),
+        missingEarlier: num(check.missingEarlier, `${context} missingEarlier`),
+        leftOut: frozen(
+            qbArray(check.leftOut, `${context} leftOut`).map((item, i) => {
+                const at = `${context} leftOut[${i}]`;
+                const left = qbObject(item, at);
+                return Object.freeze({
+                    section: str(left.section, `${at} section`),
+                    code: optStr(left.code, `${at} code`) ?? "",
+                    lines: frozen(qbArray(left.lines, `${at} lines`).map((line, n) => num(line as number, `${at} lines[${n}]`))),
+                    reason: str(left.reason, `${at} reason`),
+                });
+            })
+        ),
+    });
+}
+
+function decodeBookBalance(raw: unknown, context: string): BookBalance {
+    const balance = qbObject(raw, context);
+    return Object.freeze({
+        names: frozen(decodeStrings(qbArray(balance.names, `${context} names`), `${context} names`)),
+        account: str(balance.account, `${context} account`),
+        balance: str(balance.balance, `${context} balance`),
+        cashOnly: balance.cashOnly === true,
+    });
+}
+
+/** `POST /api/import/qb-journal/{stageId}/preview` → the parsed groups and which accounts are still unmapped. */
 export function decodeQbPreview(raw: unknown): QbPreview {
     const preview = raw as RawQbPreview;
     if (typeof preview !== "object" || preview === null) throw new ApiShapeError("qb preview: expected an object");
@@ -5571,6 +5711,8 @@ export function decodeQbPreview(raw: unknown): QbPreview {
         review: decodeQbReviewCounts(preview.review, "qb preview review"),
         ...decodeQbProblems(preview, "qb preview"),
         ...decodeQbReconciled(preview, "qb preview"),
+        sources: frozen(qbArray(preview.sources, "qb preview sources").map((item, i) => decodeBookSource(item, `qb preview sources[${i}]`))),
+        arrival: decodeArrival(preview.arrival, "qb preview arrival"),
     });
 }
 
@@ -5616,6 +5758,9 @@ export function decodeQbCommitResult(raw: unknown): QbCommitResult {
         ordering: decodeQbOrdering(result.ordering, "qb commit result ordering"),
         ...decodeQbProblems(result, "qb commit result"),
         ...decodeQbReconciled(result, "qb commit result"),
+        arrival: decodeArrival(result.arrival, "qb commit result arrival"),
+        arrivalFailed: optStr(result.arrivalFailed, "qb commit result arrivalFailed"),
+        balances: frozen(qbArray(result.balances, "qb commit result balances").map((item, i) => decodeBookBalance(item, `qb commit result balances[${i}]`))),
         overrides: optNum(result.overrides, "qb commit result overrides") ?? 0,
         journalEdited: optNum(result.journalEdited, "qb commit result journalEdited") ?? 0,
     });
