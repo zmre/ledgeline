@@ -62,9 +62,9 @@ use thiserror::Error;
 pub use account_class::{AccountClass, account_classes, infer_bs_term};
 pub use account_groups::{
     AccountGroups, BS_GROUP_TAG, BS_TERM_TAG, BsTerm, CASH_GROUP, GroupSource, INVESTMENTS_GROUP,
-    IS_GROUP_TAG, RETAINED_EARNINGS_GROUP, VALUATION_ADJUSTMENT_GROUP, account_groups,
-    account_groups_from, bs_terms, declared_bs_terms, declared_groups, declared_groups_from,
-    group_rank, parse_bs_term_tag, resolve_bs_term,
+    IS_GROUP_TAG, REST_OF_BOOKS_GROUP, RETAINED_EARNINGS_GROUP, VALUATION_ADJUSTMENT_GROUP,
+    account_groups, account_groups_from, bs_terms, declared_bs_terms, declared_groups,
+    declared_groups_from, group_rank, parse_bs_term_tag, resolve_bs_term,
 };
 pub use account_periods::{AccountPeriodsOpts, BalanceMode, account_periods};
 pub use account_report::{

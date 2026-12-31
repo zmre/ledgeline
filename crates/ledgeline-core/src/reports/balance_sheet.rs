@@ -3,12 +3,14 @@
 
 use super::ReportError;
 use super::account_groups::{
-    AccountGroups, BsTerm, GroupSource, RETAINED_EARNINGS_GROUP, VALUATION_ADJUSTMENT_GROUP,
-    group_rank, resolve_bs_term,
+    AccountGroups, BsTerm, GroupSource, REST_OF_BOOKS_GROUP, RETAINED_EARNINGS_GROUP,
+    VALUATION_ADJUSTMENT_GROUP, group_rank, resolve_bs_term,
 };
 use super::account_types::{AccountType, AccountTypes};
 use super::aggregate::{PostingFilter, account_totals, add_posting, at_depth, roll_up, slot_mut};
-use super::conversion::{CommodityTally, Conversion, Converted, Converter, ReportPrices, admit};
+use super::conversion::{
+    CommodityTally, Conversion, Converted, Converter, ReportPrices, ShowIn, admit,
+};
 use super::mixed_amount::MixedAmount;
 use super::outline::{OutlineKind, clip, outline};
 use super::prices::{PriceDb, ValuationMeta, value_at};
@@ -17,6 +19,7 @@ use super::types::{FromCost, ReportMeta, SectionedReport};
 use crate::decimal::Dec;
 use crate::model::{Amount, Commodity, Posting, Transaction};
 use crate::price_table::PriceSet;
+use crate::scope::{Crossing, Entries};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Asset + liability balances as of `as_of` (INCLUSIVE: postings dated ≤
@@ -28,8 +31,8 @@ use std::collections::{BTreeMap, BTreeSet};
 ///
 /// # Errors
 /// Returns [`ReportError`] on decimal overflow.
-pub fn balance_sheet(
-    txns: &[Transaction],
+pub fn balance_sheet<'t>(
+    txns: impl Into<Entries<'t>>,
     as_of: &str,
     depth: usize,
     declared: &BTreeMap<String, AccountType>,
@@ -508,8 +511,8 @@ pub(crate) fn balance_sheet_columns_seeded(
     }
     let mut running = running.clone();
     for (end, postings) in late.iter().zip(arrivals(tail, late)) {
-        for (_, posting) in postings {
-            running.add(posting)?;
+        for arrival in postings {
+            running.add(arrival.posting)?;
         }
         by_date.push(builder.report(
             end,
@@ -536,8 +539,8 @@ pub(crate) fn balance_sheet_columns_seeded(
 /// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
 /// the sheet converts into; [`ReportError`] on decimal overflow.
 #[allow(clippy::too_many_arguments)]
-pub fn balance_sheet_converted(
-    txns: &[Transaction],
+pub fn balance_sheet_converted<'t>(
+    txns: impl Into<Entries<'t>>,
     prices: &ReportPrices,
     conversion: &Conversion,
     as_of: &str,
@@ -590,13 +593,30 @@ pub fn balance_sheet_converted(
 /// The groups read the as-written balances against the target (or the
 /// commodity most things are priced in), as [`balance_sheet_grouped`]'s do.
 ///
+/// # Under a filter
+///
+/// Given a [`Scope`](crate::scope::Scope)'s entries, the boxes and retained
+/// earnings count the matching postings, and equity gains the line
+/// [`REST_OF_BOOKS_GROUP`]: each entry's leftover, at cost, valued (when the
+/// conversion values) at its posting's own date, so its change over a period
+/// is the cash flow statement's
+/// [`from_rest`](super::cash_flow_statement::CashFlowStatement::from_rest). A
+/// closing entry's leftover goes to retained earnings instead, so a year that
+/// was closed still shows the profit it earned. `A = L + E` then holds as it
+/// does without a filter, and the `check` is what the entries counted whole
+/// leave: the journal's own residual, never the filter's.
+///
+/// Which group an account is in, and how finely each commodity is written, are
+/// read off the whole books, so a filter doesn't move an account to another
+/// group.
+///
 /// # Errors
 /// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
 /// the sheet converts into at any column's end; [`ReportError`] on decimal
 /// overflow.
 #[allow(clippy::too_many_arguments)]
-pub fn balance_sheet_columns_converted(
-    txns: &[Transaction],
+pub fn balance_sheet_columns_converted<'t>(
+    txns: impl Into<Entries<'t>>,
     prices: &ReportPrices,
     conversion: &Conversion,
     ends: &[String],
@@ -619,25 +639,64 @@ pub fn balance_sheet_columns_converted(
     );
     let types = &builder.types;
     let dates = column_dates(ends);
-    let arrived = arrivals(txns, &dates);
+    let entries = txns.into();
+    let arrived = arrivals(entries, &dates);
+    // Under a filter, the whole books beside it, for what they decide.
+    let mut books = entries.is_filtered().then(|| {
+        (
+            RunningTotals::default(),
+            arrivals(entries.books(), &dates).into_iter(),
+        )
+    });
     let classified = |account: &str| is_on_sheet(types, account) || is_earnings(types, account);
 
     let mut tally = CommodityTally::default();
-    for (_, posting) in arrived.iter().flatten() {
-        if classified(&posting.account.0) {
-            tally.note(posting, conversion)?;
+    for arrival in arrived.iter().flatten() {
+        if classified(&arrival.posting.account.0) {
+            tally.note(arrival.posting, conversion)?;
         }
     }
     admit(&tally, conversion, prices, &dates)?;
 
     let mut converter = Converter::new(conversion, prices);
+    // The leftover is always taken at cost, which is what an entry balances
+    // at, and valued as the income statement values: at its own date.
+    let moved_conversion = Conversion {
+        at_cost: true,
+        ..conversion.clone()
+    };
+    let mut moved_converter = Converter::new(&moved_conversion, prices);
+    let mut from_rest = MixedAmount::new();
+    let mut moved_cost = MixedAmount::new();
     let mut running = RunningTotals::default();
     let mut shown: BTreeMap<String, MixedAmount> = BTreeMap::new();
     let mut earnings = MixedAmount::new();
     let mut by_date: Vec<BalanceSheetReport> = Vec::with_capacity(dates.len());
     for (end, postings) in dates.iter().zip(arrived) {
-        for (date, posting) in postings {
+        for Arrival {
+            date,
+            posting,
+            crossing,
+        } in postings
+        {
             running.add(posting)?;
+            if crossing != Crossing::None {
+                for amount in posting.amounts_at_cost() {
+                    let (commodity, quantity) = amount.at_cost_basis()?;
+                    moved_cost.accumulate(commodity, quantity)?;
+                }
+                match crossing {
+                    // Taken back out of the earnings it moved to equity.
+                    Crossing::Closing => {
+                        let mut moved = MixedAmount::new();
+                        converter.flow(posting, date, &mut moved)?;
+                        earnings.ma_add_assign(&moved.ma_neg()?)?;
+                    }
+                    Crossing::Rest | Crossing::None => {
+                        moved_converter.flow(posting, date, &mut from_rest)?;
+                    }
+                }
+            }
             let account = posting.account.0.as_str();
             if is_on_sheet(types, account) {
                 if converter.keeps(posting) {
@@ -657,25 +716,40 @@ pub fn balance_sheet_columns_converted(
             .iter()
             .filter(|(account, _)| classified(account))
             .try_fold(MixedAmount::new(), |acc, (_, ma)| acc.ma_add(ma))?;
+        let mut rest = from_rest.clone();
+        rest.drop_zeros();
+        // Less what crossing entries leave, which the two lines above hold.
+        let residual = classified_cost.ma_add(&moved_cost.ma_neg()?)?;
         let valuation_adjustment = sum_all(&display)?
             .ma_add(&retained.ma_neg()?)?
-            .ma_add(&classified_cost.ma_neg()?)?;
+            .ma_add(&rest.ma_neg()?)?
+            .ma_add(&residual.ma_neg()?)?;
+        if let Some((totals, arrivals)) = &mut books {
+            for arrival in arrivals.next().into_iter().flatten() {
+                totals.add(arrival.posting)?;
+            }
+        }
+        let decides = books.as_ref().map_or(&running, |(totals, _)| totals);
         by_date.push(builder.assemble(
             end,
-            &pruned(&running.written),
+            &pruned(&decides.written),
             SheetFigures {
                 display,
                 retained,
+                from_rest: rest,
                 valuation_adjustment,
             },
-            || running.precision.clone(),
+            || decides.precision.clone(),
             None,
             ReportMeta::default(),
         )?);
     }
 
-    let meta = converter.meta();
-    let base = converter.shown_in();
+    let meta = converter.meta().merged(moved_converter.meta());
+    // As recorded, one commodity is named only when it is all there is.
+    let base = converter.shown_in().filter(|base| {
+        conversion.show_in != ShowIn::AsRecorded || from_rest.iter().all(|(other, _)| other == base)
+    });
     let report = ends
         .iter()
         .map(|end| {
@@ -701,16 +775,30 @@ fn column_dates(ends: &[String]) -> Vec<&str> {
     dates
 }
 
+/// A posting a column walk counts.
+#[derive(Clone)]
+struct Arrival<'t> {
+    /// Its effective date.
+    date: &'t str,
+    posting: &'t Posting,
+    /// What its amount is part of the leftover of, under a filter.
+    crossing: Crossing,
+}
+
 /// Every posting, with its effective date, placed in the first of `dates`
 /// (ascending, distinct) it falls on or before: the column it first counts in. A posting dated after the last
 /// column lands at `dates.len()`, which has no slot, and is never read.
-fn arrivals<'t>(txns: &'t [Transaction], dates: &[&str]) -> Vec<Vec<(&'t str, &'t Posting)>> {
-    let mut slots: Vec<Vec<(&str, &Posting)>> = vec![Vec::new(); dates.len()];
-    for txn in txns {
-        for posting in &txn.postings {
-            let date = posting.date.as_deref().unwrap_or(&txn.date);
+fn arrivals<'t>(txns: impl Into<Entries<'t>>, dates: &[&str]) -> Vec<Vec<Arrival<'t>>> {
+    let mut slots: Vec<Vec<Arrival<'t>>> = vec![Vec::new(); dates.len()];
+    for entry in txns.into() {
+        for posting in entry.postings() {
+            let date = posting.date.as_deref().unwrap_or(&entry.txn.date);
             if let Some(slot) = slots.get_mut(dates.partition_point(|end| *end < date)) {
-                slot.push((date, posting));
+                slot.push(Arrival {
+                    date,
+                    posting,
+                    crossing: entry.crossing_of(posting),
+                });
             }
         }
     }
@@ -878,6 +966,7 @@ impl<'a> SheetBuilder<'a> {
             SheetFigures {
                 display,
                 retained,
+                from_rest: MixedAmount::new(),
                 valuation_adjustment,
             },
             precision,
@@ -893,7 +982,7 @@ impl<'a> SheetBuilder<'a> {
     }
 
     /// The sheet at `as_of` from its figures on the display basis: the boxes,
-    /// groups and halves, the two synthetic equity lines, and the verdict.
+    /// groups and halves, the synthetic equity lines, and the verdict.
     /// `written` is the as-written balances the group signal reads.
     fn assemble(
         &self,
@@ -908,6 +997,7 @@ impl<'a> SheetBuilder<'a> {
         let SheetFigures {
             display,
             retained,
+            from_rest,
             valuation_adjustment,
         } = figures;
         // The group signal reads the AS-WRITTEN balances, so flipping the
@@ -944,13 +1034,15 @@ impl<'a> SheetBuilder<'a> {
             let mut section_groups =
                 build_groups(&members, &account_groups, self.depth, flip, section_terms)?;
             if kind == BsSectionKind::Equity {
-                // Retained earnings is a real line even at zero; the valuation
-                // adjustment only exists when the display basis moved off cost.
+                // Retained earnings is a real line even at zero; the rest of
+                // the books only when a filter splits an entry, the valuation
+                // adjustment only when the display basis moved off cost.
                 for (name, amount) in [
                     (RETAINED_EARNINGS_GROUP, &retained),
+                    (REST_OF_BOOKS_GROUP, &from_rest),
                     (VALUATION_ADJUSTMENT_GROUP, &valuation_adjustment),
                 ] {
-                    if name == VALUATION_ADJUSTMENT_GROUP && amount.is_zero() {
+                    if name != RETAINED_EARNINGS_GROUP && amount.is_zero() {
                         continue;
                     }
                     total = total.ma_add(amount)?;
@@ -997,10 +1089,11 @@ impl<'a> SheetBuilder<'a> {
 }
 
 /// What [`SheetBuilder::assemble`] lays out: the balance-sheet accounts on the
-/// display basis, and the two synthetic equity lines.
+/// display basis, and the synthetic equity lines.
 struct SheetFigures {
     display: BTreeMap<String, MixedAmount>,
     retained: MixedAmount,
+    from_rest: MixedAmount,
     valuation_adjustment: MixedAmount,
 }
 

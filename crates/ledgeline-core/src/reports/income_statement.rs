@@ -18,6 +18,7 @@ use super::sections::build_section;
 use super::types::{ReportMeta, SectionedReport};
 use crate::model::{AccountDeclaration, Commodity, Journal, Transaction};
 use crate::price_table::PriceSet;
+use crate::scope::{Entries, Entry};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,8 +31,8 @@ use std::collections::{BTreeMap, BTreeSet};
 ///
 /// # Errors
 /// Returns [`ReportError`] on decimal overflow.
-pub fn income_statement(
-    txns: &[Transaction],
+pub fn income_statement<'t>(
+    txns: impl Into<Entries<'t>>,
     from: &str,
     to: &str,
     depth: usize,
@@ -1339,8 +1340,8 @@ pub(crate) fn income_statement_windows(
 /// # Errors
 /// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
 /// the statement converts into; [`ReportError`] on decimal overflow.
-pub fn income_statement_converted(
-    txns: &[Transaction],
+pub fn income_statement_converted<'t>(
+    txns: impl Into<Entries<'t>>,
     prices: &ReportPrices,
     conversion: &Conversion,
     opts: &IsOpts,
@@ -1357,7 +1358,7 @@ pub fn income_statement_converted(
         report,
         commodities,
     } = converted_statement(
-        txns,
+        txns.into(),
         prices,
         conversion,
         opts,
@@ -1387,7 +1388,7 @@ pub fn income_statement_converted(
 /// bucket math.
 #[allow(clippy::too_many_arguments)]
 pub fn income_statement_columns_converted<'t>(
-    txns: impl IntoIterator<Item = &'t Transaction>,
+    txns: impl IntoIterator<Item: Into<Entry<'t>>>,
     prices: &ReportPrices,
     conversion: &Conversion,
     opts: &IsOpts,
@@ -1524,7 +1525,7 @@ struct StatementInputs<'a> {
 /// keeps it, added to its window's direct totals at its own date's value.
 /// Zero commodities are dropped at the end, as [`window_direct`] does.
 fn converted_direct<'t>(
-    txns: impl IntoIterator<Item = &'t Transaction>,
+    txns: impl IntoIterator<Item: Into<Entry<'t>>>,
     converter: &mut Converter<'_>,
     tally: &mut CommodityTally,
     windows: &[DateRange],
@@ -1533,9 +1534,10 @@ fn converted_direct<'t>(
     let window_of = window_finder(windows);
     let conversion = converter.conversion();
     let mut direct: Vec<Totals> = vec![Totals::new(); windows.len()];
-    for txn in txns {
-        for posting in &txn.postings {
-            let date = effective_date(txn, posting);
+    for entry in txns {
+        let entry = entry.into();
+        for posting in entry.postings() {
+            let date = effective_date(entry.txn, posting);
             let Some(window) = window_of(date) else {
                 continue;
             };
@@ -1562,7 +1564,7 @@ fn converted_direct<'t>(
 /// The converted statement over `windows` (non-overlapping), every figure
 /// handed out through `shape`.
 fn converted_statement<'t, A>(
-    txns: impl IntoIterator<Item = &'t Transaction>,
+    txns: impl IntoIterator<Item: Into<Entry<'t>>>,
     prices: &ReportPrices,
     conversion: &Conversion,
     opts: &IsOpts,

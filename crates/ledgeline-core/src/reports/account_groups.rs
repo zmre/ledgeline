@@ -52,6 +52,10 @@ pub const CASH_GROUP: &str = "Cash and cash equivalents";
 pub const INVESTMENTS_GROUP: &str = "Investments";
 /// Synthetic equity line: revenues − expenses through the as-of date.
 pub const RETAINED_EARNINGS_GROUP: &str = "Retained earnings";
+/// Synthetic equity line, only under a filter: what moved between the accounts
+/// shown and the rest of the books, at cost, positive for money that came in
+/// ([`crate::scope`]).
+pub const REST_OF_BOOKS_GROUP: &str = "From the rest of your books";
 /// Synthetic equity line: the balance sheet on the DISPLAY basis minus the same
 /// accounts at COST, per commodity.
 ///
@@ -72,7 +76,7 @@ pub const VALUATION_ADJUSTMENT_GROUP: &str = "Valuation adjustment";
 
 /// Presentation order for the group names the engine itself can produce:
 /// current assets before non-current, current liabilities before long-term.
-/// Everything else sorts alphabetically after these, and the two synthetic
+/// Everything else sorts alphabetically after these, and the synthetic
 /// equity lines sort after that (see [`group_rank`]).
 const BUILT_IN_ORDER: [&str; 5] = [
     CASH_GROUP,
@@ -88,13 +92,13 @@ const BUILT_IN_ORDER: [&str; 5] = [
 #[must_use]
 pub fn group_rank(name: &str, source: GroupSource) -> usize {
     if source == GroupSource::Computed {
-        // Retained earnings, then the valuation adjustment — both after every
-        // bucket of real accounts.
+        // Retained earnings, the rest of the books, then the valuation
+        // adjustment — all after every bucket of real accounts.
         return BUILT_IN_ORDER.len()
-            + if name == RETAINED_EARNINGS_GROUP {
-                1
-            } else {
-                2
+            + match name {
+                RETAINED_EARNINGS_GROUP => 1,
+                REST_OF_BOOKS_GROUP => 2,
+                _ => 3,
             };
     }
     BUILT_IN_ORDER

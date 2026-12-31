@@ -4,6 +4,7 @@ use super::accounts::account_matches;
 use super::mixed_amount::MixedAmount;
 use crate::decimal::DecError;
 use crate::model::{Posting, Status, Transaction};
+use crate::scope::Entries;
 use std::collections::BTreeMap;
 
 /// Filters applied to a posting before it contributes to a total. Absent fields
@@ -49,8 +50,8 @@ pub fn effective_date<'a>(txn: &'a Transaction, posting: &'a Posting) -> &'a str
 ///
 /// # Errors
 /// Returns [`DecError`] on decimal overflow.
-pub fn account_totals(
-    txns: &[Transaction],
+pub fn account_totals<'t>(
+    txns: impl Into<Entries<'t>>,
     filter: &PostingFilter,
 ) -> Result<BTreeMap<String, MixedAmount>, DecError> {
     let selected = match filter.accounts {
@@ -58,8 +59,9 @@ pub fn account_totals(
         _ => None,
     };
     let mut totals: BTreeMap<String, MixedAmount> = BTreeMap::new();
-    for txn in txns {
-        for posting in &txn.postings {
+    for entry in txns.into() {
+        let txn = entry.txn;
+        for posting in entry.postings() {
             let date = effective_date(txn, posting);
             if filter.from.is_some_and(|from| date < from) {
                 continue;

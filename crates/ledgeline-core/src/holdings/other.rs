@@ -677,7 +677,7 @@ fn rows_at(
 ) -> Result<Vec<RowFacts>, ReportError> {
     let in_scope = scope_accounts(scope);
     let written = account_totals(
-        &inputs.txns,
+        &*inputs.txns,
         &PostingFilter {
             to: Some(as_of),
             ..PostingFilter::default()
