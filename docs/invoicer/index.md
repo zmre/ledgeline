@@ -69,6 +69,8 @@ Give the app your books' main journal, the same file you open in Ledgeline. The 
 
 With no journal named, the app reopens the books you used last in either app. **File → Open Books…** picks another journal and **File → Open Recent** lists the ones you've had open. The list is shared with Ledgeline. **File → Open Sample Books** opens the [sample books](#the-sample-books).
 
+On a Mac, the books can be in a [file with a password](../protecting-your-books.md). Pick the file with **File → Open Books…**.
+
 From Ledgeline, **Open Ledgeline Invoicer** on its [Invoices page](../journal/invoice-matching.md#invoice-matching-and-ledgeline-invoicer) opens the books Ledgeline has open here.
 
 ### The sample books

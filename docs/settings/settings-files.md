@@ -208,7 +208,7 @@ Settings → Books shows the closed-through date, **Close books through…** and
 
 #### Leftover copies
 
-While books in a protected file are open, Ledgeline keeps what it writes about them inside that file. If you used the same books before you protected them, copies of parts of them may still be in Ledgeline's own folders on your Mac. **Erase leftover copies…** in Settings → Books removes them. The button is there while protected books are open.
+While books in a [protected file](../protecting-your-books.md) are open, Ledgeline keeps what it writes about them inside that file. If you used the same books before you protected them, copies of parts of them may still be in Ledgeline's own folders on your Mac. **Erase leftover copies…** in Settings → Books removes them. The button is there while protected books are open.
 
 Ledgeline can't tell which books a copy came from, so it erases them for all your unprotected books:
 

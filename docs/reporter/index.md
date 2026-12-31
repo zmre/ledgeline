@@ -51,6 +51,8 @@ Reporter runs hledger 2 for most reports. It looks for `$LEDGELINE_HLEDGER`, the
 
 Open a folder with **Open folder…** (<kbd>⌘O</kbd>, <kbd>Ctrl+O</kbd> on Windows and Linux), or pass a folder or a journal on the command line. A journal opens its folder. With nothing to open, the window opens the folder of the journal you opened most recently in Ledgeline.
 
+On a Mac, the folder can be in a [file with a password](../protecting-your-books.md). Pick the file with **File → Open Folder…**.
+
 Reporter looks through the whole folder, except hidden folders and build output such as `node_modules`, `target` and `dist`:
 
 - Every markdown file with `type: report` in its frontmatter is a report, wherever it is.

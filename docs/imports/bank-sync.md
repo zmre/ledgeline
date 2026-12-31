@@ -190,7 +190,7 @@ Each sync imports what it downloaded from a private folder in Ledgeline's cache,
 - A [watched file source](watched-files.md) never picks up the keep folder, even if its pattern covers it.
 - Ledgeline writes no `.gitignore`. If your journal is in git, decide yourself whether to commit the kept files.
 - Ledgeline never saves SimpleFIN's raw answers.
-- For books in a protected file, all of this is kept inside the file, in its `.ledgeline-private` folder, and never in Ledgeline's cache.
+- For books in a [protected file](../protecting-your-books.md), all of this is kept inside the file, in its `.ledgeline-private` folder, and never in Ledgeline's cache.
 
 ### What's in the sync file
 

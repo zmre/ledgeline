@@ -46,6 +46,10 @@ What the sample gives each part of Ledgeline:
 
 The same folder is [Ledgeline Invoicer](invoicer/index.md)'s sample. Its invoices, customers and tracked time are files beside the journal, and **Open Ledgeline Invoicer** on the Invoices page opens them in the Invoicer.
 
+## Put a password on them
+
+The wizard makes ordinary files, which anyone who can open the folder can read. On a Mac, you can then move the folder into a file that needs a password. See [Put a password on your books](protecting-your-books.md).
+
 ## The files the wizard writes
 
 Two files, both plain hledger journals:

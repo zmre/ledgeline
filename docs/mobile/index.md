@@ -27,6 +27,8 @@ Ledgeline, [Ledgeline Invoicer](../invoicer/index.md) and [Ledgeline Reporter](.
 
 Tap **+** and choose the folder your books are in. A journal usually includes other files, so pick the folder rather than one file. If the books live on a computer, put the folder in iCloud Drive or another service that shows up in Files, and the computer and the phone use the same files.
 
+Books in a [file with a password](../protecting-your-books.md) can only be opened on a Mac. To use the same books on your phone, keep them in an ordinary folder.
+
 The three apps share one list of books. iOS asks once in each app for access to a folder, so a set of books you added in one shows **Allow access** in the others.
 
 Each app also has a sample to try. The app writes a new copy each time you open it, so you can change anything in it.
