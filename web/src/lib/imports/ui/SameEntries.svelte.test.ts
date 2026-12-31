@@ -138,10 +138,7 @@ describe("COMPONENT SameEntries", () => {
         expect(text("same-parts")).toContain("One new entry has a line like one of yours.");
         expect(screen.queryByTestId("same-transfers")).toBeNull();
         const answers = rows.map((row) => within(row).getByTestId("same-answer").textContent?.trim());
-        expect(answers).toEqual([
-            "Nothing is added, and yours gets the file's id.",
-            `Ticked, it is added and yours stays as it is. Cleared: ${ifSame}`,
-        ]);
+        expect(answers).toEqual(["Nothing is added, and yours gets the file's id.", `Ticked, it is added and yours stays as it is. Cleared: ${ifSame}`]);
         await fireEvent.click(within(rows[1]).getByRole("checkbox"));
         await fireEvent.click(importButton());
         await screen.findByTestId("qb-result");

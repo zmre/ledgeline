@@ -2,7 +2,7 @@
 // and looks for each thing in the journal (`Arrival`); this says what it found.
 
 import {counted, groupDigits} from "./bookMapping";
-import type {Arrival, ArrivalMissing, ArrivalPart, ArrivalTally} from "./importTypes";
+import type {Arrival, ArrivalMissing, ArrivalPart, ArrivalSum, ArrivalTally} from "./importTypes";
 
 /** One line of the table: what the file has, how many are in the journal, and where the rest went. */
 export interface ArrivalRow {
@@ -36,8 +36,13 @@ export function arrivalRows(arrival: Arrival): readonly ArrivalRow[] {
     ].filter(({part, inFile}) => part === "transaction" || inFile > 0);
 }
 
-/** `arrival`, when `matched` of the entries that look like the user's own are left out and the rest are added. */
-export function withMatched(arrival: Arrival, matched: number): Arrival {
+/**
+ * `arrival`, when `matched` of the entries that look like the user's own are left
+ * out and the rest are added. `isChanged`: those aren't the ones that the balances
+ * were compared with.
+ */
+export function withMatched({balances, ...rest}: Arrival, matched: number, isChanged = false): Arrival {
+    const arrival = {...rest, balances: isChanged ? null : balances};
     const {transactions} = arrival;
     if (transactions.matched === matched) return arrival;
     return {...arrival, transactions: {...transactions, matched, inBooks: transactions.inBooks + transactions.matched - matched}};
@@ -48,10 +53,29 @@ export function newlyMissing(arrival: Arrival): number {
     return arrival.missingTotal - arrival.missingEarlier;
 }
 
+/** The accounts that don't come to what the file has for them. */
+export function offBalances({balances}: Pick<Arrival, "balances">): readonly ArrivalSum[] {
+    return (balances ?? []).filter(({difference}) => difference !== null);
+}
+
+/** One of its records, or of the user's entries: `Line 42` or `Yours`. */
+export const oddPlace = ({line}: ArrivalSum["records"][number]): string => (line === null ? "Yours" : `Line ${line}`);
+
+/** That an account comes to what it does in `app`: null when it doesn't, which `message` says. */
+export function sameBalanceWords({difference, fromStart, inFile}: ArrivalSum, app: string): string | null {
+    if (difference !== null) return null;
+    return fromStart ? `Its balance is the same as in ${app}: ${groupDigits(inFile)}.` : `The file has the same for these days: ${groupDigits(inFile)}.`;
+}
+
 /** The one sentence to read. `saved` is after the import. */
 export function arrivalHeadline(arrival: Arrival, saved: boolean): string {
     const missing = newlyMissing(arrival);
     if (missing > 0) return saved ? `${counted(missing, "thing")} didn't arrive` : `${counted(missing, "thing")} in the file won't arrive`;
+    const off = offBalances(arrival).length;
+    if (off > 0) {
+        const verb = saved ? (off === 1 ? "doesn't" : "don't") : "won't";
+        return `${counted(off, "account")} ${verb} have the balance ${off === 1 ? "it has" : "they have"} in the app the file is from`;
+    }
     const {matched, skipped} = arrival.transactions;
     const apart = [
         matched > 0 ? `${groupDigits(String(matched))} matched to yours` : null,

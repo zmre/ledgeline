@@ -230,6 +230,7 @@ describe("COMPONENT DryRunPanel — what the rules file leaves out", () => {
         missingTotal: missing,
         missingEarlier: 0,
         leftOut: [],
+        balances: [],
     });
 
     it("says so before anything is written, and names the lines", () => {

@@ -103,14 +103,28 @@ A file exported from a single account, with no account list, takes its account n
 
 Before the import and after it, Ledgeline counts the file's own lines and looks for each transaction, note, check number and class in your journal, one by one. It also compares the date and total of each record with the entry written for it. The count doesn't use anything the import itself worked out, so a mistake in how Ledgeline reads the file shows up as something missing.
 
-- **Everything arrived** means just that. **How that was counted** has the figures, and accounts for the rest: a transfer that is in the file twice is one entry, and records left out are counted apart.
+- **Everything arrived** means just that, and that each account comes to what the file has for it. **How that was counted** has the figures, and accounts for the rest: a transfer that is in the file twice is one entry, and records left out are counted apart.
+- **2 accounts won't have the balance they have in the app the file is from** says how much each differs, why, and which records make the difference. See [Balances that differ](#balances-that-differ).
 - **3 things didn't arrive** lists each one with its line number in the file. That is a fault in Ledgeline, so please report it. The line numbers and the letter each line begins with are enough.
 - **How that was counted** also names the lines nothing uses, such as payees' addresses, and lists share splits first: the number of shares isn't changed, so you have to correct it yourself.
 - When the journal can't be read again after the import, the page says that it couldn't be checked. Nothing is known to be missing then.
 
 If you imported the file before with an older version, entries already in your journal may lack a note the file has. The page lists those, and [Fill in missing details](#fill-in-missing-details) can add them.
 
-From a terminal, `--strict` makes anything missing an error, before a line is written. See [Books from another app](../cli/ledgeline.md#books-from-another-app).
+From a terminal, `--strict` makes anything missing an error, before a line is written, and a balance that differs for a reason you haven't been asked about. See [Books from another app](../cli/ledgeline.md#books-from-another-app).
+
+### Balances that differ
+
+The records of an account, its opening balance among them, add up to its balance in the app you exported from. Ledgeline adds them up from the file's own lines, and compares that with everything your journal has in the account from the first of those days to the last. Under each account in the list is whether the two are the same. When they aren't, the reason is one of these:
+
+- **A transfer is in it twice.** The app has the two halves with different dates or amounts, so nothing shows that they are one, and each was written. Delete one of the two entries.
+- **A transfer isn't in the account's own list.** Another account has a transfer with this one, and this one doesn't. That is so in the app as well. Look there for which is right.
+- **An entry of another account is in a category that goes to this account.** You gave a category the account of a register, so its entries count there too. Give the category another account.
+- **An entry that isn't from the file has the amount of one that is.** You typed it, or a bank sync wrote it, and the file has the same. If they are the same, delete yours, or say so under [Probably the same](#probably-the-same) before you import.
+- **An entry isn't in the file.** Your journal has more than the app. That can be right.
+- **Records can't be read**, or **you changed entries** since an earlier import. The file has them another way.
+
+A file that begins in the middle of an account's history is compared for its own days only. Several accounts of the app that go to one in your journal are compared as one. For an investment account it is the cash.
 
 ### Compare the balances
 

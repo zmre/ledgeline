@@ -49,6 +49,7 @@ export function bookArrival(over: Record<string, unknown> = {}): Record<string, 
         missingTotal: 0,
         missingEarlier: 0,
         leftOut: [],
+        balances: [],
         ...over,
     };
 }

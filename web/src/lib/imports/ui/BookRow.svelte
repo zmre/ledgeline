@@ -15,11 +15,13 @@
         reconciledWords,
         sameAmount,
         totalWords,
+        withDigitsGrouped,
         yearsWords,
         type MapRow,
         type NameInTree,
     } from "../bookMapping";
-    import type {QbReconciled, SourceExample, SourceKind} from "../importTypes";
+    import {sameBalanceWords} from "../bookArrival";
+    import type {ArrivalSum, QbReconciled, SourceExample, SourceKind} from "../importTypes";
     import KindPicker from "./KindPicker.svelte";
     import SourceExamples from "./SourceExamples.svelte";
 
@@ -36,6 +38,8 @@
         examples,
         answered,
         reconciled,
+        sum,
+        app,
         matches,
         listType,
         disabled,
@@ -69,6 +73,10 @@
         answered: boolean;
         /** What the source says is reconciled in it. */
         reconciled: QbReconciled | null;
+        /** What it comes to, beside what the file has for it. */
+        sum: ArrivalSum | null;
+        /** The app the file came from, in the middle of a sentence. */
+        app: string;
         /** Whether that matches the user's statement, as they said. */
         matches: boolean | null;
         /** What QuickBooks' Account List says it is, or null. */
@@ -280,6 +288,11 @@
                 </p>
             {/if}
         </div>
+    {/if}
+    {#if sum !== null}
+        <p class={["pl-7 text-sm", sum.difference === null ? "text-muted" : sum.isKnown ? "" : "font-medium text-warning"]} data-testid="book-sum">
+            {sameBalanceWords(sum, app) ?? withDigitsGrouped(sum.message)}
+        </p>
     {/if}
     {#if open === "kind"}
         <div class="pl-7">
