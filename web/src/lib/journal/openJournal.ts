@@ -15,7 +15,7 @@ import {endOfMonth} from "#lib/accrual/model.js";
 import {journalSearch, targetToFilter, type JournalTarget} from "#lib/filters/journalTarget.js";
 import {expandKeyOf, recognitionExpand} from "#lib/journal/recognitionExpand.svelte.js";
 import {filters} from "#lib/stores/filters.svelte.js";
-import {withinReport} from "#lib/stores/reportFilter.svelte.js";
+import {reportFilter, withinReport} from "#lib/stores/reportFilter.svelte.js";
 
 export async function openJournal(target: JournalTarget): Promise<void> {
     filters.replace(targetToFilter(target));
@@ -24,7 +24,8 @@ export async function openJournal(target: JournalTarget): Promise<void> {
 }
 
 /** The journal from a report's figure: inside the reports' filter, so it lists what the figure counted. */
-export function openFromReport(target: JournalTarget): Promise<void> {
+export async function openFromReport(target: JournalTarget): Promise<void> {
+    await reportFilter.read();
     return openJournal(withinReport(target));
 }
 

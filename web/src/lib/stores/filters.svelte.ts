@@ -25,6 +25,8 @@ export interface JournalFilter {
      * only takes it away. Absent: the whole journal.
      */
     within?: string;
+    /** That filter, where this view can't be held to it: it narrows nothing, and the filter bar says so. */
+    notWithin?: string;
     /**
      * Which preset produced from/to, or null for a hand-picked range. Presets
      * stay LIVE: the URL stores the preset name instead of frozen dates, so a
@@ -170,7 +172,7 @@ export const filters = {
     },
     /** Show the whole journal again, not just what a report counted. The reports' own filter stays. */
     clearWithin(): void {
-        commit({...value, within: undefined});
+        commit({...value, within: undefined, notWithin: undefined});
     },
     /** Pin `account`'s running balance, leaving the account filter as it is. `commodity` null: the engine's default. */
     pin(account: string, commodity: string | null = null): void {
@@ -212,6 +214,7 @@ export const filters = {
             accounts: new Set(f.accounts),
             query: f.query,
             ...(f.within === undefined ? {} : {within: f.within}),
+            ...(f.notWithin === undefined ? {} : {notWithin: f.notWithin}),
             preset: f.preset ?? null,
             pin: pin === null ? null : {account: pin.account, commodity: pin.commodity},
             ...(f.calendar === true ? {calendar: true} : {}),

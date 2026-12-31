@@ -14,7 +14,8 @@
 // when a commodity was chosen: an absent `balc` means "the engine's default",
 // so a shared link stays short and keeps meaning "the usual one".
 //
-// `&within=` is the filter of the report the journal was opened from.
+// `&within=` is the filter of the report the journal was opened from, and
+// `&notwithin=` one it could not be held to.
 //
 // The calendar view is `&cal=1`. Its month is the ordinary from/to
 // pair; the store, not the codec, holds a restored range to one month.
@@ -43,6 +44,7 @@ export function filterToSearch(f: JournalFilter, dflt: JournalFilter): string {
         params.set("q", f.query);
     }
     if (f.within !== undefined) params.set("within", f.within);
+    if (f.notWithin !== undefined) params.set("notwithin", f.notWithin);
     const pin = f.pin ?? null;
     if (pin !== null) {
         params.set("bal", pin.account);
@@ -74,7 +76,8 @@ export function searchToFilter(search: string, dflt: JournalFilter, today: ISODa
     const query = params.get("q") ?? dflt.query;
     // Present only when there is one, like the calendar below.
     const from = params.get("within")?.trim() ?? "";
-    const within = from === "" ? {} : {within: from};
+    const missed = params.get("notwithin")?.trim() ?? "";
+    const within = {...(from === "" ? {} : {within: from}), ...(missed === "" ? {} : {notWithin: missed})};
     const pin = parsePin(params, dflt.pin ?? null);
     // Present only when on, so a table filter reads exactly as it did before the calendar existed.
     const calendar = (params.get("cal") === null ? dflt.calendar === true : params.get("cal") === "1") ? {calendar: true} : {};

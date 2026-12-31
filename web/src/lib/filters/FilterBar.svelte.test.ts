@@ -49,6 +49,16 @@ afterEach(() => {
 describe("COMPONENT FilterBar — opened from a filtered report", () => {
     const press = (key: string): void => keymap.handle(new KeyboardEvent("keydown", {key, cancelable: true}));
 
+    it("says so when the journal can't be held to the report's filter, until told to stop", async () => {
+        filters.replace({...filters.value, notWithin: "nord"});
+        render(FilterBar, {accountNames: ACCOUNTS});
+        expect(screen.getByTestId("report-filter-missed").textContent).toContain("nord");
+        expect(screen.queryByTestId("report-filter-chip")).toBeNull();
+        press("\\");
+        await tick();
+        expect(screen.queryByTestId("report-filter-missed")).toBeNull();
+    });
+
     it("names the report's filter, and takes it away with one press, leaving the rest", async () => {
         filters.replace({...filters.value, query: "coffee", within: ":js"});
         render(FilterBar, {accountNames: ACCOUNTS});

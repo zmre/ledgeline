@@ -119,7 +119,7 @@
                 keys: "\\",
                 label: "Remove the report's filter",
                 group: "Filters",
-                enabled: () => within !== undefined,
+                enabled: () => within !== undefined || notWithin !== undefined,
                 run: () => filters.clearWithin(),
             },
         ],
@@ -129,6 +129,8 @@
     const rangeChanged = $derived(filters.value.from !== dflt.from || filters.value.to !== dflt.to);
     /** The filter of the report the journal was opened from. */
     const within = $derived(filters.value.within);
+    /** …when the journal can't be held to it. */
+    const notWithin = $derived(filters.value.notWithin);
     const hasChips = $derived(within !== undefined || rangeChanged || accounts.size > 0 || filters.value.query !== "" || pin !== null);
     const rangeLabel = $derived(
         filters.value.from === null && filters.value.to === null ? "All dates" : `${filters.value.from ?? "…"} → ${filters.value.to ?? "…"}`
@@ -178,6 +180,16 @@
     </div>
     {#if searchFails}
         <div class="text-sm"><FilterOffers text={filters.value.query} place="journal" onUse={(text) => filters.setQuery(text)} /></div>
+    {/if}
+    {#if notWithin !== undefined}
+        <p class="flex flex-wrap items-center gap-x-2 text-sm" role="status" data-testid="report-filter-missed">
+            <span>
+                The report's filter <code class="[overflow-wrap:anywhere]">{notWithin}</code> can't be used in the journal, so this lists more than the report counted.
+            </span>
+            <button type="button" class="btn btn-ghost btn-xs" onclick={() => filters.clearWithin()}>
+                Dismiss <kbd class="kbd hidden kbd-xs sm:inline-flex" aria-hidden="true">\</kbd>
+            </button>
+        </p>
     {/if}
     {#if hasChips}
         <div class="flex flex-wrap items-center gap-1">

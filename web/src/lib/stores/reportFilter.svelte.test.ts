@@ -188,11 +188,34 @@ describe("STORE reportFilter — on Holdings", () => {
         expect(reportFilter.within).toBe("nord");
     });
 
-    it("leaves out of the journal's address what can't be spelled out", async () => {
+    it("leaves out of the journal's address what can't be spelled out, and says which filter that was", async () => {
         books({...NORD, spelledOut: null});
         reportFilter.moveTo("holdings");
         await reportFilter.apply("nord");
         expect(reportFilter.within).toBeUndefined();
+        expect(withinReport({accounts: ["assets"]})).toEqual({accounts: ["assets"], notWithin: "nord"});
+    });
+
+    it("waits to be told what the word found before a row opens the journal", async () => {
+        const slow = Promise.withResolvers<Response>();
+        await reportFilter.apply("nord");
+        vi.stubGlobal("fetch", () => slow.promise);
+        reportFilter.moveTo("holdings");
+        const opened = vi.fn();
+        void reportFilter.read().then(() => opened(withinReport({accounts: ["assets"]})));
+        await pause(50);
+        expect(opened).not.toHaveBeenCalled();
+        slow.resolve(Response.json({transactions: 2, totalTransactions: 403, error: null, found: NORD}));
+        await pause(0);
+        expect(opened).toHaveBeenCalledExactlyOnceWith({accounts: ["assets"], within: "cur:NORD"});
+    });
+
+    it("doesn't wait for good when the engine can't be asked", async () => {
+        await reportFilter.apply("nord");
+        vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+        reportFilter.moveTo("holdings");
+        await reportFilter.read();
+        expect(withinReport({accounts: ["assets"]}).within).toBe("nord");
     });
 });
 

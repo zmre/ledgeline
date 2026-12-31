@@ -180,6 +180,8 @@ describe("UNIT urlCodec — the filter of the report the journal was opened from
         const search = filterToSearch(filter({within: "payee:'a|b'", query: "coffee"}), dflt);
         expect(new URLSearchParams(search).get("within")).toBe("payee:'a|b'");
         expect(searchToFilter(search, dflt)).toMatchObject({within: "payee:'a|b'", query: "coffee"});
+        expect(roundTrip(filter({notWithin: "nord"}))).toMatchObject({notWithin: "nord"});
+        expect("notWithin" in roundTrip(filter({}))).toBe(false);
         expect(searchToFilter("preset=all&within=:js", dflt)).toMatchObject({preset: "all", within: ":js"});
     });
 

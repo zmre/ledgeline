@@ -24,6 +24,8 @@ export interface JournalTarget {
     preset?: DatePreset | null;
     /** The filter of the report the journal is opened from: only what the report counted is listed. */
     within?: string;
+    /** …or that filter, where the journal can't be held to it: it says so, and lists everything. */
+    notWithin?: string;
     /**
      * Arrive with this account's running balance pinned: what a
      * report or holdings drill-down into ONE account adds, so the Balance
@@ -41,6 +43,7 @@ export function targetToFilter(target: JournalTarget): JournalFilter {
         accounts: new Set(target.accounts ?? []),
         query: target.query ?? "",
         ...(target.within === undefined ? {} : {within: target.within}),
+        ...(target.notWithin === undefined ? {} : {notWithin: target.notWithin}),
         preset: target.preset ?? (target.from === undefined && target.to === undefined ? base.preset : null),
         pin: target.pin === undefined ? null : ({account: target.pin.account, commodity: target.pin.commodity ?? null} satisfies RunningPin),
     };

@@ -101,6 +101,14 @@ async function settle(meant: boolean): Promise<void> {
     else later(land, PATIENCE_MS);
 }
 
+/** A count on its way. */
+let counting: Promise<void> | null = null;
+
+async function countAgain(query: string, askedOn: ReportPlace): Promise<void> {
+    const preview = await previewOf(query);
+    if (query === applied && askedOn === place && preview !== null && preview.error === null) picked = preview;
+}
+
 export const reportFilter = {
     /** The field's text. */
     get text(): string {
@@ -134,6 +142,13 @@ export const reportFilter = {
         if (applied === "") return undefined;
         const found = picked?.found ?? null;
         return found === null ? applied : (found.spelledOut ?? undefined);
+    },
+    /**
+     * Settles once `within` can be believed: a word on Holdings can be spelled
+     * out only when the engine has said what it found there.
+     */
+    async read(): Promise<void> {
+        while (place === "holdings" && applied !== "" && picked === null && counting !== null) await counting;
     },
     /** Read the filter as `next` does. The text stays as typed; what it picks can be something else there. */
     moveTo(next: ReportPlace): void {
@@ -179,21 +194,25 @@ export const reportFilter = {
     },
     /** Count again: the books have changed. */
     async recount(): Promise<void> {
-        const query = applied;
-        if (query === "") return;
-        const askedOn = place;
-        const preview = await previewOf(query);
-        if (query === applied && askedOn === place && preview !== null && preview.error === null) picked = preview;
+        if (applied === "") return;
+        const mine = countAgain(applied, place);
+        counting = mine;
+        await mine;
+        if (counting === mine) counting = null;
     },
 };
 
-/** `target`, held to what the figure it opens from counted. */
-export const withinReport = (target: JournalTarget): JournalTarget => ({...target, within: reportFilter.within});
+/** `target`, held to what the figure it opens from counted, or saying which filter it couldn't be held to. */
+export function withinReport(target: JournalTarget): JournalTarget {
+    const {within, applied: query} = reportFilter;
+    return within === undefined && query !== "" ? {...target, notWithin: query} : {...target, within};
+}
 
 /**
  * Keep the filter true to the books: ask about a restored one as soon as there
  * is an engine, count again when the journal changes, and drop it when other
- * books are opened. `on` is the page it is read for. Call once, while the root
+ * books are opened (books of another name; the New-ledger wizard drops it for
+ * its own). `on` is the page it is read for. Call once, while the root
  * layout initializes.
  */
 export function followBooks(on: () => ReportPlace = () => "reports"): void {
