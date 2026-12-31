@@ -2948,6 +2948,7 @@ mod tests {
         expected["intradayQuotes"] = json!(false);
         expected["engine"] = json!("native");
         expected["importExplicitCosts"] = json!(true);
+        expected["reconcileMarksCleared"] = json!(true);
         expected["externalEditor"] = json!(false);
         expected["externalEditorCommand"] = Json::Null;
         expected["exchangeRates"] = json!([]);

@@ -20,6 +20,7 @@ vi.mock("#lib/stores/journal.svelte.js", () => ({
 afterEach(() => {
     settings.autoSortJournal = false;
     settings.importExplicitCosts = true;
+    settings.reconcileMarksCleared = true;
     settings.journalRows = "auto";
     settings.journalAmounts = "signed";
     settings.journalDetail = false;
@@ -41,6 +42,14 @@ describe("COMPONENT JournalSettingsPanel", () => {
         expect(toggle.checked).toBe(true);
         await fireEvent.click(toggle);
         expect(settings.importExplicitCosts).toBe(false);
+    });
+
+    it("marks reconciled entries cleared by default, and saves turning it off", async () => {
+        render(JournalSettingsPanel);
+        const toggle = screen.getByTestId("journal-reconcile-clears") as HTMLInputElement;
+        expect(toggle.checked).toBe(true);
+        await fireEvent.click(toggle);
+        expect(settings.reconcileMarksCleared).toBe(false);
     });
 
     it("shows the setting as saved", () => {

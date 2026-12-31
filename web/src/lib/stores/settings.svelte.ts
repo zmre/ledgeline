@@ -806,6 +806,14 @@ export const settings = {
         state.autoSortJournal = on;
         save({autoSortJournal: on}, true);
     },
+    /** Mark the entries a finished reconciliation ticked cleared (`*`). */
+    get reconcileMarksCleared(): boolean {
+        return state.reconcileMarksCleared;
+    },
+    set reconcileMarksCleared(on: boolean) {
+        state.reconcileMarksCleared = on;
+        save({reconcileMarksCleared: on}, true);
+    },
     get importExplicitCosts(): boolean {
         return state.importExplicitCosts;
     },
