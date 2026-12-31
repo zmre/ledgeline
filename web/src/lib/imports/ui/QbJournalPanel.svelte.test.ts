@@ -411,6 +411,24 @@ describe("COMPONENT QbJournalPanel — reconciled entries", () => {
         const kept = message.replace(" Does that match your last statement?", "");
         await vi.waitFor(() => expect(within(screen.getByTestId("qb-result")).getByTestId("qb-reconciled").textContent).toBe(kept));
     });
+
+    it("names the cash and the shares of one account, before Import and in the result", async () => {
+        const stageId = "reconciled-shares";
+        const messages = ["Broker: this adds entries of cash.", "Broker: this adds entries of shares."];
+        const marks = {reconciled: messages.map((message) => ({account: "assets:broker", message})), reconciledNotes: []};
+        const idMatches = {new: 2, unchanged: 0, conflicting: [], conflictingTotal: 0};
+        await connectFakeEngine({
+            "/api/import/qb-journal/commit": {imported: 2, updated: 0, idMatches, ordering: {inOrder: true, files: []}, ...marks},
+            [`/api/import/qb-journal/${stageId}/preview`]: {...previewMapped(stageId), idMatches, ...marks},
+        });
+        const said = (entries: readonly HTMLElement[]) => entries.map((entry) => entry.textContent);
+
+        render(QbJournalPanel, {props: {stageId, accountNames: []}});
+
+        await vi.waitFor(() => expect(said(screen.getAllByTestId("qb-reconciled"))).toEqual(messages));
+        await fireEvent.click(screen.getByTestId("qb-commit"));
+        await vi.waitFor(() => expect(said(within(screen.getByTestId("qb-result")).getAllByTestId("qb-reconciled"))).toEqual(messages));
+    });
 });
 
 describe("COMPONENT QbJournalPanel — records that can't be read", () => {
