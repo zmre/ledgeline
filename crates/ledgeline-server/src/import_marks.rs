@@ -498,13 +498,7 @@ pub(crate) fn plan(
     for &(position, row) in held.iter().filter(|(_, row)| row.same.is_some()) {
         let entry = &journal.transactions[position];
         if editable(entry) {
-            // After what is filled in, which writes the whole comment.
-            tags.entry(entry.index.0)
-                .or_default()
-                .push(EditOp::AddTxnTagValue {
-                    name: ID_TAG.to_string(),
-                    value: row.id.clone(),
-                });
+            add_id(tags.entry(entry.index.0).or_default(), &row.id);
         }
     }
     for (replacement, row) in &replacements {
@@ -606,6 +600,22 @@ pub(crate) fn plan(
         },
         planned,
     ))
+}
+
+/// Give the entry `ops` are for the id `id`: in the comment they write, when they
+/// write one, since that is the whole of it.
+fn add_id(ops: &mut Vec<EditOp>, id: &str) {
+    let written = ops.iter_mut().find_map(|op| match op {
+        EditOp::SetHeaderComment(comment) => Some(comment),
+        _ => None,
+    });
+    match written {
+        Some(comment) => comment.push_str(&format!(", {ID_TAG}:{id}")),
+        None => ops.push(EditOp::AddTxnTagValue {
+            name: ID_TAG.to_string(),
+            value: id.to_string(),
+        }),
+    }
 }
 
 /// A `Tindex` is its 1-based place in the file order; the scan is the backstop.

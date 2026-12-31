@@ -1857,6 +1857,40 @@ async fn entries_typed_before_the_export_are_listed_and_get_its_ids() {
 }
 
 #[tokio::test]
+async fn an_entry_that_is_the_same_gets_the_files_note_beside_its_id() {
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{TYPED}"));
+    let shop = "D2/12'25\nT-30.00\nN88\nPGarden Shop\nMSeeds, and a rake\nLFood\n^\n";
+    let stage_id = stage_text(&tree, &registers(&[("Checking", shop)])).await;
+    let request = json!({"stageId": stage_id, "same": {"count": 1}, "fillDetails": true});
+    let (status, result) = with_json(&tree, "POST", "/api/import/qb-journal/commit", request).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    let text = tree.journal_text();
+    assert!(
+        text.contains("2025-02-12 (88) Garden Shop  ; Seeds, and a rake, id:qif-"),
+        "{text}"
+    );
+    hledger_accepts(&tree);
+}
+
+/// Each part of a record is corrected by itself, and it is read once all are.
+#[tokio::test]
+async fn a_record_with_two_faults_is_listed_until_both_are_corrected() {
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    let bad = "Dsomeday\nTmuch\nPGarden Shop\nLFood\n^\n";
+    let stage_id = stage_text(&tree, &registers(&[("Checking", bad)])).await;
+    let first = preview(&tree, &stage_id).await["problems"][0].clone();
+    let uri = format!("/api/import/qb-journal/{stage_id}/preview");
+    let mut fix = json!({"id": first["id"], "date": "2025-02-12"});
+    let (_, shown) = with_json(&tree, "POST", &uri, json!({"fixes": [fix]})).await;
+    let second = &shown["problems"][0];
+    assert_eq!([&first["fix"], &second["fix"]], ["date", "amount"]);
+    assert_eq!(first["id"], second["id"]);
+    fix["amount"] = json!("-12.50");
+    let (_, shown) = with_json(&tree, "POST", &uri, json!({"fixes": [fix]})).await;
+    assert_eq!(shown["problemCount"], 0, "{shown}");
+}
+
+#[tokio::test]
 async fn an_entry_that_looks_the_same_and_was_reviewed_is_added() {
     let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{TYPED}"));
     let text = registers(&[(
