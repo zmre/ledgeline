@@ -86,6 +86,11 @@ semver = "1"
 # `external_editor`: the editor command is split shell-style, and no shell
 # runs it. Already in Cargo.lock (Reporter splits its block sources with it).
 shlex = "2"
+# `locked_books`: the password of a protected file is wiped from memory, and
+# `hdiutil` answers in XML property lists. Both already in Cargo.lock (rustls;
+# calamine), at these versions.
+zeroize = "1"
+quick-xml = { version = "0.42", default-features = false }
 
 # `http-client` (and so `update-check`). The versions and features
 # `ledgeline-server` has always used, so cargo unifies them: rustls, not
@@ -117,6 +122,9 @@ png = { version = "0.18", optional = true }
 # Services directly. Both crates are already in the tree (notify's FSEvents
 # backend links them), so this adds no crate to Cargo.lock.
 [target.'cfg(target_os = "macos")'.dependencies]
+# `locked_books`: what `hdiutil attach` says, in a file with no name. Already in
+# Cargo.lock, and this crate's dev-dependency.
+tempfile = "3"
 objc2-core-foundation = { version = "0.3", optional = true, default-features = false, features = [
     "std",
     "CFString",

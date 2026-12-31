@@ -3355,6 +3355,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-services",
  "png",
+ "quick-xml 0.42.0",
  "reqwest",
  "rfd",
  "rust-embed",
@@ -3377,6 +3378,7 @@ dependencies = [
  "windows-core",
  "windows-sys 0.61.2",
  "wry",
+ "zeroize",
 ]
 
 [[package]]

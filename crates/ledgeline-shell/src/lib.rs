@@ -11,6 +11,8 @@
 //! - [`logging`] — the stderr log (`-v`, `--debug`, `$LEDGELINE_LOG`), the
 //!   panic hook, and the server-error lines [`security::harden`] writes.
 //! - [`app_dirs`] — where an app keeps its own state ([`AppDirs`]).
+//! - [`locked_books`] — books in a file that needs a password: unlocking them,
+//!   and locking them again when the last app has finished.
 //! - [`recents`] — the recently-opened store, shared by every app.
 //! - [`http_client`] (the `http-client` feature) — the outbound `reqwest`
 //!   client builder, with a bundled-roots fallback.
@@ -41,6 +43,7 @@ pub mod external_editor;
 pub mod gui;
 #[cfg(feature = "http-client")]
 pub mod http_client;
+pub mod locked_books;
 pub mod logging;
 pub mod recents;
 pub mod security;

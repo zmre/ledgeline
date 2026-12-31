@@ -271,6 +271,14 @@ icons:
 rules-check:
     ./scripts/check-rules-fixtures.sh
 
+# Opt-in: it makes a few small images in a temp folder and attaches them, so
+# Finder shows them for a moment. One test at a time, since each checks that all
+# of its own are gone.
+# Protected books against real encrypted disk images (macOS)
+[macos]
+locked-books-check:
+    LEDGELINE_DISK_IMAGE_CHECK=1 cargo test -p ledgeline-shell --test locked_books_images -- --test-threads 1
+
 # Regenerate the rules-matching goldens in fixtures/import/match/golden/ from
 # real `hledger print -O json` runs. Run this ONLY when a match fixture or the
 # scoring signals changed on purpose — the committed goldens are what keep
