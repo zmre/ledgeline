@@ -2332,14 +2332,14 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)",
     };
 
     it("decodes the parsed groups and which accounts are unmapped", () => {
-        // An engine that predates review sends no `txns`: read as
-        // none; one that predates QIF sends no source: QuickBooks.
+        // An engine that predates review sends no `review`: read as none; one
+        // that predates QIF sends no source: QuickBooks.
         expect(decodeQbPreview(PREVIEW)).toEqual({
             ...PREVIEW,
             source: "quickbooks-journal",
             sourceLabel: "QuickBooks",
             suggestedAccounts: {},
-            txns: [],
+            review: null,
             // An engine that predates keeping QuickBooks names only ever renamed.
             mode: "rename",
             defaultMode: "rename",

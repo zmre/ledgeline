@@ -399,21 +399,63 @@ describe("UNIT qbJournalStore — the post-commit re-sort", () => {
 
 describe("UNIT qbJournalStore — review edits", () => {
     const REVIEWED = {op: "setTxnTag", name: "reviewed", value: "2026-10-30"} as const;
-    const PREVIEW_STAGED = {...PREVIEW_MAPPED, txns: [qbStagedTxnWire(txnFixture(1, "Office supplies"), "1042")]};
+    const PREVIEW_STAGED = {...PREVIEW_MAPPED, review: {all: 1, unknown: 1}};
+    const ENTRIES = {total: 1, entries: [qbStagedTxnWire(txnFixture(1, "Office supplies"), "1042")]};
+    const STAGED = {"/api/import/qb-journal/s1": PREVIEW_STAGED, "/api/import/qb-journal/s1/entries": ENTRIES};
 
-    it("offers the preview's built transactions as staged cards", async () => {
-        const {store} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_STAGED});
+    /** The bodies of every request for entries, in order. */
+    const asked = (mock: ReturnType<typeof vi.fn>): unknown[] =>
+        calls(mock).flatMap(([url, init]) => (url.endsWith("/entries") ? [JSON.parse(init?.body as string) as unknown] : []));
+
+    it("reads the entries of a run a page at a time, and none with the preview", async () => {
+        const {store, fetchMock} = await freshStore(STAGED);
         await store.ensurePreview("http://engine.test", "s1");
-        expect(store.stagedTxns.map((txn) => txn.ref)).toEqual([{kind: "qb", id: "1042"}]);
+        expect(asked(fetchMock)).toEqual([]);
+        fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+            if (!url.endsWith("/entries")) return Promise.resolve(new Response("no route", {status: 404}));
+            const {offset} = JSON.parse(init?.body as string) as {offset: number};
+            return Promise.resolve(json({total: 2, entries: [qbStagedTxnWire(txnFixture(offset + 1, "Office supplies"), `10${offset}`)]}));
+        });
+        const entries = await store.entriesFor("http://engine.test", "unknowns");
+        expect(entries?.map((txn) => txn.ref)).toEqual([
+            {kind: "qb", id: "100"},
+            {kind: "qb", id: "101"},
+        ]);
+        expect(asked(fetchMock)).toEqual([
+            {mode: "rename", show: "unknown", offset: 0, limit: 1000},
+            {mode: "rename", show: "unknown", offset: 1, limit: 1000},
+        ]);
+        expect(store.reviewLoading).toBe(false);
+    });
+
+    it("says why the entries of a run could not be read", async () => {
+        const {store} = await freshStore({...STAGED, "/api/import/qb-journal/s1/entries": new Response("the journal can't be read", {status: 500})});
+        await store.ensurePreview("http://engine.test", "s1");
+        expect(await store.entriesFor("http://engine.test", "all")).toBeNull();
+        expect(store.reviewError).not.toBeNull();
+        expect(store.reviewLoading).toBe(false);
+    });
+
+    it("reads the export's version of the conflicts shown whole, once for each preview", async () => {
+        const {store, fetchMock} = await freshStore(STAGED);
+        await store.ensurePreview("http://engine.test", "s1");
+        expect(store.exportTxn("1042")).toBeNull();
+        await store.loadExportTxns("http://engine.test", ["1042", "7"]);
+        await store.loadExportTxns("http://engine.test", ["1042", "7"]);
+        expect(asked(fetchMock)).toEqual([{mode: "rename", show: "all", ids: ["1042", "7"], offset: 0, limit: 1000}]);
+        expect(store.exportTxn("1042")?.description).toBe("Office supplies");
+        expect(store.exportTxn("7")).toBeNull();
+        await store.refreshPreview("http://engine.test", "s1");
+        expect(store.exportTxn("1042")).toBeNull();
     });
 
     it("sends overrides by Trans # and journal edits with the commit, then forgets them", async () => {
         const {store, fetchMock} = await freshStore({
-            "/api/import/qb-journal/s1": PREVIEW_STAGED,
+            ...STAGED,
             "/api/import/qb-journal/commit": {...COMMIT, overrides: 1, journalEdited: 1},
         });
         await store.ensurePreview("http://engine.test", "s1");
-        const [card] = store.stagedTxns;
+        const card = (await store.entriesFor("http://engine.test", "all"))?.[0];
         if (card === undefined) throw new Error("no card");
         store.reviewSink.stage({overrides: [{item: card, ops: [REVIEWED]}], journalEdits: [{index: 7, fingerprint: "j7", ops: [REVIEWED]}]});
         expect(store.overrideCount).toBe(1);
@@ -430,22 +472,33 @@ describe("UNIT qbJournalStore — review edits", () => {
     });
 
     it("replays the held overrides when the preview is rebuilt", async () => {
-        const {store} = await freshStore({"/api/import/qb-journal/s1": PREVIEW_STAGED});
+        const {store} = await freshStore(STAGED);
         await store.ensurePreview("http://engine.test", "s1");
-        const [card] = store.stagedTxns;
+        const card = (await store.entriesFor("http://engine.test", "all"))?.[0];
         if (card === undefined) throw new Error("no card");
         store.reviewSink.stage({overrides: [{item: card, ops: [REVIEWED]}], journalEdits: []});
         // An alias save rebuilt the transaction: same Trans #, new text.
-        vi.stubGlobal(
-            "fetch",
-            routes({
-                "/version": "1.52",
-                "/api/import/qb-journal/s1": {...PREVIEW_STAGED, txns: [qbStagedTxnWire(txnFixture(1, "Office supplies"), "1042", {fingerprint: "qb-1042-b"})]},
-            })
-        );
+        const rebuilt = routes({
+            ...STAGED,
+            "/version": "1.52",
+            "/api/import/qb-journal/s1/entries": {total: 1, entries: [qbStagedTxnWire(txnFixture(1, "Office supplies"), "1042", {fingerprint: "qb-1042-b"})]},
+        });
+        vi.stubGlobal("fetch", rebuilt);
         await store.refreshPreview("http://engine.test", "s1");
+        expect(asked(rebuilt)).toEqual([{mode: "rename", show: "all", ids: ["1042"], offset: 0, limit: 1000}]);
         expect(store.overrides.map((override) => override.fingerprint)).toEqual(["qb-1042-b"]);
         expect(store.lastReplay?.kept).toHaveLength(1);
+    });
+
+    it("keeps the held overrides when the entries can't be read after a rebuild", async () => {
+        const {store} = await freshStore(STAGED);
+        await store.ensurePreview("http://engine.test", "s1");
+        const card = (await store.entriesFor("http://engine.test", "all"))?.[0];
+        if (card === undefined) throw new Error("no card");
+        store.reviewSink.stage({overrides: [{item: card, ops: [REVIEWED]}], journalEdits: []});
+        vi.stubGlobal("fetch", routes({"/version": "1.52", "/api/import/qb-journal/s1": PREVIEW_STAGED}));
+        await store.refreshPreview("http://engine.test", "s1");
+        expect(store.overrideCount).toBe(1);
     });
 });
 

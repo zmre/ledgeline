@@ -27,7 +27,6 @@
     import {journal} from "#lib/stores/journal.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
     import {untrack} from "svelte";
-    import type {Transaction} from "#lib/domain/types.js";
     import type {ConflictChoices} from "../conflictModel";
     import {
         bookChangedIn,
@@ -43,7 +42,7 @@
         qbReorderOffer,
     } from "../qbJournalModel";
     import {qbJournalStore} from "../qbJournalStore.svelte";
-    import {stagedRunCounts, stagedRunItems, type StagedRunKind} from "../stagedReview";
+    import {entryRunCounts, stagedRunItems, type StagedRunKind} from "../stagedReview";
     import ConflictList from "./ConflictList.svelte";
     import QbAccountListInput from "./QbAccountListInput.svelte";
     import QbKeepAccounts from "./QbKeepAccounts.svelte";
@@ -98,9 +97,10 @@
         },
     };
 
-    /** The export's own version of conflict `id`, for Show whole transactions. */
-    function exportTxn(id: string): Transaction | null {
-        return qbJournalStore.stagedTxns.find((txn) => txn.ref.kind === "qb" && txn.ref.id === id)?.txn ?? null;
+    /** Read the export's own version of the conflicts, for Show whole transactions. */
+    function readExportTxns(ids: readonly string[]): void {
+        const url = settings.serverUrl;
+        if (url !== null) void qbJournalStore.loadExportTxns(url, ids);
     }
 
     function rereadPreview(): void {
@@ -168,13 +168,14 @@
         await qbJournalStore.commitStage(url, stageId);
     }
 
-    const counts = $derived(stagedRunCounts(qbJournalStore.stagedTxns, qbJournalStore.overrides));
-
-    function review(kind: StagedRunKind): void {
+    async function review(kind: StagedRunKind): Promise<void> {
         arm?.arm();
+        const url = settings.serverUrl;
+        const entries = url === null ? null : await qbJournalStore.entriesFor(url, kind);
+        if (entries === null) return;
         reviewLaunch.openStaged({
             kind,
-            items: stagedRunItems(kind, qbJournalStore.stagedTxns, qbJournalStore.overrides),
+            items: stagedRunItems(kind, entries, qbJournalStore.overrides),
             sink: qbJournalStore.reviewSink,
             rules: null,
             writeLabel: "Import",
@@ -315,15 +316,26 @@
                         conflicts={preview.idMatches.conflicting}
                         total={preview.idMatches.conflictingTotal}
                         incomingLabel={`In the ${sourceLabel} export`}
-                        incomingTxn={exportTxn}
+                        incomingTxn={(id) => qbJournalStore.exportTxn(id)}
+                        onShowWhole={readExportTxns}
                         {choices}
                         onStale={rereadPreview}
                         testid="qb-conflicts"
                     />
                 {/if}
 
-                {#if preview.unmappedAccounts.length === 0 && preview.txns.length > 0}
-                    <StagedReviewButtons unknowns={counts.unknowns} all={counts.all} writeLabel="Import" onReview={review} />
+                {#if preview.review !== null && preview.review.all > 0}
+                    {@const counts = entryRunCounts(preview.review, qbJournalStore.overrides)}
+                    <StagedReviewButtons
+                        unknowns={counts.unknowns}
+                        all={counts.all}
+                        busy={qbJournalStore.reviewLoading}
+                        writeLabel="Import"
+                        onReview={review}
+                    />
+                    {#if qbJournalStore.reviewError !== null}
+                        <p class="text-sm text-error-text" role="alert" data-testid="qb-review-error">{qbJournalStore.reviewError}</p>
+                    {/if}
                 {/if}
 
                 <div class="flex flex-wrap items-center gap-3" data-testid="qb-actions">

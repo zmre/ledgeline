@@ -433,9 +433,32 @@ async fn keep_mode_writes_names_that_need_changing_safely_and_lists_them() {
         "{text}"
     );
     assert!(text.contains("    Legacy Petty Cash"), "{text}");
-    assert!(!text.contains("(Legacy)"), "{text}");
-    assert!(!text.contains('#'), "{text}");
-    assert_eq!(declaration(&text, "Legacy Petty Cash").len(), 1, "{text}");
+    // What the export called them is kept on the declarations, and nowhere
+    // else: neither spelling is an account's name.
+    let petty_cash = declaration(&text, "Legacy Petty Cash");
+    assert_eq!(petty_cash.len(), 1, "{text}");
+    assert!(
+        petty_cash[0].contains("original: (Legacy) Petty Cash"),
+        "{text}"
+    );
+    let fees = declaration(&text, "6100 G&A:6130 Bank No.Fees, wire");
+    assert_eq!(fees.len(), 1, "{text}");
+    assert!(
+        fees[0].contains("original: 6100 G&A:6130 Bank #Fees wire"),
+        "{text}"
+    );
+    for odd in ["(Legacy)", "#"] {
+        assert!(
+            text.lines()
+                .filter(|line| line.contains(odd))
+                .all(|line| line.starts_with("account ")
+                    && line
+                        .split("  ;")
+                        .next()
+                        .is_some_and(|name| !name.contains(odd))),
+            "{text}"
+        );
+    }
 
     // Stable on a second run: the same names, nothing pending, nothing new.
     let again = tree.stage("odd-names.xlsx").await;

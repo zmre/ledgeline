@@ -983,7 +983,7 @@ fn entries(tree: &Tree) -> String {
         .expect("the directives, then entries");
     entries
         .lines()
-        .map(|line| line.split("  ; id: qif-").next().unwrap_or(line))
+        .map(|line| line.split("  ; id: ").next().unwrap_or(line))
         .map(|line| format!("{line}\n"))
         .collect()
 }
@@ -1308,10 +1308,14 @@ async fn investment_marks_go_on_shares_and_cash_and_the_rest_is_listed() {
     hledger_accepts(&tree);
 }
 
-/// A journal in `books/`, beside a folder it reads a file from.
+/// A journal in a folder with the other files it reads.
 fn split_tree(main: &str, others: &[(&str, &str)]) -> Tree {
+    split_tree_in(TempDir::new().expect("temp dir"), main, others)
+}
+
+/// [`split_tree`] in a folder that already holds something.
+fn split_tree_in(dir: TempDir, main: &str, others: &[(&str, &str)]) -> Tree {
     common::use_built_workbook_worker();
-    let dir = TempDir::new().expect("temp dir");
     std::fs::write(dir.path().join("main.journal"), main).expect("write");
     for (name, text) in others {
         std::fs::write(dir.path().join(name), text).expect("write");
@@ -1435,25 +1439,87 @@ async fn entries_added_before_a_reconciled_day_are_marked_and_warned_about() {
     assert!(text.contains("$30.00  ; reconciled:2025-06-01\n"), "{text}");
 }
 
+/// A journal that includes `shared.journal`, a link to a file in another folder,
+/// and that folder.
+#[cfg(unix)]
+fn tree_with_a_shared_file(main: &str, shared: &str) -> (Tree, TempDir) {
+    // A plain name: a link into a hidden folder isn't read at all.
+    let outside = tempfile::Builder::new()
+        .prefix("shared-books")
+        .tempdir()
+        .expect("temp dir");
+    let linked = outside.path().join("shared.journal");
+    std::fs::write(&linked, shared).expect("write");
+    let dir = TempDir::new().expect("temp dir");
+    std::os::unix::fs::symlink(&linked, dir.path().join("shared.journal")).expect("link");
+    (split_tree_in(dir, main, &[]), outside)
+}
+
+#[cfg(unix)]
+const SHARED: &str = "2026-01-10 theirs\n    assets:bank:checking  $-7.00\n    equity:opening\n";
+
+#[cfg(unix)]
+fn assert_shared_is_unchanged(tree: &Tree, outside: &TempDir) {
+    let linked = outside.path().join("shared.journal");
+    assert_eq!(std::fs::read_to_string(linked).expect("read"), SHARED);
+    let link = std::fs::symlink_metadata(tree.dir.path().join("shared.journal"));
+    assert!(link.expect("the link is there").is_symlink());
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_file_outside_the_folder_never_gets_a_balance_check() {
-    let outside = TempDir::new().expect("temp dir");
-    let shared = "2026-01-12 theirs\n    assets:bank:checking  $-7.00\n    equity:opening\n";
-    let linked = outside.path().join("shared.journal");
-    std::fs::write(&linked, shared).expect("write");
-    let later = "2026-03-01 later\n    expenses:food  $1.00\n    equity:opening\n";
-    let main = format!("{RECONCILE_ALIASES}{later}\ninclude shared.journal\n");
-    let tree = split_tree(&main, &[]);
-    std::os::unix::fs::symlink(&linked, tree.dir.path().join("shared.journal")).expect("link");
-    let state = AppState::from_journal_path(tree.dir.path().join("main.journal")).expect("opens");
-    let tree = Tree { state, ..tree };
-
+    // Every new entry goes beside one of the journal's own, before the include.
+    // So checking's last entry by January 12 is the shared file's, and the only
+    // place for a check of that day is in that file.
+    let ours = "2026-01-01 opening\n    assets:bank:savings  $1.00\n    equity:opening\n\n\
+        2026-01-12 ours\n    expenses:food  $1.00\n    equity:opening\n";
+    let main = format!("{RECONCILE_ALIASES}{ours}\ninclude shared.journal\n");
+    let (tree, outside) = tree_with_a_shared_file(&main, SHARED);
     let stage_id = stage_text(&tree, &mostly_reconciled()).await;
     let result = commit(&tree, &stage_id).await;
-    assert_eq!(result["reconciled"][0]["checkpoint"], false, "{result}");
-    assert_eq!(result["reconciled"][1]["checkpoint"], true, "{result}");
-    assert_eq!(std::fs::read_to_string(&linked).expect("read"), shared);
+    assert_eq!(result["imported"], 4, "{result}");
+    let (checking, savings) = (&result["reconciled"][0], &result["reconciled"][1]);
+    assert_eq!(checking["checkpoint"], false, "{result}");
+    assert_eq!(checking["recorded"], 2, "{result}");
+    assert_eq!(savings["checkpoint"], true, "{result}");
+    assert_eq!(
+        checking["message"],
+        "Checking: reconciled in the QIF file through Jan 12, 2026, balance $800.00. Does that \
+         match your last statement? A balance check for that day can't be shown to pass, so the \
+         reconciled entries are marked and none is added."
+    );
+    assert_shared_is_unchanged(&tree, &outside);
+    let text = tree.journal_text();
+    assert_eq!(text.matches("reconciled:2026-01-12").count(), 2, "{text}");
+    assert_eq!(text.matches("Statement balance").count(), 1, "{text}");
+    assert!(text.contains("statement:1.00"), "{text}");
+    assert!(text.ends_with("\ninclude shared.journal\n"), "{text}");
+    hledger_accepts(&tree);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_balance_check_counts_what_a_file_outside_the_folder_holds() {
+    let later = "2026-03-01 later\n    expenses:food  $1.00\n    equity:opening\n";
+    let main = format!("{RECONCILE_ALIASES}{later}\ninclude shared.journal\n");
+    let (tree, outside) = tree_with_a_shared_file(&main, SHARED);
+    let stage_id = stage_text(&tree, &mostly_reconciled()).await;
+    let result = commit(&tree, &stage_id).await;
+    assert_eq!(result["imported"], 4, "{result}");
+    assert_eq!(result["reconciled"][0]["checkpoint"], true, "{result}");
+    assert_shared_is_unchanged(&tree, &outside);
+    // The new entries can't go beside theirs, so they and the check come after
+    // it, and the check includes the $-7.00.
+    let text = tree.journal_text();
+    assert!(
+        text.contains(
+            "2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, \
+             statement:800.00, only-tagged:\n\
+             \x20   assets:bank:checking  $0.00  = $753.00\n"
+        ),
+        "{text}"
+    );
     hledger_accepts(&tree);
 }
 
@@ -1476,27 +1542,33 @@ async fn ynab_and_gnucash_marks_are_recorded_the_same_way() {
     let stage_id = stage_as(&tree, "register.csv", ynab).await;
     let result = commit(&tree, &stage_id).await;
     assert_eq!(result["reconciled"][0]["balance"], "$2500.00", "{result}");
-    let text = tree.journal_text();
-    assert!(
-        text.contains("$-4.00  ; outstanding:2026-01-15\n"),
-        "{text}"
+    assert_eq!(
+        entries(&tree),
+        "2026-01-14 * Corner Shop\n\
+         \x20   assets:bank:checking  $-4.00  ; outstanding:2026-01-15\n\
+         \x20   expenses:food         $4.00\n\n\
+         2026-01-15 * Acme Payroll\n\
+         \x20   assets:bank:checking  $2500.00\n\
+         \x20   income:salary         $-2500.00\n\n\
+         2026-01-15 * Statement balance  ; assert:, reconciled:2026-01-15, statement:2500.00\n\
+         \x20   assets:bank:checking  $0.00  = $2496.00\n"
     );
-    assert!(text.contains("statement:2500.00\n"), "{text}");
     hledger_accepts(&tree);
 
     let gnucash =
         std::fs::read_to_string(fixtures_dir().join("import/grouped-csv/gnucash-multiline.csv"))
             .expect("fixture");
-    let tree =
-        Tree::with_journal("alias Assets:Current Assets:Checking Account = assets:bank:checking\n");
+    let tree = Tree::with_journal(
+        "commodity $1000.00\n\
+         alias Assets:Current Assets:Checking Account = assets:bank:checking\n",
+    );
     let stage_id = stage_as(&tree, "gnucash.csv", &gnucash).await;
     let body = preview(&tree, &stage_id).await;
-    let names: Vec<(&str, &str)> = body["accounts"]
+    let names: Vec<(&str, &str)> = body["unmappedAccounts"]
         .as_array()
-        .expect("accounts")
+        .expect("unmappedAccounts")
         .iter()
-        .map(|account| account["name"].as_str().expect("name"))
-        .filter(|name| !name.contains("Checking"))
+        .map(|name| name.as_str().expect("name"))
         .map(|name| (name, "expenses:rest"))
         .collect();
     map(&tree, &names).await;
@@ -1505,10 +1577,20 @@ async fn ynab_and_gnucash_marks_are_recorded_the_same_way() {
     assert_eq!(checking["account"], "assets:bank:checking", "{result}");
     assert_eq!(checking["through"], "2026-01-05", "{result}");
     assert_eq!(checking["balance"], "$-84.12", "{result}");
-    assert!(
-        tree.journal_text().contains("statement:-84.12"),
-        "{}",
-        tree.journal_text()
+    assert_eq!(checking["checkpoint"], true, "{result}");
+    assert_eq!(
+        entries(&tree),
+        "2026-01-05 * (101) Corner Grocer\n\
+         \x20   expenses:rest         $84.12  ; organic produce\n\
+         \x20   assets:bank:checking  $-84.12\n\n\
+         2026-01-05 * Statement balance  ; assert:, reconciled:2026-01-05, statement:-84.12\n\
+         \x20   assets:bank:checking  $0.00  = $-84.12\n\n\
+         2026-01-15 * Acme Payroll\n\
+         \x20   assets:bank:checking  $3104.55\n\
+         \x20   expenses:rest         $-3104.55\n\n\
+         2026-01-20 Transfer to savings\n\
+         \x20   expenses:rest         $500.00\n\
+         \x20   assets:bank:checking  $-500.00\n"
     );
     hledger_accepts(&tree);
 }

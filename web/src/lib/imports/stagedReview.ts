@@ -4,6 +4,7 @@
 // Pure: no Svelte, no fetch. `stagedReview.test.ts` pins it.
 
 import type {WireEditOp} from "#lib/api/native.js";
+import type {QbReviewCounts} from "./importTypes";
 import {refKey} from "./reviewModel";
 import type {StagedOverride, StagedRef, StagedTxn} from "./reviewTypes";
 
@@ -34,6 +35,16 @@ export function stagedRunItems(kind: StagedRunKind, txns: readonly StagedTxn[], 
 /** The two buttons' badges. */
 export function stagedRunCounts(txns: readonly StagedTxn[], overrides: readonly StagedOverride[]): {unknowns: number; all: number} {
     return {unknowns: stagedRunItems("unknowns", txns, overrides).length, all: txns.length};
+}
+
+/**
+ * The two buttons' badges for a whole-book import, whose entries are only read
+ * once a review opens: the engine's counts, less the unknown ones a held
+ * override already recategorised.
+ */
+export function entryRunCounts(review: QbReviewCounts, overrides: readonly StagedOverride[]): {unknowns: number; all: number} {
+    const fixed = overrides.filter((override) => override.original.unknown && categorises(override.ops)).length;
+    return {unknowns: Math.max(0, review.unknown - fixed), all: review.all};
 }
 
 /** "N reviewed edits · M existing transactions edited", or null when the import carries none. */

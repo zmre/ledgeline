@@ -9,8 +9,38 @@
 //! subdirective is not the account's in hledger, so it is never edited in
 //! place; the tag is written on the directive's line instead.
 
-use crate::edit::{LineEdit, upsert_tag};
-use crate::parse::account_comment_line;
+use crate::edit::{LineEdit, upsert_tag, without_tag_segment};
+use crate::parse::{account_comment_line, tag_in_segment};
+
+/// What to change in the comment of an account that is already declared.
+/// Whatever it doesn't name stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AccountChange {
+    pub account: String,
+    /// Tags with one value, set.
+    pub set: Vec<(String, String)>,
+    /// Tags an account can have several of, each added beside the others.
+    pub add: Vec<(String, String)>,
+    /// Tags taken off, by name and value.
+    pub remove: Vec<(String, String)>,
+    /// The account's note. For one that has none: this doesn't look.
+    pub note: Option<String>,
+}
+
+impl AccountChange {
+    #[must_use]
+    pub fn of(account: &str) -> Self {
+        Self {
+            account: account.to_string(),
+            ..Self::default()
+        }
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.set.is_empty() && self.add.is_empty() && self.remove.is_empty() && self.note.is_none()
+    }
+}
 
 /// The line edits that set (`Some`) or remove (`None`) each tag on the
 /// directive at 1-based `line` of `text`: on the line already carrying that
@@ -22,6 +52,72 @@ pub fn directive_tag_edits(
     line: usize,
     wanted: &[(&str, Option<&str>)],
 ) -> Vec<LineEdit> {
+    comment_edits(text, line, |comments| {
+        for (name, value) in wanted {
+            let holder = comments
+                .iter()
+                .position(|comment| has_tag(comment, name))
+                .unwrap_or(0);
+            comments[holder] = upsert_tag(&comments[holder], name, *value);
+        }
+    })
+}
+
+/// The line edits that make `change` on the directive at 1-based `line` of
+/// `text`. What it adds goes on the directive's own line, a note first.
+#[must_use]
+pub fn directive_change_edits(text: &str, line: usize, change: &AccountChange) -> Vec<LineEdit> {
+    comment_edits(text, line, |comments| {
+        for (name, value) in &change.set {
+            let holder = comments
+                .iter()
+                .position(|comment| has_tag(comment, name))
+                .unwrap_or(0);
+            comments[holder] = upsert_tag(&comments[holder], name, Some(value));
+        }
+        for tag in &change.remove {
+            for comment in comments.iter_mut() {
+                *comment = without_tag(comment, tag);
+            }
+        }
+        let own = &mut comments[0];
+        for (name, value) in &change.add {
+            *own = joined(own, &format!("{name}: {value}"));
+        }
+        if let Some(note) = &change.note {
+            *own = joined(&format!(" {note}"), own.trim_start());
+        }
+    })
+}
+
+/// `comment` and `more`, a comma between them if both say something.
+fn joined(comment: &str, more: &str) -> String {
+    match (comment.trim().is_empty(), more.is_empty()) {
+        (true, _) => format!(" {more}"),
+        (false, true) => comment.to_string(),
+        (false, false) => format!("{}, {more}", comment.trim_end()),
+    }
+}
+
+/// `comment` without any `tag`, by name and value.
+fn without_tag(comment: &str, tag: &(String, String)) -> String {
+    let mut comment = comment.to_string();
+    loop {
+        let segments: Vec<&str> = comment.split(',').collect();
+        let Some(at) = segments
+            .iter()
+            .position(|segment| tag_in_segment(segment).as_ref() == Some(tag))
+        else {
+            return comment;
+        };
+        comment = without_tag_segment(&segments, at);
+    }
+}
+
+/// The line edits that `change` makes to the comment of the directive at
+/// 1-based `line` of `text`: the text after each `;`, the directive's own
+/// first, then its indented lines'.
+fn comment_edits(text: &str, line: usize, change: impl FnOnce(&mut [String])) -> Vec<LineEdit> {
     let lines: Vec<&str> = text.lines().collect();
     let first = line.saturating_sub(1);
     if first >= lines.len() {
@@ -43,24 +139,13 @@ pub fn directive_tag_edits(
             (l[..=marker].to_string(), l[marker + 1..].to_string())
         }
     };
-    let mut comments: Vec<(usize, String, String)> = block
-        .iter()
-        .map(|&at| {
-            let (prefix, comment) = split(at);
-            (at, prefix, comment)
-        })
-        .collect();
-    for (name, value) in wanted {
-        let holder = comments
-            .iter()
-            .position(|(_, _, comment)| has_tag(comment, name))
-            .unwrap_or(0);
-        let (_, _, comment) = &mut comments[holder];
-        *comment = upsert_tag(comment, name, *value);
-    }
-    comments
+    let (prefixes, mut comments): (Vec<String>, Vec<String>) =
+        block.iter().map(|&at| split(at)).unzip();
+    change(&mut comments);
+    block
         .into_iter()
-        .filter_map(|(at, prefix, comment)| {
+        .zip(prefixes.into_iter().zip(comments))
+        .filter_map(|(at, (prefix, comment))| {
             // A directive left with an empty comment loses its marker too.
             let new = if at == first && comment.trim().is_empty() {
                 prefix.trim_end_matches(';').trim_end().to_string()

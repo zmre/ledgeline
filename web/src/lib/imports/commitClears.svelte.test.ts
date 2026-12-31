@@ -38,8 +38,9 @@ const QB_PREVIEW = {
     unmappedAccounts: [],
     sample: [],
     idMatches: {new: 1, unchanged: 0, conflicting: [], conflictingTotal: 0},
-    txns: [qbStagedTxnWire(txnFixture(1, "Office supplies"), "1042")],
+    review: {all: 1, unknown: 1},
 };
+const QB_ENTRIES = {total: 1, entries: [qbStagedTxnWire(txnFixture(1, "Office supplies"), "1042")]};
 
 let table: Record<string, unknown> = {};
 let asked: string[] = [];
@@ -60,6 +61,7 @@ beforeEach(async () => {
             journalEdited: 1,
         },
         "/api/import/qb-journal/s1": QB_PREVIEW,
+        "/api/import/qb-journal/s1/entries": QB_ENTRIES,
         "/api/import/qb-journal/commit": {
             imported: 1,
             updated: 0,
@@ -99,7 +101,7 @@ describe("UNIT a landed import, client build", () => {
 
     it("drops the edits a QuickBooks import carried, and reads the moved-on preview again", async () => {
         await qbJournalStore.ensurePreview(URL_, "s1");
-        const [card] = qbJournalStore.stagedTxns;
+        const card = (await qbJournalStore.entriesFor(URL_, "all"))?.[0];
         if (card === undefined) throw new Error("no staged card");
         qbJournalStore.reviewSink.stage({overrides: [{item: card, ops: [REVIEWED]}], journalEdits: [{index: 7, fingerprint: "j7", ops: [REVIEWED]}]});
         const reads = (): number => asked.filter((url) => url.endsWith("/qb-journal/s1")).length;

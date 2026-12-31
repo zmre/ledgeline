@@ -604,6 +604,8 @@ pub(crate) struct Replacement {
 /// against.
 #[derive(Default)]
 pub(crate) struct ImportWrite {
+    /// Accounts to declare, and tags for the ones declared already.
+    pub(crate) declarations: crate::qb_accounts_api::DeclareBatch,
     /// Tags to set on entries the journal holds.
     pub(crate) tags: Vec<(Tindex, Vec<EditOp>)>,
     pub(crate) replacements: Vec<Replacement>,
@@ -618,7 +620,8 @@ pub(crate) struct ImportWrite {
 
 impl ImportWrite {
     pub(crate) fn is_empty(&self) -> bool {
-        self.tags.is_empty()
+        self.declarations.is_empty()
+            && self.tags.is_empty()
             && self.replacements.is_empty()
             && self.additions.is_empty()
             && self.checkpoints.is_empty()
@@ -638,13 +641,14 @@ pub(crate) struct ImportWritten {
     pub(crate) sorted: usize,
     pub(crate) imported: usize,
     pub(crate) replaced_ids: Vec<String>,
+    pub(crate) declared: crate::qb_accounts_api::WireQbDeclared,
 }
 
 /// Write an import in one edit and one save: it all lands, or no file changes.
 ///
 /// `plan` works out what to write against the journal the editor holds, after
 /// `edits` (a review's edits to entries already there) are in. It goes in as:
-/// tags on existing entries, replacements, additions, then the entries that
+/// account declarations, tags on existing entries, replacements, additions, then the entries that
 /// close a reconciled period, which need everything else in place to know what
 /// the books hold. A multi-year import has thousands of additions, so they are
 /// one bulk edit ([`JournalEditor::add_transactions`]), not one reparse each.
@@ -744,6 +748,7 @@ fn apply_import(
         crate::review_api::apply_edits(editor, edits).map_err(AppError::from)?;
     }
     let write = plan(editor, refused)?;
+    let declared = crate::qb_accounts_api::apply_declarations(editor, write.declarations)?;
     apply_tags(editor, &write.tags)
         .map_err(|error| labeled(error, "marking what is reconciled".to_string()))?;
     apply_replacements(editor, &write.replacements)
@@ -789,6 +794,7 @@ fn apply_import(
         sorted,
         imported: write.additions.len(),
         replaced_ids: write.replaced_ids,
+        declared,
     })
 }
 

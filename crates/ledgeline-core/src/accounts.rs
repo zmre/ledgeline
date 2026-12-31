@@ -20,7 +20,8 @@
 //! (they are folded onto the directive's line) — with this
 //! module's own deterministic rendering of `{tags, note}`: every tag as
 //! `key: value`, comma-joined, then the free-text note as the trailing
-//! segment. There is no existing shape to preserve, only a candidate new
+//! segment ([`AccountEdit::Declare`] writes the note first, so an account's
+//! description comes before its tags). There is no existing shape to preserve, only a candidate new
 //! string to validate, so every declared account is editable. The risk moves
 //! from "can this line be read safely" to "would the rendered replacement
 //! read back as something other than what was asked" — a write-time check
@@ -78,9 +79,10 @@ pub const MAX_TAG_VALUE_BYTES: usize = 256;
 pub const MAX_NOTE_BYTES: usize = 512;
 /// Longest account name this module will write, in bytes.
 pub const MAX_NAME_BYTES: usize = 300;
-/// How many tags one edit may set. A bound on the request, not on the user:
-/// nobody hand-types sixty tags onto one account in a single save.
-pub const MAX_TAGS_PER_EDIT: usize = 64;
+/// How many tags one edit may set. A bound on the request, not on the user: an
+/// account holds an `original:` tag for each name an imported file had for it
+/// ([`crate::source_names`]), and hundreds of categories can go to one.
+pub const MAX_TAGS_PER_EDIT: usize = 1024;
 
 // ---------------------------------------------------------------------------
 // The document model
@@ -400,7 +402,12 @@ impl AccountDoc {
         } else {
             newline
         };
-        let suffix = render_suffix(tags, note);
+        // A new line's note comes first: it says what the account is.
+        let suffix = [note.to_string(), render_suffix(tags, "")]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
         let sep = if suffix.is_empty() {
             String::new()
         } else {

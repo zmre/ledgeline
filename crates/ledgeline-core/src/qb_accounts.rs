@@ -65,12 +65,13 @@
 use crate::accounts::tags::has_tag;
 use crate::decimal::Dec;
 use crate::journal_text;
-use crate::model::{AliasDirective, Journal};
-use crate::qb_import::resolve_account;
+use crate::model::{AccountDeclaration, AccountName, Journal, SourcePos};
 use crate::qb_journal::{ImportSource, QbJournal};
 use crate::reports::{AccountType, parse_account_type_tag};
+use crate::source_names::{AnsweredBy, SourceNames, original_tag};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
 use thiserror::Error;
 
 // ===========================================================================
@@ -114,7 +115,7 @@ impl NameMode {
 /// after, with nothing stored anywhere else.
 ///
 /// - The export's names already in the journal (declared or posted to, and not
-///   rewritten by an alias) outnumbering the accounts an alias maps: keep.
+///   mapped to another account) outnumbering the ones that are mapped: keep.
 /// - The other way round: rename.
 /// - Neither (a first import): keep for a journal with no transactions yet —
 ///   a brand-new ledger, which has no chart of its own to map onto — and
@@ -126,14 +127,16 @@ pub fn default_mode(parsed: &QbJournal, journal: &Journal) -> NameMode {
     if parsed.source != ImportSource::QuickBooks {
         return NameMode::Rename;
     }
-    let aliases: Vec<&AliasDirective> = crate::qb_import::plain_aliases(journal);
+    let names = SourceNames::of(journal, parsed, NameMode::Rename);
     let known = known_accounts(journal);
     let (mut kept, mut mapped) = (0usize, 0usize);
     for raw in export_accounts(parsed) {
-        if resolve_account(&raw, &aliases).is_some() {
-            mapped += 1;
-        } else if known.contains(sanitize_name(&raw).as_str()) {
-            kept += 1;
+        let own = sanitize_name(&raw);
+        match names.resolve(&raw) {
+            Some(account) if account != own => mapped += 1,
+            _ if known.contains(own.as_str()) => kept += 1,
+            Some(_) => mapped += 1,
+            None => {}
         }
     }
     match kept.cmp(&mapped) {
@@ -171,14 +174,6 @@ pub fn export_accounts(parsed: &QbJournal) -> Vec<String> {
         .filter(|posting| seen.insert(posting.account.as_str()))
         .map(|posting| posting.account.clone())
         .collect()
-}
-
-/// The account a QuickBooks name is written as in keep mode: an alias the
-/// journal already has for it wins (so switching modes never undoes a mapping
-/// someone made), else the name itself, sanitized.
-#[must_use]
-pub fn keep_account(raw: &str, aliases: &[&AliasDirective]) -> String {
-    resolve_account(raw, aliases).unwrap_or_else(|| sanitize_name(raw))
 }
 
 // ===========================================================================
@@ -780,8 +775,8 @@ pub struct KeepPlan {
     pub pending: Vec<KeepAccount>,
     /// Accounts already declared, with what the list would add.
     pub declared: Vec<DeclaredAccount>,
-    /// How many export accounts an alias already maps (they keep that
-    /// mapping).
+    /// How many export accounts an alias, or an `original:` tag, already maps
+    /// (they keep that mapping).
     pub aliased: usize,
     /// Every export account whose name had to change: `(QuickBooks name,
     /// written name)`.
@@ -847,16 +842,24 @@ fn owned_tags(class: &QbClass) -> Vec<(String, String)> {
 /// was given.
 ///
 /// Every account the export posts to, and every QuickBooks parent of one, is
-/// either already mapped by an alias (left alone), already declared (left as
+/// either already mapped to another account (left alone), already declared (left as
 /// written, but the list's missing tags are offered), or pending a
 /// declaration. A pending account's suggested type is the list's, else its
 /// number's, else its postings' sign; a parent nothing posts to and the list
 /// doesn't type takes the type its sub-accounts all suggest.
 #[must_use]
 pub fn keep_plan(parsed: &QbJournal, journal: &Journal, list: Option<&AccountList>) -> KeepPlan {
-    let aliases = crate::qb_import::plain_aliases(journal);
+    let names = SourceNames::of(journal, parsed, NameMode::Keep);
+    let mapped = |raw: &str| {
+        // A tag that only remembers how a kept name was spelled maps nothing.
+        names.answer(raw).filter(|answer| match answer.by {
+            AnsweredBy::Alias => true,
+            AnsweredBy::Original => answer.account != sanitize_name(raw),
+            _ => false,
+        })
+    };
     let used = export_accounts(parsed);
-    let declared_names: BTreeMap<&str, &crate::model::AccountDeclaration> = journal
+    let declared_names: BTreeMap<&str, &AccountDeclaration> = journal
         .accounts
         .iter()
         .map(|decl| (decl.name.0.as_str(), decl))
@@ -869,7 +872,7 @@ pub fn keep_plan(parsed: &QbJournal, journal: &Journal, list: Option<&AccountLis
     let posted: BTreeSet<&str> = used.iter().map(String::as_str).collect();
     let mut aliased = 0;
     for raw in &used {
-        if resolve_account(raw, &aliases).is_some() {
+        if mapped(raw).is_some() {
             aliased += 1;
             continue;
         }
@@ -887,7 +890,7 @@ pub fn keep_plan(parsed: &QbJournal, journal: &Journal, list: Option<&AccountLis
     };
     for raw in &used {
         let name = sanitize_name(raw);
-        if resolve_account(raw, &aliases).is_none() && name != *raw {
+        if mapped(raw).is_none() && name != *raw {
             plan.sanitized.push((raw.clone(), name));
         }
     }
@@ -967,7 +970,7 @@ fn tag_value<'a>(tags: &'a [(String, String)], tag: &str) -> Option<&'a str> {
 fn declared_additions(
     source: &str,
     name: &str,
-    decl: &crate::model::AccountDeclaration,
+    decl: &AccountDeclaration,
     class: &QbClass,
     journal: &Journal,
 ) -> DeclaredAccount {
@@ -1015,6 +1018,24 @@ pub struct NewDeclaration {
     /// `type:` first, then the rest, in the order they are written.
     pub tags: Vec<(String, String)>,
     pub note: String,
+}
+
+impl NewDeclaration {
+    /// The declaration as the journal will read it, wherever it is written.
+    #[must_use]
+    pub fn as_read(&self) -> AccountDeclaration {
+        AccountDeclaration {
+            name: AccountName(self.name.clone()),
+            tags: self.tags.clone(),
+            comment: String::new(),
+            comment_lines: 0,
+            subdirectives: Vec::new(),
+            position: SourcePos { line: 1, column: 1 },
+            source_file: PathBuf::new(),
+            aliases: Vec::new(),
+            repeats: Vec::new(),
+        }
+    }
 }
 
 /// The tag values accounts get from their declared ancestors: the journal's
@@ -1093,6 +1114,8 @@ pub fn keep_declaration(account: &KeepAccount, account_type: AccountType) -> New
     if listed {
         tags.extend(account.tags.iter().cloned());
     }
+    // QuickBooks' own name, when it had to change to be written.
+    tags.extend(original_tag(&account.source).filter(|_| account.name != account.source));
     NewDeclaration {
         name: account.name.clone(),
         tags,

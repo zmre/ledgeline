@@ -512,6 +512,8 @@ pub(crate) fn plan(
         .collect();
     Ok((
         ImportWrite {
+            // Its caller's: marks are about entries.
+            declarations: crate::qb_accounts_api::DeclareBatch::default(),
             tags: tags
                 .into_iter()
                 .map(|(index, ops)| (Tindex(index), ops))

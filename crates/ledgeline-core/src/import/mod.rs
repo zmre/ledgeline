@@ -18,6 +18,7 @@ pub mod headless;
 pub mod host;
 pub mod pipeline;
 pub mod review;
+pub mod sources;
 pub mod stage;
 
 pub use error::{ImportError, TOOL_OUTPUT_LINES, editing_disabled, tool_output_tail};

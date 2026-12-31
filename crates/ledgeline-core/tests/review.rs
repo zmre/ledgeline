@@ -8,7 +8,7 @@
 mod common;
 
 use ledgeline_core::auto;
-use ledgeline_core::model::{Journal, Tindex};
+use ledgeline_core::model::{Journal, Tindex, Transaction};
 use ledgeline_core::parse_journal;
 use ledgeline_core::review::{
     self, CERTAIN, MAX_SUGGESTIONS, QueueKind, QueueOpts, ReviewIndex, ReviewState, SIMILAR_CAP,
@@ -919,6 +919,81 @@ fn a_staged_transaction_gets_the_journals_precedent() {
     // categorised transactions vote.
     assert_eq!(suggestions[0].count, 2);
     assert_eq!(suggestions[0].confidence, CERTAIN);
+}
+
+/// Entries whose suggestions come from every source: the review fixture's own
+/// (exact keys, prefixes, renamed payees, subscriptions), a payee per entry,
+/// and one payee for them all.
+fn suggestion_corpora() -> Vec<(&'static str, Journal)> {
+    let varied: String = (0..60)
+        .map(|n| {
+            let (letter, day) = (char::from(b'a' + n % 26), n % 28 + 1);
+            let account = if n % 4 == 0 { "unknown" } else { "food" };
+            format!(
+                "2026-01-{day:02} Shop {letter}{letter} Harbor\n    expenses:{account}:{letter}  ${n}\n    \
+                 assets:checking\n\n"
+            )
+        })
+        .collect();
+    let alike: String = (0..60)
+        .map(|n| {
+            let (month, day) = (n / 28 + 1, n % 28 + 1);
+            let account = ["rent", "school", "unknown"][n % 3];
+            let tag = if n % 5 == 0 { "  ; reviewed:2026-05-01" } else { "" };
+            format!(
+                "2026-{month:02}-{day:02} CHECK {n}{tag}\n    expenses:{account}  ${}\n    assets:checking\n\n",
+                n % 7 + 1
+            )
+        })
+        .collect();
+    vec![
+        ("fixture", fixture()),
+        ("varied", inline(&varied)),
+        ("alike", inline(&alike)),
+    ]
+}
+
+/// Asking for a whole file at once gives every entry what asking for it alone
+/// does, whatever was asked before it.
+#[test]
+fn a_whole_file_gets_the_suggestions_each_entry_gets_alone() {
+    let doc = RulesDoc::parse(
+        "if CHECK\n    account2 expenses:rent\n\nif Harbor\n    account2 expenses:travel\n",
+    );
+    let mut sources = std::collections::BTreeSet::new();
+    let corpora = suggestion_corpora();
+    for (name, journal) in &corpora {
+        let (classes, index) = indexed(journal);
+        for (staged_name, staged) in &corpora {
+            for with_rules in [false, true] {
+                let rule_file = |txn: &Transaction| {
+                    if with_rules {
+                        review::rule_file_suggestions(&doc, &txn.description, &classes)
+                    } else {
+                        Vec::new()
+                    }
+                };
+                let mut suggester = index.staged_suggester(journal, &classes);
+                // Twice over, so that every payee is also asked for again.
+                for txn in staged.transactions.iter().chain(&staged.transactions) {
+                    let alone = index.suggest_staged(journal, &classes, txn, rule_file(txn));
+                    assert_eq!(
+                        suggester.suggest(txn, rule_file(txn)),
+                        alone,
+                        "{staged_name} into {name}: {:?}",
+                        txn.description
+                    );
+                    sources.extend(alone.iter().map(|found| format!("{:?}", found.source)));
+                }
+            }
+        }
+    }
+    let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
+    assert_eq!(
+        sources,
+        ["ExactKey", "PayeePrefix", "Recurring", "RuleFile"],
+        "every source was compared"
+    );
 }
 
 #[test]

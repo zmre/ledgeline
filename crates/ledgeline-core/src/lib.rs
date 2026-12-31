@@ -130,6 +130,7 @@ pub mod rules;
 pub mod sample_books;
 pub mod single_entry;
 pub mod sort;
+pub mod source_names;
 pub mod text;
 pub mod time;
 pub mod title;
