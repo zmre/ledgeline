@@ -7,6 +7,7 @@
 
 use crate::decimal::Dec;
 use crate::model::{Commodity, Tindex};
+use crate::reports::account_matches;
 use std::collections::BTreeSet;
 
 /// Include vs. exclude semantics for a [`HoldingsScope`].
@@ -16,6 +17,10 @@ pub enum ScopeMode {
     Include,
     /// Drop accounts matching the set (empty set = everything).
     Exclude,
+    /// Keep the accounts named in the set and no others: a name stands for
+    /// itself, not for what is under it, and an empty set keeps nothing. What a
+    /// filter over the accounts leaves is one of these.
+    Exactly,
 }
 
 /// The account subtree selection + valuation date a report is computed over.
@@ -119,6 +124,41 @@ impl Default for ReturnIncome {
 }
 
 impl HoldingsScope {
+    /// Whether `account` is one the scope counts.
+    #[must_use]
+    pub fn includes(&self, account: &str) -> bool {
+        let under_a_root = || {
+            self.accounts
+                .iter()
+                .any(|root| account_matches(root, account))
+        };
+        match self.mode {
+            ScopeMode::Include => self.accounts.is_empty() || under_a_root(),
+            ScopeMode::Exclude => !under_a_root(),
+            ScopeMode::Exactly => self.accounts.contains(account),
+        }
+    }
+
+    /// This scope over those of `accounts` it includes and `keeps` accepts.
+    /// `accounts` must hold every account posted to: any other is left out.
+    #[must_use]
+    pub fn narrowed<'a>(
+        self,
+        accounts: impl IntoIterator<Item = &'a str>,
+        keeps: impl Fn(&str) -> bool,
+    ) -> Self {
+        let accounts = accounts
+            .into_iter()
+            .filter(|account| self.includes(account) && keeps(account))
+            .map(str::to_string)
+            .collect();
+        Self {
+            accounts,
+            mode: ScopeMode::Exactly,
+            ..self
+        }
+    }
+
     /// Whether the [`selection`](Self::selection) keeps the row keyed `key`.
     #[must_use]
     pub fn selects(&self, key: &str) -> bool {

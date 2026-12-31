@@ -46,7 +46,7 @@
 //! the few postings `cur:` or `amt:` cut down. It borrows nothing, so it can be
 //! kept beside the journal and used until the journal changes.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -196,11 +196,65 @@ impl Filter {
         }
     }
 
+    /// The accounts of `journal` this picks whole, for a report of things that
+    /// one posting is no part of: a holding is all its buys and sells, a goal is
+    /// for everything an account spends. `scope` is what this picks of `journal`.
+    /// `None` when it doesn't pick accounts: it has a term of another kind, or a
+    /// `tag:` that only single entries carry.
+    #[must_use]
+    pub fn whole_accounts(&self, journal: &Journal, scope: &Scope) -> Option<WholeAccounts> {
+        if !self.accounts_only() {
+            return None;
+        }
+        let accepts = self.accounts(journal);
+        let mut posted: HashMap<&str, (bool, usize)> = HashMap::new();
+        for posting in journal.transactions.iter().flat_map(|txn| &txn.postings) {
+            let account = posting.account.0.as_str();
+            posted
+                .entry(account)
+                .or_insert_with(|| (accepts(account), 0))
+                .1 += 1;
+        }
+        let names: BTreeSet<String> = posted
+            .iter()
+            .filter(|(_, (accepted, _))| *accepted)
+            .map(|(account, _)| (*account).to_string())
+            .collect();
+        if names.is_empty() && scope.postings() > 0 {
+            return None;
+        }
+        let in_accounts: usize = posted
+            .values()
+            .filter(|(accepted, _)| *accepted)
+            .map(|(_, postings)| postings)
+            .sum();
+        let picked_there = scope
+            .entries(journal)
+            .into_iter()
+            .flat_map(|entry| entry.postings())
+            .filter(|posting| names.contains(&posting.account.0))
+            .count();
+        Some(WholeAccounts {
+            differs: picked_there != in_accounts || picked_there != scope.postings(),
+            names,
+        })
+    }
+
     /// The postings of `journal` this picks out.
     #[must_use]
     pub fn apply(&self, journal: &Journal) -> Scope {
         Builder::new(journal, &self.query).build()
     }
+}
+
+/// The accounts a filter picks whole ([`Filter::whole_accounts`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WholeAccounts {
+    /// Every account posted to that the filter accepts, each by its full name.
+    pub names: BTreeSet<String>,
+    /// The postings the filter picks are not just all of theirs: single entries
+    /// carry a tag it asks for, or lack one it asks for.
+    pub differs: bool,
 }
 
 fn refused(term: ReportTerm) -> FilterError {

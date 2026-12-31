@@ -42,14 +42,14 @@ use crate::reports::account_types::{account_decls_from, declared_types, is_accou
 use crate::reports::prices::{
     div_round_half_even, mul_converting, mul_raw, per_unit_from_total, pow10,
 };
-use crate::reports::{AccountType, FromCost, PriceDb, ReportError, ReportPrices, account_matches};
+use crate::reports::{AccountType, FromCost, PriceDb, ReportError, ReportPrices};
 use crate::wire::{account_tag_map, inherited_account_tags};
 
 use super::classify::{HoldingsClass, declared_holdings_classes, resolve_holdings_class};
 use super::commodities::Currencies;
 use super::types::{
     ClosedPosition, Holding, HoldingPrice, HoldingsReport, HoldingsScope, HoldingsTotals,
-    HoldingsWarning, PriceSource, ReturnIncome, ScopeMode, WarningKind,
+    HoldingsWarning, PriceSource, ReturnIncome, WarningKind,
 };
 
 /// Rescale both operands to a common precision and return the mantissa pair
@@ -2320,8 +2320,8 @@ pub fn valuation_base(
     choose_base(&inputs, &scope.as_of, scope.value_in.as_ref(), &predicate)
 }
 
-/// Account predicate for a scope: `Include` + empty set = everything;
-/// `account_matches` subtree semantics. Port of the TS `scopePredicate`.
+/// Account predicate for a scope ([`HoldingsScope::includes`]). Port of the
+/// TS `scopePredicate`.
 ///
 /// It also enforces the `holdings:` tag's half of the two-tab split: an account
 /// declared `other` or `none` is not a stock account, whatever commodities it
@@ -2348,8 +2348,7 @@ pub(super) fn scope_predicate<'a>(
 }
 
 /// The account-selection half of [`scope_predicate`], without the `holdings:`
-/// exclusion: `Include` + empty set = everything, `account_matches` subtree
-/// semantics.
+/// exclusion: [`HoldingsScope::includes`].
 ///
 /// Split out because the two Holdings tabs answer the SAME scope question and
 /// then disagree about the tag — [`super::other`] wants precisely the accounts
@@ -2357,14 +2356,7 @@ pub(super) fn scope_predicate<'a>(
 /// scope" means the scope bar cannot mean two different things depending on
 /// which tab is open.
 pub(super) fn scope_accounts(scope: &HoldingsScope) -> impl Fn(&str) -> bool + '_ {
-    let selected: Vec<&str> = scope.accounts.iter().map(String::as_str).collect();
-    move |account: &str| {
-        let matches = selected.iter().any(|&sel| account_matches(sel, account));
-        match scope.mode {
-            ScopeMode::Include => selected.is_empty() || matches,
-            ScopeMode::Exclude => !matches,
-        }
-    }
+    move |account: &str| scope.includes(account)
 }
 
 /// The securities a report over `scope` can have rows or closed positions
@@ -3491,7 +3483,7 @@ mod tests {
         account_decl, amt, buy, buy_no_cost, commodity_tags, pd, posting, scope, scope_in,
         scope_since, sell, txn, usd, with_cost,
     };
-    use crate::holdings::types::HoldingsReport;
+    use crate::holdings::types::{HoldingsReport, ScopeMode};
     use crate::model::PriceDirective;
 
     /// `latest_directive_price` before it learned to skip symbols never priced
@@ -6425,6 +6417,7 @@ mod tests {
 #[cfg(test)]
 mod flows_tests {
     use super::*;
+    use crate::holdings::ScopeMode;
     use crate::holdings::test_helpers::{amt, buy, pd, posting, scope, sell, txn, usd, with_cost};
 
     fn dollars(flows: &HoldingsFlows) -> Vec<(&str, f64)> {
@@ -6729,6 +6722,7 @@ mod flows_tests {
 #[cfg(test)]
 mod return_flows_tests {
     use super::*;
+    use crate::holdings::ScopeMode;
     use crate::holdings::test_helpers::{
         account_decl, amt, buy, pd, posting, scope, scope_since, txn, usd, with_cost,
     };
