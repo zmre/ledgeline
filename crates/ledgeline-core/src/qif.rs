@@ -375,6 +375,11 @@ impl Field<'_> {
     fn mark(&self, mark: Option<char>) -> Option<char> {
         if self.given { Some('.') } else { mark }
     }
+
+    /// Whether it is the record's amount, which can be written as both.
+    fn is_total(&self) -> bool {
+        matches!(self.code, 'T' | 'U')
+    }
 }
 
 /// Parse `bytes` as QIF.
@@ -832,8 +837,18 @@ fn with_fix<'a>(
         };
         match wrong {
             Some(at) => {
-                fields[at].value = value;
-                fields[at].given = true;
+                let wrong = fields[at];
+                let figure = figure_of(wrong.value);
+                // The total can be written again, as `U` or as `T`.
+                let is_same = |field: &Field<'_>| {
+                    wrong.is_total() && field.is_total() && figure_of(field.value) == figure
+                };
+                for (other, field) in fields.iter_mut().enumerate() {
+                    if other == at || is_same(field) {
+                        field.value = value;
+                        field.given = true;
+                    }
+                }
             }
             None => {
                 let Some(first) = fields.first().copied() else {
@@ -1014,6 +1029,8 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>], mark: Option<char>) -> 
     };
     // Each amount that can't be read, with its line.
     let mut bad_amounts: Vec<(usize, ProblemReason)> = Vec::new();
+    // The first total that could be two numbers. `T` and `U` are one amount.
+    let mut unclear_total: Option<String> = None;
     let mut splits = Splits::default();
     // The line, what is wrong, and whether it only repeats the first.
     let mut dated_again: Option<(usize, ProblemReason, bool)> = None;
@@ -1083,8 +1100,10 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>], mark: Option<char>) -> 
                     if let Some(first) = total.get() {
                         let same = first == number;
                         // Under a note, a figure can be the rest of it.
-                        if same || wraps.is_none() {
-                            totalled_again.get_or_insert((field.line, clip(value), same));
+                        if (same || wraps.is_none())
+                            && totalled_again.as_ref().is_none_or(|(.., same)| *same)
+                        {
+                            totalled_again = Some((field.line, clip(value), same));
                         }
                     }
                     total.first(number, here)
@@ -1164,10 +1183,17 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>], mark: Option<char>) -> 
             && matches!(used, Use::Read | Use::Instead(_))
             && is_unclear(value, field.mark(mark))
         {
-            bad_amounts.push((
-                field.line,
-                ProblemReason::UnclearAmount { value: clip(value) },
-            ));
+            let figure = figure_of(value);
+            let is_total = field.is_total();
+            if !is_total || unclear_total.as_ref() != Some(&figure) {
+                bad_amounts.push((
+                    field.line,
+                    ProblemReason::UnclearAmount { value: clip(value) },
+                ));
+            }
+            if is_total {
+                unclear_total.get_or_insert(figure);
+            }
         }
         match used {
             Use::Read => {}
@@ -1459,8 +1485,11 @@ fn file_mark(text: &str) -> Option<char> {
         let mut chars = line.chars();
         let Some(code) = chars.next() else { continue };
         if code == '^' || code == '!' {
-            for (at, mark) in ['.', ','].into_iter().enumerate() {
-                sums[at] += usize::from(adds_up(&record, mark));
+            // One that adds up either way doesn't say which it is.
+            match ['.', ','].map(|mark| adds_up(&record, mark)) {
+                [true, false] => sums[0] += 1,
+                [false, true] => sums[1] += 1,
+                _ => {}
             }
             record.clear();
         }
@@ -2069,10 +2098,36 @@ mod tests {
         assert_eq!(fixed.registers[0].records[1].amount, Some(dec("1.234")));
     }
 
+    /// Quicken writes the total twice, as `U` and as `T`.
+    #[test]
+    fn one_correction_settles_a_total_written_twice() {
+        for totals in ["U-1,234\nT-1,234\n", "T-1,234\nU-1,234\n"] {
+            let text = format!("!Type:Bank\nD5/1/26\n{totals}PShop\n^\n");
+            let [problem] = &read(&text).problems[..] else {
+                panic!("{totals}")
+            };
+            assert_eq!(problem.reason.fixable(), Some(FixablePart::Amount));
+            let fix = RecordFix {
+                line: problem.line,
+                amount: Some("-1234".to_string()),
+                ..RecordFix::default()
+            };
+            let fixed = parse_with(text.as_bytes(), &[fix]).expect("parses");
+            assert_eq!(fixed.problems, [], "{totals}");
+            assert_eq!(fixed.registers[0].records[0].amount, Some(dec("-1234")));
+        }
+        // Two that differ are two.
+        let text = "!Type:Bank\nD5/1/26\nU-1,234\nT-1,235\n^\n";
+        assert_eq!(reasons(text), ["2 amounts can't be read"]);
+    }
+
     #[test]
     fn splits_tell_what_a_comma_is_when_nothing_else_does() {
         let text = "!Type:Bank\nD5/1/26\nT-1,234\nSFood\n$-1,000\nSHome\n$-234\n^\n";
         assert_eq!(numbers(text), ["-1234"]);
+        // These come to their total either way, so they say nothing.
+        let either = "D6/1/26\nT-3,000\nSFood\n$-1,000\nSHome\n$-2,000\n^\n";
+        assert_eq!(numbers(&format!("{text}{either}")), ["-1234", "-3000"]);
     }
 
     #[test]
@@ -2105,6 +2160,10 @@ mod tests {
         assert_eq!(said("D1/15/26\nT10\nMOne\nD1/16/26\nT20\nMTwo\n"), dates);
         assert_eq!(
             said("D1/15/26\nT10\nPOne\nT20\n"),
+            ["two amounts, \"10\" and \"20\": they look like two transactions run together"]
+        );
+        assert_eq!(
+            said("D1/15/26\nT10\nT10\nPOne\nLFood\nT20\nPTwo\nLHome\n"),
             ["two amounts, \"10\" and \"20\": they look like two transactions run together"]
         );
         // The same day and the same amount.
