@@ -36,6 +36,7 @@
 use crate::decimal::Dec;
 use crate::model::{Commodity, Journal, Posting, Tindex, Transaction};
 use crate::projections::is_generated;
+use crate::reconcile::Reconciled;
 use crate::reports::AccountType;
 use crate::reports::periods::add_days;
 pub use crate::reports::subscriptions::payee_of;
@@ -227,7 +228,8 @@ pub enum QueueKind {
     /// those whose `uncategorized` problem is hidden
     /// ([`ReviewIndex::build_with`]).
     Unknowns,
-    /// Transactions in the window with no `reviewed` tag at all.
+    /// Transactions in the window with no `reviewed` tag at all, except those
+    /// that are reconciled and have a category.
     Recents,
 }
 
@@ -294,7 +296,8 @@ pub struct Precedent {
 /// What [`ReviewIndex::similar`] found for one transaction.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Similar {
-    /// Unreviewed, editable transactions with the same key, newest first,
+    /// Unreviewed, editable transactions with the same key that aren't
+    /// reconciled (or whose category is unknown), newest first,
     /// at most [`SIMILAR_CAP`].
     pub candidates: Vec<Tindex>,
     /// How many there were before the cap.
@@ -402,6 +405,8 @@ pub struct ReviewIndex {
     editable: Vec<bool>,
     /// By position: a real transaction (not one a forecast generated).
     real: Vec<bool>,
+    /// By position: the bank has seen it ([`Reconciled::entry`]).
+    reconciled: Vec<bool>,
     /// By position: its `uncategorized` finding is hidden from the Problems
     /// drawer (a `problems:` tag or the `ignore-problems-through` cutoff), so
     /// Unknowns leaves it out too. Empty when nothing is hidden.
@@ -440,6 +445,8 @@ impl ReviewIndex {
         let mut unknown = Vec::with_capacity(count);
         let mut editable_at = Vec::with_capacity(count);
         let mut real = Vec::with_capacity(count);
+        let settled = Reconciled::of(journal);
+        let mut reconciled = Vec::with_capacity(count);
         // Memoized: a few hundred accounts and files behind every transaction.
         let mut uncategorized: HashMap<&str, bool> = HashMap::new();
         let mut writable: HashMap<&Path, bool> = HashMap::new();
@@ -472,6 +479,7 @@ impl ReviewIndex {
                     .or_insert_with(|| editable(&txn.source_file)),
             );
             real.push(!is_generated(txn));
+            reconciled.push(settled.entry(txn));
         }
         let hidden = if suppression.is_empty() {
             Vec::new()
@@ -492,6 +500,7 @@ impl ReviewIndex {
             unknown,
             editable: editable_at,
             real,
+            reconciled,
             hidden,
             prefixes: OnceLock::new(),
             recurring: OnceLock::new(),
@@ -511,14 +520,28 @@ impl ReviewIndex {
         self.unknown.get(position).copied().unwrap_or(false)
     }
 
+    /// Whether the transaction at `position` is reconciled
+    /// ([`Reconciled::entry`]).
+    #[must_use]
+    pub fn reconciled_at(&self, position: usize) -> bool {
+        self.reconciled.get(position).copied().unwrap_or(false)
+    }
+
+    /// Whether nobody need look at the transaction at `position` again: the
+    /// bank has seen it, and it has a category.
+    fn settled_at(&self, position: usize) -> bool {
+        self.reconciled_at(position) && !self.unknown_at(position)
+    }
+
     /// One page of a review queue, newest first (date, then file order,
     /// both descending — the journal's own display order).
     ///
     /// Both queues share one window: dated from `today − max_days` (inclusive)
     /// through `today`. Unknowns holds every unknown transaction except
     /// `reviewed:ignore` and the ones whose Problems finding is hidden — a
-    /// hand-tagged `reviewed:<date>` that is still unknown stays in it. Recents holds every transaction with no
-    /// `reviewed` tag at all, unknown or not.
+    /// hand-tagged `reviewed:<date>` that is still unknown stays in it. Recents
+    /// holds every transaction with no `reviewed` tag at all, unknown or not,
+    /// except the reconciled ones that have a category.
     #[must_use]
     pub fn queue(&self, journal: &Journal, opts: &QueueOpts) -> QueueResult {
         let start = (opts.max_days > 0).then(|| add_days(opts.today, -i64::from(opts.max_days)));
@@ -546,7 +569,7 @@ impl ReviewIndex {
                             && *state != ReviewState::Ignored
                             && self.hidden.get(position) != Some(&true)
                     }
-                    QueueKind::Recents => !state.is_tagged(),
+                    QueueKind::Recents => !state.is_tagged() && !self.settled_at(position),
                 };
             if !wanted {
                 continue;
@@ -606,6 +629,7 @@ impl ReviewIndex {
                     && self.state.get(other) == Some(&ReviewState::Unreviewed)
                     && self.editable.get(other) == Some(&true)
                     && self.real.get(other) == Some(&true)
+                    && !self.settled_at(other)
             })
             .map(|other| (journal.transactions[other].date.as_str(), other))
             .collect();

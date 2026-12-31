@@ -208,6 +208,12 @@ impl Checkpoints {
         commodity: &Commodity,
         date: &str,
     ) -> Option<&Checkpoint> {
+        self.first_at(account, commodity, date)
+            .map(|at| &self.all[at])
+    }
+
+    /// [`first_from`](Self::first_from), as its place in [`all`](Self::all).
+    fn first_at(&self, account: &str, commodity: &Commodity, date: &str) -> Option<usize> {
         self.covering(account)
             .filter_map(|(name, all)| {
                 let from = all.partition_point(|&at| self.all[at].date.as_str() < date);
@@ -215,7 +221,19 @@ impl Checkpoints {
                 later.find(|&at| self.applies(at, name, account, commodity))
             })
             .min()
-            .map(|at| &self.all[at])
+    }
+
+    /// The first statement `posting` is on because of its date, as its place in
+    /// [`all`](Self::all).
+    pub(super) fn covering_period(
+        &self,
+        txn: &Transaction,
+        posting: &Posting,
+        commodity: &Commodity,
+    ) -> Option<usize> {
+        let date = effective_date(txn, posting);
+        let first = self.first_at(&posting.account.0, commodity, date)?;
+        (!self.all[first].only_tagged).then_some(first)
     }
 
     /// Whether only tagged postings are on the first statement on or after

@@ -786,13 +786,15 @@ const MAX_TAG_NAME_BYTES: usize = 256;
 
 /// A journal row plus its review markers: what `/api/journal/rows`,
 /// `/api/transactions/{index}` and every route here serve. See the module
-/// docs for what `unknown` and `reviewed` mean.
+/// docs for what `unknown` and `reviewed` mean. `reconciled` is
+/// [`crate::reconcile::Reconciled::entry`].
 #[derive(Serialize)]
 pub struct ReviewRow<'a> {
     #[serde(flatten)]
     pub row: Row<'a>,
     pub unknown: bool,
     pub reviewed: bool,
+    pub reconciled: bool,
 }
 
 impl<'a> ReviewRow<'a> {
@@ -800,17 +802,28 @@ impl<'a> ReviewRow<'a> {
     /// for it.
     pub fn at(index: &ReviewIndex, position: usize, row: Row<'a>) -> Self {
         let state = index.state_at(position);
-        Self::marked(row, state, index.unknown_at(position))
+        Self::marked(
+            row,
+            state,
+            index.unknown_at(position),
+            index.reconciled_at(position),
+        )
     }
 
     /// `row` with the markers for a transaction in `state` that is, or is
-    /// not, [`crate::review::is_unknown`]. Public: an import's staged transactions
+    /// not, [`crate::review::is_unknown`] and reconciled. Public: an import's staged transactions
     /// are in no review index, so they are judged directly.
-    pub fn marked(row: Row<'a>, state: Option<&ReviewState>, unknown: bool) -> Self {
+    pub fn marked(
+        row: Row<'a>,
+        state: Option<&ReviewState>,
+        unknown: bool,
+        reconciled: bool,
+    ) -> Self {
         Self {
             row,
             unknown: unknown && state != Some(&ReviewState::Ignored),
             reviewed: state.is_some_and(ReviewState::is_tagged),
+            reconciled,
         }
     }
 }
