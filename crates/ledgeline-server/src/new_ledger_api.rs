@@ -129,8 +129,8 @@ pub(crate) struct Desktop {
 
 #[derive(Default)]
 struct Slot {
-    /// Changes with each choice, so that an unlocking that took a while doesn't
-    /// bring back one that was left.
+    /// Changes with each choice, so that a picker or an unlocking that took a
+    /// while doesn't bring back one that was left.
     turn: u64,
     choice: Option<Choice>,
 }
@@ -159,30 +159,36 @@ impl Desktop {
         self.slot.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn choose(&self, choice: Option<Choice>) {
-        let before = {
-            let mut slot = self.slot();
-            slot.turn += 1;
-            std::mem::replace(&mut slot.choice, choice)
-        };
-        // Out of the lock: this may let a protected file be locked.
-        drop(before);
+    /// What to choose next with, once that takes a while: see [`Self::choose_next`].
+    fn turn(&self) -> u64 {
+        self.slot().turn
     }
 
     /// Replace the choice of `turn`, unless it has been left since.
-    fn choose_next(&self, turn: u64, choice: Choice) -> Result<(), AppError> {
-        let mut slot = self.slot();
-        if slot.turn != turn {
-            return Err(expired());
-        }
-        slot.choice = Some(choice);
+    fn choose_next(&self, turn: u64, choice: Option<Choice>) -> Result<(), AppError> {
+        let before = {
+            let mut slot = self.slot();
+            if slot.turn != turn {
+                return Err(expired());
+            }
+            slot.turn += 1;
+            std::mem::replace(&mut slot.choice, choice)
+        };
+        // Out of the lock, as in `let_go`.
+        drop(before);
         Ok(())
     }
 
     /// Forget the choice. A protected file that was unlocked for it is locked
     /// again.
     pub(crate) fn let_go(&self) {
-        self.choose(None);
+        let before = {
+            let mut slot = self.slot();
+            slot.turn += 1;
+            slot.choice.take()
+        };
+        // Out of the lock: this may let a protected file be locked.
+        drop(before);
     }
 
     /// The protected file that waits for its password, and its turn.
@@ -447,20 +453,21 @@ pub(crate) async fn template(
 pub(crate) async fn pick_folder(State(state): State<AppState>) -> Result<Response, AppError> {
     let desktop = state.desktop().ok_or_else(needs_desktop)?;
     let host = Arc::clone(&desktop.host);
+    let turn = desktop.turn();
     // Its own blocking thread, not a report slot: the picker waits on a
     // person, and must not hold up anyone's report while it does.
     let chosen = tokio::task::spawn_blocking(move || host.pick_folder())
         .await
         .map_err(|error| AppError::Internal(format!("the folder picker failed: {error}")))?;
     let Some(path) = chosen else {
-        desktop.let_go();
+        desktop.choose_next(turn, None)?;
         return Ok(no_store_json(WirePicked {
             folder: None,
             locked: None,
         }));
     };
     let body = off_the_workers(state, "reading that folder", move |state, desktop| {
-        choose(state, desktop, &path)
+        choose(state, desktop, turn, &path)
     })
     .await?;
     Ok(no_store_json(body))
@@ -547,25 +554,28 @@ pub(crate) async fn sample(State(state): State<AppState>) -> Result<Response, Ap
 // The work
 // ===========================================================================
 
-/// Take `path`, which the user picked, for the new books.
-fn choose(state: &AppState, desktop: &Desktop, path: &Path) -> Result<WirePicked, AppError> {
+/// Take `path`, which the user picked in `turn`, for the new books. When it can't
+/// be, the choice before it stays: the page still shows that one.
+fn choose(
+    state: &AppState,
+    desktop: &Desktop,
+    turn: u64,
+    path: &Path,
+) -> Result<WirePicked, AppError> {
     let place = match state.protected_books().place_for_new(path) {
         Ok(place) => place,
         Err(NoPlace::StillLocked(asked)) => {
             let status = state.protected_books().status_for_new(&asked);
-            desktop.choose(Some(Choice::Locked(asked)));
+            desktop.choose_next(turn, Some(Choice::Locked(asked)))?;
             return Ok(WirePicked {
                 folder: None,
                 locked: Some(status),
             });
         }
-        Err(NoPlace::Refused(why)) => {
-            desktop.let_go();
-            return Err(AppError::BadRequest(why));
-        }
+        Err(NoPlace::Refused(why)) => return Err(AppError::BadRequest(why)),
     };
-    let (picked, folder) = pick(path, place).inspect_err(|_| desktop.let_go())?;
-    desktop.choose(Some(Choice::Folder(picked)));
+    let (picked, folder) = pick(path, place)?;
+    desktop.choose_next(turn, Some(Choice::Folder(picked)))?;
     Ok(WirePicked {
         folder: Some(folder),
         locked: None,
@@ -583,7 +593,7 @@ fn unlock_choice(
         Ok(place) => {
             let at = place.folder().to_path_buf();
             let (picked, folder) = pick(&at, Some(place))?;
-            desktop.choose_next(turn, Choice::Folder(picked))?;
+            desktop.choose_next(turn, Some(Choice::Folder(picked)))?;
             Ok(WireUnlocked {
                 outcome: Outcome::Ok,
                 status: Status::default(),
@@ -592,7 +602,7 @@ fn unlock_choice(
         }
         Err((outcome, asked)) => {
             let status = protected.status_for_new(&asked);
-            desktop.choose_next(turn, Choice::Locked(asked))?;
+            desktop.choose_next(turn, Some(Choice::Locked(asked)))?;
             Ok(WireUnlocked {
                 outcome,
                 status,

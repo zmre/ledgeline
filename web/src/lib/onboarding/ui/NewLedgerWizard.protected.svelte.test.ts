@@ -149,6 +149,27 @@ describe("COMPONENT NewLedgerWizard — a protected file", () => {
         expect(left(again)).toHaveLength(1);
     });
 
+    it("lets go of what is being picked when it is left meanwhile, and says nothing of it later", async () => {
+        let answer: (response: Response) => void = () => {};
+        const picking = new Promise<Response>((resolve) => (answer = resolve));
+        const sent = await engine();
+        const send = globalThis.fetch;
+        vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+            const answered = send(input, init);
+            return new URL(input).pathname === "/api/new-ledger/folder" ? picking : answered;
+        });
+        await toTheFolder(QIF);
+        await fireEvent.click(button("new-ledger-pick-folder"));
+        cleanup();
+        expect(left(sent)).toMatchObject([{keepalive: true}]);
+
+        render(NewLedgerWizard, {onDone: () => {}, onCancel: () => {}});
+        await screen.findByTestId("new-ledger-path-import");
+        answer(new Response(JSON.stringify({folder: null, locked: LOCKED}), {status: 200}));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(screen.queryByTestId("unlock-page")).toBeNull();
+    });
+
     it("asks for a folder when there is something in the file already", async () => {
         const sent = await engine({empty: false});
         await toTheFolder(QIF);

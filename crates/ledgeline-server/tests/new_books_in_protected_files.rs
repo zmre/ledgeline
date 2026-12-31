@@ -23,11 +23,16 @@ const OLD: &str = "2026-01-05 Rent\n    expenses:rent       $900.00\n    assets:
 #[derive(Default)]
 struct FakeHost {
     choice: Mutex<Option<PathBuf>>,
+    /// What happens while the folder picker is up.
+    meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     opened: Mutex<Vec<PathBuf>>,
 }
 
 impl DesktopHost for FakeHost {
     fn pick_folder(&self) -> Option<PathBuf> {
+        if let Some(happens) = self.meanwhile.lock().expect("not poisoned").take() {
+            happens();
+        }
         self.choice.lock().expect("not poisoned").clone()
     }
 
@@ -348,6 +353,56 @@ async fn choosing_another_place_locks_the_first() {
     std::fs::create_dir(&plain).expect("a folder");
     let chosen = app.choose(&plain).await;
     assert_eq!(chosen["folder"]["protected"], Value::Null, "{chosen}");
+    assert!(app.is_locked());
+}
+
+/// A place that can't be read, or is no protected file at all. The page goes on
+/// showing the one before.
+#[tokio::test]
+async fn a_place_that_is_refused_leaves_the_one_before() {
+    for is_protected in [false, true] {
+        let app = App::new();
+        let first = if is_protected {
+            app.unlocked("").await
+        } else {
+            let plain = app.world.root().join("Plain");
+            std::fs::create_dir(&plain).expect("a folder");
+            app.choose(&plain).await["folder"].clone()
+        };
+        for refused in ["old.journal", "not there", "not there.dmg"] {
+            *app.host.choice.lock().expect("not poisoned") = Some(app.world.root().join(refused));
+            let (status, answer) = app.send("POST", "/api/new-ledger/folder", None).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}: {answer}");
+        }
+        app.world.lock_what_nobody_uses();
+        assert_eq!(app.top().exists(), is_protected, "it is still held");
+        let (status, made) = app.create(&first, json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{made}");
+    }
+}
+
+/// The page goes away while the picker is up, or while what was picked is looked
+/// at. What comes of it is nobody's any more.
+#[tokio::test]
+async fn a_place_picked_after_the_wizard_was_left_is_let_go_of() {
+    let app = App::new();
+    let file = app
+        .world
+        .file("My Books", "", &[("My Books/.fseventsd/log", "")]);
+    *app.host.choice.lock().expect("not poisoned") = Some(file);
+    let state = app.state.clone();
+    let leaves = move || {
+        let leave = Request::post("/api/new-ledger/leave")
+            .body(Body::empty())
+            .expect("a request");
+        let left = tokio::runtime::Handle::current()
+            .block_on(router_with_state(state).oneshot(leave))
+            .expect("an answer");
+        assert_eq!(left.status(), StatusCode::NO_CONTENT);
+    };
+    *app.host.meanwhile.lock().expect("not poisoned") = Some(Box::new(leaves));
+    let (status, answer) = app.send("POST", "/api/new-ledger/folder", None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
     assert!(app.is_locked());
 }
 

@@ -65,6 +65,8 @@ let source = $state<SourceApp | null>(null);
 let sourceFile = $state.raw<File | null>(null);
 let readableFormats = $state.raw<readonly string[] | null>(null);
 let busy = $state<WizardBusy>(null);
+/** Counts the times the wizard was left: what a picker says after that is about nothing. */
+let visit = 0;
 let error = $state<string | null>(null);
 
 function api(timeoutMs?: number): LedgelineApi | null {
@@ -335,16 +337,26 @@ export const wizard = {
 
     /** Show the desktop's folder picker. A protected file that is locked is asked about next ({@link locked}). */
     async pickFolder(): Promise<void> {
-        const picked = await run("folder", async (client) => decodePicked(await client.pickNewLedgerFolder()), api(PICKER_TIMEOUT_MS));
-        if (picked === null) return;
+        const mine = visit;
+        const pick = async (client: LedgelineApi) => {
+            try {
+                return decodePicked(await client.pickNewLedgerFolder());
+            } catch (cause) {
+                if (mine !== visit) return null;
+                throw cause;
+            }
+        };
+        const picked = await run("folder", pick, api(PICKER_TIMEOUT_MS));
+        if (picked === null || mine !== visit) return;
         inside = "";
         take(picked.folder);
         locked = picked.locked === null ? null : askFor(picked.locked);
     },
 
-    /** Let go of a protected file that was chosen, which locks it again: from its question, or when the wizard is left. */
+    /** Let go of a protected file that was chosen, or is being, which locks it again: from its question, or when the wizard is left. */
     leave(): void {
-        if (locked === null && (folder?.protected ?? null) === null) return;
+        visit += 1;
+        if (locked === null && (folder?.protected ?? null) === null && busy !== "folder") return;
         locked = null;
         folder = null;
         api()?.leaveNewLedger();
