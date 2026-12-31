@@ -95,10 +95,15 @@ This makes a copy. Your original folder hasn't changed.
 You can make them inside the protected file from the start, so there's nothing to copy or clean up later:
 
 1. Open Ledgeline and choose **File → New…**.
-2. When you reach **Choose folder…**, click the *My Books* disk in the list at the left. Click **New Folder**, name it *Books*, and choose it.
-3. Finish the wizard. A small open padlock beside the name of your books, at the top right, means they are in the protected file.
-4. Quit Ledgeline. In Finder's list, click the eject button (⏏) beside *My Books*.
-5. Open Ledgeline again. It asks for the password. Read it from your piece of paper and type it, so you know that what you wrote down is right.
+2. In the **Folder** step, click **Choose folder or protected file…**. Go to the folder where you saved the *My Books* file, choose it and click **Open**.
+3. If Ledgeline says "**My Books** is locked", type your password and click **Unlock**. You're back in the wizard, and everything you filled in is still there.
+4. Finish the wizard. A small open padlock beside the name of your books, at the top right, means they are in the protected file.
+5. Quit Ledgeline. In a few seconds, the *My Books* disk disappears from Finder. If it's still there, click the eject button (⏏) beside it.
+6. Open Ledgeline again. It asks for the password. Read it from your piece of paper and type it, so you know that what you wrote down is right.
+
+This works the same when you start from another app's export, such as Quicken's.
+
+The books go right in the protected file. If you'd rather have them in a folder of their own there, type a name for it in the wizard. You have to when there is something in the file already.
 
 That's all. Go to [Every day](#every-day).
 

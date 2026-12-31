@@ -48,7 +48,7 @@ The same folder is [Ledgeline Invoicer](invoicer/index.md)'s sample. Its invoice
 
 ## Put a password on them
 
-The wizard makes ordinary files, which anyone who can open the folder can read. On a Mac, you can keep your books in a file that needs a password. Make that file first and choose its disk in the **Folder** step, or move your books into it later. See [Put a password on your books](protecting-your-books.md).
+The wizard makes ordinary files, which anyone who can open the folder can read. On a Mac, you can keep your books in a file that needs a password. Make that file first and choose it in the **Folder** step. If it's locked, Ledgeline asks for its password and then goes on with the wizard. Or move your books into it later. See [Put a password on your books](protecting-your-books.md).
 
 ## The files the wizard writes
 
