@@ -312,6 +312,7 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_GROUPED_CSV_CHECK=1 cargo test -p ledgeline-core --test grouped_csv
     LEDGELINE_HLEDGER_SORT_CHECK=1 cargo test -p ledgeline-core --test sort
     LEDGELINE_HLEDGER_LAYOUT_CHECK=1 cargo test -p ledgeline-core --test journals
+    LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline-core --test reconcile
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline --test import_endpoints
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline --test import_cli
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline --test qif_endpoints

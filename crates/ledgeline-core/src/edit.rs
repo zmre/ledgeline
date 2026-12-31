@@ -57,6 +57,7 @@
 //!   editor in a `Mutex` in the next increment (no OS-level lock yet).
 
 use crate::decimal::{Dec, DecError};
+use crate::edit_wire::infer_style;
 use crate::journal_text::empty_code_needed;
 use crate::model::{
     AccountName, Amount, AmountStyle, BalanceAssertion, Commodity, CommoditySide, CostKind,
@@ -68,6 +69,7 @@ use crate::parse::{
     resolve_source_file, split_account_amount, split_comment, split_header_comment, tag_in_segment,
     tag_name_span,
 };
+use crate::reconcile::{CheckpointSpec, Checkpoints, checkpoint_entry};
 use crate::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
 use ropey::Rope;
 use std::borrow::Cow;
@@ -196,6 +198,18 @@ pub enum EditError {
     FromCsv {
         /// The CSV file, by its place in the journal's folder.
         file: String,
+    },
+    /// [`JournalEditor::add_checkpoints`] could not show that the balance
+    /// check of these accounts' statement entries passes where they would go.
+    /// hledger refuses a whole journal over one failing check, so nothing was
+    /// changed.
+    #[error(
+        "a balance check for {} could not be shown to pass, so nothing was written",
+        accounts.join(", ")
+    )]
+    CheckpointRefused {
+        /// The accounts, by name.
+        accounts: Vec<String>,
     },
     /// [`JournalEditor::edit_lines`] refused one line: it isn't the text the
     /// caller expected, sits inside a transaction or rule, or isn't (or would
@@ -2322,9 +2336,22 @@ impl JournalEditor {
             );
         }
 
+        self.insert_placed(transactions, &placements, &|_| Ok(()))
+    }
+
+    /// Steps 3 to 6 of [`add_transactions`](Self::add_transactions): write each
+    /// of `transactions` where its placement says, in one edit. `check` has the
+    /// last word on the journal that makes; when it refuses, `self` is
+    /// unchanged.
+    fn insert_placed(
+        &mut self,
+        transactions: &[Transaction],
+        placements: &[Placement],
+        check: &dyn Fn(&Journal) -> Result<(), EditError>,
+    ) -> Result<(), EditError> {
         // 3. Group by (file, offset); date-order within each group; build ONE
         // combined insertion per group.
-        let groups_by_file = self.build_bulk_groups(transactions, &placements)?;
+        let groups_by_file = self.build_bulk_groups(transactions, placements)?;
 
         // 4. Apply per-file, highest-offset-first, against the ORIGINAL
         // ropes; compute every new transaction's FINAL header position
@@ -2335,6 +2362,7 @@ impl JournalEditor {
         // 5. Exactly ONE reparse-and-validate pass for the whole batch.
         let expected = self.journal.transactions.len() + transactions.len();
         let reparsed = self.validate_bulk_with(&candidates, expected, &positions, transactions)?;
+        check(&reparsed)?;
 
         // 6. Commit every touched file + adopt the reparsed journal.
         for (key, candidate) in candidates {
@@ -2349,6 +2377,119 @@ impl JournalEditor {
         }
         self.journal = Arc::new(reparsed);
         Ok(())
+    }
+
+    /// [`add_checkpoints`](Self::add_checkpoints) for one account.
+    ///
+    /// # Errors
+    /// As [`add_checkpoints`](Self::add_checkpoints).
+    pub fn add_checkpoint(&mut self, spec: &CheckpointSpec) -> Result<(), EditError> {
+        self.add_checkpoints(std::slice::from_ref(spec))
+    }
+
+    /// Write the entries that close a statement period for each of `specs`, in
+    /// one edit. Tag the postings they are about first: what is written here
+    /// has to agree with them.
+    ///
+    /// hledger checks a balance in date order and, within a day, in the order
+    /// it reads the files. So each entry goes after everything of its day, in
+    /// the file holding the account's last posting by then, and asserts what
+    /// the books hold at that spot. The result is checked as hledger will check
+    /// it before anything is kept.
+    ///
+    /// # Errors
+    /// [`EditError::CheckpointRefused`] naming each account whose entry has no
+    /// such place (its last posting is in CSV data or outside the journal's
+    /// folder, or is written under a later date), or whose balance or statement
+    /// figure would be wrong there; otherwise as
+    /// [`add_transactions`](Self::add_transactions). On any error `self` is
+    /// unchanged.
+    pub fn add_checkpoints(&mut self, specs: &[CheckpointSpec]) -> Result<(), EditError> {
+        if specs.is_empty() {
+            return Ok(());
+        }
+        let tallies = CheckpointTally::of(&self.journal, specs)?;
+        let mut entries = Vec::with_capacity(specs.len());
+        let mut placements = Vec::with_capacity(specs.len());
+        let mut refused = Vec::new();
+        let mut lines: HashMap<PathBuf, Lines<'_>> = HashMap::new();
+        for (spec, tally) in specs.iter().zip(&tallies) {
+            let Some(anchor) = self.checkpoint_anchor(spec, tally) else {
+                refused.push(spec.account.0.clone());
+                continue;
+            };
+            let style = infer_style(
+                &self.journal,
+                &spec.commodity,
+                tally.balance.normalized().places,
+            );
+            let entry = checkpoint_entry(
+                spec,
+                &Amount {
+                    commodity: spec.commodity.clone(),
+                    quantity: tally.balance,
+                    style,
+                    cost: None,
+                    lot: None,
+                    commodity_as_written: None,
+                },
+            )?;
+            if !lines.contains_key(&anchor.source_file) {
+                let built = Lines::new(self.rope_for(&anchor.source_file)?);
+                lines.insert(anchor.source_file.clone(), built);
+            }
+            let index = &lines[&anchor.source_file];
+            placements.push(self.insert_after(anchor, &format_transaction(&entry), index)?);
+            entries.push(entry);
+        }
+        if !refused.is_empty() {
+            return Err(EditError::CheckpointRefused { accounts: refused });
+        }
+        self.insert_placed(&entries, &placements, &|journal| {
+            checkpoints_hold(journal, specs)
+        })
+    }
+
+    /// Check again that the entries [`add_checkpoints`](Self::add_checkpoints)
+    /// wrote for `specs` pass, after an edit that moved them.
+    ///
+    /// # Errors
+    /// [`EditError::CheckpointRefused`] naming each account whose entry
+    /// doesn't.
+    pub fn verify_checkpoints(&self, specs: &[CheckpointSpec]) -> Result<(), EditError> {
+        checkpoints_hold(&self.journal, specs)
+    }
+
+    /// The transaction `spec`'s entry goes under: the last of its day in the
+    /// file of the account's last posting. `None` when there is no spot in that
+    /// file that comes after all of the day's postings.
+    fn checkpoint_anchor(
+        &self,
+        spec: &CheckpointSpec,
+        tally: &CheckpointTally,
+    ) -> Option<&Transaction> {
+        let transactions = &self.journal.transactions;
+        let last = &transactions[tally.last?];
+        if self.journal.is_from_csv(last) || self.key_outside_folder(&last.source_file) {
+            return None;
+        }
+        let (at, by_date) = transactions
+            .iter()
+            .enumerate()
+            .filter(|(_, txn)| txn.source_file == last.source_file && txn.date <= spec.date)
+            .max_by(|(_, a), (_, b)| a.date.cmp(&b.date))?;
+        let anchor = match tally.same_day {
+            Some(position) if position > at => {
+                let same_day = &transactions[position];
+                if same_day.source_file == last.source_file {
+                    same_day
+                } else {
+                    last
+                }
+            }
+            _ => by_date,
+        };
+        (anchor.date <= spec.date).then_some(anchor)
     }
 
     /// Group `placements` (one per `transactions[i]`, same order) by the
@@ -3980,6 +4121,101 @@ pub(crate) fn file_changed_externally(
 // ---------------------------------------------------------------------------
 // Line addressing (DL-1)
 // ---------------------------------------------------------------------------
+
+/// What the books hold for one [`CheckpointSpec`] by the end of its day.
+struct CheckpointTally {
+    /// The last transaction, in the order hledger reads them, that posts to the
+    /// account by then.
+    last: Option<usize>,
+    /// The last one hledger counts on that very day.
+    same_day: Option<usize>,
+    balance: Dec,
+}
+
+impl CheckpointTally {
+    fn of(journal: &Journal, specs: &[CheckpointSpec]) -> Result<Vec<Self>, DecError> {
+        let mut tallies: Vec<Self> = specs
+            .iter()
+            .map(|_| Self {
+                last: None,
+                same_day: None,
+                balance: Dec::zero(),
+            })
+            .collect();
+        let mut exact: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut inclusive = Vec::new();
+        for (at, spec) in specs.iter().enumerate() {
+            if spec.inclusive {
+                inclusive.push(at);
+            } else {
+                exact.entry(&spec.account.0).or_default().push(at);
+            }
+        }
+        for (position, txn) in journal.transactions.iter().enumerate() {
+            for posting in &txn.postings {
+                let own = exact.get(posting.account.0.as_str());
+                let parents = inclusive.iter().filter(|&&at| {
+                    crate::reconcile::checkpoint::covers(
+                        &specs[at].account.0,
+                        true,
+                        &posting.account.0,
+                    )
+                });
+                for &at in own.into_iter().flatten().chain(parents) {
+                    let (spec, tally) = (&specs[at], &mut tallies[at]);
+                    let date = crate::assertions::effective_date(txn, posting);
+                    if date > spec.date.as_str() {
+                        continue;
+                    }
+                    tally.last = Some(position);
+                    if date == spec.date {
+                        tally.same_day = Some(position);
+                    }
+                    let moved =
+                        crate::reconcile::checkpoint::quantity_in(posting, &spec.commodity)?;
+                    tally.balance = tally.balance.add(moved)?;
+                }
+            }
+        }
+        Ok(tallies)
+    }
+}
+
+/// Refuse unless `journal` holds an entry for each of `specs` whose balance
+/// check passes, as hledger makes it, and whose statement figure is what the
+/// tags add up to.
+fn checkpoints_hold(journal: &Journal, specs: &[CheckpointSpec]) -> Result<(), EditError> {
+    if specs.is_empty() {
+        return Ok(());
+    }
+    let checkpoints = Checkpoints::find(journal);
+    let failures = crate::assertions::check_balance_assertions(journal)?;
+    let mut refused = Vec::new();
+    for spec in specs {
+        let written = checkpoints.all().iter().rev().find(|checkpoint| {
+            checkpoint.account == spec.account
+                && checkpoint.commodity == spec.commodity
+                && checkpoint.date == spec.date
+        });
+        let holds = match written {
+            Some(checkpoint) => {
+                !failures.iter().any(|failure| {
+                    failure.transaction_index == checkpoint.position
+                        && failure.account == checkpoint.account
+                }) && checkpoints.statement_total(journal, checkpoint)? == spec.statement
+            }
+            None => false,
+        };
+        if !holds {
+            refused.push(spec.account.0.clone());
+        }
+    }
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(EditError::CheckpointRefused { accounts: refused })
+    }
+}
 
 /// Transactions by `(date, file order)`, for finding a new transaction's date
 /// neighbours by binary search: the same answer as [`JournalEditor::placement_for`]'s
