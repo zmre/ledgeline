@@ -11,6 +11,7 @@
 // DOM. Later phases' actions are reserved in `PLANNED_ACTIONS` with their keys,
 // so nothing built now takes a key they need.
 
+import {LOCK_KEYS} from "#ui/lockedBooks/keys.js";
 import {PRIORITY, type Binding, type Layer} from "#ui/keys/types.js";
 
 /** The help sheet's sections, in order. */
@@ -52,6 +53,8 @@ export const ACTIONS = [
     {id: "palette", label: "Open the command palette", group: "Global", scope: "global", keys: ["mod+P"], palette: false},
     {id: "chooser", label: "Find a report", group: "Global", scope: "global", keys: ["/", "mod+k"]},
     {id: "open-folder", label: "Open folder…", group: "Global", scope: "global", keys: ["mod+o"]},
+    // The padlock and File menu, for books in a protected file.
+    {id: "lock-books", label: "Lock the books", group: "Global", scope: "global", keys: [LOCK_KEYS], fields: true},
     // Palette and File menu.
     {id: "open-sample", label: "Open sample…", group: "Global", scope: "global", keys: []},
     // The top bar's actions. Settings is a page with Accounts in it.

@@ -146,10 +146,11 @@ export const renderAll = (path: string, width?: number): Promise<RenderAll> => j
 export const renderBlock = (path: string, id: string, width?: number): Promise<BlockResult> =>
     json<BlockResult>("POST", "/api/blocks/render", isBlockResult, {path, id, width});
 
-/** `POST /api/open`: the folder picker (no path), or a path. Null when cancelled. */
-export async function openFolder(path?: string): Promise<Folder | null> {
+/** `POST /api/open`: the folder picker (no path), or a path. Null when cancelled; "unlock" when the unlock page has something to ask first. */
+export async function openFolder(path?: string): Promise<Folder | "unlock" | null> {
     const body = await json<unknown>("POST", "/api/open", (b) => isObject(b), path === undefined ? {} : {path});
     if (isObject(body) && body.cancelled === true) return null;
+    if (isObject(body) && body.unlock === true) return "unlock";
     if (!isFolder(body)) throw new ApiShapeError("POST /api/open: not the shape this app expects");
     return body;
 }

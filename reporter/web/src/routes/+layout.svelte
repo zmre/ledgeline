@@ -20,6 +20,8 @@
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
     import {externalEditor} from "#lib/externalEditor.svelte.js";
     import {updates} from "#lib/update.svelte.js";
+    import {lockedBooks, UNLOCK_PAGE} from "#lib/lockedBooks.js";
+    import LockedBooksLayer from "#ui/lockedBooks/LockedBooksLayer.svelte";
     import UpdatePrompts from "#ui/update/UpdatePrompts.svelte";
     import Chooser from "#lib/components/Chooser.svelte";
     import ExpandSheet from "#lib/components/ExpandSheet.svelte";
@@ -84,6 +86,7 @@
         palette: {run: () => (app.paletteOpen = true), enabled: () => noOverlay() && !app.paletteOpen},
         chooser: {run: () => (app.chooserOpen = true), enabled: () => noOverlay() && folderOpen()},
         "open-folder": {run: () => void app.openFolder(), enabled: () => app.capabilities.dialogs},
+        "lock-books": {run: () => void lockedBooks.lock(), enabled: () => lockedBooks.canLock},
         "open-sample": {run: () => (app.sampleOpen = true), enabled: noOverlay},
         // Settings is a page; Browse and Problems are drawers; the tabs.
         settings: {run: () => goSettings(), enabled: noOverlay},
@@ -316,3 +319,4 @@
 
 <KeyHelp note="Shortcuts are off while you're typing in a field, except zoom. In a report, the page passes its keys here." />
 <ChordIndicator />
+<LockedBooksLayer store={lockedBooks} onUnlockPage={page.url.pathname === UNLOCK_PAGE} ownKey />

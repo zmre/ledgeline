@@ -2,7 +2,8 @@
 // overwrites a newer edit.
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import * as api from "./api.js";
-import {BlockDraft} from "./editor.svelte.js";
+import {unsavedNow} from "#ui/lockedBooks/unsaved.js";
+import {BlockDraft, editor} from "./editor.svelte.js";
 import type {Built, Inspected, SourceForm, Thumbnails} from "./types.js";
 
 vi.mock("./api.js", () => ({inspect: vi.fn(), buildSource: vi.fn(), preview: vi.fn(() => new Promise(() => {})), thumbnails: vi.fn()}));
@@ -134,5 +135,24 @@ describe("the type gallery's thumbnails", () => {
         old.resolve({error: null, kinds: [{kind: "Bar", svg: "old", html: null, warnings: []}]});
         await a;
         expect(draft.thumbs?.kinds[0]?.svg).toBe("fresh");
+    });
+});
+
+describe("Lock Books", () => {
+    it("asks about a changed block, and saves it by saving the draft", async () => {
+        vi.mocked(api.inspect).mockResolvedValueOnce(inspected("bal"));
+        await draft.load("bal");
+        editor.draft = draft;
+        expect(unsavedNow()).toEqual([]);
+        draft.setSource("bal assets");
+        const [edit] = unsavedNow();
+        expect(edit?.what).toBe("the block you're editing");
+        const save = vi.spyOn(editor, "saveDraft").mockImplementation(async () => {});
+        // A save that was refused leaves the draft, and the books, open.
+        expect(await edit?.save?.()).toBe(false);
+        save.mockImplementation(async () => void (editor.draft = null));
+        expect(await edit?.save?.()).toBe(true);
+        save.mockRestore();
+        expect(unsavedNow()).toEqual([]);
     });
 });

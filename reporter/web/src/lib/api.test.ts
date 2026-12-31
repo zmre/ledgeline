@@ -1,7 +1,7 @@
 // How long a request may take before the app says the server didn't answer.
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {ApiTimeoutError} from "#ui/api/client.js";
-import {exportPdf, fetchCapabilities, fetchReport, renderAll, requestLimit} from "./api.js";
+import {exportPdf, fetchCapabilities, fetchReport, openFolder, renderAll, requestLimit} from "./api.js";
 import {httpSyncApi} from "./sync/api.js";
 import {fetchTrackers, logEntry, type LogInput} from "./track/api.js";
 
@@ -63,5 +63,15 @@ describe("request limits", () => {
     it("ignore a query", () => {
         expect(requestLimit("/api/track?today=2026-12-08")).toBeNull();
         expect(requestLimit("/api/version?x=1")).toBe(30_000);
+    });
+});
+
+describe("opening a folder", () => {
+    it("says when the unlock page has something to ask first", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(() => Promise.resolve({ok: true, status: 200, json: () => Promise.resolve({unlock: true})}))
+        );
+        expect(await openFolder("/Users/robin/Books.dmg")).toBe("unlock");
     });
 });
