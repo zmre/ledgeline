@@ -121,6 +121,20 @@ fn an_entry_that_was_not_ticked() {
 }
 
 #[test]
+fn an_entry_of_another_year_is_named_with_its_year() {
+    let text = format!("{}{}", entry("2024-08-07", "Transit", "-25.03"), books());
+    let case = Case::march(&text);
+    let ideas = case.all_but("613.85", &["Transit"]);
+    let fits = &ideas[0];
+    assert_eq!(fits.kind, Kind::Unticked);
+    assert!(
+        fits.message.starts_with("Is “Transit” on Aug 7, 2024, for"),
+        "{}",
+        fits.message
+    );
+}
+
+#[test]
 fn an_entry_that_should_not_be_ticked() {
     let case = Case::march(&books());
     let ideas = case.all_but("645.88", &[]);

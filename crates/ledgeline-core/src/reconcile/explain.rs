@@ -258,7 +258,18 @@ impl Search<'_> {
 
     /// “Corner Shop” on March 12
     fn named(&self, row: &Row) -> String {
-        named(self.entry(row), &row.date)
+        self.said(self.entry(row), &row.date)
+    }
+
+    /// `“Rent” on March 3`, with the year when it isn't the statement's: an
+    /// account's first statement reaches back over many.
+    fn said(&self, txn: &Transaction, date: &str) -> String {
+        let day = if date.get(..4) == self.session.date.get(..4) {
+            words::day(date)
+        } else {
+            words::date(date)
+        };
+        format!("“{}” on {day}", txn.description)
     }
 
     /// `quantity` as the statement prints it: on a card, what is owed is
@@ -355,7 +366,7 @@ impl Search<'_> {
             let message = format!(
                 "{} looks like the same payment as {}. Was it entered twice?",
                 self.named(copy),
-                named(of, &of.date),
+                self.said(of, &of.date),
             );
             let positions = vec![original, copy.position];
             self.guess(
@@ -573,7 +584,7 @@ impl Search<'_> {
         for (position, account, date) in found {
             let message = format!(
                 "{}, for {}, is in {}. Should it be in {}?",
-                named(&self.journal.transactions[position], &date),
+                self.said(&self.journal.transactions[position], &date),
                 self.printed(self.difference)?,
                 account,
                 words::name(&session.account)
@@ -769,10 +780,6 @@ impl Search<'_> {
 
 fn places(rows: &[Row]) -> Vec<usize> {
     rows.iter().map(|row| row.position).collect()
-}
-
-fn named(txn: &Transaction, date: &str) -> String {
-    format!("“{}” on {}", txn.description, words::day(date))
 }
 
 /// `a and b`; `a, b and c`.
