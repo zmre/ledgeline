@@ -31,6 +31,7 @@ use crate::holdings::held_securities;
 use crate::lots::config::AcctType;
 use crate::model::Journal;
 use crate::query::{pattern, words};
+use crate::reports::insights::payee_key;
 use crate::review::similarity_key;
 use crate::scope::Filter;
 use crate::view::filter::is_query;
@@ -59,6 +60,7 @@ const BOOKKEEPING_TAGS: &[&str] = &[
     "only-tagged",
     "reviewed",
     "problems",
+    "assert",
     "match",
     "nomatch",
     "kpi",
@@ -86,6 +88,13 @@ const BOOKKEEPING_TAGS: &[&str] = &[
     "payee",
     "note",
 ];
+
+/// Whether `name` is a tag the app or hledger keeps notes in, not a person's.
+pub(crate) fn is_bookkeeping(name: &str) -> bool {
+    name.is_empty()
+        || name.starts_with('_')
+        || BOOKKEEPING_TAGS.contains(&name.to_lowercase().as_str())
+}
 
 /// The account types, by the letter `type:` takes.
 const TYPES: [(char, &str, AcctType); 7] = [
@@ -420,11 +429,7 @@ fn payees(spellings: HashMap<&str, usize>) -> Vec<Payee> {
 fn suggestable(tags: HashMap<String, (usize, HashMap<String, usize>)>) -> Vec<Tag> {
     let mut tags: Vec<Tag> = tags
         .into_iter()
-        .filter(|(name, _)| {
-            !name.is_empty()
-                && !name.starts_with('_')
-                && !BOOKKEEPING_TAGS.contains(&name.to_lowercase().as_str())
-        })
+        .filter(|(name, _)| !is_bookkeeping(name))
         .map(|(name, (transactions, values))| {
             let mut values: Vec<(String, usize)> = values.into_iter().collect();
             by_use(&mut values, |(value, uses)| (*uses, value));
@@ -597,11 +602,13 @@ impl Vocabulary {
             return name;
         };
         let value = shortest(spelled(value), |pattern| {
-            picks_only(
-                pattern,
-                value,
-                tag.values.iter().map(|(value, _)| value.as_str()),
-            )
+            // No pattern tells it from one that differs only in letter case.
+            let others = tag
+                .values
+                .iter()
+                .map(|(held, _)| held.as_str())
+                .filter(|held| *held == value || held.to_lowercase() != value.to_lowercase());
+            picks_only(pattern, value, others)
         })
         .unwrap_or_else(|| certain(value));
         format!("{name}={value}")
@@ -1073,6 +1080,101 @@ impl Vocabulary {
             before: format!("{} ", before.join(" ")),
             after: after.join(" "),
         })
+    }
+}
+
+/// One bar of a chart of money by payee, or by a tag's values
+/// ([`crate::view::series::Bars`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Bar<'a> {
+    /// The tag; `None` for payees.
+    pub tag: Option<&'a str>,
+    /// Its name; `None` for the money with no payee, or without the tag.
+    pub name: Option<&'a str>,
+    /// Payees alike but for numbers and punctuation are one bar.
+    pub similar: bool,
+}
+
+impl Vocabulary {
+    /// The journal's search `text`, narrowed to what `bar` is of.
+    #[must_use]
+    pub fn narrowed(&self, text: &str, bar: Bar<'_>) -> String {
+        let text = text.trim();
+        let term = self.bar_term(bar);
+        if typed_words(text)
+            .iter()
+            .any(|word| Term::read(&word.read) == term)
+        {
+            return text.to_string();
+        }
+        let held = if text.is_empty() || is_query(text) {
+            Some(text.to_string())
+        } else {
+            as_text(&[text.to_string()]).map(|words| words.concat())
+        };
+        held.zip(term.write()).map_or_else(
+            || text.to_string(),
+            |(held, term)| format!("{held} {term}").trim_start().to_string(),
+        )
+    }
+
+    /// The term that finds the entries of `bar`, whose name stands for every
+    /// way it is spelled.
+    fn bar_term(&self, bar: Bar<'_>) -> Term {
+        let Some(tag) = bar.tag else {
+            let Some(payee) = bar.name else {
+                return Term::new("payee", "^$");
+            };
+            let key = |name: &str| {
+                bar.similar
+                    .then(|| similarity_key(name))
+                    .flatten()
+                    .unwrap_or_else(|| payee_key(name))
+            };
+            let wanted = key(payee);
+            let mut spellings: Vec<&str> = self
+                .payees
+                .iter()
+                .flat_map(|payee| &payee.spellings)
+                .map(|(name, _)| name.as_str())
+                .filter(|name| key(name) == wanted)
+                .collect();
+            if spellings.is_empty() {
+                spellings.push(payee);
+            }
+            return Term::new("payee", self.payee_pattern(Some(&wanted), &spellings).0);
+        };
+        let unused = Tag {
+            name: tag.to_string(),
+            transactions: 0,
+            values: Vec::new(),
+        };
+        let tag = self
+            .tags
+            .iter()
+            .find(|held| held.name == tag)
+            .unwrap_or(&unused);
+        let Some(value) = bar.name else {
+            return Term {
+                negated: true,
+                ..Term::new("tag", self.tag_pattern(tag, None))
+            };
+        };
+        let wanted = payee_key(value);
+        let spellings: BTreeSet<String> = tag
+            .values
+            .iter()
+            .filter(|(held, _)| payee_key(held) == wanted)
+            .map(|(held, _)| held.to_lowercase())
+            .collect();
+        if spellings.len() < 2 {
+            return Term::new("tag", self.tag_pattern(tag, Some(value)));
+        }
+        let listed: Vec<String> = spellings.iter().map(|value| strict(value)).collect();
+        Term::new(
+            "tag",
+            format!("{}=^({})$", self.tag_pattern(tag, None), listed.join("|")),
+        )
     }
 }
 

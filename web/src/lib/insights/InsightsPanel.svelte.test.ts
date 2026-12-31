@@ -204,6 +204,90 @@ describe("COMPONENT InsightsPanel tabs", () => {
         });
     });
 
+    describe("what the chart groups by", () => {
+        const PAYEES = {
+            generation: "fake-1",
+            commodity: "$",
+            groups: [],
+            bars: {
+                by: "payee",
+                total: {value: 200, formatted: "$200.00"},
+                rows: [
+                    {name: "Corner Cafe", value: 150, formatted: "$150.00", transactions: 2},
+                    {name: "Dale Bakery", value: 50, formatted: "$50.00", transactions: 1},
+                ],
+            },
+            tags: ["trip"],
+        };
+        let charts: URLSearchParams[] = [];
+        let narrowed: URLSearchParams[] = [];
+        /** Answers by payee when asked to, or when "auto" has a search. */
+        beforeEach(() => {
+            filters.reset();
+            charts = [];
+            narrowed = [];
+            const answer = globalThis.fetch;
+            vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+                const url = new URL(String(input));
+                if (url.pathname === "/api/journal/chart") {
+                    charts.push(url.searchParams);
+                    const by = url.searchParams.get("group");
+                    if (by === "payee" || by?.startsWith("tag:")) return Promise.resolve(new Response(JSON.stringify(PAYEES), {status: 200}));
+                    return Promise.resolve(new Response(JSON.stringify({...CHART, tags: ["trip"]}), {status: 200}));
+                }
+                if (url.pathname === "/api/filter/narrow") {
+                    narrowed.push(url.searchParams);
+                    return Promise.resolve(new Response(JSON.stringify({text: "coffee payee:'corner cafe'"}), {status: 200}));
+                }
+                return answer(input, init);
+            });
+        });
+        afterEach(() => filters.reset());
+
+        const groupBy = (): HTMLSelectElement => screen.getByLabelText<HTMLSelectElement>("Group by");
+        async function pick(value: string): Promise<void> {
+            groupBy().value = value;
+            groupBy().dispatchEvent(new Event("change", {bubbles: true}));
+            await tick();
+        }
+
+        it("leaves it to the engine at first, and offers the tags worth it", async () => {
+            mount();
+            await vi.waitFor(() =>
+                expect([...groupBy().options].map((option) => option.textContent)).toEqual(["Group: auto", "By account", "By payee", "By trip"])
+            );
+            expect(charts.at(-1)?.get("group")).toBe("auto");
+            expect(screen.queryByTestId("insights-bars")).toBeNull();
+            expect(screen.queryByLabelText("Combine similar names")).toBeNull();
+        });
+
+        it("draws payees as bars, with nothing left for a mode or a depth to change", async () => {
+            mount();
+            await pick("payee");
+            expect(await screen.findByTestId("insights-bars")).not.toBeNull();
+            expect(screen.queryByLabelText("Chart mode")).toBeNull();
+            expect(screen.queryByLabelText("Account depth")).toBeNull();
+            expect(charts.at(-1)?.has("similar")).toBe(false);
+
+            screen.getByLabelText("Combine similar names").click();
+            await vi.waitFor(() => expect(charts.at(-1)?.get("similar")).toBe("1"));
+
+            await pick("tag:trip");
+            await vi.waitFor(() => expect(charts.at(-1)?.get("group")).toBe("tag:trip"));
+            expect(screen.queryByLabelText("Combine similar names")).toBeNull();
+        });
+
+        it("adds a clicked bar to the journal's search", async () => {
+            filters.setQuery("coffee");
+            mount();
+            await pick("payee");
+            await screen.findByTestId("insights-bars");
+            screen.getByRole("button", {name: /^Corner Cafe/}).click();
+            await vi.waitFor(() => expect(filters.value.query).toBe("coffee payee:'corner cafe'"));
+            expect(Object.fromEntries(narrowed[0])).toEqual({text: "coffee", by: "payee", name: "Corner Cafe"});
+        });
+    });
+
     describe("the pinned account's balance line", () => {
         /** Every `/api/journal/running/series` URL fetched since the last reset. */
         let seriesCalls: string[] = [];

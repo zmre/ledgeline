@@ -262,11 +262,26 @@ While the panel is open on a wide window, the table keeps nearly a window's heig
 - Income, Expenses and Net for the period, in the currency most of its income and expense accounts hold, or in the one you show it in. Shares, tokens and reward points never lead.
 - A pie chart of where the money went, or a line chart over time by day, week or month. Click an account in the legend to show it alone, click others to add them, and click it again to bring everything back. On a wide window the pie's legend also gives each account's amount.
 - A commodity picker when the period uses more than one, and a category picker (expenses by default).
-- An **Account depth** slider that rolls the chart up to fewer, broader accounts.
+- A **Depth** slider that rolls the chart up to fewer, broader accounts.
+- A **Group by** picker, to see the same money by payee or by tag ([below](#by-payee-or-by-tag)).
 
 **Balances** shows how much cash you have right now. It ignores the filter bar and reads the whole journal as of today. It lists cash on hand, short-term liabilities and net cash, then each bank and card account with its balance and the date it last changed. A balance confirmed by a balance assertion in the journal is marked *checked*. Click an account, or press <kbd>Enter</kbd> on it, to filter the journal to that account and add its [running balance](running-balances.md) to the table. While an account is pinned, the totals are hidden and the pie becomes a line of that account's [balance over time](running-balances.md#balance-over-time).
 
 Which accounts count as cash or short-term debt comes from the `type:` and `bsterm:` account tags, the same ones the [balance sheet](../reports/balance-sheet.md) uses. See [Accounts](../settings/accounts.md) for declaring them. A negative cash balance shows in red here and also appears in [Problems](problems.md).
+
+### By payee or by tag
+
+The first picker by the chart says what it groups by: accounts, payees, or one of your tags.
+
+**Group: auto** is by account until a search or an account filter leaves only one account to draw. Then it shows who the money went to: search for `acct:giving` and each charity has a bar. The line chart always stays by account.
+
+- Payees and tags are bars, longest first. The last one, such as **Other (37 payees)**, holds the rest; click it for the full list. The bars add up to the total beside the chart.
+- A refund makes its payee's bar shorter. If a payee gave back more than it took, its bar goes to the left, and the percentages are left out, because the other bars then add up to more than the total.
+- Names that differ only in capitals or spaces are one payee. **Combine similar names** also joins names that differ in numbers and punctuation, such as `Harbor Fuel #12` and `Harbor Fuel #47`.
+- The picker offers a tag when at least half of the money has it, with two or more values: at most five tags, and never the ones Ledgeline and hledger use for themselves. A tag can be on the posting, the transaction or the account, and the closest one counts. Money without it is **(no tag)**.
+- Click a bar to add its payee or tag to the search. A search finds whole transactions, so when a tag is on a single posting, the total can then be more than the bar was.
+
+`hledger balance type:x --pivot payee` gives the same figures, and `--pivot` takes a tag's name too.
 
 ### Commodities in the insights panel
 

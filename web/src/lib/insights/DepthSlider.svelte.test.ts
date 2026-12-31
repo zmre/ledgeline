@@ -12,7 +12,7 @@ describe("COMPONENT DepthSlider", () => {
 
     it("says the depth in words on one line, where there is no scale under it", () => {
         render(DepthSlider, {depth: 2, max: 4, inline: true});
-        expect(slider().parentElement?.textContent?.replace(/\s+/g, " ").trim()).toBe("Account depth 2 of 4");
+        expect(slider().parentElement?.textContent?.replace(/\s+/g, " ").trim()).toBe("Depth 2 of 4");
     });
 
     it("never says a depth past the deepest account", () => {

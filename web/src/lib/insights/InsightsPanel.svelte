@@ -254,14 +254,14 @@
              them still opens and closes the box. -->
         {#if wide && settings.insightsOpen}
             <div
-                class="pointer-events-none relative z-[2] flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 *:pointer-events-auto"
+                class="pointer-events-none relative z-[2] flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 *:pointer-events-auto"
                 data-testid="insights-controls"
             >
                 {@render views()}
                 {#if charted}
                     <span class="mx-1 h-4 border-l border-base-content/15" aria-hidden="true"></span>
                     <ChartControls {scope} />
-                    <div class="ml-1">{@render depthSlider(true)}</div>
+                    {#if scope.byAccount}<div class="ml-1">{@render depthSlider(true)}</div>{/if}
                 {/if}
             </div>
         {/if}
@@ -337,7 +337,7 @@
                         <div class="mb-2 flex flex-wrap items-center gap-2"><ChartControls {scope} /></div>
                         {@render chart()}
                     </div>
-                    {@render depthSlider(false)}
+                    {#if scope.byAccount}{@render depthSlider(false)}{/if}
                 {/if}
             {/if}
         {/if}

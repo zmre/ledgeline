@@ -347,7 +347,34 @@ export interface LineSeries {
     points: {bucket: string; value: number}[];
 }
 
-/** `GET /api/journal/chart`. Exactly one of `pie` and `line` is present: the mode asked for. */
+/** An amount of the charted commodity: a display-boundary number and the exact amount, formatted. */
+export interface ChartFigure {
+    readonly value: number;
+    readonly formatted: string;
+}
+
+/** The money of one payee, or of one value of a tag. */
+export interface ChartBar extends ChartFigure {
+    /** Null for the money with no payee or without the tag; empty for a tag with no value. */
+    readonly name: string | null;
+    readonly transactions: number;
+}
+
+/** The money by payee or tag. `rows` and `other` come to `total`; `rest` is what `other` stands for. */
+export interface ChartBars {
+    /** `payee`, or `tag:NAME`. */
+    readonly by: string;
+    readonly total: ChartFigure;
+    /** Longest first, whichever way it goes. */
+    readonly rows: readonly ChartBar[];
+    readonly other: (ChartFigure & {readonly count: number}) | null;
+    readonly rest: readonly ChartBar[];
+}
+
+/** What the Activity chart groups by: `auto` is accounts, until the filter leaves one group of them, then payees. */
+export type ChartGroupBy = "auto" | "account" | "payee" | `tag:${string}`;
+
+/** `GET /api/journal/chart`. Exactly one of `pie`, `line` and `bars` is present: the mode asked for, or what it is grouped by. */
 export interface ChartData {
     generation: string;
     commodity: string;
@@ -355,6 +382,9 @@ export interface ChartData {
     groups: string[];
     pie: PieDatum[] | null;
     line: LineSeries[] | null;
+    bars: ChartBars | null;
+    /** The tags worth grouping by, the one on the most money first. */
+    tags: readonly string[];
     /** What no price reached under Home's choice, and the costs that stood in for prices. */
     meta?: ReportMeta;
 }

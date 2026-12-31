@@ -17,7 +17,7 @@
 //! the field.
 //!
 //! `GET /api/filter/preview` answers what a filter picks without a report.
-//! `suggest`, `instead` and `examples` beside it help with writing one
+//! `suggest`, `instead`, `narrow` and `examples` beside it help with writing one
 //! ([`ledgeline_core::suggest`]), here and in the journal's search.
 
 use std::cell::{Cell, RefCell};
@@ -32,11 +32,12 @@ use ledgeline_core::Journal;
 use ledgeline_core::holdings::AccountCommodities;
 use ledgeline_core::reports::{Conversion, ShowIn};
 use ledgeline_core::scope::{Entries, Filter, Scope};
-use ledgeline_core::suggest::{Kind, Place, Suggestion};
+use ledgeline_core::suggest::{Bar, Kind, Place, Suggestion};
+use ledgeline_core::view::series::GroupBy;
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
-use crate::journal_api::{conditional, conditional_tagged, dated_etag, to_bytes};
+use crate::journal_api::{conditional, conditional_tagged, dated_etag, group_by, to_bytes};
 use crate::reports_api::{compute, parse_date, today_utc};
 use crate::{AppState, Snapshot};
 
@@ -509,6 +510,52 @@ pub(crate) async fn instead(
                     transactions: offer.transactions,
                 })
                 .collect(),
+        })
+    })
+    .await
+}
+
+/// `?text=&by=payee|tag:NAME&name=&similar=1`: the journal's search, and a bar
+/// of its chart. No `name` is the money with no payee, or without the tag.
+#[derive(Debug, Deserialize)]
+pub(crate) struct NarrowQuery {
+    text: Option<String>,
+    by: String,
+    name: Option<String>,
+    similar: Option<String>,
+}
+
+/// `GET /api/filter/narrow?text=&by=&name=&similar=` — the journal's search
+/// `text`, narrowed to one bar of its chart: `{text}`.
+pub(crate) async fn narrow(
+    State(state): State<AppState>,
+    Query(query): Query<NarrowQuery>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    #[derive(Serialize)]
+    struct Body {
+        text: String,
+    }
+    let tag = match group_by(&query.by)? {
+        GroupBy::Payee => None,
+        GroupBy::Tag(name) => Some(name),
+        GroupBy::Auto | GroupBy::Account => {
+            return Err(AppError::BadRequest(
+                "by is payee or tag:NAME: an account has a filter of its own".to_string(),
+            ));
+        }
+    };
+    conditional(state.snapshot(), &headers, move |snapshot| {
+        let bar = Bar {
+            tag: tag.as_deref(),
+            name: query.name.as_deref(),
+            similar: query.similar.as_deref() == Some("1"),
+        };
+        to_bytes(&Body {
+            text: snapshot
+                .view
+                .vocabulary(&snapshot.journal)
+                .narrowed(query.text.as_deref().unwrap_or_default(), bar),
         })
     })
     .await

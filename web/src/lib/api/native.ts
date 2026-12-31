@@ -10,6 +10,7 @@ import type {WireAutoRuleFormIn} from "#lib/autoRules/ruleForm.js";
 import type {SaveAutoRuleBody} from "#lib/autoRules/types.js";
 import type {BudgetPeriod} from "#lib/budget/types.js";
 import type {FilterPlace} from "#lib/filters/types.js";
+import type {ChartGroupBy} from "#lib/journalView/types.js";
 import type {CreateLedgerBody} from "#lib/onboarding/types.js";
 import type {SaveHledgerConfBody} from "#lib/settings/hledgerConfTypes.js";
 import type {PinnableUiPrefKey, UiPrefsPatch} from "#lib/settings/uiPrefs.js";
@@ -1778,10 +1779,19 @@ export class LedgelineApi {
         );
     }
 
-    /** The insights pie or line for the filtered view (decode with `decodeChart`), under Home's choice `commodity`. */
+    /** The insights pie, line or bars for the filtered view (decode with `decodeChart`), under Home's choice `commodity`. */
     journalChart(
         filter: JournalQueryFilter,
-        chart: {mode: "pie" | "line"; commodity: string; depth: number; category?: string; interval?: string; max?: number},
+        chart: {
+            mode: "pie" | "line";
+            commodity: string;
+            depth: number;
+            category?: string;
+            interval?: string;
+            max?: number;
+            group?: ChartGroupBy;
+            similar?: "1";
+        },
         commodity: CommodityParams = {}
     ): Promise<unknown> {
         return this.getJson(
@@ -2049,6 +2059,16 @@ export class LedgelineApi {
     /** Filters to use where `text` finds nothing or can't be read (decode with `decodeFilterOffers`). */
     filterInstead(place: FilterPlace, text: string): Promise<unknown> {
         return this.getJson(`/api/filter/instead${queryString({in: place, text, today: localToday()})}`);
+    }
+
+    /**
+     * The journal's search `text` narrowed to one bar of its chart (decode with
+     * `decodeNarrowed`). A null `name` is the money with no payee, or without the tag.
+     */
+    filterNarrow(text: string, bar: {by: string; name: string | null; similar: boolean}): Promise<unknown> {
+        return this.getJson(
+            `/api/filter/narrow${queryString({text, by: bar.by, name: bar.name ?? undefined, similar: bar.similar ? "1" : undefined}, ["name"])}`
+        );
     }
 
     /** Filters over names these books have, for the syntax help (decode with `decodeFilterExamples`). */

@@ -82,6 +82,9 @@ export function decodeFilterOffers(raw: unknown): readonly FilterOffer[] {
     );
 }
 
+/** `GET /api/filter/narrow`: the search's new text. */
+export const decodeNarrowed = (raw: unknown): string => str(obj(raw, "narrowed filter").text, "narrowed filter.text");
+
 /** `GET /api/filter/examples`. */
 export function decodeFilterExamples(raw: unknown): readonly FilterExample[] {
     return Object.freeze(

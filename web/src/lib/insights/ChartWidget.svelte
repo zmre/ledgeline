@@ -1,5 +1,6 @@
 <!-- Chart widget: LayerChart pie/line for the filtered period.
-     - what it shows (mode, interval, commodity, category) is `scope`; the controls are ChartControls
+     - what it shows (mode, interval, commodity, category, grouping) is `scope`; the controls are ChartControls
+     - by payee or by tag it is ChartBars, and a click on a bar adds it to the journal's search
      - one commodity at a time; never sums across commodities
      - colors: the theme's categorical chart tokens (`chartColors`) + muted gray for
        "(other)". That module documents the validator run and the slot order.
@@ -18,6 +19,7 @@
        follows the window's height. -->
 <script lang="ts">
     import {LineChart, PieChart, Tooltip, type ChartState} from "layerchart";
+    import {decodeNarrowed} from "#lib/api/filterDecode.js";
     import {decodeChart} from "#lib/api/journalViewDecode.js";
     import {LedgelineApi} from "#lib/api/native.js";
     import type {CommodityQuery} from "#lib/components/commodityChoice.js";
@@ -25,9 +27,11 @@
     import {rootPx} from "#ui/theme/scale.js";
     import {commodityName, DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
     import {chartColors} from "#lib/format/chartColors.svelte.js";
-    import type {ChartData, JournalSummary, PieDatum} from "#lib/journalView/types.js";
+    import type {ChartBar, JournalSummary, PieDatum} from "#lib/journalView/types.js";
+    import {filters} from "#lib/stores/filters.svelte.js";
     import {journalView} from "#lib/stores/journalView.svelte.js";
     import {commodityApiParams} from "#lib/stores/reports.svelte.js";
+    import ChartBars from "./ChartBars.svelte";
     import type {ChartScope} from "./chartScope.svelte.js";
     import SelectableLegend from "./SelectableLegend.svelte";
     import {formatChartValue, formatCompactChartValue, OTHER} from "./series";
@@ -69,7 +73,7 @@
     // ranking pass plus ONLY the mode on screen, for the filtered view the
     // summary describes. Re-asked whenever any input moves; a response for
     // inputs that have since changed is dropped by the token.
-    let chart = $state.raw<ChartData | null>(null);
+    const chart = $derived(scope.drawn);
     let chartError = $state<string | null>(null);
     let chartToken = 0;
     $effect(() => {
@@ -81,11 +85,13 @@
             category: group === "all" ? undefined : group,
             interval: mode === "line" ? interval : undefined,
             max: MAX_GROUPS,
+            group: scope.groupBy,
+            similar: scope.similar ? ("1" as const) : undefined,
         };
         const choice = conversion === null ? {} : commodityApiParams(conversion);
         const token = ++chartToken;
         if (target === null || summary === null || commodities.length === 0) {
-            chart = null;
+            scope.drawn = null;
             return;
         }
         new LedgelineApi(target.serverUrl)
@@ -93,7 +99,7 @@
             .then(decodeChart)
             .then((next) => {
                 if (token !== chartToken) return;
-                chart = next;
+                scope.drawn = next;
                 chartError = null;
             })
             .catch((error: unknown) => {
@@ -102,6 +108,24 @@
     });
     const loading = $derived(summary === null || (commodities.length > 0 && chart === null && chartError === null));
     const pie = $derived(mode === "pie" ? (chart?.pie ?? []) : []);
+    const bars = $derived(chart?.bars ?? null);
+
+    /** Narrow the search to a bar. The engine writes the query, and a search typed meanwhile wins. */
+    let narrowError = $state<string | null>(null);
+    async function narrowTo(bar: ChartBar): Promise<void> {
+        const target = journalView.query;
+        if (target === null || bars === null) return;
+        const text = filters.value.query;
+        try {
+            const narrowed = decodeNarrowed(
+                await new LedgelineApi(target.serverUrl).filterNarrow(text, {by: bars.by, name: bar.name, similar: scope.byPayee && scope.similar})
+            );
+            narrowError = null;
+            if (filters.value.query === text) filters.setQuery(narrowed);
+        } catch (error) {
+            narrowError = error instanceof Error ? error.message : String(error);
+        }
+    }
 
     // A pie encodes parts of a whole by AREA, and a negative part has none.
     // Drawing |value| (the old behaviour) turned a −$500 travel refund into a
@@ -227,6 +251,12 @@
         <div class={MESSAGE} aria-label="Loading chart"><span class="loading loading-spinner"></span></div>
     {:else if chartError !== null}
         <p class={[MESSAGE, "text-error-text"]}>Couldn't draw the chart: {chartError}</p>
+    {:else if bars !== null && bars.rows.length > 0}
+        <div class="flex w-full min-w-0 flex-col gap-1">
+            <ChartBars {bars} onPick={(bar) => void narrowTo(bar)} />
+            {#if narrowError !== null}<p class="px-1 text-xs text-error-text" role="alert">Couldn't add it to the search: {narrowError}</p>{/if}
+            {#if notDrawn.length > 0}{@render omitted()}{/if}
+        </div>
     {:else if mode === "pie" && pieSlices.length > 0}
         <div class="flex flex-col items-center gap-x-8 gap-y-2 sm:flex-row sm:justify-center">
             <div class="h-64 w-full shrink-0 sm:h-72 sm:w-72 md:h-(--ll-insights-body) md:w-(--ll-insights-body)" data-testid="insights-pie">

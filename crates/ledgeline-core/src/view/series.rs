@@ -22,6 +22,10 @@
 //! the name heuristic only as the fallback for an untyped account — a chart of
 //! accounts rooted at `cogs:` or `gastos:` still charts as expenses.
 
+mod bars;
+
+pub use bars::{Bars, GroupBy, Grouping};
+
 use super::Classes;
 use super::filter::JournalFilter;
 use super::shown::ShownAmounts;
@@ -933,6 +937,12 @@ pub struct Chart {
     /// The line series, when the request asked for them.
     #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<Vec<LineSeries>>,
+    /// The money by payee or tag, in place of both ([`grouped_chart`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bars: Option<Bars>,
+    /// The tags worth grouping it by, from [`grouped_chart`] only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tags: Option<Vec<String>>,
 }
 
 /// Which dataset a chart request wants.
@@ -966,6 +976,37 @@ pub fn chart(
         groups: group_order(&ranked, spec.max),
         pie,
         line,
+        bars: None,
+        tags: None,
+    }
+}
+
+/// [`chart`], with its money grouped as `grouping` says: by payee or tag as
+/// bars, else by account as `mode` asks. Either way it carries the tags worth
+/// grouping by.
+#[must_use]
+pub fn grouped_chart(
+    view: JournalView<'_>,
+    positions: &[u32],
+    filter: &JournalFilter,
+    spec: &ChartSpec,
+    mode: ChartMode,
+    grouping: &Grouping,
+) -> Chart {
+    let tags = Some(bars::tags_offered(view, positions, filter, spec));
+    match bars::bars_for(view, positions, filter, spec, mode, grouping) {
+        None => Chart {
+            tags,
+            ..chart(view, positions, filter, spec, mode)
+        },
+        bars => Chart {
+            commodity: spec.commodity.clone(),
+            groups: Vec::new(),
+            pie: None,
+            line: None,
+            bars,
+            tags,
+        },
     }
 }
 

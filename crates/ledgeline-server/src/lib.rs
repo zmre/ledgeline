@@ -1835,6 +1835,7 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // Help with writing one, there and in the journal's search.
         .route("/api/filter/suggest", get(filter_api::suggest))
         .route("/api/filter/instead", get(filter_api::instead))
+        .route("/api/filter/narrow", get(filter_api::narrow))
         .route("/api/filter/examples", get(filter_api::examples))
         .route("/api/insights", get(reports_api::insights_report))
         // The startup metrics under Insights' boxes: the same span,

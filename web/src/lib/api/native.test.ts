@@ -175,6 +175,16 @@ describe("UNIT LedgelineApi — query building", () => {
             expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/journal/chart?mode=pie&commodity=&depth=2");
         });
 
+        it("narrows a search to a tag with no value, name=, which is not the same as no tag", async () => {
+            const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse({text: ""})));
+            vi.stubGlobal("fetch", fetchMock);
+            const api = new LedgelineApi("http://127.0.0.1:5000");
+            await api.filterNarrow("cafe", {by: "tag:trip", name: "", similar: false});
+            expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/filter/narrow?text=cafe&by=tag%3Atrip&name=");
+            await api.filterNarrow("", {by: "payee", name: null, similar: true});
+            expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/filter/narrow?by=payee&similar=1");
+        });
+
         it('pins the running balance to "" on the rows and the series, and leaves a null pin to the engine', async () => {
             const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse({})));
             vi.stubGlobal("fetch", fetchMock);

@@ -1167,19 +1167,19 @@ struct PayeeSpend {
 
 /// `payee` trimmed with every whitespace run collapsed to one space: how a
 /// payee is displayed. [`payee_key`] adds case folding for grouping.
-fn payee_spelling(payee: &str) -> String {
+pub(crate) fn payee_spelling(payee: &str) -> String {
     payee.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The grouping key: [`payee_spelling`], lowercased, so `COSTCO`, `Costco`
 /// and `costco  ` are one payee.
-fn payee_key(payee: &str) -> String {
+pub(crate) fn payee_key(payee: &str) -> String {
     payee_spelling(payee).to_lowercase()
 }
 
 /// The spelling written most often; a tie goes to the first in byte order
 /// (so `Costco` beats `costco`), which keeps the row stable across runs.
-fn most_frequent_spelling(spellings: &BTreeMap<String, usize>) -> Option<&str> {
+pub(crate) fn most_frequent_spelling(spellings: &BTreeMap<String, usize>) -> Option<&str> {
     spellings
         .iter()
         .max_by(|(a, a_count), (b, b_count)| a_count.cmp(b_count).then_with(|| b.cmp(a)))

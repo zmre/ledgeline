@@ -55,8 +55,8 @@ use ledgeline_core::view::running::{
     WireMark, WireRunning, WireRunningSummary, posting_order,
 };
 use ledgeline_core::view::series::{
-    ChartMode, ChartSpec, JournalView, SignTable, chart, debit_credit_totals, parse_category,
-    sign_table, summary,
+    ChartMode, ChartSpec, GroupBy, Grouping, JournalView, SignTable, chart, debit_credit_totals,
+    grouped_chart, parse_category, sign_table, summary,
 };
 use ledgeline_core::view::shown::{ShownInsights, shown_insights};
 use ledgeline_core::view::suppress::Suppression;
@@ -1852,7 +1852,7 @@ pub(crate) async fn summary_route(
     .await
 }
 
-/// `?<filter>&mode=pie|line&depth&commodity&category&interval&max`.
+/// `?<filter>&mode=pie|line&depth&commodity&category&interval&max&group&similar`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ChartQuery {
@@ -1870,6 +1870,10 @@ pub(crate) struct ChartQuery {
     category: Option<String>,
     interval: Option<String>,
     max: Option<usize>,
+    /// What to group the money by ([`GroupBy::parse`]).
+    group: Option<String>,
+    /// `1` counts payees that are alike as one.
+    similar: Option<String>,
     /// Home's commodity choice ([`commodity_choice`]).
     value: Option<String>,
     value_in: Option<String>,
@@ -1916,6 +1920,15 @@ fn chart_mode(mode: Option<&str>, interval: Option<&str>) -> Result<ChartMode, A
     }
 }
 
+/// What `text` groups money by.
+pub(crate) fn group_by(text: &str) -> Result<GroupBy, AppError> {
+    GroupBy::parse(text).ok_or_else(|| {
+        AppError::BadRequest(format!(
+            "{text:?} is none of auto, account, payee and tag:NAME"
+        ))
+    })
+}
+
 /// `GET /api/journal/chart` — the insights pie or line for the filtered view,
 /// one commodity, clamped to `depth` (default 2), scoped to `category` (absent
 /// or `all` = every category), the tail past `max` groups (default 6) folded
@@ -1923,6 +1936,11 @@ fn chart_mode(mode: Option<&str>, interval: Option<&str>) -> Result<ChartMode, A
 /// account keeps its colour whichever mode is drawn. Home's commodity choice
 /// reads each posting as the summary does, so `commodity` is one of the
 /// summary's under the same choice.
+///
+/// `group` asks for the money by `account`, `payee` or `tag:NAME`, or `auto`:
+/// by account, until the filter leaves one group of them, then by payee.
+/// Payees and tags answer as `bars` in place of the pie or line, and every
+/// answer to `group` lists the `tags` worth grouping by.
 pub(crate) async fn chart_route(
     State(state): State<AppState>,
     Query(query): Query<ChartQuery>,
@@ -1956,6 +1974,12 @@ pub(crate) async fn chart_route(
         category,
         max: query.max.unwrap_or(DEFAULT_GROUPS).clamp(1, MAX_GROUPS),
     };
+    let similar = query.similar.as_deref() == Some("1");
+    let grouping = query
+        .group
+        .as_deref()
+        .map(|group| group_by(group).map(|by| Grouping { by, similar }))
+        .transpose()?;
     conditional(state.snapshot(), &headers, move |snapshot| {
         let cache = &snapshot.view;
         let filtered = cache.filtered(&snapshot.journal, &filter);
@@ -1967,10 +1991,16 @@ pub(crate) async fn chart_route(
         );
         let view = journal_view(snapshot, &classes, &signs, &declared, &money);
         // Postings, never rows: a collapsed transfer still charts both halves.
+        let chart = |view| match &grouping {
+            None => chart(view, &filtered.positions, &filter, &spec, mode),
+            Some(grouping) => {
+                grouped_chart(view, &filtered.positions, &filter, &spec, mode, grouping)
+            }
+        };
         if conversion.is_identity() {
             return to_bytes(&ChartBody {
                 generation: generation_of(&snapshot.etag),
-                body: chart(view, &filtered.positions, &filter, &spec, mode),
+                body: chart(view),
                 meta: reports_api::WireReportMeta::converted(&ReportMeta::default()),
                 as_recorded: None,
             });
@@ -1987,7 +2017,7 @@ pub(crate) async fn chart_route(
         })?;
         to_bytes(&ChartBody {
             generation: generation_of(&snapshot.etag),
-            body: chart(shown.view(view), &filtered.positions, &filter, &spec, mode),
+            body: chart(shown.view(view)),
             meta: reports_api::WireReportMeta::converted(&shown.meta),
             as_recorded,
         })
