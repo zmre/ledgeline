@@ -475,4 +475,21 @@ describe("COMPONENT a quick edit when the books are locked", () => {
         expect(await unsavedNow()[0]?.save?.()).toBe(false);
         expect(batches).toEqual([]);
     });
+
+    it("keeps the books open when the write fails while the question is up", async () => {
+        // Deleted elsewhere, though the list still shows it.
+        txns = txns.filter((txn) => txn.index !== 1);
+        await click(row(1).getByTestId("row-description"));
+        await type(description(), "The rent");
+        quickEdit.save();
+        const [asked] = unsavedNow();
+        expect(asked?.what).toBe("the transaction");
+        await later();
+        expect(unsaved()).toEqual([]);
+        expect(await asked?.save?.()).toBe(false);
+        // The next edit is one of its own.
+        await click(row(2).getByTestId("row-description"));
+        await type(description(), "Bakery");
+        expect(await unsavedNow()[0]?.save?.()).toBe(true);
+    });
 });
