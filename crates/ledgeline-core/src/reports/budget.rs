@@ -773,6 +773,8 @@ fn accumulate_goal(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RangeGoals {
     firings: BTreeMap<String, Vec<(String, MixedAmount)>>,
+    /// The accounts [`RangeGoals::only`] took goals away from.
+    left_out: BTreeSet<String>,
 }
 
 impl RangeGoals {
@@ -784,7 +786,32 @@ impl RangeGoals {
                 .into_iter()
                 .map(|(account, goal)| (account, vec![(date.to_string(), goal)]))
                 .collect(),
+            left_out: BTreeSet::new(),
         }
+    }
+
+    /// The goals of the accounts `keeps` accepts.
+    #[must_use]
+    pub fn only(self, keeps: impl Fn(&str) -> bool) -> Self {
+        let mut left_out = self.left_out;
+        let firings = self
+            .firings
+            .into_iter()
+            .filter_map(|(account, firings)| {
+                if keeps(&account) {
+                    return Some((account, firings));
+                }
+                left_out.insert(account);
+                None
+            })
+            .collect();
+        Self { firings, left_out }
+    }
+
+    /// Every account with a goal, those [`Self::only`] left out included:
+    /// what the unfiltered report's groups are named over.
+    pub(crate) fn every_account(&self) -> impl Iterator<Item = &String> {
+        self.firings.keys().chain(&self.left_out)
     }
 
     /// Each account's goal as its rules sum it, as written. Accounts whose
@@ -830,7 +857,10 @@ impl RangeGoals {
                 Ok((account.clone(), goal))
             })
             .collect::<Result<_, ReportError>>()?;
-        Ok(Self::summed(goals, date))
+        Ok(Self {
+            left_out: self.left_out.clone(),
+            ..Self::summed(goals, date)
+        })
     }
 }
 
@@ -867,7 +897,10 @@ pub fn range_goals(
                 .push((date.clone(), amount));
         }
     }
-    Ok(RangeGoals { firings })
+    Ok(RangeGoals {
+        firings,
+        left_out: BTreeSet::new(),
+    })
 }
 
 /// Compute the budget report for `txns`/`rules` under `opts`, every amount as

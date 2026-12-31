@@ -93,6 +93,7 @@ use super::types::ReportMeta;
 use crate::decimal::{Dec, allocate};
 use crate::model::{Commodity, Posting, Transaction};
 use crate::price_table::PriceSet;
+use crate::scope::Entries;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Which end of a link a node sits on.
@@ -265,9 +266,14 @@ impl Edges {
     /// both a source and a target would be a cycle, which a Sankey layout has no
     /// reading for. What that excludes is left undrawn and surfaces as the gap
     /// between `total` and `section_total`.
+    ///
+    /// `counted` is the part of the statement side to draw, when a filter
+    /// leaves some of it out. The counterparties stay the whole transaction's:
+    /// where the money came from doesn't depend on what is shown.
     fn absorb(
         &mut self,
         nets: &[(&str, Dec)],
+        counted: Option<&[(&str, Dec)]>,
         claims: &impl Fn(&str) -> bool,
     ) -> Result<(), ReportError> {
         let mut statement: Vec<(&str, Dec)> = Vec::new();
@@ -284,6 +290,14 @@ impl Edges {
             } else {
                 credits.push((account, value.neg()?));
             }
+        }
+
+        if let Some(counted) = counted {
+            statement = counted
+                .iter()
+                .copied()
+                .filter(|(account, value)| !value.is_zero() && claims(account))
+                .collect();
         }
 
         for (account, value) in statement {
@@ -328,7 +342,7 @@ impl Edges {
         let lines: BTreeMap<String, String> = members
             .iter()
             .filter(|(kind, _)| self.direction.claims(**kind))
-            .flat_map(|(_, accounts)| section_groups(accounts, groups))
+            .flat_map(|(_, accounts)| section_groups(accounts, accounts, groups))
             .map(|(account, (name, _))| (account, name))
             .collect();
 
@@ -611,7 +625,7 @@ pub fn income_statement_flows(
             .collect::<Result<_, ReportError>>()?;
         for edges in [&mut inflows, &mut outflows] {
             let direction = edges.direction;
-            edges.absorb(&nets, &|account: &str| {
+            edges.absorb(&nets, None, &|account: &str| {
                 resolve_section(account).is_some_and(|kind| direction.claims(kind))
             })?;
         }
@@ -658,7 +672,9 @@ pub fn income_statement_flows(
 /// conversion decides.
 ///
 /// Every kept posting is valued at its own date, as the statement beside the
-/// diagrams values it. A link's width is one number, so the widths are in the
+/// diagrams values it. Under a filter ([`crate::scope`]) the lines hold the
+/// matching postings, and each is still split across everything its transaction
+/// was paid from or into. A link's width is one number, so the widths are in the
 /// conversion's target, or, as recorded and under `-V`, in the commodity most
 /// of the window's statement postings come out in (ties to the lexically
 /// first). Whatever else a transaction holds is left out of the widths. Under
@@ -669,8 +685,8 @@ pub fn income_statement_flows(
 /// # Errors
 /// [`ReportError::Unconvertible`] when `conversion` names a target nothing on
 /// the statement converts into; [`ReportError`] on decimal overflow.
-pub fn income_statement_flows_converted(
-    txns: &[Transaction],
+pub fn income_statement_flows_converted<'t>(
+    txns: impl Into<Entries<'t>>,
     prices: &ReportPrices,
     conversion: &Conversion,
     opts: &FlowOpts,
@@ -701,9 +717,10 @@ pub fn income_statement_flows_converted(
     let mut totals: WindowTotals = BTreeMap::new();
     let mut members_seen: BTreeSet<String> = BTreeSet::new();
     let mut shown_in: BTreeMap<Commodity, usize> = BTreeMap::new();
-    for txn in txns {
-        for posting in &txn.postings {
-            let date = effective_date(txn, posting);
+    let entries = txns.into();
+    for entry in entries {
+        for posting in entry.postings() {
+            let date = effective_date(entry.txn, posting);
             let account = posting.account.0.as_str();
             if resolve_section(account).is_none() {
                 continue;
@@ -731,6 +748,22 @@ pub fn income_statement_flows_converted(
                     }
                 }
                 slot_mut(&mut totals, account, MixedAmount::new).ma_add_assign(&figure)?;
+            }
+        }
+    }
+    // A filter doesn't rename a line: the statement names its lines over the
+    // whole books.
+    if entries.is_filtered() {
+        for txn in entries.books() {
+            for posting in txn.postings.iter().filter(|p| converter.keeps(p)) {
+                let account = posting.account.0.as_str();
+                let date = effective_date(txn, posting);
+                if !members_seen.contains(account)
+                    && (within(&window, date) || within(&prior, date))
+                    && resolve_section(account).is_some()
+                {
+                    members_seen.insert(account.to_string());
+                }
             }
         }
     }
@@ -767,11 +800,11 @@ pub fn income_statement_flows_converted(
     let mut inflows = Edges::new(Direction::In);
     let mut outflows = Edges::new(Direction::Out);
     let mut not_drawn: BTreeSet<Commodity> = BTreeSet::new();
-    for txn in txns {
+    for entry in entries {
+        let txn = entry.txn;
         let in_window = |posting: &&Posting| within(&window, effective_date(txn, posting));
-        if !txn
-            .postings
-            .iter()
+        if !entry
+            .postings()
             .filter(in_window)
             .any(|posting| drawn(&posting.account.0))
         {
@@ -798,9 +831,26 @@ pub fn income_statement_flows_converted(
             }
             nets.push((account, net.get(&base).unwrap_or_else(Dec::zero)));
         }
+        // Under a filter, only the matching postings' part of each line.
+        let counted = if entries.is_filtered() {
+            let mut raw: BTreeMap<&str, MixedAmount> = BTreeMap::new();
+            for posting in entry.postings().filter(in_window) {
+                if converter.keeps(posting) && drawn(&posting.account.0) {
+                    let net = raw.entry(posting.account.0.as_str()).or_default();
+                    converter.flow(posting, effective_date(txn, posting), net)?;
+                }
+            }
+            Some(
+                raw.into_iter()
+                    .map(|(account, net)| (account, net.get(&base).unwrap_or_else(Dec::zero)))
+                    .collect::<Vec<_>>(),
+            )
+        } else {
+            None
+        };
         for edges in [&mut inflows, &mut outflows] {
             let direction = edges.direction;
-            edges.absorb(&nets, &|account: &str| {
+            edges.absorb(&nets, counted.as_deref(), &|account: &str| {
                 resolve_section(account).is_some_and(|kind| direction.claims(kind))
             })?;
         }

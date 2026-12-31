@@ -15,15 +15,18 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use ledgeline_core::hledger::json::CompoundReport;
+use ledgeline_core::hledger::json;
 use ledgeline_core::report_options::{Command, FlagUse, flags, interpret};
 use ledgeline_core::reports::outline::OutlineKind;
 use ledgeline_core::reports::{
-    BalanceSheetReport, BsSectionKind, CashFlowStatement, CfOpts, CfTags, Conversion,
-    IncomeStatementReport, Interval, IsOpts, MixedAmount, REST_OF_BOOKS_GROUP,
-    RETAINED_EARNINGS_GROUP, ReportPrices, STARTING_BALANCES_GROUP, ShowIn, StatementShape,
-    VALUATION_ADJUSTMENT_GROUP, Valuation, balance_sheet_converted, cash_flow_statement_converted,
-    income_statement_converted,
+    AccountReport, AccountReportOpts, AccountTypes, BalanceSheetReport, BsSectionKind,
+    CashFlowStatement, CfOpts, CfTags, Conversion, FlowGraph, FlowOpts, FlowReport,
+    IncomeStatementReport, Interval, IsOpts, MixedAmount, NetWorthOpts, PeriodReport,
+    REST_OF_BOOKS_GROUP, RETAINED_EARNINGS_GROUP, RangeGoals, Reading, ReportPrices,
+    STARTING_BALANCES_GROUP, ShowIn, StatementShape, VALUATION_ADJUSTMENT_GROUP, Valuation,
+    account_report_converted, balance_sheet_converted, cash_flow_statement_converted,
+    income_statement_columns_converted, income_statement_converted,
+    income_statement_flows_converted, net_worth_converted, range_goals,
 };
 use ledgeline_core::scope::{Entries, Filter, Scope};
 use ledgeline_core::{Dec, Journal, commands, parse_journal};
@@ -121,6 +124,54 @@ fn flows(
 }
 
 /// `a − b`.
+fn accounts(
+    journal: &Journal,
+    entries: Entries<'_>,
+    from: &str,
+    to: &str,
+    conversion: &Conversion,
+) -> AccountReport {
+    account_report_converted(
+        entries,
+        &ReportPrices::of(journal).expect("prices"),
+        conversion,
+        &AccountReportOpts {
+            from,
+            to,
+            interval: None,
+            depth: 9,
+            known: None,
+            types: &AccountTypes::from_declared(StatementShape::of(journal).declared),
+        },
+    )
+    .expect("accounts")
+    .report
+}
+
+/// Net worth at the ends of the four quarters to `end`.
+fn net_worth(
+    journal: &Journal,
+    entries: Entries<'_>,
+    end: &str,
+    conversion: &Conversion,
+) -> PeriodReport {
+    net_worth_converted(
+        entries,
+        &ReportPrices::of(journal).expect("prices"),
+        conversion,
+        &NetWorthOpts {
+            end,
+            interval: Interval::Quarterly,
+            count: 4,
+            depth: 9,
+            value_in: None,
+            declared: &StatementShape::of(journal).declared,
+        },
+    )
+    .expect("net worth")
+    .report
+}
+
 fn less(a: &MixedAmount, b: &MixedAmount) -> MixedAmount {
     a.ma_add(&b.ma_neg().expect("negates")).expect("adds")
 }
@@ -156,38 +207,62 @@ fn note(into: &mut Figures, section: &str, account: &str, amount: &MixedAmount) 
     }
 }
 
-fn hledger_figures(report: &CompoundReport) -> Figures {
+fn sum_of(amounts: &[json::Amount]) -> MixedAmount {
+    let mut sum = MixedAmount::new();
+    for each in amounts {
+        let commodity = ledgeline_core::model::Commodity(each.commodity.clone());
+        sum.accumulate(&commodity, each.quantity).expect("adds");
+    }
+    sum
+}
+
+fn hledger_figures(report: &json::CompoundReport) -> Figures {
     let mut out = Figures::new();
     for part in &report.subreports {
         for row in &part.report.rows {
-            let mut amount = MixedAmount::new();
-            for each in &row.total {
-                amount
-                    .accumulate(
-                        &ledgeline_core::model::Commodity(each.commodity.clone()),
-                        each.quantity,
-                    )
-                    .expect("adds");
-            }
-            note(
-                &mut out,
-                &part.title,
-                row.name.as_deref().expect("a row's account"),
-                &amount,
-            );
+            let account = row.name.as_deref().expect("a row's account");
+            note(&mut out, &part.title, account, &sum_of(&row.total));
         }
     }
     out
 }
 
-/// One statement to compare: hledger's arguments and dates, `to` inclusive.
+/// Every account with what is in the ones below it, from the rows of a flat
+/// `balance` that are `shown`.
+fn hledger_balances(report: &json::BalanceReport, shown: impl Fn(&str) -> bool) -> Figures {
+    let mut sums: BTreeMap<&str, MixedAmount> = BTreeMap::new();
+    for row in report.rows.iter().filter(|row| shown(&row.name)) {
+        let ancestors = row.name.match_indices(':').map(|(at, _)| &row.name[..at]);
+        for account in ancestors.chain([row.name.as_str()]) {
+            let sum = sums.entry(account).or_default();
+            *sum = sum.ma_add(&sum_of(&row.amounts)).expect("adds");
+        }
+    }
+    let mut out = Figures::new();
+    for (account, sum) in sums {
+        note(&mut out, "Accounts", account, &sum);
+    }
+    out
+}
+
+/// Whether the fixture's `account` is an asset or a liability.
+fn is_held(account: &str) -> bool {
+    ["assets", "liabilities", "budget"].contains(&account.split(':').next().unwrap_or_default())
+}
+
+/// One report to compare: hledger's arguments and dates, `to` inclusive.
 #[derive(Clone, Copy)]
 struct Asked<'a> {
+    /// hledger's command, or [`HELD`].
     command: &'a str,
     from: Option<&'a str>,
     to: &'a str,
     basis: Basis,
 }
+
+/// `balance --historical`, of the assets and liabilities: what the Accounts
+/// report and net worth show of them.
+const HELD: &str = "bal -H";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Basis {
@@ -220,6 +295,12 @@ impl Asked<'_> {
             .into_iter()
             .collect();
         out.push(format!("--end={end}"));
+        if self.command.starts_with("bal") {
+            out.push("--flat".to_string());
+        }
+        if self.command == HELD {
+            out.push("--historical".to_string());
+        }
         match (self.basis, self.command) {
             (Basis::AsRecorded, _) => {}
             (Basis::Cost, _) => out.push("--cost".to_string()),
@@ -279,14 +360,48 @@ impl Asked<'_> {
                     }
                 }
             }
+            "bal" => {
+                for row in accounts(journal, entries, from, self.to, &conversion)
+                    .sections
+                    .iter()
+                    .flat_map(|section| &section.rows)
+                {
+                    note(&mut out, "Accounts", &row.account, &row.summary);
+                }
+            }
+            HELD => {
+                for row in accounts(journal, entries, from, self.to, &conversion)
+                    .sections
+                    .iter()
+                    .filter(|section| section.reading == Reading::Balance)
+                    .flat_map(|section| &section.rows)
+                {
+                    note(&mut out, "Accounts", &row.account, &row.values[0]);
+                }
+            }
             other => panic!("{other}"),
         }
         out
     }
 
+    /// The command's word, without what [`Self::flags`] adds.
+    fn word(self) -> &'static str {
+        match self.command {
+            "bs" => "balancesheet",
+            "is" => "incomestatement",
+            "cf" => "cashflow",
+            _ => "balance",
+        }
+    }
+
+    /// Whether hledger's row for `account` is one [`Self::ours`] shows.
+    fn shows(self, account: &str) -> bool {
+        self.command != HELD || is_held(account)
+    }
+
     /// The native engine's `hledger COMMAND FLAGS QUERY`.
     fn native(self, journal: &Journal, query: &[&str]) -> Figures {
-        let command = Command::from_word(self.command).expect("a command");
+        let command = Command::from_word(self.word()).expect("a command");
         let flags: Vec<FlagUse> = self
             .flags()
             .iter()
@@ -305,6 +420,9 @@ impl Asked<'_> {
         let options = interpret(command, &flags, query, TODAY).expect("options");
         match commands::run(&[journal], &options) {
             Ok(commands::Answer::Compound(report)) => hledger_figures(&report),
+            Ok(commands::Answer::Balance(report)) => {
+                hledger_balances(&report, |account| self.shows(account))
+            }
             other => panic!("{query:?}: {other:?}"),
         }
     }
@@ -314,7 +432,7 @@ impl Asked<'_> {
         let mut run = std::process::Command::new(hledger);
         run.args(["--no-conf", "-f"])
             .arg(common::fixtures_dir().join(FIXTURE))
-            .arg(self.command)
+            .arg(self.word())
             .args(self.flags())
             .args(["-O", "json"])
             .args(query);
@@ -328,6 +446,10 @@ impl Asked<'_> {
             self.command,
             String::from_utf8_lossy(&output.stderr)
         );
+        if self.command.starts_with("bal") {
+            let report = serde_json::from_slice(&output.stdout).expect("a balance report");
+            return hledger_balances(&report, |account| self.shows(account));
+        }
         hledger_figures(&serde_json::from_slice(&output.stdout).expect("a compound report"))
     }
 }
@@ -385,7 +507,7 @@ fn statements() -> Vec<Asked<'static>> {
         (Some("2025-01-01"), "2025-06-30"),
     ];
     let mut out = Vec::new();
-    for command in ["bs", "is", "cf"] {
+    for command in ["bs", "is", "cf", "bal", HELD] {
         for (from, to) in spans {
             // A balance sheet is of a day, from the beginning.
             if command == "bs" && from.is_some() {
@@ -395,7 +517,7 @@ fn statements() -> Vec<Asked<'static>> {
                 // Valued, the two answer different questions with or without a
                 // filter: hledger values the change in each account, the
                 // statement values the balances on either side of it.
-                if command == "cf" && basis == Basis::Dollars {
+                if ["cf", "bal"].contains(&command) && basis == Basis::Dollars {
                     continue;
                 }
                 out.push(Asked {
@@ -456,7 +578,7 @@ fn differences(theirs: impl Fn(Asked<'_>, &[&str]) -> Option<Figures>) -> Vec<St
         }
     }
     // Agreeing about nothing would prove nothing.
-    assert!(compared > 1500, "only {compared} figures compared");
+    assert!(compared > 6000, "only {compared} figures compared");
     out
 }
 
@@ -608,6 +730,245 @@ P 2024-01-02 FUND $20.00
     assert_eq!(section_of(filtered()), section_of(whole()));
 }
 
+/// Net worth is what the accounts hold, in money: the figures hledger is asked
+/// for above.
+#[test]
+fn net_worth_is_what_the_accounts_hold() {
+    let journal = two_lives();
+    let mut compared = 0;
+    for (text, _) in QUERIES {
+        let scope = scope(&journal, text);
+        for to in ["2024-12-31", "2025-06-30"] {
+            let entries = scope.entries(&journal);
+            let held = Asked {
+                command: HELD,
+                from: None,
+                to,
+                basis: Basis::Dollars,
+            }
+            .ours(&journal, entries);
+            let mut worth = Figures::new();
+            for row in &net_worth(&journal, entries, to, &conversion(Basis::Dollars)).rows {
+                let now = row.values.last().expect("a quarter");
+                note(&mut worth, "Accounts", &row.account, now);
+            }
+            compared += worth.len();
+            assert_eq!(worth, held, "{text} at {to}");
+        }
+    }
+    assert!(compared > 100, "only {compared} figures compared");
+}
+
+/// Books where a line's name depends on what else is in its box, and the
+/// expense box's title on what other boxes there are.
+const NAMED: &str = "\
+account assets:bank               ; type: C
+account expenses:tax              ; issection: tax
+account expenses:home:groceries   ; type: X
+
+~ monthly
+    expenses:car:fuel              $40.00
+    expenses:home:groceries       $300.00
+    assets:bank
+
+2026-01-05 Salary
+    assets:bank                 $1,000.00
+    income:work:pay
+
+2026-01-06 Corner Shop
+    expenses:home:groceries        $30.00
+    expenses:home:repairs          $20.00
+    assets:bank
+
+2026-01-07 Harbour Garage
+    expenses:car:repairs           $90.00
+    assets:bank
+
+2026-01-08 Tax office
+    expenses:tax                   $50.00
+    assets:bank
+";
+
+/// Each account's box and line on an income statement, headings left out.
+fn names<A>(report: &IncomeStatementReport<A>) -> BTreeMap<String, (String, String)> {
+    report
+        .sections
+        .iter()
+        .flat_map(|section| section.groups.iter().map(move |group| (section, group)))
+        .flat_map(|(section, group)| {
+            group
+                .rows
+                .iter()
+                .filter(|row| row.kind != OutlineKind::Heading)
+                .map(move |row| {
+                    (
+                        row.account.clone(),
+                        (section.title.clone(), group.name.clone()),
+                    )
+                })
+        })
+        .collect()
+}
+
+#[test]
+fn a_filter_renames_no_line_of_an_income_statement() {
+    let journal = parse_journal(NAMED, "inline.journal").expect("parses");
+    let shape = StatementShape::of(&journal);
+    let prices = ReportPrices::of(&journal).expect("prices");
+    let goals = range_goals(
+        &journal.periodic_transactions,
+        Some("2026-01-05"),
+        "2026-01-01",
+        "2026-01-31",
+    )
+    .expect("goals");
+    let one = |entries: Entries<'_>, budget: Option<&RangeGoals>| {
+        let opts = IsOpts {
+            from: "2026-01-01",
+            to: "2026-01-31",
+            value: Valuation::None,
+            value_in: None,
+            compare: true,
+            depth: None,
+            names: &shape.names,
+            budget,
+        };
+        let converted = income_statement_converted(
+            entries,
+            &prices,
+            &Conversion::default(),
+            &opts,
+            &shape.declared,
+            &shape.is_sections,
+            &shape.is_groups,
+        )
+        .expect("statement");
+        let columns = income_statement_columns_converted(
+            entries,
+            &prices,
+            &Conversion::default(),
+            &IsOpts {
+                compare: false,
+                ..opts
+            },
+            Interval::Monthly,
+            &shape.declared,
+            &shape.is_sections,
+            &shape.is_groups,
+        )
+        .expect("columns");
+        let of = names(&converted.report);
+        assert_eq!(of, names(&columns.report));
+        of
+    };
+    let whole = Entries::from(&journal.transactions);
+    let mut seen = 0;
+    for text in [
+        "home",
+        "car",
+        "payee:garage",
+        "payee:'corner shop'",
+        ":groceries",
+    ] {
+        let filter = Filter::parse(text, TODAY)
+            .expect("reads")
+            .expect("a filter");
+        let scope = filter.apply(&journal);
+        let entries = scope.entries(&journal);
+        let mut asked = vec![(one(entries, None), one(whole, None))];
+        if filter.accounts_only() {
+            let kept = goals.clone().only(filter.accounts(&journal));
+            asked.push((one(entries, Some(&kept)), one(whole, Some(&goals))));
+        }
+        for (filtered, whole) in asked {
+            seen += filtered.len();
+            for (account, name) in filtered {
+                assert_eq!(Some(&name), whole.get(&account), "{text}: {account}");
+            }
+        }
+    }
+    assert!(seen > 10, "only {seen} lines");
+}
+
+fn diagrams(journal: &Journal, entries: Entries<'_>) -> FlowReport {
+    let shape = StatementShape::of(journal);
+    income_statement_flows_converted(
+        entries,
+        &ReportPrices::of(journal).expect("prices"),
+        &Conversion::default(),
+        &FlowOpts {
+            from: "2024-01-01",
+            to: "2024-12-30",
+            value_in: None,
+        },
+        &shape.declared,
+        &shape.is_sections,
+        &shape.is_groups,
+    )
+    .expect("diagrams")
+    .report
+}
+
+/// A diagram's links, by the names at their ends.
+fn links(graph: &FlowGraph) -> BTreeMap<(String, String), Dec> {
+    let label = |key: &str| {
+        let node = graph.nodes.iter().find(|node| node.key == key);
+        node.expect("a node").label.clone()
+    };
+    graph
+        .links
+        .iter()
+        .map(|link| {
+            (
+                (label(&link.source), label(&link.target)),
+                link.value.normalized(),
+            )
+        })
+        .collect()
+}
+
+/// One posting of a purchase is drawn to the account the whole of it was paid
+/// from, though the filter doesn't match that account.
+#[test]
+fn a_filtered_diagram_still_says_where_the_money_came_from() {
+    let journal = two_lives();
+    let rental = scope(&journal, "tag:class=rental type:X");
+    let drawn = diagrams(&journal, rental.entries(&journal)).outflows;
+    let dollars = |cents| Dec::new(cents, 2).normalized();
+    let expected = [
+        // $12.00 of the shop's $62.00, and the groceries tagged on their own.
+        (("Card", "Repairs"), 1_200),
+        (("Card", "Food"), 2_000),
+        (("Rental: Checking", "Repairs"), 15_000),
+    ]
+    .map(|((from, to), cents)| ((from.to_string(), to.to_string()), dollars(cents)));
+    assert_eq!(links(&drawn), BTreeMap::from(expected));
+    assert_eq!(drawn.total.normalized(), dollars(18_200));
+    assert_eq!(drawn.section_total.normalized(), dollars(18_200));
+}
+
+/// Each link is split between a filter and its opposite.
+#[test]
+fn a_filter_and_its_opposite_draw_the_whole_diagram() {
+    let journal = two_lives();
+    let whole = diagrams(&journal, Entries::from(&journal.transactions));
+    for (query, opposite) in OPPOSITES {
+        let [one, other] = [query, opposite]
+            .map(|text| diagrams(&journal, scope(&journal, text).entries(&journal)));
+        for (one, other, whole) in [
+            (&one.inflows, &other.inflows, &whole.inflows),
+            (&one.outflows, &other.outflows, &whole.outflows),
+        ] {
+            let mut sum = links(one);
+            for (ends, value) in links(other) {
+                let total = sum.entry(ends).or_insert_with(Dec::zero);
+                *total = total.add(value).expect("adds").normalized();
+            }
+            assert_eq!(sum, links(whole), "{query}");
+        }
+    }
+}
+
 /// Everything a filter adds is one query and its opposite, both ways round.
 /// Negating `cur:` or `amt:` is not on the list: `cur:EUR` keeps the euros of a
 /// posting that also holds dollars, and `not:cur:EUR` leaves that posting out
@@ -699,10 +1060,10 @@ fn income_lines(report: &IncomeStatementReport) -> BTreeMap<String, MixedAmount>
         .collect()
 }
 
-/// Every figure of a statement of cash flows, over the whole range. What it
-/// is off by counts with the line for the rest of the books, as on
-/// [`sheet_lines`]; it is nothing unless legs are dated apart.
-fn flow_lines(report: &CashFlowStatement) -> BTreeMap<String, MixedAmount> {
+/// Every figure of a statement of cash flows, over the whole range. On `untidy`
+/// books what it is off by counts with the lines for the rest of the books and
+/// starting balances, as on [`sheet_lines`].
+fn flow_lines(report: &CashFlowStatement, untidy: bool) -> BTreeMap<String, MixedAmount> {
     let lines = report
         .sections
         .iter()
@@ -719,18 +1080,61 @@ fn flow_lines(report: &CashFlowStatement) -> BTreeMap<String, MixedAmount> {
             (format!("{} after", line.name), line.ending.total.clone()),
         ]
     });
+    let (starting, rest) = (&report.from_starting.total, &report.from_rest.total);
+    let crossings = if untidy {
+        let sum = [rest, &gap]
+            .into_iter()
+            .fold(starting.clone(), |sum, part| {
+                sum.ma_add(part).expect("adds")
+            });
+        vec![("computed".to_string(), sum)]
+    } else {
+        vec![
+            ("starting".to_string(), starting.clone()),
+            ("rest".to_string(), rest.clone()),
+            ("off by".to_string(), gap),
+        ]
+    };
     lines
         .chain(cash)
         .chain([
             ("net income".to_string(), report.net_income.total.clone()),
             ("exchange".to_string(), report.exchange.total.clone()),
-            ("starting".to_string(), report.from_starting.total.clone()),
-            (
-                "rest".to_string(),
-                report.from_rest.total.ma_add(&gap).expect("adds"),
-            ),
         ])
+        .chain(crossings)
         .collect()
+}
+
+/// Every figure of the Accounts report.
+fn account_lines(report: &AccountReport) -> BTreeMap<String, MixedAmount> {
+    report
+        .sections
+        .iter()
+        .flat_map(|section| &section.rows)
+        .flat_map(|row| {
+            [
+                (row.account.clone(), row.values[0].clone()),
+                (format!("{} change", row.account), row.summary.clone()),
+            ]
+        })
+        .collect()
+}
+
+/// Every figure of net worth, by account and quarter.
+fn worth_lines(report: &PeriodReport) -> BTreeMap<String, MixedAmount> {
+    let rows = report
+        .rows
+        .iter()
+        .map(|row| (row.account.as_str(), &row.values))
+        .chain([("net", &report.totals)]);
+    rows.flat_map(|(name, values)| {
+        report
+            .buckets
+            .iter()
+            .zip(values)
+            .map(move |(bucket, value)| (format!("{name} {bucket}"), value.clone()))
+    })
+    .collect()
 }
 
 /// `a` and `b` add up to `whole`, line by line; a line one lacks is zero.
@@ -795,9 +1199,18 @@ fn check_books(
             .map(|entries| income_lines(&income(journal, entries, &from, to, &conversion)));
         adds_up(&a, &b, &all).map_err(|e| format!("{}: {e}", at("income", to)))?;
 
+        let [a, b, all] = [shown, rest, whole]
+            .map(|entries| account_lines(&accounts(journal, entries, &from, to, &conversion)));
+        adds_up(&a, &b, &all).map_err(|e| format!("{}: {e}", at("accounts", to)))?;
+        let [a, b, all] = [shown, rest, whole]
+            .map(|entries| worth_lines(&net_worth(journal, entries, to, &conversion)));
+        adds_up(&a, &b, &all).map_err(|e| format!("{}: {e}", at("net worth", to)))?;
+
         let statements = [shown, rest, whole]
             .map(|entries| flows(journal, entries, &from, to, None, &conversion));
-        let [a, b, all] = statements.each_ref().map(flow_lines);
+        let [a, b, all] = statements
+            .each_ref()
+            .map(|statement| flow_lines(statement, untidy));
         adds_up(&a, &b, &all).map_err(|e| format!("{}: {e}", at("cash flow", to)))?;
         if !untidy && statements.iter().any(|statement| !statement.reconciles) {
             return Err(format!("{}: doesn't reconcile", at("cash flow", to)));
