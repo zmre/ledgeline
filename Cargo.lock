@@ -3222,6 +3222,7 @@ dependencies = [
  "dunce",
  "http-body-util",
  "ledgeline-core",
+ "ledgeline-invoicer",
  "ledgeline-invoicer-core",
  "ledgeline-shell",
  "mbr-core",

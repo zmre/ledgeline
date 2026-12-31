@@ -197,6 +197,9 @@ fn no_log_holds_the_password() {
         ledgeline::TOKEN_ENV,
         &FakeWorld::new(scratch.path()),
     );
-    assert!(log.contains("/api/locked-books/unlock"), "it says a lot:\n{log}");
+    assert!(
+        log.contains("/api/locked-books/unlock"),
+        "it says a lot:\n{log}"
+    );
     assert_no_password(&log);
 }

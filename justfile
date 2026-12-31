@@ -89,7 +89,7 @@ e2e:
 # Run the invoicer's e2e tests (playwright)
 invoicer-e2e:
     cd invoicer/web && bun run build
-    cargo build -p ledgeline-invoicer
+    cargo build -p ledgeline-invoicer --features test-fakes
     cd invoicer/web && bun run test:e2e
 
 # Reporter's suite (reporter/web/e2e): servers on 5181 (books),

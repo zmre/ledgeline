@@ -37,3 +37,26 @@ pub fn is_only_in_the_cloud(file: &Path) -> bool {
         false
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_provider_is_told_from_the_folders_location() {
+        let at = |p: &str| provider(Path::new(p));
+        assert_eq!(
+            at("/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/Books"),
+            Some("iCloud")
+        );
+        assert_eq!(
+            at("/Users/me/Library/CloudStorage/Dropbox-Personal/Books"),
+            Some("Dropbox")
+        );
+        assert_eq!(at("/Users/me/Documents/Books"), None);
+        assert_eq!(
+            at("/private/var/mobile/Containers/Shared/AppGroup/X/File Provider Storage/Books"),
+            None
+        );
+    }
+}

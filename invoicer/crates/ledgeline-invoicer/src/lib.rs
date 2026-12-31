@@ -446,6 +446,14 @@ enum Source {
 /// most recent journal (shared with Ledgeline), or none. Never
 /// `$LEDGER_FILE`.
 fn find_journal(cli: &Cli) -> Result<Option<(PathBuf, Source)>, Failure> {
+    Ok(named_journal(cli)?.or_else(|| {
+        ledgeline_shell::recents::most_recent(&AppDirs::from_env())
+            .map(|path| (path, Source::Recent))
+    }))
+}
+
+/// [`find_journal`], but for the most recent one.
+fn named_journal(cli: &Cli) -> Result<Option<(PathBuf, Source)>, Failure> {
     if let (Some(a), Some(b)) = (&cli.journal, &cli.file)
         && a != b
     {
@@ -460,8 +468,7 @@ fn find_journal(cli: &Cli) -> Result<Option<(PathBuf, Source)>, Failure> {
     if let Some(path) = std::env::var_os(FIXTURE_ENV).filter(|v| !v.is_empty()) {
         return Ok(Some((PathBuf::from(path), Source::Env)));
     }
-    Ok(ledgeline_shell::recents::most_recent(&AppDirs::from_env())
-        .map(|path| (path, Source::Recent)))
+    Ok(None)
 }
 
 /// [`find_journal`], where a command needs one.
@@ -964,7 +971,7 @@ fn run_app(cli: &Cli) -> Result<ExitCode, Failure> {
         ));
     }
     let args = app::AppArgs {
-        journal: find_journal(cli)?.map(|(path, _)| path),
+        journal: named_journal(cli)?.map(|(path, _)| path),
         server: cli.server,
         host: cli.host.clone(),
         port: cli.port,
