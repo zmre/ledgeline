@@ -462,15 +462,16 @@ impl Gate {
     fn enter(folder: &Path) -> io::Result<Self> {
         let path = folder.join(GATE_FILE);
         for _ in 0..GATE_ATTEMPTS {
-            make_private_dirs(folder)?;
-            let lock = match File::options()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(&path)
-            {
+            let made = make_private_dirs(folder).and_then(|()| {
+                File::options()
+                    .create(true)
+                    .truncate(false)
+                    .write(true)
+                    .open(&path)
+            });
+            let lock = match made {
                 Ok(lock) => lock,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) if is_being_removed(&error) => continue,
                 Err(error) => return Err(error),
             };
             lock.lock()?;
@@ -489,6 +490,15 @@ impl Gate {
         }
         Err(io::Error::other("the folder keeps being removed"))
     }
+}
+
+/// Whether a file couldn't be made because its folder was being removed at that
+/// moment. macOS then says "Invalid argument".
+fn is_being_removed(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::InvalidInput | io::ErrorKind::AlreadyExists
+    )
 }
 
 impl Drop for Gate {
@@ -615,4 +625,27 @@ fn make_private_dirs(path: &Path) -> io::Result<()> {
         builder.mode(0o700);
     }
     builder.create(path)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// One app opens a file while the helper of another tidies away what was kept
+    /// about it, over and over.
+    #[test]
+    fn a_gate_whose_folder_is_being_removed_is_made_again() {
+        let dir = tempfile::tempdir().expect("a scratch folder");
+        let folder = dir.path().join("state/one");
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..500 {
+                        Gate::enter(&folder).expect("entered");
+                    }
+                });
+            }
+        });
+        assert!(!folder.exists(), "the last one tidied it away");
+    }
 }
