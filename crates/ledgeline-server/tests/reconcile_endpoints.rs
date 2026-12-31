@@ -563,6 +563,130 @@ async fn ticks_are_kept_until_it_is_finished() {
     assert!(books.drafts().is_empty(), "nothing left to keep");
 }
 
+/// March done over while April is half done: neither costs the other its ticks.
+#[tokio::test]
+async fn a_statement_done_again_and_the_next_one_are_both_kept() {
+    let books = Books::open();
+    let march = books
+        .ticking(CHECKING, "2026-03-31", MARCH_CENTS, &MARCH)
+        .await;
+    books.finish(&march).await;
+    let april = books
+        .ticking(CHECKING, "2026-04-30", 1, &["Landlord"])
+        .await;
+    let again = books
+        .session(CHECKING, "2026-03-31", "&reopen=2026-03-31")
+        .await;
+    let again = with(
+        ticking(&again, MARCH_CENTS, |row| row["ticked"] == true),
+        "reopen",
+        json!("2026-03-31"),
+    );
+    let keep = async |request: &Value| {
+        books
+            .ok("PUT", "/api/reconcile/draft", Some(request.clone()))
+            .await
+    };
+    let kept = async |date: &str, more: &str| {
+        let draft = books.session(CHECKING, date, more).await["draft"].clone();
+        (draft["date"].clone(), draft["reopen"].clone())
+    };
+    keep(&april).await;
+    keep(&again).await;
+    let next = (json!("2026-04-30"), Value::Null);
+    let over = (json!("2026-03-31"), json!("2026-03-31"));
+    assert_eq!(kept("2026-04-30", "").await, next);
+    assert_eq!(kept("2026-03-31", "&reopen=2026-03-31").await, over);
+
+    // Each is thrown away, or finished, by itself.
+    let uri = format!("/api/reconcile/draft?account={CHECKING}&commodity=$&reopen=2026-03-31");
+    assert_eq!(
+        books.ok("DELETE", &uri, None).await,
+        json!({ "removed": true })
+    );
+    assert_eq!(kept("2026-03-31", "&reopen=2026-03-31").await, next);
+    keep(&again).await;
+    books.finish(&again).await;
+    assert_eq!(kept("2026-04-30", "").await, next);
+    keep(&again).await;
+
+    // Once April is done there is nothing left that March could be done again for.
+    let session = books.session(CHECKING, "2026-04-30", "").await;
+    let all = ticking(&session, 0, |_| true);
+    let explained = books
+        .ok("POST", "/api/reconcile/explain", Some(all.clone()))
+        .await;
+    let off: i64 = explained["difference"]["mantissa"]
+        .as_str()
+        .expect("text")
+        .parse()
+        .expect("cents");
+    books.finish(&with(all, "statement", cents(-off))).await;
+    assert!(books.drafts().is_empty(), "nothing left to keep");
+}
+
+/// The ticks were made for one day: finishing another one with them would
+/// write a balance down for a statement that never said it.
+#[tokio::test]
+async fn finishing_a_day_the_ticks_were_not_made_for_is_refused() {
+    let books = Books::open();
+    let request = books
+        .ticking(CHECKING, "2026-03-31", MARCH_CENTS, &MARCH)
+        .await;
+    let (status, _) = books
+        .refused(
+            "POST",
+            "/api/reconcile/finish",
+            Some(with(request, "date", json!("2026-03-30"))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+/// A sync program or a virus scanner can hold the file. That is not the same
+/// as there being nothing in it.
+#[cfg(unix)]
+#[tokio::test]
+async fn ticks_that_cannot_be_read_are_not_saved_over() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let books = Books::open();
+    let request = books
+        .ticking(CHECKING, "2026-03-31", MARCH_CENTS, &MARCH)
+        .await;
+    books
+        .ok("PUT", "/api/reconcile/draft", Some(request.clone()))
+        .await;
+    let file = books.drafts().remove(0);
+    let kept = std::fs::read(&file).expect("readable");
+    let allow = |mode| {
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).expect("allowed");
+    };
+    allow(0o000);
+    let session = format!("/api/reconcile/session?account={CHECKING}&commodity=$&date=2026-03-31");
+    for (method, uri, body) in [
+        ("GET", session.as_str(), None),
+        ("GET", "/api/reconcile/accounts", None),
+        (
+            "PUT",
+            "/api/reconcile/draft",
+            Some(with(request, "ticked", json!([]))),
+        ),
+    ] {
+        let (status, words) = books.send(method, uri, body).await;
+        assert_eq!(
+            status,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "{method} {uri}: {words}"
+        );
+        assert!(
+            words.as_str().is_some_and(|words| words.contains("ticks")),
+            "{words}"
+        );
+    }
+    allow(0o600);
+    assert_eq!(std::fs::read(&file).expect("readable"), kept);
+}
+
 #[tokio::test]
 async fn a_draft_can_be_thrown_away_and_a_damaged_file_is_no_draft() {
     let books = Books::open();

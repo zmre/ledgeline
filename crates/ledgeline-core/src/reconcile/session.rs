@@ -348,9 +348,10 @@ impl Session {
     fn token(&self) -> String {
         use std::fmt::Write as _;
         let mut all = format!(
-            "{}|{}|{}|{:?}|{:?}\n",
+            "{}|{}|{}|{}|{:?}|{:?}\n",
             self.account,
             self.commodity.0,
+            self.date,
             self.inclusive,
             self.previous,
             self.opening.normalized(),
@@ -415,8 +416,16 @@ fn row_id(
     if *count == 1 {
         id
     } else {
-        format!("{id}-{count}")
+        format!("{id}{TWIN}{count}")
     }
+}
+
+/// Between what entries say and which of those saying the same one is.
+const TWIN: char = '#';
+
+/// The part of a [`Row::id`] that entries saying the same share.
+pub(super) fn alike(id: &str) -> &str {
+    id.split_once(TWIN).map_or(id, |(same, _)| same)
 }
 
 /// What is in the subaccounts.

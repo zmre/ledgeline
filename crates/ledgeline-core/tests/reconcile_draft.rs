@@ -117,31 +117,55 @@ fn a_changed_or_deleted_entry_is_named() {
     assert_eq!(lost(&draft, &once), ["Baker"]);
 }
 
+/// Two alike are told apart by their order alone, so with the first one
+/// changed the second is the first. It is still the one that was ticked.
 #[test]
-fn each_account_and_commodity_has_one() {
-    let draft = |account: &str, commodity: &str, date: &str| Draft {
+fn a_tick_stays_with_the_second_of_two_alike_when_the_first_is_changed() {
+    let mut draft = all_ticked(&editor(BOOKS));
+    let first = draft
+        .ticked
+        .iter()
+        .position(|tick| tick.description == "Baker")
+        .expect("there");
+    draft.ticked.remove(first);
+    let corrected = editor(&BOOKS.replacen("$4.00", "$4.50", 1));
+    let (kept, lost) = draft.resume(&session(&corrected));
+    assert_eq!((kept.len(), lost.len()), (3, 0));
+}
+
+#[test]
+fn each_statement_has_one() {
+    let draft = |account: &str, commodity: &str, date: &str, reopen: Option<&str>| Draft {
         account: account.into(),
         commodity: Commodity(commodity.into()),
         date: date.into(),
         statement: None,
         inclusive: None,
-        reopen: Some("2026-02-28".into()),
+        reopen: reopen.map(Into::into),
         ticked: Vec::new(),
     };
     let mut drafts = Drafts::default();
-    drafts.put(draft("a", "$", "2026-03-31"));
-    drafts.put(draft("a", "EUR", "2026-03-31"));
-    drafts.put(draft("a", "$", "2026-04-30"));
+    drafts.put(draft("a", "$", "2026-02-28", Some("2026-02-28")));
+    drafts.put(draft("a", "$", "2026-03-31", None));
+    drafts.put(draft("a", "EUR", "2026-03-31", None));
+    // Its day was changed: the same statement still.
+    drafts.put(draft("a", "$", "2026-04-30", None));
     let mut read = Drafts::parse(&drafts.to_text().expect("kept"));
     assert_eq!(read, drafts);
-    assert_eq!(read.iter().count(), 2);
+    assert_eq!(read.iter().count(), 3);
     let dollars = Commodity("$".into());
-    assert_eq!(
-        read.get("a", &dollars).map(|draft| draft.date.as_str()),
-        Some("2026-04-30")
-    );
-    assert!(read.remove("a", &dollars) && !read.remove("a", &dollars));
-    assert!(read.remove("a", &Commodity("EUR".into())));
+    let day = |draft: Option<&Draft>| draft.map(|draft| draft.date.clone());
+    let april = Some("2026-04-30".to_string());
+    let february = Some("2026-02-28".to_string());
+    assert_eq!(day(read.get("a", &dollars, None)), april);
+    assert_eq!(day(read.get("a", &dollars, Some("2026-02-28"))), february);
+    assert_eq!(day(read.first("a", &dollars)), april);
+
+    assert!(read.remove("a", &dollars, None) && !read.remove("a", &dollars, None));
+    assert_eq!(day(read.first("a", &dollars)), february);
+    // With March finished, February can't be done again.
+    assert!(read.finished("a", &dollars, None));
+    assert!(read.finished("a", &Commodity("EUR".into()), None));
     assert_eq!(read.to_text(), None, "nothing left: no file");
 }
 
@@ -184,7 +208,7 @@ proptest! {
             inclusive: Some(true),
             reopen: None,
             ticked: vec![Tick {
-                id: "a-2".into(),
+                id: "a#2".into(),
                 date: "2026-03-02".into(),
                 quantity: Dec::new(i128::from(cents), 2),
                 description,

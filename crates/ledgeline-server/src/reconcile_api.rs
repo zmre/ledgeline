@@ -132,12 +132,17 @@
 //! - `adjustAgainst`: the account to offer `POST /api/reconcile/adjust`. The one
 //!   the newest adjustment used, else the one these books keep for it.
 //! - `ticked` is where to start when there is no draft. `id` is what a tick is
-//!   kept under, `posting` counts the postings the file writes.
+//!   kept under (entries that say the same share all of it before a `#`),
+//!   `posting` counts the postings the file writes.
 //! - `locked`: why the entry can't be edited here (`csv`, `outsideFolder`,
 //!   `readOnly`), or null. It can be ticked; finishing refuses, and says why, if
 //!   it would need a mark or a tag.
-//! - `draft` is this device's half-done statement of the account, whichever date
-//!   it was for, or null. `lost` was ticked and is no longer there to tick.
+//! - `draft` is what is half done on this device, or null: of the statement
+//!   asked for when there is one (`reopen` says which, not the date, which can
+//!   still change), else of another of the account's. `lost` was ticked and is
+//!   no longer there to tick.
+//! - `revision` stands for the account, the day and every row. A finish or an
+//!   adjustment for another day than the ticks were made for is refused.
 //!
 //! # `PUT /api/reconcile/draft`
 //!
@@ -156,8 +161,10 @@
 //! }
 //! ```
 //!
-//! answers `{"ticked": 1}`. `DELETE /api/reconcile/draft?account=&commodity=`
-//! answers `{"removed": true}`. Finishing removes it too.
+//! answers `{"ticked": 1}`. One with a `reopen` is kept beside the account's
+//! next statement, not in place of it.
+//! `DELETE /api/reconcile/draft?account=&commodity=&reopen=` answers
+//! `{"removed": true}`. Finishing removes it too.
 //!
 //! # `POST /api/reconcile/explain`
 //!
@@ -362,6 +369,7 @@ use ledgeline_core::edit_wire::{
     check_edits, dec_from_wire, refuse_generated,
 };
 use ledgeline_core::model::{Commodity, Journal, Tindex, Transaction};
+use ledgeline_core::pinned::read_held;
 use ledgeline_core::reconcile::draft::{self, Draft, Drafts, Tick};
 use ledgeline_core::reconcile::explain::TIME_LIMIT;
 use ledgeline_core::reconcile::periods::{PeriodState, causes, check_periods};
@@ -375,6 +383,7 @@ use ledgeline_core::reports::periods::add_days;
 use ledgeline_core::{Dec, DecError, Fingerprint, JournalEditor};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::io::ErrorKind;
 use std::sync::Arc;
 
 /// Room for every tick of a statement of 100,000 entries.
@@ -546,15 +555,22 @@ impl DraftFile {
             .map_err(std::io::Error::other)
     }
 
-    /// What is in it. One that can't be read has nothing in it.
-    fn read(&self) -> Drafts {
+    /// What is in it: nothing when there is none, or when it isn't a draft
+    /// file. One that can't be read is an error, or its ticks would be saved
+    /// over.
+    fn read(&self) -> std::io::Result<Drafts> {
         let cap = u64::try_from(draft::MAX_FILE_BYTES).unwrap_or(u64::MAX);
-        self.path()
-            .ok()
-            .and_then(|path| self.0.location().vault().read_pinned(&path, Some(cap)).ok())
-            .and_then(|(bytes, _)| String::from_utf8(bytes).ok())
-            .map(|text| Drafts::parse(&text))
-            .unwrap_or_default()
+        let path = self.path()?;
+        let vault = self.0.location().vault();
+        match read_held(|| vault.read_pinned(&path, Some(cap)).map_err(Into::into)) {
+            Ok((bytes, _)) => Ok(String::from_utf8(bytes)
+                .map(|text| Drafts::parse(&text))
+                .unwrap_or_default()),
+            Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::FileTooLarge) => {
+                Ok(Drafts::default())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     fn write(&self, drafts: &Drafts) -> std::io::Result<()> {
@@ -570,10 +586,10 @@ impl DraftFile {
         Ok(())
     }
 
-    /// Forget the draft of `account`, and say whether there was one.
-    fn forget(&self, account: &str, commodity: &Commodity) -> std::io::Result<bool> {
-        let mut drafts = self.read();
-        let removed = drafts.remove(account, commodity);
+    /// Take out the drafts `remove` does, and say whether there were any.
+    fn forget(&self, remove: impl FnOnce(&mut Drafts) -> bool) -> std::io::Result<bool> {
+        let mut drafts = self.read()?;
+        let removed = remove(&mut drafts);
         if removed {
             self.write(&drafts)?;
         }
@@ -582,12 +598,20 @@ impl DraftFile {
 }
 
 /// The drafts kept here. Read-only books have none: they can't be finished.
-fn kept(state: &AppState, can_finish: bool) -> Drafts {
+fn kept(state: &AppState, can_finish: bool) -> Result<Drafts, AppError> {
     can_finish
         .then(|| DraftFile::of(state))
         .flatten()
-        .map(|file| file.read())
-        .unwrap_or_default()
+        .map_or_else(|| Ok(Drafts::default()), |file| file.read().map_err(unread))
+}
+
+fn unread(error: std::io::Error) -> AppError {
+    let message = format!(
+        "the ticks kept on this device couldn't be read ({}), and they are left as they are: try \
+         again in a moment",
+        error.kind()
+    );
+    AppError::unless_not_downloaded(&error, AppError::Internal(message))
 }
 
 fn unsaved(error: std::io::Error) -> AppError {
@@ -653,12 +677,12 @@ pub(crate) async fn accounts(
         let snapshot = state.snapshot();
         let journal = &snapshot.raw;
         let can_finish = state.editing_enabled();
-        let drafts = kept(&state, can_finish);
+        let drafts = kept(&state, can_finish)?;
         let accounts = reconcile::overview(journal, &drafts, &today)
             .map_err(overflow)?
             .into_iter()
             .map(|one| {
-                let draft = drafts.get(&one.account, &one.commodity);
+                let draft = drafts.first(&one.account, &one.commodity);
                 Ok(AccountOut {
                     reconciled: one
                         .reconciled
@@ -809,9 +833,14 @@ fn session_body(state: &AppState, query: &SessionQuery) -> Result<SessionBody, A
             .latest(&session.account, &session.commodity)
             .and_then(|newest| newest.statement)
     });
-    let drafts = kept(state, read.editor.is_some());
+    let drafts = kept(state, read.editor.is_some())?;
     let draft = drafts
-        .get(&session.account, &session.commodity)
+        .get(
+            &session.account,
+            &session.commodity,
+            query.reopen.as_deref(),
+        )
+        .or_else(|| drafts.first(&session.account, &session.commodity))
         .map(|draft| {
             let (kept, lost) = draft.resume(&session);
             Ok::<_, AppError>(DraftOut {
@@ -923,8 +952,12 @@ fn draft_saved(state: &AppState, request: &StatementIn) -> Result<DraftSaved, Ap
         )
     })?;
     let session = reconcile::open(editor, &request.ask(), request.reopen.as_deref())?;
-    let mut drafts = file.read();
-    let earlier = drafts.get(&session.account, &session.commodity);
+    let mut drafts = file.read().map_err(unread)?;
+    let earlier = drafts.get(
+        &session.account,
+        &session.commodity,
+        request.reopen.as_deref(),
+    );
     let asked = request.ticked();
     let journal = editor.journal();
     let mut ticked: Vec<Tick> = session
@@ -961,9 +994,10 @@ fn draft_saved(state: &AppState, request: &StatementIn) -> Result<DraftSaved, Ap
 }
 
 #[derive(Deserialize)]
-pub(crate) struct AccountQuery {
+pub(crate) struct DraftQuery {
     account: String,
     commodity: String,
+    reopen: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -974,14 +1008,20 @@ pub(crate) struct DraftRemoved {
 /// `DELETE /api/reconcile/draft`.
 pub(crate) async fn discard_draft(
     State(state): State<AppState>,
-    Query(query): Query<AccountQuery>,
+    Query(query): Query<DraftQuery>,
 ) -> Result<Json<DraftRemoved>, AppError> {
     compute(move || {
         let mut guard = lock_editor(&state)?;
         bound(&mut guard)?;
         let removed = match DraftFile::of(&state) {
             Some(file) => file
-                .forget(&query.account, &Commodity(query.commodity))
+                .forget(|drafts| {
+                    drafts.remove(
+                        &query.account,
+                        &Commodity(query.commodity),
+                        query.reopen.as_deref(),
+                    )
+                })
                 .map_err(unsaved)?,
             None => false,
         };
@@ -1235,7 +1275,13 @@ fn finished(state: &AppState, request: &FinishIn) -> Result<FinishBody, AppError
     // It is finished whether or not this works; a draft left behind is offered
     // again and nothing more.
     if let Some(file) = DraftFile::of(state)
-        && let Err(error) = file.forget(&done.account, &done.commodity)
+        && let Err(error) = file.forget(|drafts| {
+            drafts.finished(
+                &done.account,
+                &done.commodity,
+                request.statement.reopen.as_deref(),
+            )
+        })
     {
         eprintln!("ledgeline: a finished reconciliation's draft stays ({error})");
     }

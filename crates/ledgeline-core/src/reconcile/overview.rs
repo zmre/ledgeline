@@ -164,7 +164,9 @@ pub fn overview(
         });
     }
     all.sort_by_cached_key(|standing| {
-        let half_done = drafts.get(&standing.account, &standing.commodity).is_some();
+        let half_done = drafts
+            .first(&standing.account, &standing.commodity)
+            .is_some();
         let need = if standing.changed {
             0
         } else if half_done {

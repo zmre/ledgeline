@@ -1,8 +1,11 @@
 //! What is ticked so far, kept so a statement can be left half done.
 //!
-//! One hidden file per device beside the journal, one `[[draft]]` per account
-//! and commodity. The journal itself says nothing until the statement is
-//! finished, and then the draft goes.
+//! One hidden file per device beside the journal. In it an account and
+//! commodity has at most one `[[draft]]` for its next statement and one for
+//! each finished one being done again, so doing March over leaves a half-done
+//! April alone. Its date isn't what tells it apart: it can still be changed.
+//! The journal itself says nothing until the statement is finished, and then
+//! the draft goes.
 //!
 //! A tick is kept under [`Row::id`], which survives the entry moving, being
 //! categorised or being cleared. The date, amount and payee are kept beside it
@@ -10,11 +13,12 @@
 //! longer the one that was ticked, and a person is told which
 //! ([`Draft::resume`]) instead of the count going down by itself.
 //!
-//! The file is a convenience and it travels with the books, so it is read
-//! leniently: what can't be read is left out, and a file that can't be read at
-//! all is no drafts.
+//! The file is a convenience and it travels with the books, so its text is read
+//! leniently: what makes no sense is left out, and a file that makes none at
+//! all is no drafts. A file that can't be opened is another matter, and the
+//! caller's: there may be ticks in it.
 
-use super::session::{Group, Session};
+use super::session::{Group, Session, alike};
 use crate::decimal::Dec;
 use crate::feeds::devices::DeviceId;
 use crate::model::Commodity;
@@ -61,21 +65,39 @@ pub struct Draft {
 }
 
 impl Draft {
+    fn is(&self, account: &str, commodity: &Commodity, reopen: Option<&str>) -> bool {
+        self.account == account && self.commodity == *commodity && self.reopen.as_deref() == reopen
+    }
+
     /// What is still ticked in `session`, and what was ticked and is no longer
     /// there to tick, or is now dated after the statement.
+    ///
+    /// Entries that say the same are numbered in order, so when one of them
+    /// goes the last number does: its tick is then another's of them.
     #[must_use]
     pub fn resume(&self, session: &Session) -> (HashSet<String>, Vec<&Tick>) {
-        let there: HashSet<&str> = session
+        let there: Vec<&str> = session
             .rows
             .iter()
             .filter(|row| row.group != Group::After)
             .map(|row| row.id.as_str())
             .collect();
-        let (kept, lost): (Vec<&Tick>, Vec<&Tick>) = self
+        let ids: HashSet<&str> = there.iter().copied().collect();
+        let (same, gone): (Vec<&Tick>, Vec<&Tick>) = self
             .ticked
             .iter()
-            .partition(|tick| there.contains(tick.id.as_str()));
-        (kept.into_iter().map(|tick| tick.id.clone()).collect(), lost)
+            .partition(|tick| ids.contains(tick.id.as_str()));
+        let mut kept: HashSet<String> = same.into_iter().map(|tick| tick.id.clone()).collect();
+        let lost = gone
+            .into_iter()
+            .filter(|tick| {
+                let twin = there
+                    .iter()
+                    .find(|id| alike(id) == alike(&tick.id) && !kept.contains(**id));
+                twin.is_none_or(|id| !kept.insert((*id).to_string()))
+            })
+            .collect();
+        (kept, lost)
     }
 }
 
@@ -127,24 +149,55 @@ impl Drafts {
         self.0.iter()
     }
 
+    /// The account's next statement (`reopen` is `None`), or the one that is to
+    /// replace the statement of the day `reopen`.
     #[must_use]
-    pub fn get(&self, account: &str, commodity: &Commodity) -> Option<&Draft> {
+    pub fn get(
+        &self,
+        account: &str,
+        commodity: &Commodity,
+        reopen: Option<&str>,
+    ) -> Option<&Draft> {
         self.0
             .iter()
-            .find(|draft| draft.account == account && draft.commodity == *commodity)
+            .find(|draft| draft.is(account, commodity, reopen))
     }
 
-    /// Keep `draft`, in place of the account's earlier one.
+    /// The one to go on with when nobody says which: the next statement, else
+    /// one being done again.
+    #[must_use]
+    pub fn first(&self, account: &str, commodity: &Commodity) -> Option<&Draft> {
+        self.get(account, commodity, None).or_else(|| {
+            self.0
+                .iter()
+                .find(|draft| draft.account == account && draft.commodity == *commodity)
+        })
+    }
+
+    /// Keep `draft`, in place of the earlier one of the same statement.
     pub fn put(&mut self, draft: Draft) {
-        self.remove(&draft.account, &draft.commodity);
+        self.remove(&draft.account, &draft.commodity, draft.reopen.as_deref());
         self.0.push(draft);
     }
 
     /// Whether there was one to remove.
-    pub fn remove(&mut self, account: &str, commodity: &Commodity) -> bool {
+    pub fn remove(&mut self, account: &str, commodity: &Commodity, reopen: Option<&str>) -> bool {
+        self.keep(|draft| !draft.is(account, commodity, reopen))
+    }
+
+    /// The statement is finished. A new one makes every draft of an earlier one
+    /// done again pointless too: only the newest can be.
+    pub fn finished(&mut self, account: &str, commodity: &Commodity, reopen: Option<&str>) -> bool {
+        match reopen {
+            Some(_) => self.remove(account, commodity, reopen),
+            None => self.keep(|draft| draft.account != account || draft.commodity != *commodity),
+        }
+    }
+
+    /// Whether any were left out.
+    fn keep(&mut self, wanted: impl Fn(&Draft) -> bool) -> bool {
         let before = self.0.len();
-        self.0
-            .retain(|draft| draft.account != account || draft.commodity != *commodity);
+        self.0.retain(wanted);
         self.0.len() != before
     }
 }
