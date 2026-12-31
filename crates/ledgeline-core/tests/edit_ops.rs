@@ -186,20 +186,29 @@ fn header_ops_refuse_what_would_not_read_back() {
     }
 }
 
-/// A code removed from a header whose description starts with `(` would let
-/// the description be read as the code. The read-back guard catches it.
+/// Removing the code from a header whose description starts with `(` leaves an
+/// empty one, or the description would be read as the code.
 #[test]
-fn removing_a_code_that_would_reread_the_description_is_refused() {
+fn removing_a_code_keeps_a_bracketed_description() {
     let before = "2026-10-12 (1) (note) Payee\n    expenses:a  $1.00\n    assets:b\n";
-    let error = refused(before, vec![EditOp::SetCode(None)]);
-    assert!(
-        matches!(error, EditError::RoundTripMismatch(_)),
-        "{error:?}"
+    assert_eq!(
+        applied(before, vec![EditOp::SetCode(None)]),
+        "2026-10-12 () (note) Payee\n    expenses:a  $1.00\n    assets:b\n"
     );
-    // The message says what read back wrong, not just that something did.
+}
+
+/// The read-back guard's message says what read back wrong, not just that
+/// something did.
+#[test]
+fn a_description_that_would_lose_its_tail_is_refused() {
+    let before = "2026-10-12 Payee\n    expenses:a  $1.00\n    assets:b\n";
+    let error = refused(before, vec![EditOp::SetDescription("Reed; Vale".into())]);
     let message = error.to_string();
     assert!(
-        message.ends_with(r#"the code was meant to be "" but reads back as "note""#),
+        matches!(error, EditError::RoundTripMismatch(_))
+            && message.ends_with(
+                r#"the description was meant to be "Reed; Vale" but reads back as "Reed""#
+            ),
         "{message}"
     );
 }

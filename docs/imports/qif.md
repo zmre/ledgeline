@@ -64,6 +64,8 @@ Each QIF transaction becomes one hledger transaction:
 - an `id:` tag, described under [Importing again](#importing-again);
 - amounts in your journal's default commodity, as for QuickBooks.
 
+Text that would mean something to hledger is changed just enough to stay text. A payee that starts with `(`, `*` or `!` gets an empty code in front, `() (K.17)HARBOR MARKET`. In a memo, `8841: HARBOR` is written `8841 : HARBOR` so it isn't a tag, and `[12/31]` is written `[ 12/31]` so it doesn't change the posting's date. A `;` becomes a comma. An account name loses empty parts and double spaces: `Food:` is `Food`. The same goes for every import on this panel.
+
 ```journal
 2026-01-05 * (1041) Harbor Market  ; id: qif-3f1c0a9d2b7e4410
     assets:bank:checking          $-142.37  ; Weekly shop and a hardware run

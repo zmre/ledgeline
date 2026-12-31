@@ -62,6 +62,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::response::Response;
 use ledgeline_core::edit::InsertPosition;
+use ledgeline_core::journal_text;
 use ledgeline_core::model::{
     AccountName, AliasDirective, Amount, Commodity, Cost, CostKind, Journal, Posting, PostingType,
     SourcePos, Status, Tindex, Transaction,
@@ -1113,7 +1114,17 @@ fn build_transaction(
     let postings: Vec<Posting> = qb_txn
         .postings
         .iter()
-        .map(|posting| build_posting(journal, posting, names, commodity, customer_lines))
+        .map(|posting| {
+            build_posting(
+                journal,
+                qb_txn,
+                posting,
+                source,
+                names,
+                commodity,
+                customer_lines,
+            )
+        })
         .collect::<Result<_, _>>()?;
     let postings = merge_same_account_postings(&qb_txn.id, postings)?;
     Ok(Transaction {
@@ -1156,12 +1167,7 @@ fn code_for(qb_txn: &QbTransaction, source: ImportSource) -> String {
     qb_txn
         .num
         .as_deref()
-        .map(|num| {
-            qb_import::journal_safe(num)
-                .replace(['(', ')'], "")
-                .trim()
-                .to_string()
-        })
+        .map(journal_text::code)
         .unwrap_or_default()
 }
 
@@ -1232,7 +1238,9 @@ fn merge_same_account_postings(id: &str, postings: Vec<Posting>) -> Result<Vec<P
 
 fn build_posting(
     journal: &Journal,
+    qb_txn: &QbTransaction,
     posting: &QbPosting,
+    source: ImportSource,
     names: Names<'_>,
     commodity: &Commodity,
     customer_lines: &CustomerLines,
@@ -1259,6 +1267,8 @@ fn build_posting(
         Some(units) => units_amount(journal, units, money),
         None => money,
     };
+    let comment = posting_comment(posting, source, name_is_customer);
+    let (date, date2) = journal_text::posting_dates(&comment, &qb_txn.date);
     Ok(Posting {
         account_as_written: None,
         status: Status::Unmarked,
@@ -1266,9 +1276,9 @@ fn build_posting(
         account: AccountName(account),
         amounts: vec![amount],
         balance_assertion: None,
-        date: None,
-        date2: None,
-        comment: posting_comment(posting, name_is_customer),
+        date,
+        date2,
+        comment,
         tags: Vec::new(),
         generated: None,
         elided: false,
@@ -1328,14 +1338,6 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
 /// rather than discarded even though hledger has no equivalent field for any
 /// of the three.
 ///
-/// Each value goes through [`qb_import::journal_safe`] first. A `;` here is
-/// harmless to the comment boundary itself (this text always lands after the
-/// line's OWN leading `; `, so the first `;` `split_comment` finds is already
-/// spent) but a raw newline is not — it would still split this posting's one
-/// line into two — so the same sanitizer used for the description is reused
-/// rather than reasoning about which of its two replacements this call site
-/// still needs.
-///
 /// The row's own `memo` (QuickBooks' per-line Description) leads the comment
 /// as plain note text, ahead of the tags. It was once left out entirely, and
 /// that was a real data-loss bug, not a style choice: a nine-line revenue
@@ -1346,31 +1348,26 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
 /// part of the total. With the memo in the comment, rows with different memos
 /// can never merge.
 ///
-/// Every TAG value is made safe twice over: [`qb_import::journal_safe`] for
-/// the line itself, then [`tag_value`] because hledger ends a tag value at a
-/// comma (`customer: Acme, Inc.` reads as `Acme`).
+/// The memo is someone's prose, so it is written as [`journal_text::comment`]
+/// makes it: a memo of `8841: Harbor` or `due [12/31]` must not become a tag or
+/// a posting date. The exception is hledger's own CSV, whose memo column is a
+/// journal comment already: its tags and dates are meant. Each tag's value goes
+/// through [`journal_text::tag_value`], since hledger ends one at a comma
+/// (`customer: Acme, Inc.` reads as `Acme`).
 ///
 /// `name_is_customer` (see [`CustomerLines`]): the line posts to a revenue,
 /// deferred-revenue or receivable account, so when it has no Customer column
 /// value its own `Name` cell is written as `customer:` instead. A Customer
 /// column value always wins.
-/// A QuickBooks value made safe as an hledger TAG value: journal-safe, with
-/// every comma turned into a space and runs of spaces collapsed, so
-/// `Acme, Inc.` is written (and read back by hledger) as `Acme Inc.`.
-fn tag_value(value: &str) -> String {
-    qb_import::journal_safe(value)
-        .replace(',', " ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn posting_comment(posting: &QbPosting, name_is_customer: bool) -> String {
+fn posting_comment(posting: &QbPosting, source: ImportSource, name_is_customer: bool) -> String {
     let memo = posting
         .memo
         .as_deref()
-        .filter(|memo| !memo.trim().is_empty())
-        .map(|memo| qb_import::journal_safe(memo.trim()));
+        .map(|memo| match source {
+            ImportSource::HledgerCsv => journal_text::single_line(memo).trim().to_string(),
+            _ => journal_text::comment(memo),
+        })
+        .filter(|memo| !memo.is_empty());
     let customer = posting
         .customer
         .as_deref()
@@ -1381,7 +1378,9 @@ fn posting_comment(posting: &QbPosting, name_is_customer: bool) -> String {
         ("vendor", posting.vendor.as_deref()),
     ]
     .into_iter()
-    .filter_map(|(name, value)| value.map(|value| format!("{name}: {}", tag_value(value))));
+    .filter_map(|(name, value)| {
+        value.map(|value| format!("{name}: {}", journal_text::tag_value(value)))
+    });
     let segments: Vec<String> = memo.into_iter().chain(tags).collect();
     if segments.is_empty() {
         String::new()
@@ -2110,7 +2109,7 @@ mod tests {
             Some("Recognized Zephyr Revenue"),
         );
         assert_eq!(
-            posting_comment(&posting, false),
+            posting_comment(&posting, ImportSource::QuickBooks, false),
             "Recognized Zephyr Revenue\n"
         );
     }
@@ -2121,7 +2120,7 @@ mod tests {
         posting.customer = Some("Acme".to_string());
         posting.class = Some("Enterprise".to_string());
         assert_eq!(
-            posting_comment(&posting, false),
+            posting_comment(&posting, ImportSource::QuickBooks, false),
             "Annual license, class: Enterprise, customer: Acme\n"
         );
     }
@@ -2129,11 +2128,19 @@ mod tests {
     #[test]
     fn a_blank_memo_writes_no_comment() {
         assert_eq!(
-            posting_comment(&qb_posting("1000 Checking", 100, Some("  ")), false),
+            posting_comment(
+                &qb_posting("1000 Checking", 100, Some("  ")),
+                ImportSource::QuickBooks,
+                false
+            ),
             ""
         );
         assert_eq!(
-            posting_comment(&qb_posting("1000 Checking", 100, None), false),
+            posting_comment(
+                &qb_posting("1000 Checking", 100, None),
+                ImportSource::QuickBooks,
+                false
+            ),
             ""
         );
     }
@@ -2141,7 +2148,24 @@ mod tests {
     #[test]
     fn a_memo_is_made_journal_safe() {
         let posting = qb_posting("1000 Checking", 100, Some("Smith; Jones\nretainer"));
-        assert_eq!(posting_comment(&posting, false), "Smith, Jones retainer\n");
+        assert_eq!(
+            posting_comment(&posting, ImportSource::QuickBooks, false),
+            "Smith, Jones retainer\n"
+        );
+    }
+
+    #[test]
+    fn a_memo_makes_no_tag_unless_it_is_hledger_s_own_comment() {
+        let posting = qb_posting("1000 Checking", 100, Some("8841: Harbor [1/2]"));
+        assert_eq!(
+            posting_comment(&posting, ImportSource::Qif, false),
+            "8841 : Harbor [ 1/2]\n"
+        );
+        let posting = qb_posting("assets:bank", 100, Some("trip: sf, date:2026-01-09"));
+        assert_eq!(
+            posting_comment(&posting, ImportSource::HledgerCsv, false),
+            "trip: sf, date:2026-01-09\n"
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -2156,23 +2180,35 @@ mod tests {
         posting.vendor = Some("Hooli ,LLC".to_string());
         // The memo is free text, not a tag: its comma stays.
         assert_eq!(
-            posting_comment(&posting, false),
+            posting_comment(&posting, ImportSource::QuickBooks, false),
             "Smith, Jones, class: East North, customer: Acme Inc., vendor: Hooli LLC\n"
         );
         posting.customer = None;
         posting.name = Some("Globex, Ltd.".to_string());
-        assert!(posting_comment(&posting, true).contains("customer: Globex Ltd.,"));
+        assert!(
+            posting_comment(&posting, ImportSource::QuickBooks, true)
+                .contains("customer: Globex Ltd.,")
+        );
     }
 
     #[test]
     fn a_name_becomes_the_customer_only_when_the_line_takes_one() {
         let mut posting = qb_posting("4000 Sales", -100, None);
         posting.name = Some("Acme; Corp".to_string());
-        assert_eq!(posting_comment(&posting, true), "customer: Acme Corp\n");
-        assert_eq!(posting_comment(&posting, false), "");
+        assert_eq!(
+            posting_comment(&posting, ImportSource::QuickBooks, true),
+            "customer: Acme Corp\n"
+        );
+        assert_eq!(
+            posting_comment(&posting, ImportSource::QuickBooks, false),
+            ""
+        );
         // A Customer column value always wins over the Name cell.
         posting.customer = Some("Globex".to_string());
-        assert_eq!(posting_comment(&posting, true), "customer: Globex\n");
+        assert_eq!(
+            posting_comment(&posting, ImportSource::QuickBooks, true),
+            "customer: Globex\n"
+        );
     }
 
     #[test]

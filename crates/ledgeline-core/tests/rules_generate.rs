@@ -127,7 +127,7 @@ fn chase_reads_posting_date_and_leaves_details_and_type_alone() {
             "amount",
             "type",
             "balance",
-            "checkorslip"
+            "code"
         ]
     );
     assert_eq!(date_format(&drafted.doc).as_deref(), Some("%m/%d/%Y"));
@@ -844,4 +844,138 @@ fn the_decimal_mark_the_generator_chose_is_the_one_that_changes_the_number() {
         (-1_200, 3),
         "without the directive hledger reads -1,200 as -1.2, silently"
     );
+}
+
+/// A checking download whose rows each have their own way of losing text:
+/// `(NAME, MEMO, CHECKNUM)`.
+const QFX_ROWS: [(&str, &str, &str); 9] = [
+    ("HARBOR MARKET", "WEEKLY SHOP", ""),
+    ("CHECK 1041", "", "1041"),
+    ("", "WIRE FROM REED", ""),
+    // Cut off at 32 characters, the whole of it in the memo.
+    (
+        "PIER NINE MARINE SUPPLY AND CHAN",
+        "PIER NINE MARINE SUPPLY AND CHANDLERY 0042",
+        "0",
+    ),
+    // 32 characters by chance, with a memo that isn't the rest of it.
+    ("PIER NINE MARINE SUPPLY COMPANY.", "REF 9", ""),
+    ("REED &amp; VALE", "A, id:F1, 8841: HARBOR [12/31]", "1042"),
+    ("(K.17)HARBOR MARKET", "date: Friday; paid", ""),
+    ("SAME", "SAME", ""),
+    ("", "", ""),
+];
+
+/// Those rows as a bank writes them, in SGML.
+fn qfx() -> Vec<u8> {
+    let rows: String = QFX_ROWS
+        .iter()
+        .enumerate()
+        .map(|(at, (name, memo, check))| {
+            let leaf = |tag: &str, value: &str| match value {
+                "" => String::new(),
+                value => format!("<{tag}>{value}\n"),
+            };
+            format!(
+                "<STMTTRN>\n<TRNTYPE>DEBIT\n<DTPOSTED>202601{:02}\n<TRNAMT>-4.50\n<FITID>F{at}\n{}{}{}</STMTTRN>\n",
+                at + 1,
+                leaf("CHECKNUM", check),
+                leaf("NAME", name),
+                leaf("MEMO", memo),
+            )
+        })
+        .collect();
+    format!(
+        "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nENCODING:UTF-8\n\n<OFX><BANKMSGSRSV1>\
+         <STMTTRNRS><STMTRS>\n<CURDEF>USD\n<BANKACCTFROM>\n<ACCTID>1234\n<ACCTTYPE>CHECKING\n\
+         </BANKACCTFROM>\n<BANKTRANLIST>\n{rows}</BANKTRANLIST></STMTRS></STMTTRNRS>\
+         </BANKMSGSRSV1></OFX>\n"
+    )
+    .into_bytes()
+}
+
+#[test]
+fn a_drafted_qfx_file_keeps_every_check_number_name_and_memo() {
+    let table = convert::convert(SourceFormat::Qfx, &qfx()).expect("converts");
+    let drafted = generate::generate(&table, ACCOUNT1).expect("drafts");
+    assert_eq!(
+        field_names(&drafted.doc),
+        [
+            "date",
+            "amount",
+            "description",
+            "comment",
+            "trntype",
+            "fitid",
+            "code"
+        ]
+    );
+    // The headers each row must become.
+    let expected = [
+        "2026-01-01 HARBOR MARKET  ; id:F0, WEEKLY SHOP",
+        "2026-01-02 (1041) CHECK 1041  ; id:F1",
+        "2026-01-03 WIRE FROM REED  ; id:F2",
+        "2026-01-04 PIER NINE MARINE SUPPLY AND CHANDLERY 0042  ; id:F3, PIER NINE MARINE SUPPLY AND CHAN",
+        "2026-01-05 PIER NINE MARINE SUPPLY COMPANY.  ; id:F4, REF 9",
+        "2026-01-06 (1042) REED & VALE  ; id:F5, A, id :F1, 8841: HARBOR [12/31]",
+        "2026-01-07 () (K.17)HARBOR MARKET  ; id:F6, date: Friday; paid",
+        // A rule can't compare two columns, so this repeat stays.
+        "2026-01-08 SAME  ; id:F7, SAME",
+        "2026-01-09  ; id:F8",
+    ];
+
+    let scratch = Scratch::new("qfx-native");
+    let csv = scratch.0.join("bank.csv");
+    let rules = scratch.0.join("bank.csv.rules");
+    std::fs::write(&csv, convert::to_csv(&table)).expect("write the converted CSV");
+    std::fs::write(&rules, drafted.doc.text()).expect("write the rules file");
+    let conversion =
+        ledgeline_core::rules::exec::convert_file(&csv, &rules).expect("the draft runs");
+    let written: String = conversion
+        .journal
+        .transactions
+        .iter()
+        .map(ledgeline_core::format_transaction)
+        .collect();
+    let headers: Vec<&str> = written
+        .lines()
+        .filter(|line| line.starts_with("2026"))
+        .collect();
+    assert_eq!(headers, expected, "{}", drafted.doc.text());
+
+    // What is written reads back as the rows that were converted, with one id
+    // each: the one re-download matching keys on.
+    let read = ledgeline_core::parse_journal(&written, "books.journal").expect("parses");
+    assert!(read.findings.is_empty(), "{:?}", read.findings);
+    for (at, txn) in read.transactions.iter().enumerate() {
+        let ids: Vec<&str> = txn
+            .tags
+            .iter()
+            .filter(|(name, _)| name == "id")
+            .map(|(_, value)| value.as_str())
+            .collect();
+        assert_eq!(ids, [format!("F{at}")]);
+        assert!(txn.postings.iter().all(|p| p.date.is_none()));
+    }
+
+    if std::env::var_os(OPT_IN).is_none_or(|value| value.is_empty()) {
+        eprintln!("skipping the hledger half: set {OPT_IN}=1");
+        return;
+    }
+    // hledger's own reading of the same CSV and rules, then of what we wrote.
+    let journal = scratch.0.join("books.journal");
+    std::fs::write(&journal, &written).expect("write the journal");
+    for file in [&csv, &journal] {
+        let json = hledger_print(file).unwrap_or_else(|error| panic!("{error}\n{written}"));
+        let printed = json.as_array().expect("an array");
+        assert_eq!(printed.len(), read.transactions.len());
+        for (theirs, ours) in printed.iter().zip(&read.transactions) {
+            assert_eq!(theirs["tdescription"], ours.description);
+            assert_eq!(theirs["tcode"], ours.code);
+            // Read from CSV, a comment has no line end of its own.
+            let comment = theirs["tcomment"].as_str().expect("a comment");
+            assert_eq!(comment.trim_end(), ours.comment.trim_end());
+            assert_eq!(theirs["ttags"], serde_json::json!(ours.tags));
+        }
+    }
 }

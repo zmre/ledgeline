@@ -2999,6 +2999,12 @@ fn rule_header(period: &str, description: &str) -> Result<String, SerializeError
         )));
     }
     check_inline(description, "a note")?;
+    if parse::unclosed_code(description).is_some() {
+        return Err(invalid(
+            "a note that starts with ( needs a closing ): hledger reads what follows the ( as a \
+             transaction code",
+        ));
+    }
     Ok(format!("~ {period}  {description}"))
 }
 

@@ -118,6 +118,7 @@ use directives::DataFormat;
 use std::cell::RefCell;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
@@ -3705,6 +3706,7 @@ fn parse_periodic_transaction(
     naming: &AccountNaming,
 ) -> Result<(PeriodicTransaction, usize), ParseError> {
     let default_year = amt.default_year;
+    let notes_from = amt.note_count();
     let header_no = to_u32(start + 1);
     let header_line = lines[start];
     let after_tilde = header_line
@@ -3718,6 +3720,12 @@ fn parse_periodic_transaction(
     let (period_part, desc_part) = split_account_amount(main.trim());
     let period = parse_period_spec(period_part.trim());
     let description = desc_part.trim().to_string();
+    if !header_comment.is_some_and(|comment| comment.contains(')'))
+        && let Some(problem) = unclosed_code(&description)
+    {
+        amt.note(problem);
+        amt.stamp(notes_from, header_no);
+    }
     // The rule's OWN comment, built exactly as `parse_header` builds a
     // transaction's, so `; growth: 3%/yr` tags the same way in both places.
     let (mut comment, mut tags) = build_comment(header_comment);
@@ -4544,6 +4552,7 @@ fn parse_transaction(
     gain_accounts: &[String],
 ) -> Result<(Transaction, usize), ParseError> {
     let default_year = amt.default_year;
+    let notes_from = amt.note_count();
     let header_no = to_u32(start + 1);
     let header =
         parse_header(lines[start]).map_err(|e| locate(source_name, header_no, lines[start], e))?;
@@ -4559,6 +4568,11 @@ fn parse_transaction(
         .map(|d| normalize_date(d, txn_year))
         .transpose()
         .map_err(|e| locate(source_name, header_no, lines[start], e))?;
+
+    if let Some(problem) = unclosed_code(after_date(lines[start])) {
+        amt.note(problem);
+        amt.stamp(notes_from, header_no);
+    }
 
     let mut header = header;
     let mut raw_postings: Vec<RawPosting> = Vec::new();
@@ -4697,7 +4711,7 @@ fn resolve_posting_dates(
 }
 
 fn parse_header(line: &str) -> Result<Header, ParseError> {
-    let (main, comment) = split_comment(line);
+    let (main, comment) = split_header_comment(line);
     let (comment_text, tags) = build_comment(comment);
 
     let rest = main.fast_trim();
@@ -4722,22 +4736,74 @@ fn parse_header(line: &str) -> Result<Header, ParseError> {
 /// A header's text after its date (or a `~` rule's after its period): the
 /// `*`/`!` mark, the `(CODE)`, and the description, trimmed.
 pub(crate) fn split_status_code(text: &str) -> (Status, String, &str) {
-    let (status, after_status) = if let Some(r) = text.strip_prefix('*') {
-        (Status::Cleared, r.fast_trim_start())
-    } else if let Some(r) = text.strip_prefix('!') {
-        (Status::Pending, r.fast_trim_start())
+    let (status, after_status, opened) = split_status(text);
+    match opened.and_then(|code| code.split_once(')')) {
+        Some((code, description)) => (status, code.to_string(), description.fast_trim()),
+        None => (status, String::new(), after_status.fast_trim()),
+    }
+}
+
+/// A header's `*`/`!` mark, the text after it, and what follows the `(` when
+/// that text opens a code.
+///
+/// After a mark the `(` needs a space before it: hledger reads `*(x) y` as
+/// the description `(x) y`.
+fn split_status(text: &str) -> (Status, &str, Option<&str>) {
+    let (status, rest) = if let Some(rest) = text.strip_prefix('*') {
+        (Status::Cleared, rest)
+    } else if let Some(rest) = text.strip_prefix('!') {
+        (Status::Pending, rest)
     } else {
-        (Status::Unmarked, text)
+        return (Status::Unmarked, text, text.strip_prefix('('));
     };
-    let (code, after_code) = if let Some(r) = after_status.strip_prefix('(') {
-        match r.find(')') {
-            Some(close) => (r[..close].to_string(), r[close + 1..].fast_trim_start()),
-            None => (String::new(), after_status),
-        }
-    } else {
-        (String::new(), after_status)
-    };
-    (status, code, after_code.fast_trim())
+    let after = rest.fast_trim_start();
+    let opened = after.strip_prefix('(').filter(|_| after.len() < rest.len());
+    (status, after, opened)
+}
+
+/// What `text` (a header after its date or period, its comment included)
+/// leaves open when it starts a `(CODE` with no `)`. hledger refuses the whole
+/// journal over one; here the `(` is read as part of the description.
+pub(crate) fn unclosed_code(text: &str) -> Option<String> {
+    let (_, header, opened) = split_status(text);
+    opened.filter(|code| !code.contains(')')).map(|_| {
+        format!(
+            "\"{}\" starts a transaction code that is never closed: add the ), or put () in \
+             front to make it part of the description (hledger refuses this).",
+            split_comment(header).0.fast_trim_end()
+        )
+    })
+}
+
+/// The text of a transaction's header line after its date.
+fn after_date(line: &str) -> &str {
+    let line = line.fast_trim_start();
+    line.find(char::is_whitespace)
+        .map_or("", |end| line[end..].fast_trim_start())
+}
+
+/// [`split_comment`] for a transaction's header line, whose code may hold a
+/// `;`: hledger reads `2026-01-05 (a;b) Shop` as the code `a;b`.
+///
+/// `pub(crate)` for the editor, like [`split_comment`].
+pub(crate) fn split_header_comment(line: &str) -> (&str, Option<&str>) {
+    let (before, comment) = split_comment(line);
+    // Only a code still open at the first `;` can hold it.
+    let code_end = comment
+        .filter(|_| {
+            split_status(after_date(before))
+                .2
+                .is_some_and(|code| !code.contains(')'))
+        })
+        .and_then(|comment| comment.find(')'))
+        .map(|close| before.len() + 1 + close);
+    match code_end {
+        None => (before, comment),
+        Some(code_end) => match line[code_end..].find(';') {
+            Some(semi) => (&line[..code_end + semi], Some(&line[code_end + semi + 1..])),
+            None => (line, None),
+        },
+    }
 }
 
 fn split_date(token: &str) -> (String, Option<String>) {
@@ -4947,7 +5013,7 @@ fn posting_type_and_account(account: &str) -> (PostingType, String) {
 
 /// A posting's `(date, date2)`, read from its complete comment: the `date:` /
 /// `date2:` tags first, then hledger's bracket shorthand as a fallback.
-fn posting_dates(
+pub(crate) fn posting_dates(
     comment: &str,
     tags: &[(String, String)],
     txn_year: Option<i32>,
@@ -4979,21 +5045,16 @@ fn posting_date_tag(
 /// written the bracket way kept the transaction's date and was bucketed in the
 /// wrong period by every periodic report.
 ///
-/// A bracketed group containing anything other than date characters is prose
-/// (`; see [note]`), not a date, and is ignored exactly as hledger ignores it —
-/// but one that IS all date characters must parse, so `[2024-02-30]` is the same
-/// hard error hledger raises. The brackets stay in the stored comment text, and
+/// A bracketed group that isn't written like a date ([`is_bracket_date`]) is
+/// prose (`; see [note]`, `; item [2]`) and is ignored exactly as hledger
+/// ignores it — but one that is must parse, so `[2024-02-30]` is the same hard
+/// error hledger raises. The brackets stay in the stored comment text, and
 /// produce no tag, matching hledger.
 fn bracket_posting_dates(
     comment: &str,
     txn_year: Option<i32>,
 ) -> Result<(Option<String>, Option<String>), ParseError> {
-    let date_chars = |group: &str| {
-        group
-            .chars()
-            .all(|c| c.is_ascii_digit() || matches!(c, '-' | '/' | '.' | '='))
-    };
-    for group in bracketed_groups(comment).filter(|g| !g.is_empty() && date_chars(g)) {
+    for group in bracketed_groups(comment).filter(|group| is_bracket_date(group)) {
         let (primary, secondary) = match group.split_once('=') {
             Some((primary, secondary)) => (primary, secondary),
             None => (group, ""),
@@ -5005,6 +5066,21 @@ fn bracket_posting_dates(
         }
     }
     Ok((None, None))
+}
+
+/// Whether hledger takes the text between `[` and `]` in a posting's comment
+/// for a date: digits and date marks only, with at least one digit and one
+/// separator. `[2]` and `[=]` are prose.
+///
+/// `pub(crate)` for [`crate::journal_text`], which keeps prose from being read
+/// as a date by this same rule.
+pub(crate) fn is_bracket_date(group: &str) -> bool {
+    let separator = |c: char| matches!(c, '-' | '/' | '.');
+    group
+        .chars()
+        .all(|c| c.is_ascii_digit() || separator(c) || c == '=')
+        && group.contains(|c: char| c.is_ascii_digit())
+        && group.contains(separator)
 }
 
 /// Normalize `token` unless it is empty (the `[=DATE2]` / `[DATE=]` halves).
@@ -5023,7 +5099,7 @@ fn bracketed_groups(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// The year component of an ISO `YYYY-MM-DD` date string.
-fn iso_year(date: &str) -> Option<i32> {
+pub(crate) fn iso_year(date: &str) -> Option<i32> {
     date.split('-').next().and_then(|year| year.parse().ok())
 }
 
@@ -6235,13 +6311,26 @@ fn build_comment(raw: Option<&str>) -> (String, Vec<(String, String)>) {
 /// copy of "what counts as a tag" is exactly the kind of silent divergence
 /// `parse_account_directive`'s doc comment already records one instance of.
 pub(crate) fn tag_in_segment(segment: &str) -> Option<(String, String)> {
-    let colon = segment.find(':')?;
-    let name = segment[..colon].split_whitespace().next_back()?;
-    if name.is_empty() {
-        return None;
-    }
-    let value = segment[colon + 1..].fast_trim().to_string();
-    Some((name.to_string(), value))
+    let name = tag_name_span(segment)?;
+    let value = segment[name.end + 1..].fast_trim().to_string();
+    Some((segment[name].to_string(), value))
+}
+
+/// Where the tag name of one comma-separated `segment` is; its `:` follows it
+/// directly. The name is the text touching the first `:` that has any before
+/// it: hledger reads no tag in `8841 : STORE`, and the tag `b` in `a : b:c`.
+pub(crate) fn tag_name_span(segment: &str) -> Option<Range<usize>> {
+    let mut from = 0;
+    segment.match_indices(':').find_map(|(colon, _)| {
+        let before = &segment[from..colon];
+        let start = before
+            .char_indices()
+            .rfind(|(_, c)| c.is_whitespace())
+            .map_or(0, |(at, c)| at + c.len_utf8());
+        let name = from + start..colon;
+        from = colon + 1;
+        (!name.is_empty()).then_some(name)
+    })
 }
 
 /// Extract `name:value` tags from a comment body. The tag name is the last
@@ -6979,6 +7068,48 @@ mod tests {
         assert_eq!(
             parse_tags("name: Apple Inc."),
             vec![("name".to_string(), "Apple Inc.".to_string())]
+        );
+    }
+
+    /// Checked against hledger 2.0.99 and 1.52.4: the name touches its colon.
+    #[test]
+    fn a_colon_after_a_space_makes_no_tag() {
+        assert_eq!(parse_tags("8841 : HARBOR, ref :9, ::x"), []);
+        assert_eq!(
+            parse_tags("a : b:c"),
+            vec![("b".to_string(), "c".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_bracket_is_a_date_only_with_a_separator() {
+        let dates = |comment| posting_dates(comment, &[], Some(2026));
+        assert_eq!(dates("item [2], [=], []").expect("prose"), (None, None));
+        assert_eq!(
+            dates("[1/7]").expect("a date").0.as_deref(),
+            Some("2026-01-07")
+        );
+        assert!(dates("[2/30]").is_err());
+    }
+
+    /// hledger reads `*(x) y` as the description `(x) y`.
+    #[test]
+    fn a_code_after_a_mark_needs_a_space() {
+        let read = |text| {
+            let (status, code, description) = split_status_code(text);
+            (status, code, description.to_string())
+        };
+        assert_eq!(
+            read("*(x) y"),
+            (Status::Cleared, String::new(), "(x) y".to_string())
+        );
+        assert_eq!(
+            read("! (x) y"),
+            (Status::Pending, "x".to_string(), "y".to_string())
+        );
+        assert_eq!(
+            read("* () (x) y"),
+            (Status::Cleared, String::new(), "(x) y".to_string())
         );
     }
 

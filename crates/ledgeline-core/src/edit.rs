@@ -57,14 +57,16 @@
 //!   editor in a `Mutex` in the next increment (no OS-level lock yet).
 
 use crate::decimal::{Dec, DecError};
+use crate::journal_text::empty_code_needed;
 use crate::model::{
     AccountName, Amount, AmountStyle, BalanceAssertion, Commodity, CommoditySide, CostKind,
-    DigitGroups, Journal, Lot, LotCost, LotNotation, Posting, PostingType, Status, Tindex,
-    Transaction,
+    DigitGroups, FindingKind, Journal, Lot, LotCost, LotNotation, Posting, PostingType, Status,
+    Tindex, Transaction,
 };
 use crate::parse::{
     CsvConversions, DataSource, ParseError, ParsedJournal, check_transaction_balances, parse_tags,
-    resolve_source_file, split_account_amount, split_comment, tag_in_segment,
+    resolve_source_file, split_account_amount, split_comment, split_header_comment, tag_in_segment,
+    tag_name_span,
 };
 use crate::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
 use ropey::Rope;
@@ -1335,6 +1337,7 @@ impl JournalEditor {
         let after = transaction_sources(&reparsed, &self.text_of(&texts))?;
         check_single_change(&before, &after)?;
         check_no_new_imbalance(&self.journal, &before, &reparsed, &after)?;
+        check_no_new_strict_finding(&self.journal, &reparsed)?;
         Ok(reparsed)
     }
 
@@ -1731,6 +1734,7 @@ impl JournalEditor {
             ));
         }
         check_no_new_imbalance(&self.journal, &before, &reparsed, &after)?;
+        check_no_new_strict_finding(&self.journal, &reparsed)?;
         let followed: Vec<Tindex> = follow
             .iter()
             .map(|&index| {
@@ -2655,6 +2659,7 @@ impl JournalEditor {
         }
 
         check_no_new_imbalance(&self.journal, &before, &reparsed, &after)?;
+        check_no_new_strict_finding(&self.journal, &reparsed)?;
         Ok(reparsed)
     }
 
@@ -3484,6 +3489,7 @@ impl JournalEditor {
             }
         }
         check_no_new_imbalance(&self.journal, &before, &reparsed, &after)?;
+        check_no_new_strict_finding(&self.journal, &reparsed)?;
         Ok(reparsed)
     }
 
@@ -4966,7 +4972,7 @@ fn format_header(txn: &Transaction) -> String {
         Status::Pending => header.push_str(" !"),
         Status::Unmarked => {}
     }
-    if !txn.code.is_empty() {
+    if !txn.code.is_empty() || empty_code_needed(txn.status, &txn.description) {
         header.push_str(" (");
         header.push_str(&txn.code);
         header.push(')');
@@ -5060,7 +5066,7 @@ fn push_comment(line: &mut String, comment: &str) {
 /// one indented `; …` line each. Writing the whole string after a single `  ; `
 /// put every line past the first at column 0, where it re-reads as top-level
 /// journal syntax — a comment of `x\nalias /.*/=expenses:junk` landed a live
-/// `alias` directive, and the round-trip guard does not compare comments.
+/// `alias` directive.
 fn comment_lines(comment: &str) -> impl Iterator<Item = &str> {
     comment
         .strip_suffix('\n')
@@ -5169,7 +5175,8 @@ impl Expected {
         }
         if self.replaced {
             require_balanced_in(journal, parsed)?;
-            mismatch(transaction_difference(&self.model, parsed))?;
+            let (want, got) = self.without_op_comments(parsed);
+            mismatch(transaction_difference(&want, &got))?;
         } else {
             // A surgical edit moves nothing it did not name: every header
             // field and posting reads back as the model says, which is the
@@ -5300,6 +5307,33 @@ impl Expected {
                 };
                 common.or(amount).or(comment)
             })
+    }
+
+    /// The model and `parsed`, less the comment text that tag and comment ops
+    /// after an [`EditOp::Replace`] changed: the model holds the replacement's
+    /// own comments, and what those ops asked for is checked by itself.
+    fn without_op_comments(&self, parsed: &Transaction) -> (Transaction, Transaction) {
+        let header_touched =
+            !self.tags.is_empty() || !self.added_tags.is_empty() || self.comment.is_some();
+        let strip = |txn: &Transaction| {
+            let mut txn = txn.clone();
+            if header_touched {
+                txn.comment.clear();
+            }
+            for (&at, names) in &self.tagged_postings {
+                if let Some(posting) = txn.postings.get_mut(at) {
+                    let (first, rest) = comment_without_tags(&posting.comment, names);
+                    posting.comment = std::iter::once(first)
+                        .chain(rest)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    posting.date = None;
+                    posting.date2 = None;
+                }
+            }
+            txn
+        };
+        (strip(&self.model), strip(parsed))
     }
 
     /// The transaction's tags no op named must read back as before (plus
@@ -5905,7 +5939,7 @@ fn rewrite_header(
     let lines = Lines::new(&rope);
     let (start, end) = lines.content_range(0)?;
     let content = rope.slice(start..end).to_string();
-    let (before, comment) = split_comment(&content);
+    let (before, comment) = split_header_comment(&content);
     let gap = &before[before.trim_end().len()..];
     let bare = Transaction {
         comment: String::new(),
@@ -5959,11 +5993,23 @@ fn header_block(lines: &Lines) -> Vec<usize> {
         .collect()
 }
 
-/// The comment of `line0` (everything after its first `;`) and that `;`'s
-/// byte offset in the line's content, plus the content itself.
+/// The byte offset of the `;` that starts the comment of one line of a
+/// transaction, `header` saying whether it is the first (whose code may hold
+/// a `;` of its own).
+fn comment_start(content: &str, header: bool) -> Option<usize> {
+    let (before, comment) = if header {
+        split_header_comment(content)
+    } else {
+        split_comment(content)
+    };
+    comment.map(|_| before.len())
+}
+
+/// The comment of `line0` (everything after its [`comment_start`]) and that
+/// `;`'s byte offset in the line's content, plus the content itself.
 fn line_comment(lines: &Lines, line0: usize) -> Option<(String, usize)> {
     let content = strip_terminator(&lines.text(line0)?).to_string();
-    let semi = content.find(';')?;
+    let semi = comment_start(&content, line0 == 0)?;
     Some((content, semi))
 }
 
@@ -5998,7 +6044,7 @@ fn rewrite_txn_tag(text: &str, name: &str, value: Option<&str>) -> Result<String
             };
             let (start, end) = lines.content_range(0)?;
             let content = rope.slice(start..end).to_string();
-            let header = match content.find(';') {
+            let header = match comment_start(&content, true) {
                 Some(semi) => format!(
                     "{}{}",
                     &content[..=semi],
@@ -6036,7 +6082,7 @@ fn append_txn_tag(text: &str, name: &str, value: &str) -> Result<String, EditErr
     let lines = Lines::new(&rope);
     let (start, end) = lines.content_range(0)?;
     let content = rope.slice(start..end).to_string();
-    let header = match content.find(';') {
+    let header = match comment_start(&content, true) {
         Some(semi) => format!(
             "{}{}",
             &content[..=semi],
@@ -6117,11 +6163,10 @@ fn posting_line_at(lines: &[SpanLine], posting: usize) -> Result<usize, EditErro
         })
 }
 
-/// The free text of one comment-bearing line: its [`free_text`] after the
-/// first `;`, joined with `", "`. Empty for a line with no comment.
-fn line_free_text(content: &str) -> String {
-    content
-        .find(';')
+/// The free text of one comment-bearing line: its [`free_text`] after its
+/// [`comment_start`], joined with `", "`. Empty for a line with no comment.
+fn line_free_text(content: &str, header: bool) -> String {
+    comment_start(content, header)
         .map(|semi| free_text(&content[semi + 1..]).join(", "))
         .unwrap_or_default()
 }
@@ -6134,7 +6179,7 @@ fn line_free_text(content: &str) -> String {
 /// it, and a continuation line is deleted (`None`). A header with no comment
 /// gains one written `"  ; want"`.
 fn with_free_text(content: &str, want: &str, header: bool) -> Option<String> {
-    let Some(semi) = content.find(';') else {
+    let Some(semi) = comment_start(content, header) else {
         return Some(if want.is_empty() {
             content.to_string()
         } else {
@@ -6189,7 +6234,7 @@ fn rewrite_txn_comment(
     let bearing: Vec<usize> = block
         .iter()
         .copied()
-        .filter(|&at| !line_free_text(&lines[at].content).is_empty())
+        .filter(|&at| !line_free_text(&lines[at].content, at == 0).is_empty())
         .collect();
 
     // What each existing line becomes (`None`: deleted), and the new lines.
@@ -6449,23 +6494,17 @@ fn posting_tag_occurrences(
         .collect()
 }
 
-/// `lines` with comma segment `segment` (a tag `name`) of `lines[line]`'s
+/// `lines` with comma segment `segment` (a tag) of `lines[line]`'s
 /// comment removed, with its separator. A posting line (`line == at`) left
 /// with an empty comment drops its `;` and the gap before it; a `;` line left
 /// empty goes whole.
-fn remove_posting_tag_segment(
-    lines: &mut Vec<SpanLine>,
-    at: usize,
-    line: usize,
-    segment: usize,
-    name: &str,
-) {
+fn remove_posting_tag_segment(lines: &mut Vec<SpanLine>, at: usize, line: usize, segment: usize) {
     let content = lines[line].content.clone();
     let Some(semi) = content.find(';') else {
         return;
     };
     let segments: Vec<&str> = content[semi + 1..].split(',').collect();
-    let body = without_tag_segment(&segments, segment, name);
+    let body = without_tag_segment(&segments, segment);
     if !body.trim().is_empty() {
         lines[line].content = format!("{}{body}", &content[..=semi]);
     } else if line == at {
@@ -6507,7 +6546,7 @@ fn rewrite_posting_tag(
             .skip(skip)
             .find(|(_, _, value)| doomed(value))
         {
-            remove_posting_tag_segment(lines, at, line, segment, name);
+            remove_posting_tag_segment(lines, at, line, segment);
         }
     };
     match edit {
@@ -6553,8 +6592,8 @@ fn appended_tag(comment: &str, name: &str, value: &str) -> String {
 /// before the name stay.
 fn with_tag_value(segments: &[&str], at: usize, value: &str) -> String {
     let segment = segments[at];
-    // The caller found a tag here, so the segment has a `:`.
-    let colon = segment.find(':').unwrap_or(segment.len());
+    // The caller found a tag here, so the segment has one.
+    let colon = tag_name_span(segment).map_or(segment.len(), |name| name.end);
     let old = segment.get(colon + 1..).unwrap_or("");
     let (lead, trail) = if old.trim().is_empty() {
         (old, "")
@@ -6569,16 +6608,13 @@ fn with_tag_value(segments: &[&str], at: usize, value: &str) -> String {
     rebuilt.join(",")
 }
 
-/// `segments` (a comment split on `,`) rejoined without the tag `name` in
+/// `segments` (a comment split on `,`) rejoined without the tag in
 /// segment `at`, and its separating comma. Free text that shared its segment
 /// (`groceries reviewed:x`) stays.
-fn without_tag_segment(segments: &[&str], at: usize, name: &str) -> String {
+fn without_tag_segment(segments: &[&str], at: usize) -> String {
     let segment = segments[at];
-    let colon = segment.find(':').unwrap_or(segment.len());
     let mut rebuilt: Vec<String> = segments.iter().map(|s| (*s).to_string()).collect();
-    // The parser's name is the last word of the text before `:`.
-    let head = segment[..colon].trim_end();
-    let prefix = &head[..head.len().saturating_sub(name.len())];
+    let prefix = tag_name_span(segment).map_or("", |name| &segment[..name.start]);
     if !prefix.trim().is_empty() {
         rebuilt[at] = prefix.trim_end().to_string();
     } else if segments.len() == 1 {
@@ -6622,7 +6658,7 @@ pub fn upsert_tag(comment: &str, name: &str, value: Option<&str>) -> String {
     let segments: Vec<&str> = comment.split(',').collect();
     match (tag_segment(&segments, name), value) {
         (Some(at), Some(value)) => with_tag_value(&segments, at, value),
-        (Some(at), None) => without_tag_segment(&segments, at, name),
+        (Some(at), None) => without_tag_segment(&segments, at),
         (None, Some(value)) => appended_tag(comment, name, value),
         (None, None) => comment.to_string(),
     }
@@ -7247,10 +7283,36 @@ fn require_balanced_in(journal: &Journal, txn: &Transaction) -> Result<(), EditE
     }
 }
 
+/// Refuse an edit that leaves a transaction hledger would refuse to read, in a
+/// way the journal didn't already hold: an account name with an empty part, a
+/// code that is never closed ([`FindingKind::Strict`]).
+///
+/// Ledgeline reads these and only flags them, so without this an edit could
+/// write a journal hledger can't open. What the journal already has stays
+/// editable, compared by what is wrong (the message names the account or text).
+fn check_no_new_strict_finding(before: &Journal, after: &Journal) -> Result<(), EditError> {
+    let strict = |journal: &'_ Journal| {
+        journal
+            .findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::Strict && finding.transaction.is_some())
+            .map(|finding| finding.message.clone())
+            .collect::<Vec<_>>()
+    };
+    let known: HashSet<String> = strict(before).into_iter().collect();
+    match strict(after)
+        .into_iter()
+        .find(|message| !known.contains(message))
+    {
+        Some(message) => Err(EditError::Unsupported(message)),
+        None => Ok(()),
+    }
+}
+
 /// Whether a re-parsed transaction is semantically the one we intended to add:
-/// same header fields and, for each posting, the same account, posting TYPE,
-/// balance ASSERTION and (for explicit postings) the same amount values and
-/// costs. An elided input posting (empty `amounts`) skips the amount check — its
+/// same header fields and comment and, for each posting, the same account,
+/// posting TYPE, dates, comment, balance ASSERTION and (for explicit postings)
+/// the same amount values and costs. An elided input posting (empty `amounts`) skips the amount check — its
 /// value is inferred on re-parse.
 ///
 /// # The two fields this used to wave through (DL-2)
@@ -7271,6 +7333,7 @@ fn transactions_equivalent(input: &Transaction, parsed: &Transaction) -> bool {
 /// journal read back (`parsed`), or `None` when they are equivalent.
 fn transaction_difference(input: &Transaction, parsed: &Transaction) -> Option<Box<Mismatch>> {
     header_difference(input, parsed)
+        .or_else(|| comment_difference(None, &input.comment, &parsed.comment))
         .or_else(|| posting_count_difference(input, parsed))
         .or_else(|| {
             input
@@ -7287,6 +7350,10 @@ fn transaction_difference(input: &Transaction, parsed: &Transaction) -> Option<B
                         quoted,
                     )
                     .or_else(|| Mismatch::of(Some(at), "type", &a.ptype, &b.ptype, debug))
+                    .or_else(|| comment_difference(Some(at), &a.comment, &b.comment))
+                    // A date nobody asked for came from the comment's text.
+                    .or_else(|| Mismatch::of(Some(at), "date", &a.date, &b.date, debug))
+                    .or_else(|| Mismatch::of(Some(at), "secondary date", &a.date2, &b.date2, debug))
                     .or_else(|| assertion_difference(at, a, b))
                     .or_else(|| {
                         Mismatch::unless(
@@ -7324,6 +7391,13 @@ fn header_difference(want: &Transaction, parsed: &Transaction) -> Option<Box<Mis
             quoted,
         )
     })
+}
+
+/// The transaction's or the `at`-th posting's comment, when it reads back
+/// differently, line for line.
+fn comment_difference(at: Option<usize>, want: &str, got: &str) -> Option<Box<Mismatch>> {
+    let lines = |comment| comment_lines(comment).collect::<Vec<_>>();
+    Mismatch::of(at, "comment", &lines(want), &lines(got), debug)
 }
 
 fn posting_count_difference(want: &Transaction, parsed: &Transaction) -> Option<Box<Mismatch>> {

@@ -208,13 +208,17 @@ pub fn entry_for(rule: &PeriodicTransaction, recognized: &str, date: &str) -> Tr
     let postings = rule
         .postings
         .iter()
-        .map(|posting| Posting {
-            generated: None,
-            elided: false,
-            balance_assertion: None,
-            date: None,
-            date2: None,
-            ..posting.clone()
+        .map(|posting| {
+            // A date the rule's comment sets is this entry's, in its year.
+            let (posting_date, date2) = crate::journal_text::posting_dates(&posting.comment, date);
+            Posting {
+                generated: None,
+                elided: false,
+                balance_assertion: None,
+                date: posting_date,
+                date2,
+                ..posting.clone()
+            }
         })
         .collect();
     new_transaction(
