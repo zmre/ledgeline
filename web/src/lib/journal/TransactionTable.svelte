@@ -42,6 +42,7 @@
     import ReviewIcon from "#lib/review/ui/ReviewIcon.svelte";
     import ReviewSettings from "#lib/review/ui/ReviewSettings.svelte";
     import {editing} from "#lib/stores/editing.svelte.js";
+    import {lastChange} from "#lib/stores/lastChange.svelte.js";
     import {filters, localToday} from "#lib/stores/filters.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {journalView} from "#lib/stores/journalView.svelte.js";
@@ -1056,7 +1057,7 @@
      * engine says where it is (`/api/journal/position`); a transaction the
      * filter hides is not jumped to.
      */
-    export async function scrollToTxn(index: number): Promise<void> {
+    export async function scrollToTxn(index: number, how: "center" | "nearest" = "center"): Promise<void> {
         const found = await journalView.locate(index).catch(() => null);
         if (calendar) {
             // The calendar has no scroll to move: it turns to the transaction's
@@ -1068,7 +1069,7 @@
         }
         const position = found === null || found.position === null ? null : layout.slotOf(found.position);
         if (position === null) return;
-        reveal(position, "center");
+        reveal(position, how);
         // Arriving from the drawer leaves you on that row, so `j` continues from
         // there rather than starting over at the top.
         cursor.to(position);
@@ -1142,6 +1143,15 @@
         if (request === null) return;
         void scrollToTxn(request.txnIndex);
         reviewLaunch.clearReturn();
+    });
+
+    // EFFECT 5 — an undo brought an entry back, or put it as it was: the cursor
+    // goes to it, so what changed is seen to change.
+    $effect(() => {
+        const request = lastChange.restored;
+        if (request === null) return;
+        lastChange.clearRestored();
+        void scrollToTxn(request.txnIndex, "nearest");
     });
 
     // The review settings move the badges' counts: re-read the summary (not

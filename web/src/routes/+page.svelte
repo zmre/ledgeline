@@ -10,6 +10,7 @@
     import {downloadBlob} from "#ui/export/download.js";
     import ExportMenu from "#lib/journal/ExportMenu.svelte";
     import {LedgelineApi} from "#lib/api/native.js";
+    import ChangeBar from "#lib/journal/ChangeBar.svelte";
     import FilterBar from "#lib/filters/FilterBar.svelte";
     import {startUrlSync} from "#lib/filters/urlSync.js";
     import InsightsPanel from "#lib/insights/InsightsPanel.svelte";
@@ -242,6 +243,8 @@
         <ReviewOverlay kind={txnModal.mode} index={txnModal.targetIndex} />
     {/key}
 {/if}
+
+<ChangeBar />
 
 {#if editing.conflict}
     <div class="toast toast-center toast-top z-40">
