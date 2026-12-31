@@ -1854,16 +1854,7 @@ mod tests {
 
     #[test]
     fn a_sample_amount_renders_through_the_clamped_renderer() {
-        let posting = |amount| QbPosting {
-            account: "1000 Checking".to_string(),
-            amount,
-            memo: None,
-            class: None,
-            customer: None,
-            vendor: None,
-            name: None,
-            units: None,
-        };
+        let posting = |amount| QbPosting::new("1000 Checking", amount);
         let txn = QbTransaction {
             id: "1".to_string(),
             date: "2026-01-01".to_string(),
@@ -2090,14 +2081,8 @@ mod tests {
 
     fn qb_posting(account: &str, cents: i128, memo: Option<&str>) -> QbPosting {
         QbPosting {
-            account: account.to_string(),
-            amount: Dec::new(cents, 2),
             memo: memo.map(str::to_string),
-            class: None,
-            customer: None,
-            vendor: None,
-            name: None,
-            units: None,
+            ..QbPosting::new(account, Dec::new(cents, 2))
         }
     }
 

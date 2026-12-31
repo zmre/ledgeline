@@ -323,7 +323,7 @@ async fn the_preview_suggests_a_journal_account_for_every_unmapped_qif_account()
     // Otherwise a name under the root the export's kind implies.
     assert_eq!(
         suggested["Equity:Opening Balances"],
-        "equity:Opening Balances"
+        "equity:opening balances"
     );
     assert_eq!(suggested["Interest Income"], "income:Interest Income");
     assert_eq!(suggested["Groceries"], "expenses:Groceries");

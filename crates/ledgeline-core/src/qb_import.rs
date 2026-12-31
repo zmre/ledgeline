@@ -39,7 +39,11 @@
 use crate::decimal::Dec;
 use crate::journal_text;
 use crate::model::{AliasDirective, Journal};
-use crate::qb_journal::{ImportSource, QbJournal, QbTransaction, SourceAccountKind};
+use crate::qb_journal::{
+    CheckReason, ImportSource, QbJournal, QbTransaction, SourceAccount, SourceAccountKind,
+    SourceRole,
+};
+use crate::reimport::IdIndex;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -128,37 +132,142 @@ pub fn unmapped_accounts(
     unmapped
 }
 
-/// Give every source account `parsed` hasn't classified yet a kind from the
+/// The source name for an entry with no category.
+pub const UNCATEGORIZED: &str = "Uncategorized";
+
+/// What a category's source name ends with when an account is spelled the
+/// same: `Car (category)`.
+pub(crate) const CATEGORY_SUFFIX: &str = " (category)";
+
+/// Is this category's source name one an app writes for "none"? `(null)` is
+/// what a Mac program prints for a value that isn't there.
+#[must_use]
+pub fn is_no_category(name: &str) -> bool {
+    let name = name.strip_suffix(CATEGORY_SUFFIX).unwrap_or(name).trim();
+    matches!(name, "" | "?" | UNCATEGORIZED) || name.eq_ignore_ascii_case("(null)")
+}
+
+/// Does a category's name read like a transfer or a correction? Never a reason
+/// to call it one: only to ask.
+#[must_use]
+pub fn name_suggests_other(name: &str) -> bool {
+    let name = name.to_lowercase();
+    ["transfer", "xfer", "adjust", "correction"]
+        .iter()
+        .any(|word| name.contains(word))
+}
+
+/// How many entries a category needs before the sign of its total says
+/// anything.
+const ENOUGH_ENTRIES: usize = 3;
+
+/// Say what every source account `parsed` hasn't classified yet is: nothing,
+/// for the names of [`is_no_category`], or else a category whose kind is the
 /// net direction of its postings: money in overall (a credit balance) reads
 /// as income, money out as expense.
 ///
 /// For a category of a single-entry or QIF export this is the only signal
 /// there is. It is a *suggestion* input, never a classification anything is
 /// written by: the user sees and can change every suggested account before an
-/// alias is saved.
+/// alias is saved. When entries go both ways, or there are few of them, the
+/// kind carries a [`CheckReason`].
 pub fn classify_remaining_by_sign(parsed: &mut QbJournal) {
-    let mut net: BTreeMap<&str, Dec> = BTreeMap::new();
+    #[derive(Default)]
+    struct Tally {
+        net: Option<Dec>,
+        credits: usize,
+        debits: usize,
+    }
+    let mut tallies: BTreeMap<&str, Tally> = BTreeMap::new();
     for posting in parsed.transactions.iter().flat_map(|txn| &txn.postings) {
-        if parsed.account_kinds.contains_key(&posting.account) {
+        if parsed.sources.contains_key(&posting.account) {
             continue;
         }
-        let total = net.entry(&posting.account).or_insert_with(Dec::zero);
+        let tally = tallies.entry(&posting.account).or_default();
         // An overflow leaves the running total where it was; the suggestion
         // is advisory and the write path refuses overflow on its own.
-        *total = total.add(posting.amount).unwrap_or(*total);
+        let net = tally.net.unwrap_or_else(Dec::zero);
+        tally.net = Some(net.add(posting.amount).unwrap_or(net));
+        tally.credits += usize::from(posting.amount < Dec::zero());
+        tally.debits += usize::from(posting.amount > Dec::zero());
     }
-    let kinds: Vec<(String, SourceAccountKind)> = net
+    let sources: Vec<(String, SourceAccount)> = tallies
         .into_iter()
-        .map(|(account, total)| {
-            let kind = if total < Dec::zero() {
-                SourceAccountKind::Income
+        .map(|(account, tally)| {
+            let (kind, check) = if is_no_category(account) {
+                (SourceAccountKind::NoCategory, Some(CheckReason::NoCategory))
             } else {
-                SourceAccountKind::Expense
+                let kind = if tally.net.is_some_and(|net| net < Dec::zero()) {
+                    SourceAccountKind::Income
+                } else {
+                    SourceAccountKind::Expense
+                };
+                let check = if name_suggests_other(account) {
+                    Some(CheckReason::NameSuggestsOther)
+                } else if tally.credits > 0 && tally.debits > 0 {
+                    Some(CheckReason::MixedSigns)
+                } else {
+                    (tally.credits + tally.debits < ENOUGH_ENTRIES)
+                        .then_some(CheckReason::FewEntries)
+                };
+                (kind, check)
             };
-            (account.to_string(), kind)
+            let source = SourceAccount::new(SourceRole::Category, kind, check);
+            (account.to_string(), source)
         })
         .collect();
-    parsed.account_kinds.extend(kinds);
+    parsed.sources.extend(sources);
+}
+
+/// `parsed` with each entry `journal` already holds under the names it was
+/// imported with.
+///
+/// A name can be told apart from another in one version that an earlier one
+/// took for the same ([`QbJournal::earlier_names`]). The user has answered for
+/// the name they were asked about, and importing the file again must not ask
+/// about, or move, what that answer already covers. So an entry whose id
+/// `index` knows, and which posts to the earlier name's account and not to the
+/// new one's, keeps the earlier name.
+#[must_use]
+pub fn under_earlier_names<'a>(
+    parsed: &'a QbJournal,
+    aliases: &[&AliasDirective],
+    index: &IdIndex<'_>,
+) -> Cow<'a, QbJournal> {
+    let targets: Vec<(&str, &str, Option<String>, String)> = parsed
+        .earlier_names
+        .iter()
+        .filter_map(|(name, earlier)| {
+            let kept = resolve_account(earlier, aliases)?;
+            Some((
+                name.as_str(),
+                earlier.as_str(),
+                resolve_account(name, aliases),
+                kept,
+            ))
+        })
+        .collect();
+    if targets.is_empty() || index.is_empty() {
+        return Cow::Borrowed(parsed);
+    }
+    let mut renamed = Cow::Borrowed(parsed);
+    for (at, txn) in parsed.transactions.iter().enumerate() {
+        for (leg, posting) in txn.postings.iter().enumerate() {
+            let target = targets.iter().find(|(name, ..)| *name == posting.account);
+            let Some((_, earlier, now, kept)) = target else {
+                continue;
+            };
+            let held = |account: &str| {
+                index
+                    .get(&txn.id)
+                    .is_some_and(|(txn, _)| txn.postings.iter().any(|p| p.account.0 == account))
+            };
+            if held(kept) && !now.as_deref().is_some_and(held) {
+                renamed.to_mut().transactions[at].postings[leg].account = (*earlier).to_string();
+            }
+        }
+    }
+    renamed
 }
 
 /// A suggested journal account for each of `unmapped` (source account names
@@ -173,10 +282,13 @@ pub fn classify_remaining_by_sign(parsed: &mut QbJournal) {
 /// 2. GnuCash and hledger CSV names are already full hierarchical account
 ///    names, so they are suggested as they are.
 /// 3. A new name under hledger's standard roots from the account's kind
-///    ([`QbJournal::account_kinds`]): `assets:bank:Checking`,
+///    ([`QbJournal::sources`]): `assets:bank:Checking`,
 ///    `liabilities:credit cards:Visa`, `expenses:Food:Groceries`. hledger and
 ///    Ledgeline infer those roots' types, so a new ledger needs no
 ///    declarations for them to land in the right reports.
+///
+/// What a source has no account for (an opening balance, a correction, no
+/// category) goes by the usual name for it, whatever the source calls it.
 ///
 /// A name with no kind and no match gets no suggestion.
 #[must_use]
@@ -192,30 +304,41 @@ pub fn suggest_accounts(
             .or_default()
             .insert(account);
     }
-    let kinds: BTreeMap<Cow<'_, str>, SourceAccountKind> = parsed
-        .account_kinds
+    let sources: BTreeMap<Cow<'_, str>, &SourceAccount> = parsed
+        .sources
         .iter()
-        .map(|(raw, kind)| (mapping_name(raw), *kind))
+        .map(|(raw, source)| (mapping_name(raw), source))
         .collect();
     unmapped
         .iter()
         .filter_map(|source| {
-            let display = source.strip_suffix(" (category)").unwrap_or(source);
+            let kind = sources.get(source.as_str()).map(|source| source.kind);
+            let display = source.strip_suffix(CATEGORY_SUFFIX).unwrap_or(source);
+            let usual = kind.and_then(usual_account);
             let existing_match = by_leaf
-                .get(&leaf(display).to_lowercase())
+                .get(&leaf(usual.unwrap_or(display)).to_lowercase())
                 .filter(|candidates| candidates.len() == 1)
                 .and_then(|candidates| candidates.first())
                 .map(|account| (*account).to_string());
-            let suggestion = existing_match.or_else(|| match parsed.source {
-                ImportSource::GnuCash | ImportSource::HledgerCsv => Some(display.to_string()),
-                _ => kinds
-                    .get(source.as_str())
-                    .map(|kind| under_root(*kind, display)),
+            let suggestion = existing_match.or_else(|| match (parsed.source, usual) {
+                (ImportSource::GnuCash | ImportSource::HledgerCsv, _) => Some(display.to_string()),
+                (_, Some(usual)) => Some(usual.to_string()),
+                (_, None) => kind.map(|kind| under_root(kind, display)),
             })?;
             let suggestion = journal_text::account_name(&suggestion);
             (!suggestion.is_empty()).then(|| (source.clone(), suggestion))
         })
         .collect()
+}
+
+/// The journal account for a kind that has one usual name.
+fn usual_account(kind: SourceAccountKind) -> Option<&'static str> {
+    match kind {
+        SourceAccountKind::OpeningBalance => Some("equity:opening balances"),
+        SourceAccountKind::Adjustment => Some("equity:balance adjustments"),
+        SourceAccountKind::NoCategory => Some("expenses:Uncategorized"),
+        _ => None,
+    }
 }
 
 /// The last `:`-separated segment of an account name.
@@ -235,8 +358,11 @@ fn under_root(kind: SourceAccountKind, name: &str) -> String {
         SourceAccountKind::OtherLiability => ("liabilities", None),
         SourceAccountKind::Investment => ("assets", Some("investments")),
         SourceAccountKind::Income => ("income", None),
-        SourceAccountKind::Expense => ("expenses", None),
-        SourceAccountKind::Equity => ("equity", None),
+        SourceAccountKind::Expense | SourceAccountKind::NoCategory => ("expenses", None),
+        SourceAccountKind::Transfers => ("equity", Some("transfers")),
+        SourceAccountKind::Equity
+        | SourceAccountKind::OpeningBalance
+        | SourceAccountKind::Adjustment => ("equity", None),
     };
     let name = match name.split_once(':') {
         Some((first, rest)) if first.trim().eq_ignore_ascii_case(root) => rest,
@@ -293,16 +419,7 @@ mod tests {
     }
 
     fn posting(account: &str) -> QbPosting {
-        QbPosting {
-            account: account.to_string(),
-            amount: crate::decimal::Dec::zero(),
-            memo: None,
-            class: None,
-            customer: None,
-            vendor: None,
-            name: None,
-            units: None,
-        }
+        QbPosting::new(account, Dec::zero())
     }
 
     fn transaction(id: &str, postings: Vec<QbPosting>) -> QbTransaction {
