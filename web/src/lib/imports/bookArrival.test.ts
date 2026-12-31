@@ -1,6 +1,19 @@
 import {describe, expect, it} from "vitest";
-import {arrivalHeadline, arrivalRows, earlierNote, leftOutWords, missingWords, newlyMissing, unusedByRules, unusedHeadline, withMatched} from "./bookArrival";
-import type {Arrival, ArrivalTally} from "./importTypes";
+import {
+    arrivalHeadline,
+    arrivalRows,
+    earlierNote,
+    leftOutWords,
+    missingWords,
+    newlyMissing,
+    oddPlace,
+    offBalances,
+    sameBalanceWords,
+    unusedByRules,
+    unusedHeadline,
+    withMatched,
+} from "./bookArrival";
+import type {Arrival, ArrivalSum, ArrivalTally} from "./importTypes";
 
 const tally = (inFile: number, over: Partial<ArrivalTally> = {}): ArrivalTally => ({
     inFile,
@@ -20,6 +33,20 @@ const arrival = (over: Partial<Arrival> = {}): Arrival => ({
     missingTotal: 0,
     missingEarlier: 0,
     leftOut: [],
+    balances: [],
+    ...over,
+});
+const sum = (over: Partial<ArrivalSum> = {}): ArrivalSum => ({
+    names: ["Checking"],
+    account: "assets:checking",
+    inFile: "$1800.00",
+    inBooks: "$1800.00",
+    difference: null,
+    isKnown: true,
+    records: [],
+    recordsTotal: 0,
+    fromStart: true,
+    message: "",
     ...over,
 });
 
@@ -39,7 +66,29 @@ describe("UNIT bookArrival", () => {
         );
         // One of the three is ticked, to be added after all.
         expect(withMatched(some, 2).transactions).toMatchObject({inBooks: 9, matched: 2});
-        expect(withMatched(some, 3)).toBe(some);
+        expect(withMatched(some, 3)).toEqual(some);
+    });
+
+    it("never says that everything arrived when an account has another balance", () => {
+        const off = sum({difference: "$-200.00", isKnown: false});
+        const one = arrival({balances: [sum(), off]});
+        expect(offBalances(one)).toEqual([off]);
+        expect(arrivalHeadline(one, false)).toBe("1 account won't have the balance it has in the app the file is from");
+        expect(arrivalHeadline(one, true)).toBe("1 account doesn't have the balance it has in the app the file is from");
+        expect(arrivalHeadline(arrival({balances: [off, {...off, isKnown: true}]}), true)).toBe(
+            "2 accounts don't have the balance they have in the app the file is from"
+        );
+        // The user has said that others are the same since these were compared.
+        expect(withMatched(one, 0, true).balances).toBeNull();
+        expect(offBalances({balances: null})).toEqual([]);
+    });
+
+    it("says that a balance is the one the app has only when the file has its start", () => {
+        expect(sameBalanceWords(sum(), "Quicken")).toBe("Its balance is the same as in Quicken: $1,800.00.");
+        expect(sameBalanceWords(sum({fromStart: false}), "Quicken")).toBe("The file has the same for these days: $1,800.00.");
+        expect(sameBalanceWords(sum({difference: "$1.00"}), "Quicken")).toBeNull();
+        const odd = {line: 42, date: "1/5'25", payee: "Transfer", amount: "$-200.00", why: "twice"} as const;
+        expect([oddPlace(odd), oddPlace({...odd, line: null})]).toEqual(["Line 42", "Yours"]);
     });
 
     it("says it in one sentence, before and after", () => {

@@ -308,6 +308,47 @@ fn imported() -> Tree {
     tree
 }
 
+/// Every record is in the books, and two accounts have another balance than they do
+/// in the app the file is from.
+#[test]
+fn a_balance_that_differs_is_named_and_strict_refuses_it() {
+    let register = |name: &str, date: &str, amount: &str, other: &str| {
+        format!(
+            "!Account\nN{name}\nTBank\n^\n!Type:Bank\nD{date}\nT{amount}\nPMoved\nL[{other}]\n^\n"
+        )
+    };
+    let file = [
+        register("Checking", "1/5/26", "-200.00", "Savings"),
+        register("Savings", "3/9/26", "200.00", "Checking"),
+    ];
+    let journal = "commodity $1000.00\nalias Checking = assets:checking\n\
+                   alias Savings = assets:savings\n";
+    let tree = Tree::write(journal);
+    std::fs::write(tree.dir.path().join("moved.qif"), file.concat()).expect("write");
+    let args = ["-i", "moved.qif", "-j", "main.journal"];
+    let output = tree.import(&[&args[..], &["--strict"]].concat());
+    assert!(!output.status.success(), "{}", transcript(&output));
+    assert_eq!(tree.journal_text(), journal);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let said = "$200.00 less than in the app it came from. 1 transfer is in it twice";
+    assert!(
+        stderr.contains(&format!("Checking will show {said}")),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("line 16 (3/9/26, Moved): $-200.00"),
+        "{stderr}"
+    );
+
+    let output = tree.import(&args);
+    assert!(output.status.success(), "{}", transcript(&output));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains(&format!("Checking shows {said}")),
+        "{stdout}"
+    );
+}
+
 #[test]
 fn what_is_missing_is_named_and_strict_refuses_it() {
     let file = "!Account\nNChecking\nTBank\n^\n!Type:Bank\n\

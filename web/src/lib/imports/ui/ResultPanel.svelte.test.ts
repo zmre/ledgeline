@@ -81,6 +81,7 @@ describe("COMPONENT ResultPanel — what the rules file left out", () => {
                 missingTotal: 1,
                 missingEarlier: 0,
                 leftOut: [],
+                balances: [],
             },
         });
         expect(screen.getByTestId("imports-unused").textContent).toContain("The rules file doesn't use 1 memo, so your journal doesn't have it.");

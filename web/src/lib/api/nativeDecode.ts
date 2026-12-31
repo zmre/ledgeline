@@ -125,6 +125,7 @@ import type {
     SimilarEntry,
     SimilarPage,
     Arrival,
+    ArrivalSum,
     ArrivalPart,
     ArrivalTally,
     BookBalance,
@@ -5799,6 +5800,36 @@ function decodeTally(raw: unknown, context: string): ArrivalTally {
     });
 }
 
+const ARRIVAL_WHYS = ["twice", "one-sided", "category", "left-out", "lost", "again", "other"] as const;
+
+function decodeArrivalSum(raw: unknown, at: string): ArrivalSum {
+    const sum = qbObject(raw, at);
+    return Object.freeze({
+        names: frozen(decodeStrings(qbArray(sum.names, `${at} names`), `${at} names`)),
+        account: str(sum.account, `${at} account`),
+        inFile: str(sum.inFile, `${at} inFile`),
+        inBooks: str(sum.inBooks, `${at} inBooks`),
+        difference: optStr(sum.difference, `${at} difference`) ?? null,
+        isKnown: sum.isKnown === true,
+        records: frozen(
+            qbArray(sum.records, `${at} records`).map((item, i) => {
+                const here = `${at} records[${i}]`;
+                const odd = qbObject(item, here);
+                return Object.freeze({
+                    line: optNum(odd.line as number | null | undefined, `${here} line`) ?? null,
+                    date: optStr(odd.date, `${here} date`) ?? "",
+                    payee: optStr(odd.payee, `${here} payee`) ?? "",
+                    amount: str(odd.amount, `${here} amount`),
+                    why: decodeEnum(ARRIVAL_WHYS, odd.why as string, `${here} why`),
+                });
+            })
+        ),
+        recordsTotal: num(sum.recordsTotal, `${at} recordsTotal`),
+        fromStart: sum.fromStart === true,
+        message: optStr(sum.message, `${at} message`) ?? "",
+    });
+}
+
 /** The comparison of a file's own lines with the journal, or null when there is none. */
 function decodeArrival(raw: unknown, context: string): Arrival | null {
     if (raw === undefined || raw === null) return null;
@@ -5835,6 +5866,11 @@ function decodeArrival(raw: unknown, context: string): Arrival | null {
                     reason: str(left.reason, `${at} reason`),
                 });
             })
+        ),
+        balances: frozen(
+            (check.balances === undefined ? [] : qbArray(check.balances, `${context} balances`)).map((sum, i) =>
+                decodeArrivalSum(sum, `${context} balances[${i}]`)
+            )
         ),
     });
 }

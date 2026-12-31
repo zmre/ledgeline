@@ -950,6 +950,10 @@ export const qbJournalStore = {
     isAddedAnyway(entry: SimilarEntry): boolean {
         return this.isReviewed(entry.id) || (addPicks.get(pickKey(entry)) ?? !entry.leftOut);
     },
+    /** The user's answers aren't what the engine does by itself. */
+    get isSameChanged(): boolean {
+        return Array.isArray(this.similar) && this.similar.some((entry) => this.isAddedAnyway(entry) === entry.leftOut);
+    },
     /** Whether to add it: it is another transaction. */
     setAddedAnyway(entry: SimilarEntry, add: boolean): void {
         addPicks = new Map([...addPicks, [pickKey(entry), add]]);

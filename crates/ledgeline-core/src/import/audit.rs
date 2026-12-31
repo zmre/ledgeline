@@ -40,6 +40,8 @@
 use crate::decimal::Dec;
 use crate::model::{Posting, Transaction};
 use crate::qb_journal::{IgnoredLines, QbJournal, QbTransaction, RecordFix};
+
+use super::register_sums::Sum;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::cell::OnceCell;
@@ -87,6 +89,9 @@ pub struct RawRecord {
     /// As written.
     pub date: String,
     pub payee: String,
+    /// The account whose register it is in, when the file says so.
+    #[serde(default)]
+    pub account: Option<String>,
     /// The section it is in, when that is one no reader here knows.
     pub unread_section: Option<String>,
     /// An investment's `N` says what was done, not a check number.
@@ -226,14 +231,16 @@ pub struct Check {
     /// How many of those are in entries that were in the books already.
     pub missing_earlier: usize,
     pub left_out: Vec<LeftOut>,
+    /// What each account comes to, for a file with whole registers.
+    pub balances: Vec<Sum>,
 }
 
 impl Check {
     /// Is everything in the books, apart from what is skipped or left out and
-    /// says so?
+    /// says so, and does each account come to what the file says?
     #[must_use]
     pub fn is_complete(&self) -> bool {
-        self.missing_total == 0
+        self.missing_total == 0 && self.balances.iter().all(|sum| sum.is_known)
     }
 }
 
@@ -273,6 +280,16 @@ impl<'a> Entries<'a> {
     pub fn know_as(&mut self, id: &'a str, txn: &'a Transaction) {
         self.by_id.entry(id).or_default().push(txn);
     }
+
+    /// All that the journal has, once [`Self::among`] says so.
+    pub(super) fn others(&self) -> impl Iterator<Item = &'a Transaction> + '_ {
+        self.others.iter().copied()
+    }
+
+    /// Those known by `id`.
+    pub(super) fn with_id(&self, id: &str) -> impl Iterator<Item = &'a Transaction> + '_ {
+        self.by_id.get(id).into_iter().flatten().copied()
+    }
 }
 
 impl Check {
@@ -300,6 +317,9 @@ impl Check {
             )
         }));
         lines.extend(self.missing_report());
+        // Those that a person knows of are none of what is missing.
+        let known = self.balances.iter().filter(|sum| sum.is_known);
+        lines.extend(known.filter_map(Sum::report).flatten());
         lines
     }
 
@@ -307,8 +327,10 @@ impl Check {
     /// nothing is.
     #[must_use]
     pub fn missing_report(&self) -> Vec<String> {
-        if self.is_complete() {
-            return Vec::new();
+        let wrong = self.balances.iter().filter(|sum| !sum.is_known);
+        let wrong = wrong.filter_map(Sum::report).flatten();
+        if self.missing_total == 0 {
+            return wrong.collect();
         }
         let mut lines = vec![format!("missing: {}", self.missing_total)];
         lines.extend(self.missing.iter().map(|missing| format!("  {missing}")));
@@ -322,6 +344,7 @@ impl Check {
                 self.missing_earlier
             ));
         }
+        lines.extend(wrong);
         lines
     }
 }
@@ -414,6 +437,8 @@ pub struct Known<'a> {
     pub matched: HashSet<&'a str>,
     /// The journal's account for each of the file's.
     pub accounts: HashMap<&'a str, String>,
+    /// That for each name of the file's, a category's too.
+    pub names: HashMap<&'a str, String>,
 }
 
 /// The records, by their first lines, that have an entry and no line in it: the
@@ -494,7 +519,7 @@ fn without_a_line(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) 
 }
 
 /// What `line` moves, if that is one amount with no cost.
-fn only_quantity(line: &Posting) -> Option<Dec> {
+pub(super) fn only_quantity(line: &Posting) -> Option<Dec> {
     match line.amounts.as_slice() {
         [only] if only.cost.is_none() => Some(only.quantity),
         _ => None,
@@ -742,6 +767,7 @@ pub fn check(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) -> Op
         missing_earlier,
         // What a person has to do something about comes first.
         left_out: share_splits.into_iter().chain(left_out).collect(),
+        balances: Vec::new(),
     })
 }
 
@@ -1018,19 +1044,37 @@ pub fn count_qif(bytes: &[u8]) -> RawFile {
     let mut section = Section::Unknown;
     let mut header = String::new();
     let mut lines: Vec<(usize, &str)> = Vec::new();
-    let mut finish = |lines: &mut Vec<(usize, &str)>, section: &Section, header: &str| {
-        file.records.extend(record(section, header, lines));
-        lines.clear();
-    };
+    // The account an `!Account` says the next register is of. Between the two
+    // switches it only lists them.
+    let mut account: Option<String> = None;
+    let mut is_listing = false;
+    let mut finish =
+        |lines: &mut Vec<(usize, &str)>, section: &Section, header: &str, is_listing: bool| {
+            if header.to_lowercase().starts_with("!account") {
+                let name = lines.iter().map(|(_, line)| split(line));
+                let mut name = name.filter(|(code, name)| *code == 'N' && !name.is_empty());
+                if let (Some((_, name)), false) = (name.next_back(), is_listing) {
+                    account = Some(name.to_string());
+                }
+            }
+            let read = record(section, header, lines);
+            file.records.extend(read.map(|read| RawRecord {
+                account: account.clone(),
+                ..read
+            }));
+            lines.clear();
+        };
     for (at, line) in text.split('\n').enumerate() {
         // One among other line ends still ends a line.
         for line in line.split('\r') {
             let line = visible(line);
             if line == "^" {
-                finish(&mut lines, &section, &header);
+                finish(&mut lines, &section, &header, is_listing);
             } else if let Some(next) = line.starts_with('!').then(|| Section::of(line)).flatten() {
-                finish(&mut lines, &section, &header);
-                if !is_switch(line) {
+                finish(&mut lines, &section, &header, is_listing);
+                if is_switch(line) {
+                    is_listing = squeeze(line).to_lowercase().starts_with("!option");
+                } else {
                     section = next;
                     header = line.to_string();
                 }
@@ -1039,7 +1083,7 @@ pub fn count_qif(bytes: &[u8]) -> RawFile {
             }
         }
     }
-    finish(&mut lines, &section, &header);
+    finish(&mut lines, &section, &header, is_listing);
     let totals = || file.records.iter().flat_map(|record| &record.totals);
     let with = |mark: char| totals().filter(|t| has_cents(&t.text, mark)).count();
     file.mark = match with('.').cmp(&with(',')) {
@@ -1066,11 +1110,30 @@ fn key(amount: Dec) -> Figure {
 }
 
 impl RawRecord {
+    /// The amount a person gave for it.
+    fn given(&self) -> Option<Dec> {
+        let given = self.given.as_deref()?;
+        Dec::parse_with_mark(given, Some('.')).ok()
+    }
+
+    /// Its total, in a file with `mark` before the cents: more than one amount
+    /// when it can be read in more than one way.
+    pub(super) fn totals_of(&self, mark: Option<char>) -> Vec<Dec> {
+        let given = self.given();
+        let read = || {
+            let totals = self.totals.iter();
+            let mut read: Vec<Dec> = totals.flat_map(|t| figures(&t.text, mark)).collect();
+            read.sort_unstable();
+            read.dedup();
+            read
+        };
+        given.map_or_else(read, |given| vec![given])
+    }
+
     /// What the entry of a record with this `total` moves: more than one
     /// amount when the total can be read in more than one way.
     fn amounts_of(&self, total: &RawText, mark: Option<char>) -> Vec<Figure> {
-        let given = self.given.as_deref();
-        let given = given.and_then(|given| Dec::parse_with_mark(given, Some('.')).ok());
+        let given = self.given();
         let both_ways = |amount: Dec| {
             // An investment's action says which way it went, not its sign.
             let back = amount.neg().ok().filter(|_| self.investment);
@@ -1215,6 +1278,7 @@ fn record(section: &Section, header: &str, lines: &[(usize, &str)]) -> Option<Ra
         last,
         date: value_of('D'),
         payee: value_of('P'),
+        account: None,
         unread_section: (*section == Section::Unknown).then(|| header.to_string()),
         notes: Vec::new(),
         numbers: Vec::new(),

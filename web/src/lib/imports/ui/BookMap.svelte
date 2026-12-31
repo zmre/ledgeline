@@ -94,6 +94,14 @@
         )
     );
 
+    /** What each account comes to beside what the file has for it, by each name it goes by. */
+    const sums = $derived(
+        new Map(
+            (qbJournalStore.isSameChanged ? [] : (qbJournalStore.preview?.arrival?.balances ?? [])).flatMap((sum) =>
+                sum.names.map((name) => [name, sum] as const)
+            )
+        )
+    );
     const unplaced = $derived(qbJournalStore.marks.reconciled.filter((entry) => !rows.some((row) => row.source.name === entry.sources[0])));
 
     function inSection(section: MapSection): Item[] {
@@ -562,6 +570,8 @@
                     examples={qbJournalStore.examplesFor(name)}
                     answered={qbJournalStore.answers[name] !== undefined}
                     reconciled={entry}
+                    sum={sums.get(name) ?? null}
+                    {app}
                     matches={entry === null ? null : qbJournalStore.matchesStatement(entry.account)}
                     listType={listTypes[name] === undefined ? null : listTypeWords(listTypes[name])}
                     {disabled}
