@@ -141,11 +141,15 @@ When you're sure, clear out the old copies:
 
 **Open Ledgeline, type the password, work, and quit.** Quitting locks your books.
 
-**To lock without quitting,** choose **File → Lock Books**, press <kbd>Ctrl</kbd>+<kbd>Cmd</kbd>+<kbd>L</kbd>, or click the padlock. Do this before someone else uses your Mac. If something isn't saved yet, Ledgeline asks you about it first.
+**To lock without quitting,** choose **File → Lock Books**, press <kbd>Ctrl</kbd>+<kbd>Cmd</kbd>+<kbd>L</kbd>, or click the padlock. Do this before someone else uses your Mac. If something isn't saved yet, or a file you dropped on **Imports** isn't imported yet, Ledgeline asks you about it first.
 
 **Your books stay unlocked while Ledgeline is open,** even when the Mac sleeps or you walk away. Quit or lock when you're done.
 
 **If your books can't be locked,** another program is still using a file in them. Ledgeline names it, for example "Microsoft Excel still has march.xlsx open." Close that file and click **Try again**. **Leave unlocked** goes back to your books. If you quit Ledgeline while the file is still open, look in Finder. If the *My Books* disk is still there after half a minute, close the file and click the eject button.
+
+**If Ledgeline asks you to eject the disk in Finder instead,** it can't find the *My Books* file any more, perhaps because the file was renamed or moved. Your books are still unlocked. Click the eject button beside the *My Books* disk to lock them.
+
+**If Ledgeline says it couldn't check whether your books are in a protected file,** it hasn't opened them. It says so instead of opening them without the padlock. Try again. If it keeps happening, restart the Mac.
 
 **If Ledgeline says your books are in use,** another program is using the *My Books* file, such as a cloud drive or a backup that is copying it. Wait a moment and click **Try again**. If you unlocked the file in Finder and then renamed or moved it, eject the *My Books* disk in Finder first.
 
