@@ -40,6 +40,7 @@ use super::{
     Tabular,
 };
 use crate::decimal::{Dec, MAX_RENDER_PLACES};
+use crate::reimport::ID_TAG;
 use encoding_rs::{Encoding, UTF_8, WINDOWS_1252};
 use std::borrow::Cow;
 
@@ -673,12 +674,14 @@ fn row(txn: &Aggregate) -> Vec<String> {
         .unwrap_or_default();
 
     let fitid = tag_safe(child_leaf(txn, "FITID").unwrap_or_default());
+    let name = without_id_tag(name);
+    let memo = without_id_tag(child_leaf(txn, "MEMO").unwrap_or_default());
 
     [
         date.as_str(),
         child_leaf(txn, "TRNAMT").unwrap_or_default(),
-        name,
-        child_leaf(txn, "MEMO").unwrap_or_default(),
+        name.as_ref(),
+        memo.as_ref(),
         child_leaf(txn, "TRNTYPE").unwrap_or_default(),
         fitid.as_str(),
         child_leaf(txn, "CHECKNUM").unwrap_or_default(),
@@ -712,6 +715,32 @@ pub(crate) fn tag_safe(fitid: &str) -> String {
         .filter(|word| !word.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// A bank's own text with no `id:` tag in it: `id:42` becomes `id :42`.
+///
+/// Rules put `NAME` or `MEMO` in the comment after the row's own `id:%fitid`,
+/// and re-download matching reads every `id:` a transaction has. A second one
+/// would make some other row look already imported, and leave it out. Nothing
+/// else in the text is touched.
+fn without_id_tag(text: &str) -> Cow<'_, str> {
+    let tag = format!("{ID_TAG}:");
+    if !text.contains(&tag) {
+        return Cow::Borrowed(text);
+    }
+    let mut parts = text.split(tag.as_str());
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        // `paid:` ends in `id:` and is another tag. A literal `\n` in a comment
+        // starts a new line, in hledger and here.
+        let own_word = out.is_empty()
+            || out.ends_with(|c: char| c == ',' || c.is_whitespace())
+            || out.ends_with("\\n");
+        out.push_str(ID_TAG);
+        out.push_str(if own_word { " :" } else { ":" });
+        out.push_str(part);
+    }
+    Cow::Owned(out)
 }
 
 /// One statement of a multi-statement document, for the caller to offer.
@@ -905,6 +934,20 @@ mod tests {
         let txn = find_aggregate(&tree, &["STMTTRN"]).expect("transaction parses");
         assert_eq!(child_leaf(txn, "MEMO"), Some(""));
         assert_eq!(child_leaf(txn, "TRNAMT"), Some("-20.00"));
+    }
+
+    #[test]
+    fn a_memo_can_t_add_a_second_id() {
+        for (raw, written) in [
+            ("id:42", "id :42"),
+            ("a, id:42,id: 43", "a, id :42,id : 43"),
+            (r"a\nid:42", r"a\nid :42"),
+            // Other tags, and plain text.
+            ("paid:42, ID:43", "paid:42, ID:43"),
+            ("void id 42", "void id 42"),
+        ] {
+            assert_eq!(without_id_tag(raw), written, "{raw:?}");
+        }
     }
 
     #[test]
