@@ -49,23 +49,24 @@ use axum::response::Response;
 use futures::stream::{self, StreamExt};
 use ledgeline_core::edit::render_dec;
 use ledgeline_core::holdings::benchmark::{Close, benchmark_returns, simulate_benchmark};
-use ledgeline_core::holdings::{CurrencyCodes, DatedFlow, HoldingsPoint};
+use ledgeline_core::holdings::{CurrencyCodes, DatedFlow, HoldingsPoint, ReturnIncome};
 use ledgeline_core::parse_journal;
+use ledgeline_core::reports::Conversion;
 use ledgeline_core::reports::periods::{add_days, weekday_on_or_before};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::AppState;
 use crate::error::AppError;
+use crate::filter_api::{FilterQuery, Reading, filtered};
 use crate::reports_api::{
-    HoldingsSeriesQuery, compute, live_report_prices, shown_stocks_series, stocks_series_request,
-    today_utc,
+    HoldingsSeriesQuery, live_report_prices, shown_stocks_series, stocks_series_request, today_utc,
 };
 use crate::security::no_store_json;
 use crate::sidecar::{FETCH_CONCURRENCY, Sidecar, parse_symbol_list};
 use crate::yahoo::{FetchedPrice, YahooError};
 use crate::yahoo_history::{HistoryFeed, one_per_date};
-use crate::{AppState, Snapshot};
 
 /// One benchmark: a dividend-adjusted ETF proxy for a standard measure.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -393,18 +394,14 @@ fn parse_benchmarks(raw: Option<&str>) -> Result<Vec<&'static str>, AppError> {
 /// here even though the page already has it: the seed must be the engine's own
 /// values, not numbers a client sends back.
 fn prepare(
-    state: &AppState,
-    books: &Snapshot,
-    symbols: BenchmarksQuery,
-    series_query: HoldingsSeriesQuery,
+    reading: &Reading,
+    conversion: &Conversion,
+    wanted: Vec<&'static str>,
+    series_query: &HoldingsSeriesQuery,
+    return_income: ReturnIncome,
 ) -> Result<Prepared, AppError> {
-    let wanted = parse_benchmarks(symbols.symbols.as_deref())?;
-    let journal = &books.journal;
-    // `series_query.symbols` read THIS route's `symbols` — the benchmark list
-    // — so the holdings filter is swapped in from `holdings`.
-    let series_query = series_query.with_symbols(symbols.holdings);
-    let request =
-        stocks_series_request(journal, series_query, crate::ui_prefs::return_income(state))?;
+    let journal = reading.journal();
+    let request = stocks_series_request(reading, conversion, series_query, return_income)?;
     // The holdings the chart draws, in the currency it draws them in.
     let (shown, flows) = shown_stocks_series(
         journal,
@@ -430,11 +427,30 @@ pub(crate) async fn benchmarks(
     State(state): State<AppState>,
     Query(symbols): Query<BenchmarksQuery>,
     Query(series_query): Query<HoldingsSeriesQuery>,
+    Query(filter): Query<FilterQuery>,
 ) -> Result<Response, AppError> {
     let books = state.snapshot();
-    let (prep_state, prep_books) = (state.clone(), Arc::clone(&books));
-    let Json(prepared) =
-        compute(move || prepare(&prep_state, &prep_books, symbols, series_query)).await?;
+    let wanted = parse_benchmarks(symbols.symbols.as_deref())?;
+    // `series_query.symbols` read THIS route's `symbols` — the benchmark list
+    // — so the holdings filter is swapped in from `holdings`.
+    let series_query = series_query.with_symbols(symbols.holdings);
+    let return_income = crate::ui_prefs::return_income(&state);
+    let Json(answer) = filtered(
+        Arc::clone(&books),
+        filter.parse()?,
+        series_query.conversion()?,
+        move |reading, conversion| {
+            prepare(
+                reading,
+                conversion,
+                wanted.clone(),
+                &series_query,
+                return_income.clone(),
+            )
+        },
+    )
+    .await?;
+    let prepared = answer.into_report();
 
     let (Some(first), Some(last)) = (prepared.points.first(), prepared.points.last()) else {
         return Ok(no_store_json(WireBenchmarks {

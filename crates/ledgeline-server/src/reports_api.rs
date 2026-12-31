@@ -48,7 +48,7 @@ use ledgeline_core::reports::{
     BudgetRow, BudgetSection, BudgetSectionKind, BudgetSummary, Cadence, CashFlowStatement,
     CfLineSource, CfOpts, CfTags, ChangeKind, ChangeRow, Columns, CommodityCost, CommodityFilter,
     Conversion, Converted, CostOfLiving, DEFAULT_EXCLUDE_DESC, DateRange, FlowGraph, FlowLink,
-    FlowNode, FlowOpts, FlowReport, FlowSide, FromCost, GapRow, GroupSource, IS_GROUP_TAG,
+    FlowNode, FlowOpts, FlowReport, FlowSide, FromCost, GapRow, Goals, GroupSource, IS_GROUP_TAG,
     IncomeStatementReport, InsightsOpts, InsightsPeriod, InsightsReport, Interval, InvestmentPerf,
     IsGroup, IsOpts, IsRow, IsSection, IsSectionKind, IsSubtotal, IsSubtotalKind, LabelKind,
     MetricDelta, MixedAmount, Money, MoverRow, NetWorthOpts, PayeeRow, PerfPoint, PeriodReport,
@@ -68,18 +68,25 @@ use ledgeline_core::reports::{
     SaasPeriodMetrics, SaasReport, SegmentBreakdown, TOP_N_DEFAULT, saas_metrics_of,
 };
 use ledgeline_core::reports::{cash_flow_statement_converted, net_worth_converted};
+use ledgeline_core::scope::{Entries, Scope};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::error::AppError;
-use crate::filter_api::{Answer, FilterNote, FilterQuery, filtered, unfiltered};
+use crate::filter_api::{Answer, FilterNote, FilterQuery, Reading, WholeOnly, filtered};
 
-/// What the page says where a filter is set and Holdings ignores it.
-const HOLDINGS_UNFILTERED: &str =
-    "Holdings can't be filtered yet. These are the holdings in all of your books.";
+/// What Holdings says of a filter it can't follow, or can only in part.
+const HOLDINGS_WHOLE: WholeOnly = WholeOnly {
+    no_accounts: "This filter picks single transactions, and a holding needs all of them.",
+    tagged_entries: "Some single transactions carry this tag too. A holding needs all of its \
+                     transactions, so only the accounts with the tag are counted here.",
+};
 /// The same for Budget.
-const BUDGET_UNFILTERED: &str =
-    "The budget can't be filtered yet. These figures are for all of your books.";
+const BUDGET_WHOLE: WholeOnly = WholeOnly {
+    no_accounts: "This filter picks single transactions, and a budget goal is for a whole account.",
+    tagged_entries: "Some single transactions carry this tag too. What they spent is counted, but \
+                     only the goals of accounts with the tag are shown.",
+};
 
 /// Account-depth clamp default (mirrors `ReportParams` in `web/.../params.ts`).
 const DEFAULT_DEPTH: usize = 2;
@@ -3523,7 +3530,7 @@ fn holdings_error(error: ReportError) -> AppError {
 
 /// The scope a holdings route reads: its accounts, date and gain window,
 /// with no valuation commodity — on the Holdings page's routes the view
-/// ([`holdings_view`]) says what the money is shown in.
+/// ([`holdings_conversion`]) says what the money is shown in.
 fn request_scope(
     accounts: Option<&str>,
     mode: Option<&str>,
@@ -3557,13 +3564,13 @@ fn request_scope(
 /// - `only` / `except`: keep, or drop, the holdings quoted (on Other, held)
 ///   in these currencies, matched by currency identity. Both at once is a
 ///   `400`.
-fn holdings_view(
+fn holdings_conversion(
     value: Option<&str>,
     value_in: Option<&str>,
     at_cost: Option<&str>,
     only: Option<&str>,
     except: Option<&str>,
-) -> Result<HoldingsView, AppError> {
+) -> Result<Conversion, AppError> {
     let (conversion, _) = parse_conversion(ConversionQuery {
         value,
         value_in,
@@ -3576,13 +3583,40 @@ fn holdings_view(
             "holdings have no at-cost view: each holding's basis is its cost already".to_string(),
         ));
     }
-    Ok(HoldingsView {
-        show_in: match conversion.show_in {
-            ShowIn::In(target) => Some(target),
+    Ok(conversion)
+}
+
+/// [`holdings_conversion`]'s choice as the holdings engine reads it.
+pub(crate) fn holdings_view(conversion: &Conversion) -> HoldingsView {
+    HoldingsView {
+        show_in: match &conversion.show_in {
+            ShowIn::In(target) => Some(target.clone()),
             ShowIn::Market | ShowIn::AsRecorded => None,
         },
-        filter: conversion.filter,
-    })
+        filter: conversion.filter.clone(),
+    }
+}
+
+/// The accounts a filter leaves Holdings: `None` without one.
+type FilterAccounts = Option<BTreeSet<String>>;
+
+/// `scope` over `accounts`, the ones [`Reading::whole_accounts`] found.
+fn within_filter(scope: HoldingsScope, accounts: &FilterAccounts) -> HoldingsScope {
+    match accounts {
+        None => scope,
+        Some(accounts) => scope.narrowed(accounts.iter().map(String::as_str), |_| true),
+    }
+}
+
+/// The accounts a page offers to choose from, of those the filter leaves.
+fn offered_accounts(offered: Vec<String>, accounts: &FilterAccounts) -> Vec<String> {
+    match accounts {
+        None => offered,
+        Some(accounts) => offered
+            .into_iter()
+            .filter(|account| accounts.contains(account))
+            .collect(),
+    }
 }
 
 /// The holdings filter on a resolved scope: `raw` is the tab's comma
@@ -4039,11 +4073,11 @@ pub(crate) struct HoldingsQuery {
     accounts: Option<String>,
     mode: Option<String>,
     /// Commodity to show the holdings in (e.g. `$`, `EUR`), the Commodities
-    /// control's Show in: see [`holdings_view`]. Absent, each holding is in
+    /// control's Show in: see [`holdings_conversion`]. Absent, each holding is in
     /// the currency it is quoted in.
     value_in: Option<String>,
     /// `none` | `market`: both as recorded on Holdings, which is always
-    /// valued at market. `cost` is a `400`. See [`holdings_view`].
+    /// valued at market. `cost` is a `400`. See [`holdings_conversion`].
     value: Option<String>,
     /// `1` is a `400`: a holding's basis is already its cost.
     at_cost: Option<String>,
@@ -5157,8 +5191,9 @@ pub(crate) async fn budget(
     let budget_desc = query.budget_desc.filter(|pattern| !pattern.is_empty());
     let as_of = parse_date("asOf", query.as_of, today_utc)?;
 
-    let report = compute(move || {
-        let declared = declared_types(&account_decls(&snapshot.journal));
+    filtered(snapshot, filter, conversion, move |reading, conversion| {
+        let journal = reading.journal();
+        let declared = declared_types(&account_decls(journal));
         let opts = BudgetOpts {
             end: &window.end,
             interval: window.interval,
@@ -5166,18 +5201,44 @@ pub(crate) async fn budget(
             depth: window.depth,
             budget_desc: budget_desc.as_deref(),
         };
+        let nothing = Scope::default();
+        let (entries, goals) = budgeted(reading, &nothing);
         let converted = budget_report_converted(
-            &snapshot.journal.transactions,
-            &snapshot.journal.periodic_transactions,
-            &*snapshot.view.report_prices(&snapshot.journal)?,
-            &conversion,
+            entries,
+            goals,
+            &*reading.snapshot().view.report_prices(journal)?,
+            conversion,
             &opts,
         )?;
         let summary = budget_summary(&converted.report, &declared, &window.end, &as_of)?;
         Ok(WireBudgetReport::new(&converted, &summary))
     })
-    .await?;
-    Ok(unfiltered(filter, BUDGET_UNFILTERED, report))
+    .await
+}
+
+/// What the budget's pages count of `reading`: the postings its filter picks
+/// and the goals of the accounts it accepts, or `nothing` when it doesn't pick
+/// accounts.
+fn budgeted<'a>(reading: &'a Reading, nothing: &'a Scope) -> (Entries<'a>, Goals<'a>) {
+    let journal = reading.journal();
+    let rules = &journal.periodic_transactions;
+    let Some(filter) = reading.filter() else {
+        return (reading.entries(), rules.into());
+    };
+    reading.whole_accounts(&BUDGET_WHOLE);
+    if !reading.applies() {
+        return (nothing.entries(journal), Goals::only(rules, |_| false));
+    }
+    let accepts = filter.accounts(journal);
+    reading.counts_goals_of(
+        rules
+            .iter()
+            .flat_map(|rule| &rule.postings)
+            .map(|posting| posting.account.0.clone())
+            .filter(|account| accepts(account))
+            .collect(),
+    );
+    (reading.entries(), Goals::only(rules, accepts))
 }
 
 /// `GET /api/budget/gaps` — the revenue and expense categories the budget's `~`
@@ -5205,8 +5266,9 @@ pub(crate) async fn budget_gaps_report(
         query.depth,
     )?;
 
-    let report = compute(move || {
-        let declared = declared_types(&account_decls(&snapshot.journal));
+    filtered(snapshot, filter, conversion, move |reading, conversion| {
+        let journal = reading.journal();
+        let declared = declared_types(&account_decls(journal));
         let opts = BudgetOpts {
             end: &window.end,
             interval: window.interval,
@@ -5214,18 +5276,21 @@ pub(crate) async fn budget_gaps_report(
             depth: window.depth,
             budget_desc: None,
         };
+        // Every goal, whatever the filter: an account under a goal it leaves
+        // out is still budgeted.
+        let nothing = Scope::default();
+        let (entries, _) = budgeted(reading, &nothing);
         let gaps = budget_gaps_converted(
-            &snapshot.journal.transactions,
-            &snapshot.journal.periodic_transactions,
+            entries,
+            &journal.periodic_transactions,
             &declared,
-            &*snapshot.view.report_prices(&snapshot.journal)?,
-            &conversion,
+            &*reading.snapshot().view.report_prices(journal)?,
+            conversion,
             &opts,
         )?;
         Ok(WireBudgetGaps::new(&gaps)?)
     })
-    .await?;
-    Ok(unfiltered(filter, BUDGET_UNFILTERED, report))
+    .await
 }
 
 /// `GET /api/insights` — the period-over-period dashboard. `start`/`end` bound
@@ -5401,7 +5466,7 @@ pub(crate) async fn subscriptions(
 /// are unchanged — only the meaning of `gain`/`gainPct` shifts.
 ///
 /// The money is shown as the Holdings page's Commodities control asks
-/// ([`holdings_view`]): as recorded, each row is in the currency its holding
+/// ([`holdings_conversion`]): as recorded, each row is in the currency its holding
 /// is quoted in (`currency`), with `totalsByCurrency` beside `totals` (the
 /// first currency's); with `valueIn`, everything converts, and a row quoted in
 /// another currency splits its `gain` into `priceGain` and `currencyGain`. A
@@ -5413,26 +5478,29 @@ pub(crate) async fn holdings(
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireHoldingsReport>>, AppError> {
     let filter = filter.parse()?;
+    let conversion = query.conversion()?;
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
     let quotes = state.quotes_arc();
     // Quotes already cached (by a refresh before the box was cleared, or a
     // close fetch) are shown only while "Intraday values" is checked.
     let intraday = crate::ui_prefs::intraday_quotes(&state);
-    let report = compute(move || {
-        let journal = &snapshot.journal;
+    filtered(snapshot, filter, conversion, move |reading, conversion| {
+        let journal = reading.journal();
         let want_live = parse_live(query.live.as_deref())? && intraday;
-        let view = query.view()?;
+        let view = holdings_view(conversion);
+        let accounts = reading.whole_accounts(&HOLDINGS_WHOLE);
         let scope = with_selection(
             request_scope(
                 query.accounts.as_deref(),
                 query.mode.as_deref(),
-                query.as_of,
-                query.gain_since,
-                return_income,
+                query.as_of.clone(),
+                query.gain_since.clone(),
+                return_income.clone(),
             )?,
             query.symbols.as_deref(),
         );
+        let scope = within_filter(scope, &accounts);
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();
@@ -5459,10 +5527,14 @@ pub(crate) async fn holdings(
         let mut wire = WireHoldingsReport::from(&shown);
         wire.warnings
             .extend(ticker_warnings(&quotes, journal, report));
-        Ok(WireHoldingsReport { live_at, ..wire })
+        let accounts = offered_accounts(std::mem::take(&mut wire.accounts), &accounts);
+        Ok(WireHoldingsReport {
+            live_at,
+            accounts,
+            ..wire
+        })
     })
-    .await?;
-    Ok(unfiltered(filter, HOLDINGS_UNFILTERED, report))
+    .await
 }
 
 /// One lot held, as `GET /api/holdings/lots` serves it.
@@ -5522,7 +5594,7 @@ pub(crate) struct WireHoldingsLots {
 /// `GET /api/holdings/lots?asOf=&accounts=&mode=&valueIn=&only=&except=` —
 /// every lot held on `asOf` in the scope, with its cost basis, the gain
 /// realised from it, and its value and unrealised gain at `/api/holdings`'
-/// prices for the same view ([`holdings_view`]); and the gains realised per
+/// prices for the same view ([`holdings_conversion`]); and the gains realised per
 /// account (hledger 2's `holdings --lots`). Empty for a book that tracks no
 /// lots.
 ///
@@ -5537,30 +5609,21 @@ pub(crate) async fn holdings_lots(
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireHoldingsLots>>, AppError> {
     let filter = filter.parse()?;
+    let conversion = query.conversion()?;
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
-    let report = compute(move || {
-        let journal = &snapshot.journal;
-        let view = query.view()?;
+    filtered(snapshot, filter, conversion, move |reading, conversion| {
+        let journal = reading.journal();
+        let view = holdings_view(conversion);
+        let accounts = reading.whole_accounts(&HOLDINGS_WHOLE);
         let scope = request_scope(
             query.accounts.as_deref(),
             query.mode.as_deref(),
-            query.as_of,
+            query.as_of.clone(),
             None,
-            return_income,
+            return_income.clone(),
         )?;
-        let in_scope = |account: &str| {
-            let matches = scope
-                .accounts
-                .iter()
-                .any(|selected| ledgeline_core::reports::account_matches(selected, account));
-            match scope.mode {
-                ledgeline_core::holdings::ScopeMode::Include => {
-                    scope.accounts.is_empty() || matches
-                }
-                ledgeline_core::holdings::ScopeMode::Exclude => !matches,
-            }
-        };
+        let scope = within_filter(scope, &accounts);
         let report_prices = live_report_prices(journal, &journal.prices)?;
         let shown = shown_holdings(
             &journal.transactions,
@@ -5584,7 +5647,7 @@ pub(crate) async fn holdings_lots(
         for lot in
             ledgeline_core::lots::holdings::held_lots(journal, &scope.as_of).map_err(overflow)?
         {
-            if !in_scope(&lot.account) {
+            if !scope.includes(&lot.account) {
                 continue;
             }
             let row = rows.get(lot.commodity.0.as_str()).copied();
@@ -5633,7 +5696,7 @@ pub(crate) async fn holdings_lots(
         )
         .map_err(overflow)?
         .into_iter()
-        .filter(|gain| in_scope(&gain.account))
+        .filter(|gain| scope.includes(&gain.account))
         .map(|gain| WireRealisedGain {
             account: gain.account,
             commodity: gain.commodity.0,
@@ -5648,14 +5711,13 @@ pub(crate) async fn holdings_lots(
             realised,
         })
     })
-    .await?;
-    Ok(unfiltered(filter, HOLDINGS_UNFILTERED, report))
+    .await
 }
 
 /// `GET /api/holdings/series` — portfolio market value (and basis) at each of the
 /// last `count` period boundaries ending at `asOf`, or at every boundary from
 /// `since` (see [`series_window`]). Same scope — and same view
-/// ([`holdings_view`]) — as `/api/holdings`. A chart is drawn in one currency:
+/// ([`holdings_conversion`]) — as `/api/holdings`. A chart is drawn in one currency:
 /// as recorded the first of `/api/holdings`' `totalsByCurrency`, under a Show
 /// in everything that converts; `notShown` names the currencies left out.
 pub(crate) async fn holdings_series_report(
@@ -5664,17 +5726,18 @@ pub(crate) async fn holdings_series_report(
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireHoldingsSeries>>, AppError> {
     let filter = filter.parse()?;
+    let conversion = query.conversion()?;
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
     let quotes = state.quotes_arc();
     // Quotes already cached (by a refresh before the box was cleared, or a
     // close fetch) are shown only while "Intraday values" is checked.
     let intraday = crate::ui_prefs::intraday_quotes(&state);
-    let report = compute(move || {
-        let journal = &snapshot.journal;
+    filtered(snapshot, filter, conversion, move |reading, conversion| {
+        let journal = reading.journal();
         let want_live = parse_live(query.live.as_deref())? && intraday;
         let anchor = parse_anchor(query.anchor.as_deref())?;
-        let request = stocks_series_request(journal, query, return_income)?;
+        let request = stocks_series_request(reading, conversion, &query, return_income.clone())?;
         let scope = &request.scope;
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
@@ -5724,8 +5787,7 @@ pub(crate) async fn holdings_series_report(
             ..WireHoldingsSeries::from(&shown)
         })
     })
-    .await?;
-    Ok(unfiltered(filter, HOLDINGS_UNFILTERED, report))
+    .await
 }
 
 /// The Stocks tab's series request, resolved from its query: scope, view and
@@ -5738,24 +5800,28 @@ pub(crate) struct StocksSeriesRequest {
     pub(crate) window: SeriesWindow,
 }
 
-/// Resolve a [`StocksSeriesRequest`] from its query.
+/// Resolve a [`StocksSeriesRequest`] from its query, over what `reading`'s
+/// filter leaves.
 pub(crate) fn stocks_series_request(
-    journal: &Journal,
-    query: HoldingsSeriesQuery,
+    reading: &Reading,
+    conversion: &Conversion,
+    query: &HoldingsSeriesQuery,
     return_income: ReturnIncome,
 ) -> Result<StocksSeriesRequest, AppError> {
-    let view = query.view()?;
+    let journal = reading.journal();
+    let view = holdings_view(conversion);
     let scope = with_selection(
         request_scope(
             query.accounts.as_deref(),
             query.mode.as_deref(),
-            query.as_of,
+            query.as_of.clone(),
             // The trend tracks market value/basis only — no per-point gain window.
             None,
             return_income,
         )?,
         query.symbols.as_deref(),
     );
+    let scope = within_filter(scope, &reading.whole_accounts(&HOLDINGS_WHOLE));
     let window = series_window(
         &scope,
         query.interval.as_deref(),
@@ -5813,9 +5879,9 @@ pub(crate) fn live_report_prices(
 }
 
 impl HoldingsQuery {
-    /// This query's [`holdings_view`].
-    fn view(&self) -> Result<HoldingsView, AppError> {
-        holdings_view(
+    /// This query's [`holdings_conversion`].
+    pub(crate) fn conversion(&self) -> Result<Conversion, AppError> {
+        holdings_conversion(
             self.value.as_deref(),
             self.value_in.as_deref(),
             self.at_cost.as_deref(),
@@ -5826,9 +5892,9 @@ impl HoldingsQuery {
 }
 
 impl HoldingsSeriesQuery {
-    /// This query's [`holdings_view`].
-    fn view(&self) -> Result<HoldingsView, AppError> {
-        holdings_view(
+    /// This query's [`holdings_conversion`].
+    pub(crate) fn conversion(&self) -> Result<Conversion, AppError> {
+        holdings_conversion(
             self.value.as_deref(),
             self.value_in.as_deref(),
             self.at_cost.as_deref(),
@@ -5841,7 +5907,7 @@ impl HoldingsSeriesQuery {
 /// `GET /api/holdings/other` — the assets you own that are neither securities
 /// nor cash: a house, a car, a partnership interest.
 ///
-/// Same scope, same `asOf`/`gainSince` and view ([`holdings_view`]) as
+/// Same scope, same `asOf`/`gainSince` and view ([`holdings_conversion`]) as
 /// `/api/holdings`, so the page's one scope bar and one Commodities control
 /// drive both tabs — but the view is read over THIS tab's rows: each row is
 /// in the currency its balance is in (a `1 HOUSE` row in the currency of its
@@ -5854,26 +5920,29 @@ pub(crate) async fn other_holdings_report(
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireOtherHoldingsReport>>, AppError> {
     let filter = filter.parse()?;
+    let conversion = query.conversion()?;
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
     let quotes = state.quotes_arc();
     // Quotes already cached (by a refresh before the box was cleared, or a
     // close fetch) are shown only while "Intraday values" is checked.
     let intraday = crate::ui_prefs::intraday_quotes(&state);
-    let report = compute(move || {
-        let journal = &snapshot.journal;
+    filtered(snapshot, filter, conversion, move |reading, conversion| {
+        let journal = reading.journal();
         let want_live = parse_live(query.live.as_deref())? && intraday;
-        let view = query.view()?;
+        let view = holdings_view(conversion);
+        let accounts = reading.whole_accounts(&HOLDINGS_WHOLE);
         let scope = with_selection(
             request_scope(
                 query.accounts.as_deref(),
                 query.mode.as_deref(),
-                query.as_of,
-                query.gain_since,
-                return_income,
+                query.as_of.clone(),
+                query.gain_since.clone(),
+                return_income.clone(),
             )?,
             query.rows.as_deref(),
         );
+        let scope = within_filter(scope, &accounts);
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();
@@ -5894,13 +5963,15 @@ pub(crate) async fn other_holdings_report(
                     .map(|(commodity, _)| commodity.0.as_str())
             }))
         });
+        let mut wire = WireOtherHoldingsReport::from(&shown);
+        let accounts = offered_accounts(std::mem::take(&mut wire.accounts), &accounts);
         Ok(WireOtherHoldingsReport {
             live_at,
-            ..WireOtherHoldingsReport::from(&shown)
+            accounts,
+            ..wire
         })
     })
-    .await?;
-    Ok(unfiltered(filter, HOLDINGS_UNFILTERED, report))
+    .await
 }
 
 /// `GET /api/holdings/other/series` — total Other-holdings value (and cost) at
@@ -5915,28 +5986,31 @@ pub(crate) async fn other_holdings_series_report(
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireHoldingsSeries>>, AppError> {
     let filter = filter.parse()?;
+    let conversion = query.conversion()?;
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
     let quotes = state.quotes_arc();
     // Quotes already cached (by a refresh before the box was cleared, or a
     // close fetch) are shown only while "Intraday values" is checked.
     let intraday = crate::ui_prefs::intraday_quotes(&state);
-    let report = compute(move || {
-        let journal = &snapshot.journal;
+    filtered(snapshot, filter, conversion, move |reading, conversion| {
+        let journal = reading.journal();
         let want_live = parse_live(query.live.as_deref())? && intraday;
         let anchor = parse_anchor(query.anchor.as_deref())?;
-        let view = query.view()?;
+        let view = holdings_view(conversion);
+        let accounts = reading.whole_accounts(&HOLDINGS_WHOLE);
         let scope = with_selection(
             request_scope(
                 query.accounts.as_deref(),
                 query.mode.as_deref(),
-                query.as_of,
+                query.as_of.clone(),
                 // The trend tracks value/cost only — no per-point change window.
                 None,
-                return_income,
+                return_income.clone(),
             )?,
             query.rows.as_deref(),
         );
+        let scope = within_filter(scope, &accounts);
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();
@@ -5990,8 +6064,7 @@ pub(crate) async fn other_holdings_series_report(
             ..WireHoldingsSeries::from(&shown)
         })
     })
-    .await?;
-    Ok(unfiltered(filter, HOLDINGS_UNFILTERED, report))
+    .await
 }
 
 // ===========================================================================

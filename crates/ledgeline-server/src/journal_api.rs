@@ -21,6 +21,7 @@
 //! new snapshot with an empty cache, so nothing here can go stale.
 
 use crate::error::AppError;
+use crate::filter_api;
 use crate::location::JournalLocation;
 use crate::reports_api::{self, parse_date, parse_opt_date, today_utc};
 use crate::review_api::{self, ReviewRow, ReviewWindow};
@@ -32,7 +33,7 @@ use axum::response::Response;
 use ledgeline_core::journal_meta;
 use ledgeline_core::model::{AmountStyle, Commodity};
 use ledgeline_core::reports::{
-    Conversion, Interval, Money, ReportCommodities, ReportError, ReportMeta, ReportPrices,
+    Conversion, Interval, Money, ReportCommodities, ReportError, ReportMeta, ReportPrices, ShowIn,
 };
 use ledgeline_core::review::ReviewIndex;
 use ledgeline_core::scope::{Filter, Scope};
@@ -1657,6 +1658,30 @@ struct SummaryBody<'a, T: Serialize> {
     commodity_options: reports_api::WireCommodities,
     /// What no price reached, and the costs that stood in for prices.
     meta: reports_api::WireReportMeta,
+    /// Why the figures are as recorded though a commodity was asked for
+    /// ([`or_as_recorded`]).
+    #[serde(rename = "asRecorded", skip_serializing_if = "Option::is_none")]
+    as_recorded: Option<String>,
+}
+
+/// `job` under `conversion`; or, when nothing a report's filter picks can be
+/// shown in the commodity asked for, as recorded, with the sentence that says
+/// so. Without a report's filter that is refused, as ever.
+fn or_as_recorded<T>(
+    within: bool,
+    conversion: &Conversion,
+    job: impl Fn(&Conversion) -> Result<T, AppError>,
+) -> Result<(T, Option<String>), AppError> {
+    match (job(conversion), &conversion.show_in) {
+        (Err(AppError::Unconvertible(_)), ShowIn::In(target)) if within => {
+            let recorded = Conversion {
+                show_in: ShowIn::AsRecorded,
+                ..conversion.clone()
+            };
+            Ok((job(&recorded)?, Some(filter_api::as_recorded(&target.0))))
+        }
+        (answer, _) => Ok((answer?, None)),
+    }
 }
 
 /// The filtered view's insights under `conversion`, or `None` for a view as
@@ -1703,6 +1728,10 @@ pub(crate) async fn summary_route(
 ) -> Result<Response, AppError> {
     let conversion = query.conversion()?;
     let review = ReviewWindow::resolve(query.today, query.review_limit, query.review_max_days)?;
+    let within = query
+        .within
+        .as_deref()
+        .is_some_and(|text| !text.trim().is_empty());
     let filter = journal_filter(
         query.from,
         query.to,
@@ -1737,14 +1766,16 @@ pub(crate) async fn summary_route(
         // The figures sum every kept transaction's postings; the count is
         // the rows the journal shows.
         let recorded = summary(view, &filtered.positions, &filter);
-        let shown = shown_for(
-            snapshot,
-            view,
-            &filtered.positions,
-            &filter,
-            &conversion,
-            recorded.commodities(),
-        )?;
+        let (shown, as_recorded) = or_as_recorded(within, &conversion, |conversion| {
+            shown_for(
+                snapshot,
+                view,
+                &filtered.positions,
+                &filter,
+                conversion,
+                recorded.commodities(),
+            )
+        })?;
         let (figures, commodity_options, meta) = match &shown {
             None => (
                 recorded,
@@ -1804,6 +1835,7 @@ pub(crate) async fn summary_route(
             }),
             commodity_options,
             meta,
+            as_recorded,
         })
     })
     .await
@@ -1844,6 +1876,10 @@ struct ChartBody<'a, T: Serialize> {
     /// What no price reached, and the costs that stood in for prices. The
     /// `commodityOptions` block comes with the summary of the same filter.
     meta: reports_api::WireReportMeta,
+    /// Why the figures are as recorded though a commodity was asked for
+    /// ([`or_as_recorded`]).
+    #[serde(rename = "asRecorded", skip_serializing_if = "Option::is_none")]
+    as_recorded: Option<String>,
 }
 
 /// Default and ceiling for a chart's group count.
@@ -1883,6 +1919,10 @@ pub(crate) async fn chart_route(
 ) -> Result<Response, AppError> {
     let conversion = query.conversion()?;
     let today = parse_date("today", query.today, today_utc)?;
+    let within = query
+        .within
+        .as_deref()
+        .is_some_and(|text| !text.trim().is_empty());
     let filter = journal_filter(
         query.from,
         query.to,
@@ -1921,14 +1961,24 @@ pub(crate) async fn chart_route(
                 generation: generation_of(&snapshot.etag),
                 body: chart(view, &filtered.positions, &filter, &spec, mode),
                 meta: reports_api::WireReportMeta::converted(&ReportMeta::default()),
+                as_recorded: None,
             });
         }
         let prices = cache.report_prices(&snapshot.journal)?;
-        let shown = shown_insights(view, &filtered.positions, &filter, &prices, &conversion)?;
+        let (shown, as_recorded) = or_as_recorded(within, &conversion, |conversion| {
+            Ok(shown_insights(
+                view,
+                &filtered.positions,
+                &filter,
+                &prices,
+                conversion,
+            )?)
+        })?;
         to_bytes(&ChartBody {
             generation: generation_of(&snapshot.etag),
             body: chart(shown.view(view), &filtered.positions, &filter, &spec, mode),
             meta: reports_api::WireReportMeta::converted(&shown.meta),
+            as_recorded,
         })
     })
     .await

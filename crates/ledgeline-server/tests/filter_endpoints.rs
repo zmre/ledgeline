@@ -35,8 +35,8 @@ const FILTERED: [&str; 14] = [
     "/api/subscriptions?asOf=2024-12-30",
 ];
 
-/// Every route that is sent a filter and can't apply it.
-const UNFILTERED: [&str; 7] = [
+/// Every route made of whole accounts: a filter of anything else leaves nothing.
+const WHOLE_ACCOUNTS: [&str; 7] = [
     "/api/budget?end=2024-12-30",
     "/api/budget/gaps?end=2024-12-30",
     "/api/holdings?asOf=2024-12-30",
@@ -150,7 +150,7 @@ fn notes(answer: &Value) -> Vec<&str> {
 #[tokio::test]
 async fn without_a_filter_an_answer_says_nothing_about_one() {
     let router = app(&two_lives());
-    for uri in FILTERED.iter().chain(&UNFILTERED) {
+    for uri in FILTERED.iter().chain(&WHOLE_ACCOUNTS) {
         let whole = get(&router, uri).await;
         assert_eq!(whole.status, StatusCode::OK, "{uri}");
         assert_eq!(whole.json().get("filter"), None, "{uri}");
@@ -223,25 +223,174 @@ async fn a_filter_narrows_the_subscriptions() {
     assert_eq!(monthly[0]["payee"], "Hearthside Hosting");
 }
 
-/// Figures for the whole books are never passed off as filtered ones.
+/// Two brokers, one of them the business's, and goals for both sides.
+const INVESTED: &str = "\
+commodity FUND 1.0000  ; lots:
+commodity BOND 1.00    ; lots:
+
+P 2024-12-01 FUND $210.00
+P 2024-12-01 BOND $50.00
+
+account assets:broker          ; type: A
+account assets:biz:broker      ; type: A
+account expenses:food          ; type: X
+account expenses:biz:hosting   ; type: X, side: work
+
+~ monthly
+    expenses:food          $300.00
+    expenses:biz:hosting    $60.00
+    assets:bank
+
+2024-01-02 * Opening
+    assets:bank          $10,000.00
+    assets:house         $90,000.00
+    assets:biz:van        $8,000.00
+    equity:opening
+
+2024-02-01 Buy the fund
+    assets:broker        4 FUND @ $200.00
+    assets:bank
+
+2024-02-02 Buy the fund for the business
+    assets:biz:broker    1 FUND @ $190.00
+    assets:bank
+
+2024-03-01 Buy bonds
+    assets:biz:broker    10 BOND @ $40.00
+    assets:bank
+
+2024-04-01 Sell a bond
+    assets:biz:broker    -1 BOND {$40.00} @ $45.00
+    assets:bank
+
+2024-12-05 Corner Shop
+    expenses:food            $50.00
+    expenses:biz:hosting      $8.00  ; trip: coast
+    assets:bank
+
+2024-12-06 Hearthside Hosting
+    expenses:biz:hosting     $44.00
+    assets:bank
+";
+
+fn invested() -> Router {
+    app(&parse_journal(INVESTED, "invested.journal").expect("parses"))
+}
+
+/// A filter of accounts leaves Holdings what its account picker would.
 #[tokio::test]
-async fn a_report_that_can_t_apply_a_filter_says_so() {
-    let router = app(&two_lives());
-    for uri in UNFILTERED {
+async fn holdings_under_a_filter_are_those_of_its_accounts() {
+    let router = invested();
+    let mut differ = 0;
+    for uri in WHOLE_ACCOUNTS
+        .iter()
+        .filter(|uri| uri.starts_with("/api/holdings"))
+    {
         let whole = ok(&router, uri).await;
+        let picked = ok(&router, &format!("{uri}&accounts=assets:biz&mode=include")).await;
         let mut answer = ok(&router, &asking(uri, ":biz")).await;
-        assert_eq!(answer["filter"]["applied"], false, "{uri}");
-        assert_eq!(answer["filter"].get("transactions"), None, "{uri}");
-        assert_eq!(notes(&answer), ["not-filtered"], "{uri}");
-        answer.as_object_mut().expect("an object").remove("filter");
-        assert_eq!(answer, whole, "{uri}");
+        assert_eq!(answer["filter"]["applied"], true, "{uri}");
+        assert!(notes(&answer).is_empty(), "{uri}");
+        let body = answer.as_object_mut().expect("an object");
+        body.remove("filter");
+        // The picker offers what the filter leaves, not all there is.
+        if let Some(offered) = body.get("accounts") {
+            for account in offered.as_array().expect("accounts") {
+                let account = account.as_str().expect("a name");
+                assert!(account.starts_with("assets:biz"), "{uri} {account}");
+            }
+            let mut picked = picked.clone();
+            picked["accounts"] = offered.clone();
+            assert_eq!(answer, picked, "{uri}");
+        } else {
+            assert_eq!(answer, picked, "{uri}");
+        }
+        differ += usize::from(answer != whole);
+    }
+    assert_eq!(differ, 5);
+
+    // The filter and the picker narrow together.
+    let uri = "/api/holdings?asOf=2024-12-30&accounts=assets:broker&mode=include";
+    let both = ok(&router, &asking(uri, ":biz")).await;
+    assert_eq!(both["holdings"], json!([]));
+    // An account is what its name says: nothing under it comes along.
+    let uri = "/api/holdings?asOf=2024-12-30";
+    let exact = ok(&router, &asking(uri, "^assets:biz$")).await;
+    assert_eq!(exact["filter"]["applied"], true);
+    assert_eq!(exact["holdings"], json!([]));
+}
+
+/// Part of a holding is no holding: rather than a wrong figure, none.
+#[tokio::test]
+async fn whole_accounts_have_no_figures_for_single_transactions() {
+    let router = invested();
+    for uri in WHOLE_ACCOUNTS {
+        for text in ["payee:corner", "food payee:corner", "tag:trip"] {
+            let answer = ok(&router, &asking(uri, text)).await;
+            assert_eq!(answer["filter"]["applied"], false, "{uri} {text}");
+            assert_eq!(notes(&answer), ["single-transactions"], "{uri} {text}");
+            for figures in [
+                "holdings",
+                "lots",
+                "realized",
+                "rows",
+                "accounts",
+                "bars",
+                "groups",
+                "unbudgeted",
+            ] {
+                if let Some(rows) = answer.get(figures) {
+                    assert_eq!(rows, &json!([]), "{uri} {text} {figures}");
+                }
+            }
+        }
+    }
+    let answer = ok(&router, &asking(WHOLE_ACCOUNTS[0], "payee:corner")).await;
+    assert_eq!(answer["filter"]["transactions"], 1);
+}
+
+/// A goal is shown with the account it is for, and only there.
+#[tokio::test]
+async fn a_filtered_budget_has_the_goals_of_its_accounts() {
+    let router = invested();
+    let uri = "/api/budget?end=2024-12-31&count=1&interval=monthly&depth=9";
+    let of = |answer: &Value, account: &str| {
+        answer["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|row| row["account"] == account)
+            .map(|row| {
+                let cell = &row["cells"][0];
+                (cents(&cell["actual"], "$"), cents(&cell["goal"], "$"))
+            })
+    };
+    let whole = ok(&router, uri).await;
+    assert_eq!(of(&whole, "expenses:food"), Some((5_000, 30_000)));
+    assert_eq!(of(&whole, "expenses:biz:hosting"), Some((5_200, 6_000)));
+
+    // `side` is a tag of the account, as `hledger bal --budget tag:side` reads.
+    for text in [":biz", "tag:side"] {
+        let answer = ok(&router, &asking(uri, text)).await;
+        assert_eq!(answer["filter"]["applied"], true, "{text}");
+        assert_eq!(
+            answer["filter"]["goals"],
+            json!(["expenses:biz:hosting"]),
+            "{text}"
+        );
+        assert_eq!(of(&answer, "expenses:food"), None, "{text}");
+        assert_eq!(
+            of(&answer, "expenses:biz:hosting"),
+            Some((5_200, 6_000)),
+            "{text}"
+        );
     }
 }
 
 #[tokio::test]
 async fn a_filter_that_can_t_be_used_is_refused_by_kind() {
     let router = app(&two_lives());
-    for uri in FILTERED.iter().chain(&UNFILTERED) {
+    for uri in FILTERED.iter().chain(&WHOLE_ACCOUNTS) {
         for (text, says) in [("desc:(", "regular expression"), ("date:2024", "date:")] {
             let got = get(&router, &asking(uri, text)).await;
             assert_eq!(got.status, StatusCode::BAD_REQUEST, "{uri} {text}");
@@ -394,6 +543,31 @@ async fn money_that_can_t_be_converted_is_shown_as_recorded() {
         // Without a filter it is still refused.
         let got = get(&router, &format!("{uri}&valueIn=GBP")).await;
         assert_eq!(got.status, StatusCode::BAD_REQUEST, "{uri}");
+        assert_eq!(got.kind.as_deref(), Some("unconvertible"), "{uri}");
+    }
+}
+
+/// The journal's figures follow the same rule within a report's filter, and
+/// say so beside them.
+#[tokio::test]
+async fn journal_money_that_can_t_be_converted_is_shown_as_recorded() {
+    let router = app(&parse_journal(POINTS, "points.journal").expect("parses"));
+    for uri in [
+        "/api/journal/summary?today=2026-01-31",
+        "/api/journal/chart?today=2026-01-31&commodity=POINTS&mode=pie",
+    ] {
+        let mut answer = ok(&router, &within(&format!("{uri}&valueIn=EUR"), "points")).await;
+        let said = answer
+            .as_object_mut()
+            .expect("an object")
+            .remove("asRecorded");
+        assert!(
+            said.is_some_and(|said| said.as_str().expect("text").contains("shown in EUR")),
+            "{uri}"
+        );
+        assert_eq!(answer, ok(&router, &within(uri, "points")).await, "{uri}");
+        // The journal's own search is refused, as before.
+        let got = get(&router, &asking(&format!("{uri}&valueIn=GBP"), "points")).await;
         assert_eq!(got.kind.as_deref(), Some("unconvertible"), "{uri}");
     }
 }

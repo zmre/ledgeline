@@ -4,9 +4,12 @@
 //! Every report route takes `q=`. Without one, its answer is what it was before
 //! there were filters, byte for byte. With one, the same report comes back over
 //! the matching postings, plus a `filter` object ([`WireFilter`]) that says what
-//! was picked and anything the page should tell the reader about it. A route
-//! that can't apply the filter says so there (`applied: false`) rather than
-//! passing off figures for the whole books as filtered ones.
+//! was picked and anything the page should tell the reader about it.
+//!
+//! Holdings and Budget are made of whole accounts, so they follow only a filter
+//! that picks accounts ([`Reading::whole_accounts`]). For any other they come
+//! back empty, with `applied: false` and the reason: figures for the whole books
+//! would pass for filtered ones.
 //!
 //! A filter that can't be used is a `400` whose `x-ledgeline-error` is
 //! `filter`: the client keeps the figures it has and shows the sentence beside
@@ -14,7 +17,8 @@
 //!
 //! `GET /api/filter/preview` answers what a filter picks without a report.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::Json;
@@ -53,8 +57,8 @@ impl FilterQuery {
 /// Something the page should say about a filtered report.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct FilterNote {
-    /// What it is about: `not-filtered`, `as-recorded`, `no-goals` or
-    /// `no-holdings`.
+    /// What it is about: `single-transactions`, `tagged-entries`,
+    /// `as-recorded`, `no-goals` or `no-holdings`.
     kind: &'static str,
     /// The sentence to show.
     message: String,
@@ -75,7 +79,9 @@ impl FilterNote {
     pub(crate) fn no_holdings() -> Self {
         Self {
             kind: "no-holdings",
-            message: "Investments can't be filtered yet, so they are left out here.".to_string(),
+            message: "Investments are left out of this page while a filter is on. Holdings shows \
+                      them by account."
+                .to_string(),
         }
     }
 
@@ -83,29 +89,44 @@ impl FilterNote {
     fn as_recorded(target: &str) -> Self {
         Self {
             kind: "as-recorded",
-            message: format!(
-                "Nothing in this filter can be shown in {target}, so amounts are shown in the \
-                 money they were recorded in."
-            ),
+            message: as_recorded(target),
         }
     }
 }
 
-/// `{query, applied, transactions?, postings?, notes}`: what a filter did to a
+/// What to say when nothing a filter picks converts to `target`.
+pub(crate) fn as_recorded(target: &str) -> String {
+    format!(
+        "Nothing in this filter can be shown in {target}, so amounts are shown in the money they \
+         were recorded in."
+    )
+}
+
+/// A report of things a single posting is no part of, which a filter narrows by
+/// whole accounts ([`Filter::whole_accounts`]), and what the page says of it.
+pub(crate) struct WholeOnly {
+    /// Why it shows nothing for a filter that picks single transactions.
+    pub(crate) no_accounts: &'static str,
+    /// What it counts where single entries carry the filter's tag too.
+    pub(crate) tagged_entries: &'static str,
+}
+
+/// `{query, applied, transactions, postings, notes}`: what a filter did to a
 /// report.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireFilter {
     /// The filter as typed.
     query: String,
-    /// `false` when the figures are for the whole books.
+    /// `false` when the report can't follow the filter, and so has no figures.
     applied: bool,
-    /// How many transactions have a posting that is counted.
+    /// How many transactions have a posting the filter picks.
+    transactions: usize,
+    /// How many postings the filter picks.
+    postings: usize,
+    /// The accounts whose budget goals are counted, on the budget only.
     #[serde(skip_serializing_if = "Option::is_none")]
-    transactions: Option<usize>,
-    /// How many postings are counted.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    postings: Option<usize>,
+    goals: Option<BTreeSet<String>>,
     notes: Vec<FilterNote>,
 }
 
@@ -123,10 +144,21 @@ pub(crate) enum Answer<T> {
     },
 }
 
+impl<T> Answer<T> {
+    /// The report alone, for a route that answers with something made of it.
+    pub(crate) fn into_report(self) -> T {
+        match self {
+            Self::Whole(report) | Self::Filtered { report, .. } => report,
+        }
+    }
+}
+
 /// The books as one request reads them: whole, or through its filter.
 pub(crate) struct Reading {
     snapshot: Arc<Snapshot>,
     picked: Option<(Filter, Arc<Scope>)>,
+    applied: Cell<bool>,
+    goals: RefCell<Option<BTreeSet<String>>>,
     notes: RefCell<Vec<FilterNote>>,
 }
 
@@ -141,6 +173,8 @@ impl Reading {
         Self {
             snapshot,
             picked,
+            applied: Cell::new(true),
+            goals: RefCell::default(),
             notes: RefCell::default(),
         }
     }
@@ -165,6 +199,39 @@ impl Reading {
         self.picked.as_ref().map(|(filter, _)| filter)
     }
 
+    /// The accounts a report of `kind` counts: `None` for all of them, and an
+    /// empty set, with a note that says why, when the filter doesn't pick
+    /// accounts.
+    pub(crate) fn whole_accounts(&self, kind: &WholeOnly) -> Option<BTreeSet<String>> {
+        let (filter, scope) = self.picked.as_ref()?;
+        let Some(accounts) = filter.whole_accounts(self.journal(), scope) else {
+            self.applied.set(false);
+            self.note(FilterNote {
+                kind: "single-transactions",
+                message: kind.no_accounts.to_string(),
+            });
+            return Some(BTreeSet::new());
+        };
+        if accounts.differs {
+            self.note(FilterNote {
+                kind: "tagged-entries",
+                message: kind.tagged_entries.to_string(),
+            });
+        }
+        Some(accounts.names)
+    }
+
+    /// Say whose budget goals the report counts.
+    pub(crate) fn counts_goals_of(&self, accounts: BTreeSet<String>) {
+        self.goals.replace(Some(accounts));
+    }
+
+    /// Whether the report asked for follows the filter, as
+    /// [`Self::whole_accounts`] found.
+    pub(crate) fn applies(&self) -> bool {
+        self.applied.get()
+    }
+
     /// Have the page say `note` of a filtered answer.
     pub(crate) fn note(&self, note: FilterNote) {
         self.notes.borrow_mut().push(note);
@@ -177,9 +244,10 @@ impl Reading {
                 report,
                 filter: WireFilter {
                     query: filter.text().to_string(),
-                    applied: true,
-                    transactions: Some(scope.transactions()),
-                    postings: Some(scope.postings()),
+                    applied: self.applied.get(),
+                    transactions: scope.transactions(),
+                    postings: scope.postings(),
+                    goals: self.goals.into_inner(),
                     notes: self.notes.into_inner(),
                 },
             },
@@ -219,32 +287,6 @@ where
         Ok(reading.answer(report))
     })
     .await
-}
-
-/// `answer`, a report over the whole books, marked as such when the request
-/// asked for a filter it can't apply. `message` says why.
-pub(crate) fn unfiltered<T>(
-    filter: Option<Filter>,
-    message: &str,
-    answer: Json<T>,
-) -> Json<Answer<T>> {
-    let Json(report) = answer;
-    Json(match filter {
-        None => Answer::Whole(report),
-        Some(filter) => Answer::Filtered {
-            report,
-            filter: WireFilter {
-                query: filter.text().to_string(),
-                applied: false,
-                transactions: None,
-                postings: None,
-                notes: vec![FilterNote {
-                    kind: "not-filtered",
-                    message: message.to_string(),
-                }],
-            },
-        },
-    })
 }
 
 /// `GET /api/filter/preview`.
