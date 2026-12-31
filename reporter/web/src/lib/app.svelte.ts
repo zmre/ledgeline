@@ -252,6 +252,8 @@ export class ReporterApp {
                 break;
             case "focus":
                 this.focusedBlock = msg.id;
+                // Asked for just before a dialog opened, it comes just after.
+                focusOpenDialog();
                 break;
             case "edit":
                 this.focusedBlock = msg.id;
