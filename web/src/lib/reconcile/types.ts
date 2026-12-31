@@ -88,6 +88,8 @@ export interface Ticking {
     reopen: ISODate | null;
     statement: Dec | null;
     ticked: string[];
+    /** Ticks whose entry is gone, sent with a draft so that they stay named until the user has seen them. */
+    lost?: string[];
 }
 
 export type Fix =

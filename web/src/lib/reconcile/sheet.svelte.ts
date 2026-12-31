@@ -107,21 +107,26 @@ const difference = $derived(session === null ? null : differenceOf(session, stat
 
 const api = (): LedgelineApi | null => (settings.serverUrl === null ? null : new LedgelineApi(settings.serverUrl));
 
+/** The lost ticks with `more`, each once, and without those whose entry is back in `now`. */
+function stillLost(more: readonly LostTick[], now: Session): LostTick[] {
+    const there = new Set(now.rows.filter(tickable).map((row) => row.id));
+    return [...new Map([...lost, ...more].map((tick) => [tick.id, tick])).values()].filter((tick) => !there.has(tick.id));
+}
+
 /**
- * What is on the page, as the engine takes it. Lost ticks go along, so that they
- * stay named until the user has seen them. While the statement is being entered,
- * what counts is what it was: a day looked at belongs to no ticks yet.
+ * What is on the page, as the engine takes it. While the statement is being
+ * entered, what counts is what it was: a day looked at belongs to no ticks yet.
  */
 function current(): Ticking | null {
     const at = stage === "statement" && base !== null ? base : session === null ? null : {session, ticked};
     if (at === null || statement === null) return null;
     const {account, commodity, date, inclusive} = at.session;
-    return {account, commodity, date, inclusive, reopen, statement, ticked: [...at.ticked, ...lost.map((tick) => tick.id)]};
+    return {account, commodity, date, inclusive, reopen, statement, ticked: [...at.ticked], lost: lost.map((tick) => tick.id)};
 }
 
 const onSheet = (): Ticking | null => {
     const all = current();
-    return all === null ? null : {...all, ticked: [...ticked]};
+    return all === null ? null : {...all, ticked: [...ticked], lost: undefined};
 };
 
 // --- Keeping the ticks -----------------------------------------------------
@@ -207,7 +212,8 @@ function adopt(next: Session, over: ISODate | null): void {
     session = next;
     reopen = over;
     ticked = new Set(resumes ? draft.ticked.filter((id) => there.has(id)) : next.rows.filter((row) => row.ticked && tickable(row)).map((row) => row.id));
-    lost = resumes ? draft.lost : [];
+    lost = [];
+    if (resumes) lost = stillLost(draft.lost, next);
     statement = resumes ? draft.statement : next.statement;
     stage = statement === null ? "statement" : "tick";
     base = {session, ticked, mine: resumes};
@@ -430,7 +436,7 @@ export const sheet = {
         if (ticks !== undefined) ticked = exactly(ticks);
         else {
             const {gone, beyond} = aside;
-            if (gone.length > 0) lost = [...lost, ...gone];
+            lost = stillLost(gone, session);
             if (beyond > 0)
                 notice = `${plural(beyond, "entry", "entries")} you had ticked ${beyond === 1 ? "is" : "are"} dated after ${longDay(date, localToday())}, so ${beyond === 1 ? "it isn't" : "they aren't"} ticked any more.`;
         }
@@ -465,7 +471,7 @@ export const sheet = {
                     const carried = carry(from.session, next, from.ticked);
                     session = next;
                     ticked = carried.ticked;
-                    lost = [...lost, ...carried.lost];
+                    lost = stillLost(carried.lost, next);
                 });
                 if (got !== "taken" || here !== visit) return;
             }
@@ -482,8 +488,8 @@ export const sheet = {
         const before = session;
         if (before === null || finishing || finished !== null) return "dropped";
         // Only this page's own write is what was expected, not another program's.
-        const change = editing.busy && expected !== null ? expected : {};
-        if (editing.busy) expected = null;
+        const change = editing.wrote && expected !== null ? expected : {};
+        if (editing.wrote) expected = null;
         const {account, commodity, inclusive} = before;
         const got = await read({account, commodity, date: wanted ?? before.date, inclusive, reopen}, (next) => {
             if (stage === "statement") {
@@ -494,7 +500,7 @@ export const sheet = {
             const carried = carry(before, next, ticked, change);
             session = next;
             ticked = carried.ticked;
-            if (carried.lost.length > 0) lost = [...lost, ...carried.lost];
+            lost = stillLost(carried.lost, next);
             if (next.revision !== before.revision) {
                 // What it could be was worked out from entries as they were.
                 asking += 1;

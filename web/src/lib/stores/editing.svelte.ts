@@ -30,6 +30,7 @@ let canEdit = $state(false);
 /** Non-null when the last probe could not REACH the server, so `canEdit` is stale rather than known. */
 let probeError = $state<string | null>(null);
 let busy = $state(false);
+let wrote = false;
 /** True after a 409: the file changed on disk — the page shows a refresh banner. */
 let conflict = $state(false);
 /** Transient failure from an INLINE edit (no modal to host the message) → a toast. */
@@ -62,6 +63,7 @@ async function runFor<T>(action: (api: LedgelineApi) => Promise<T>): Promise<Wri
     busy = true;
     try {
         const value = await action(api);
+        wrote = true;
         // `force`: a refresh already in flight issued its GETs BEFORE this
         // write, so joining it would confirm the edit against pre-write data
         // and then bank that as the current fingerprint — which suppresses the
@@ -81,7 +83,7 @@ async function runFor<T>(action: (api: LedgelineApi) => Promise<T>): Promise<Wri
         }
         return {ok: false, failure};
     } finally {
-        busy = false;
+        busy = wrote = false;
     }
 }
 
@@ -93,6 +95,14 @@ export const editing = {
     /** A mutation (or its follow-up refetch) is in flight. */
     get busy(): boolean {
         return busy;
+    },
+    /**
+     * The books are being read again because of what this page wrote. Not so
+     * after a refused write, nor while one is still on its way: what is read
+     * then is somebody else's change.
+     */
+    get wrote(): boolean {
+        return wrote;
     },
     /** The journal changed on disk under an edit; the page shows a refresh banner until cleared. */
     get conflict(): boolean {
