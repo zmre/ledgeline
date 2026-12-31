@@ -1,9 +1,9 @@
 //! How reconciling says a day, an account and an amount to a person.
 
 use crate::decimal::Dec;
-use crate::edit::render_amount;
+use crate::display::format_amount;
 use crate::edit_wire::infer_style;
-use crate::model::{Amount, AmountStyle, Commodity, Journal};
+use crate::model::{AmountStyle, Commodity, Journal};
 
 const MONTHS: [&str; 12] = [
     "January",
@@ -51,7 +51,7 @@ pub fn name(account: &str) -> &str {
     account.rsplit(':').next().unwrap_or(account)
 }
 
-/// Writes amounts of one commodity as the journal does.
+/// Says amounts of one commodity in the journal's own style.
 #[derive(Debug, Clone)]
 pub struct Money {
     commodity: Commodity,
@@ -74,14 +74,7 @@ impl Money {
         let places = self.style.precision.max(quantity.normalized().places);
         let mut style = self.style.clone();
         style.precision = places;
-        render_amount(&Amount {
-            commodity: self.commodity.clone(),
-            commodity_as_written: None,
-            quantity: quantity.rounded(places).unwrap_or(quantity),
-            style,
-            cost: None,
-            lot: None,
-        })
+        format_amount(&self.commodity.0, quantity, &style, places)
     }
 }
 
