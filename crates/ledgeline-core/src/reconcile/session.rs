@@ -8,7 +8,7 @@ use super::checkpoint::{Checkpoint, Checkpoints, OwnTag, covers, quantity_in};
 use super::periods::status;
 use super::words::{self, Money};
 use crate::assert_rules::today_utc;
-use crate::assertions::effective_date;
+use crate::assertions::{AssertionFailure, effective_date};
 use crate::decimal::Dec;
 use crate::edit::{EditError, Fingerprint};
 use crate::model::{Commodity, Journal, Posting, Status, Transaction};
@@ -74,8 +74,20 @@ pub enum ReconcileError {
     /// What was about to be written would not have been true.
     #[error("nothing was written: {0}")]
     Refused(String),
+    /// A balance the journal gives that was right would not be.
+    #[error("nothing was written: {}", no_longer_right(.0))]
+    Balance(Box<AssertionFailure>),
     #[error(transparent)]
     Edit(#[from] EditError),
+}
+
+pub(crate) fn no_longer_right(failure: &AssertionFailure) -> String {
+    format!(
+        "the balance your journal gives for {} on {} would no longer be right, and hledger would \
+         refuse to open it",
+        words::name(&failure.account.0),
+        words::date(&failure.transaction_date)
+    )
 }
 
 impl From<crate::DecError> for ReconcileError {

@@ -11,9 +11,9 @@ use ledgeline_core::model::{Commodity, Status, Tindex};
 use ledgeline_core::reconcile::keep::Standing;
 use ledgeline_core::reconcile::periods::{PeriodState, check_periods};
 use ledgeline_core::reconcile::{
-    Adjust, Ask, Books, Checkpoints, Finish, Finished, Group, Locked, ReconcileError, Session,
-    Touched, adjust, affected, affected_by_import, finish, into_reconciled, open, remove,
-    set_aside, settle, usual_account,
+    Adjust, Ask, Books, Checkpoints, Finish, Finished, Group, Locked, ReconcileError, Restated,
+    Session, Touched, adjust, affected, affected_by_import, finish, into_reconciled, open, remove,
+    set_aside, settle, settle_added, usual_account,
 };
 use ledgeline_core::{Dec, Journal};
 use proptest::prelude::*;
@@ -1699,7 +1699,8 @@ fn the_question_says_what_would_become_of_the_books() {
     let books = two_months_and("");
     assert_eq!(into_reconciled(&[]), None);
     let asked = |(editor, before, _): (JournalEditor, Arc<Journal>, Touched)| {
-        let affected = affected_by_import(&before, editor.journal()).expect("adds up");
+        let affected =
+            affected_by_import(&before, editor.journal(), &Restated::new()).expect("adds up");
         into_reconciled(&affected).expect("a question")
     };
     let to_may = || EditOp::SetDate("2026-05-12".into());
@@ -1739,7 +1740,8 @@ fn the_question_says_what_would_become_of_the_books() {
     );
     let (editor, before, _) = kept(setting(&imported, "Groceries", to_may()));
     assert_true(editor.journal());
-    let affected = affected_by_import(&before, editor.journal()).expect("adds up");
+    let affected =
+        affected_by_import(&before, editor.journal(), &Restated::new()).expect("adds up");
     assert_eq!(affected, []);
 }
 
@@ -1764,6 +1766,69 @@ fn a_change_is_settled_when_no_statement_has_to_change() {
     assert!(editor.text().contains("= $690.00"), "{}", editor.text());
 }
 
+/// The figure is what is wrong, so nothing else a person wrote is changed.
+#[test]
+fn correcting_a_balance_changes_only_its_figure() {
+    for (date, wrote, reads) in [
+        ("2026/03/31", "$1,110,945.00", "$1,110,940.00"),
+        ("2026-03-31", "$ 1,110,945", "$ 1,110,940"),
+        ("2026-3-31", "$1110945", "$1110940"),
+    ] {
+        let closing = |figure: &str| {
+            format!(
+                "{date} * Statement balance ; assert:, reconciled:2026-03-31, statement:1110945\n\
+                 \tassets:bank:checking      $0   =  {figure}   ; seen on paper\n"
+            )
+        };
+        let books = Folder::one(&format!(
+            "2026-03-01 Opening\n    assets:bank:checking  $1110945.00\n    equity:opening\n\n{}\n\
+             2026-04-02 Late\n    assets:bank:checking  $-5.00\n    expenses:food\n",
+            closing(wrote)
+        ));
+        let to_march = EditOp::SetDate("2026-03-12".into());
+        let (mut editor, before, touched) = setting(&books, "Late", to_march);
+        settle(&mut editor, &before, &[touched], PLAIN).expect("settles");
+        assert_true(editor.journal());
+        let text = editor.text();
+        assert!(text.contains(&closing(reads)), "{text}");
+    }
+}
+
+/// However the figure is written, it can be corrected.
+#[test]
+fn a_balance_is_corrected_whatever_marks_its_digits_are_grouped_with() {
+    for (directive, wrote, reads) in [
+        ("", "1'000.00 CHF", "995.00 CHF"),
+        ("commodity 1'000.00 CHF\n\n", "1'000.00 CHF", "995.00 CHF"),
+        ("", "1_000.00 CHF", "995.00 CHF"),
+        ("", "1\u{a0}000.00 CHF", "995.00 CHF"),
+        ("", "1 000.00 CHF", "995.00 CHF"),
+        ("commodity 1.000,00 CHF\n\n", "1.000,00 CHF", "995,00 CHF"),
+        ("", "1E3 CHF", "995 CHF"),
+        ("decimal-mark ,\n\n", "1000 CHF", "994,5 CHF"),
+        ("decimal-mark ,\n\n", "1000 CHF @ $2", "994,5 CHF @ $2"),
+    ] {
+        let late = if directive.starts_with("decimal") {
+            "-5,50"
+        } else {
+            "-5"
+        };
+        let books = Folder::one(&format!(
+            "{directive}2026-03-01 Opening\n    assets:bank:checking  1000 CHF\n    \
+             equity:opening\n\n\
+             2026-03-31 * Statement balance  ; assert:, reconciled:2026-03-31, statement:1000\n    \
+             assets:bank:checking  0 CHF = {wrote}\n\n\
+             2026-04-02 Late\n    assets:bank:checking  {late} CHF\n    expenses:food\n"
+        ));
+        let to_march = EditOp::SetDate("2026-03-12".into());
+        let (mut editor, before, touched) = setting(&books, "Late", to_march);
+        settle(&mut editor, &before, &[touched], PLAIN).expect(wrote);
+        assert_true(editor.journal());
+        let text = editor.text();
+        assert!(text.contains(&format!("= {reads}\n")), "{text}");
+    }
+}
+
 #[test]
 fn a_change_to_what_was_on_a_statement_is_not_settled() {
     let books = two_months_and("");
@@ -1786,6 +1851,95 @@ fn a_change_to_what_was_on_a_statement_is_not_settled() {
             }
         });
         refused(settle(&mut editor, &before, &[touched], PLAIN));
+    }
+}
+
+/// An entry typed into the file makes March fail its check, and one added since
+/// is set aside while it does. Whichever way the first is then put right, the
+/// balance is the one the books hold.
+#[test]
+fn a_check_that_failed_for_a_while_can_be_put_right() {
+    let typed = entry("2026-03-15", "Typed", "7.00");
+    let late = entry("2026-03-16", "Late", "5.00");
+    let before = two_months_and(&typed);
+    let mut books = two_months_and(&format!("{typed}{late}"));
+    let new = books.index("Late").0 as usize - 1;
+    let touched = Touched {
+        old: None,
+        new: Some(new),
+    };
+    settle(
+        &mut books.editor,
+        before.editor.journal(),
+        &[touched],
+        PLAIN,
+    )
+    .expect("set aside");
+    let failing = books.editor.text();
+    assert!(failing.contains("= $390.00"), "{failing}");
+
+    let mut aside = Folder::one(&failing);
+    let index = aside.index("Typed");
+    set_aside(&mut aside.editor, &[index], PLAIN).expect("set aside");
+    assert!(aside.editor.text().contains("= $378.00"));
+    aside.save();
+
+    let without = |books: &Folder, name: &str| {
+        let index = books.index(name);
+        let (mut editor, before, touched) = change(books, |editor| {
+            editor.delete_transaction(index).expect("deletes");
+            Touched {
+                old: Some(index.0 as usize - 1),
+                new: None,
+            }
+        });
+        settle(&mut editor, &before, &[touched], PLAIN).expect("settles");
+        editor
+    };
+    let deleted = without(&books, "Typed");
+    assert!(deleted.text().contains("= $385.00"), "{}", deleted.text());
+    assert_true(deleted.journal());
+
+    // The other way round: the one set aside goes first.
+    let settled = deleted.text() + &typed;
+    let first = Folder::one(&without(&Folder::one(&settled), "Late").text());
+    let index = first.index("Typed");
+    let mut aside = Folder::one(&first.editor.text());
+    set_aside(&mut aside.editor, &[index], PLAIN).expect("set aside");
+    aside.save();
+    let deleted = without(&first, "Typed");
+    assert!(deleted.text().contains("= $390.00"), "{}", deleted.text());
+    assert_true(deleted.journal());
+}
+
+/// With rules that post to a subaccount, no figure is right both with them and
+/// without. That is refused with nobody there as well.
+#[test]
+fn a_statement_that_rules_add_to_is_not_corrected_unattended_either() {
+    let books = "= expenses:x\n    assets:checking:round  $-1.00\n    assets:save  $1.00\n\n\
+                 2026-01-01 open\n    assets:checking  $1000.00\n    equity:open\n\n\
+                 2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, \
+                 statement:1000.00\n    assets:checking  $0.00 =* $1000.00\n";
+    let late = "\n2026-01-05 late\n    assets:checking  $-12.50\n    expenses:x\n";
+    let before = Folder::one(books);
+    for unattended in [false, true] {
+        let mut after = Folder::one(&format!("{books}{late}"));
+        let added = HashSet::from([after.index("late").0 as usize - 1]);
+        let rules = Books {
+            auto: true,
+            sorted: false,
+        };
+        let error = refused(settle_added(
+            &mut after.editor,
+            before.editor.journal(),
+            &added,
+            unattended,
+            rules,
+        ));
+        assert!(
+            error.contains("your automatic posting rules add to checking"),
+            "{error}"
+        );
     }
 }
 

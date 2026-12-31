@@ -162,9 +162,18 @@ hledger reads `%` followed by a letter, digit, `_` or `-` in a rule's value as a
 
 Press **Write changes**. Ledgeline appends the text you just saw, unaltered, to the journal you chose. It applies any review edits to transactions already in the journal in the same write. It then tells hledger to record the import so the same rows aren't proposed again. If that last step fails, Ledgeline restores the journal to how it was and reports the whole import as failed.
 
-New transactions can belong to a period you have already [reconciled](../journal/reconciling.md). They weren't on that statement, so Ledgeline tags them `outstanding:` and corrects the balance recorded for that day. They wait for the next statement, where a duplicate stands out because the bank never has it. If a review edit changes an entry that was on a statement, Ledgeline asks first, because that statement would stop adding up.
+New transactions can belong to a period you have already [reconciled](../journal/reconciling.md). They weren't on that statement, so Ledgeline tags them `outstanding:` and corrects the balance recorded for that day. They wait for the next statement, where a duplicate stands out because the bank never has it. The preview names each statement this happens to, and so does the result. If a review edit changes an entry that was on a statement, Ledgeline asks first, because that statement would stop adding up.
 
-If you wrote a balance in the journal yourself (`= $500.00`) and the new transactions would make it wrong, nothing is imported, and the message says which balance it is. hledger would refuse to read the journal otherwise.
+A statement that didn't match before the import is handled this way:
+
+- If the new transactions are what it was missing and it matches with them, they go on that statement. They aren't tagged, and the balance recorded for that day is corrected to include them.
+- If it still doesn't match, the new transactions are tagged as usual and the statement stays off by the same amount. The balance recorded for that day (the amount after `=`) is corrected only if it was right for your journal before the import. One that was already wrong isn't changed. It is corrected once you [put the statement right](../journal/reconciling.md#changing-something-already-reconciled).
+
+If you wrote a balance in the journal yourself (`= $500.00`) and the new transactions would make it wrong, nothing is imported, and the message says which balance it is. hledger would refuse to read the journal otherwise. This includes a balance on a line with no amount (`assets:checking    = $500.00`). When such a line belongs to an entry on a statement you have reconciled, the message also gives the amount to write there instead.
+
+A rules file can also take the running balance from the bank's file, with a `balance` field. hledger then compares it with your journal on every row. Nothing is imported if they differ, and the message says it is the bank's figure. The usual reason is an entry the bank hasn't seen, such as a check that hasn't cleared, or an opening balance your journal doesn't have. To import without comparing the two, take the `balance` field out of the rules file.
+
+The preview says so before you write anything when an import would be refused for one of these balances. From a terminal, `ledgeline import --dry-run` prints the same message and fails.
 
 The result panel lists every file it wrote.
 

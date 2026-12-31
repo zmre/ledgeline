@@ -67,7 +67,7 @@ You don't have to write the command by hand. Set the import up on the New Transa
 | `--fill-details`            | Also add this statement's notes, check numbers and tags to transactions imported before that have none.                                     |
 | `--sort`                    | Put the journal back in date order if the import left it out of order.                                                                      |
 | `--into-reconciled`         | Import even when it changes an entry on a statement you have [reconciled](../journal/reconciling.md). Without it, nothing is written and it says which. |
-| `--dry-run`                 | Say what would be imported, and write nothing.                                                                                              |
+| `--dry-run`                 | Say what would be imported, and write nothing. Fails with the reason if the import would be refused.                                        |
 
 Running the same import twice is safe. The second run finds nothing new and appends 0 transactions. See [Re-downloading a statement](../imports/new-transactions.md#re-downloading-a-statement).
 

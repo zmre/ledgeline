@@ -22,6 +22,7 @@ function commit(ordering: CommitResult["ordering"]): CommitResult {
         overrides: 0,
         journalEdited: 0,
         arrival: null,
+        arrivalFailed: null,
     } as CommitResult;
 }
 
@@ -60,8 +61,15 @@ describe("COMPONENT ResultPanel — automatic date order", () => {
 });
 
 describe("COMPONENT ResultPanel — what the rules file left out", () => {
+    it("says so when the count couldn't be made, and that the import was written", () => {
+        show({...commit({inOrder: true, moves: [], sorted: 0}), arrivalFailed: "main.journal can't be read"});
+        const said = screen.getByTestId("arrival-failed").textContent;
+        expect(said).toContain("The import was written");
+        expect(said).toContain("main.journal can't be read");
+    });
+
     it("says which details of the file the journal doesn't have", () => {
-        const none = {inFile: 0, inBooks: 0, joined: 0, skipped: 0, missing: 0};
+        const none = {inFile: 0, inBooks: 0, joined: 0, matched: 0, skipped: 0, missing: 0};
         show({
             ...commit({inOrder: true, moves: [], sorted: 0} as unknown as CommitResult["ordering"]),
             arrival: {
@@ -76,5 +84,19 @@ describe("COMPONENT ResultPanel — what the rules file left out", () => {
             },
         });
         expect(screen.getByTestId("imports-unused").textContent).toContain("The rules file doesn't use 1 memo, so your journal doesn't have it.");
+    });
+});
+
+describe("COMPONENT ResultPanel — a reconciled period", () => {
+    it("says what the import did to it", () => {
+        const message = "assets:checking: this adds entries dated up to Jan 17, 2026, when you reconciled this account.";
+        show({...commit({inOrder: true, moves: [], sorted: 0}), corrected: [{account: "assets:checking", date: "2026-01-17", message}]});
+        expect(screen.getByTestId("imports-corrected").textContent).toBe(message);
+    });
+
+    it("names each statement of an account", () => {
+        const corrected = ["2026-01-17", "2026-02-17"].map((date) => ({account: "assets:checking", date, message: `Dated up to ${date}.`}));
+        show({...commit({inOrder: true, moves: [], sorted: 0}), corrected});
+        expect(screen.getAllByTestId("imports-corrected")).toHaveLength(2);
     });
 });

@@ -369,6 +369,16 @@ describe("UNIT import wire decoders", () => {
         expect(run.balance).toEqual({statement: "$2945.05", computed: "$2945.05", matches: true, difference: "$0.00", date: null, note: null});
     });
 
+    it("decodes the reconciled periods an import corrects, and none from an engine that doesn't say", () => {
+        const corrected = [{account: "assets:checking", date: "2026-01-17", message: "assets:checking: this adds entries."}];
+        const run = decodeDryRun({...DRY_RUN_JSON, corrected});
+        if (!run.ok) throw new Error("unreachable");
+        expect(run.corrected).toEqual(corrected);
+        expect(decodeCommitResult({...COMMIT_JSON, corrected}).corrected).toEqual(corrected);
+        expect(decodeCommitResult(COMMIT_JSON).corrected).toEqual([]);
+        expect(() => decodeDryRun({...DRY_RUN_JSON, corrected: [{account: "assets:checking", date: "2026-01-17"}]})).toThrow(ApiShapeError);
+    });
+
     it("decodes a failed dry run as a VALUE carrying stderr verbatim", () => {
         const stderr = 'hledger: Error: could not parse date "13/40/2026"\n  record: 13/40/2026,-12.34,GROCERY\n';
         const run = decodeDryRun({ok: false, stderr});
@@ -1190,6 +1200,16 @@ describe("UNIT dry run rendering", () => {
         expect(canWrite(run)).toBe(true);
         const plain = decodeDryRun(DRY_RUN_JSON);
         expect(plain.ok && unavailableNotes(plain)).toEqual([]);
+    });
+
+    it("reads why writing it would be refused, and leaves the write to the server", () => {
+        const why = "The bank says assets:checking held $990.00 on Jan 20, 2026.";
+        const run = decodeDryRun({...DRY_RUN_JSON, refused: why});
+        expect(run.ok && run.refused).toBe(why);
+        expect(canWrite(run)).toBe(true);
+        const plain = decodeDryRun(DRY_RUN_JSON);
+        expect(plain.ok && plain.refused).toBeNull();
+        expect(() => decodeDryRun({...DRY_RUN_JSON, refused: 4})).toThrow(ApiShapeError);
     });
 
     it("counts the rows the rules file itself skipped", () => {

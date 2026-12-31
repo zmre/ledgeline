@@ -753,7 +753,15 @@ fn entries_for_a_reconciled_period_go_in_and_its_balance_is_corrected() {
     let text = std::fs::read_to_string(&target).expect("target");
     assert_eq!(text.matches("outstanding:2026-12-31").count(), 2, "{text}");
     assert!(text.contains("statement:5668.05\n"), "{text}");
-    assert!(text.contains("= $7277.55\n"), "{text}");
+    assert!(text.contains("= $7,277.55\n"), "{text}");
+    assert!(
+        stdout(&done).contains(
+            "assets:bank:checking: this adds entries dated up to Dec 31, 2026, when you \
+             reconciled this account."
+        ),
+        "{}",
+        stdout(&done)
+    );
     hledger_checks(&tree.path("main.journal"));
 }
 
@@ -777,6 +785,26 @@ fn entries_before_a_balance_written_by_hand_are_refused() {
         "{said}"
     );
     assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+}
+
+/// A dry run of what would be refused fails the same way, for a script to see.
+#[test]
+fn a_dry_run_of_what_would_be_refused_fails() {
+    require_hledger!();
+    let tree = Tree::split_year();
+    let target = tree.path("2026/2026.journal");
+    let text = std::fs::read_to_string(&target).expect("target");
+    let balance = "\n2026-12-31 Year end\n    assets:bank:checking  $0.00 = $5,668.05\n";
+    std::fs::write(&target, text + balance).expect("write");
+    let mut args = tree.standard_args();
+    args.push("--dry-run");
+    let refused = tree.import(&args);
+    assert!(!refused.status.success(), "{}", transcript(&refused));
+    assert!(
+        stderr(&refused).contains("holds $5668.05 on Dec 31, 2026"),
+        "{}",
+        stderr(&refused)
+    );
 }
 
 /// `hledger check` of `journal` and nothing else.

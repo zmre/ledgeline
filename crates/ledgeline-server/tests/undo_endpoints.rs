@@ -408,6 +408,27 @@ async fn an_import_written_as_journal_entries_is_undone_whole() {
     books.undoes("2 transactions imported", &before).await;
 }
 
+/// Two paychecks are written over the transfers in them, and one more of those
+/// is taken out.
+#[tokio::test]
+async fn an_import_that_joins_transfers_is_undone_whole() {
+    let books = Books::with(&format!("alias Savings = assets:savings\n{MAIN}"));
+    let savings = "!Account\nNSavings\nTBank\n^\n!Type:Bank\n\
+        D12/6'26\nT100.00\nPIn\nL[Checking]\n^\n\
+        D12/6'26\nT50.00\nPIn\nL[Checking]\n^\n\
+        D12/7'26\nT100.00\nPIn\nL[Checking]\n^\n";
+    books.import(savings).await;
+    let before = books.files();
+    let checking = "!Account\nNChecking\nTBank\n^\n!Type:Bank\n\
+        D12/6'26\nT850.00\nPPay\nS[Savings]\n$-100.00\nS[Savings]\n$-50.00\nSFood\n$1000.00\n^\n\
+        D12/7'26\nT900.00\nPPay\nS[Savings]\n$-100.00\nSFood\n$1000.00\n^\n";
+    let result = books.import(checking).await;
+    assert_eq!(result["imported"], 2, "{result}");
+    let text = String::from_utf8(books.files()[0].clone()).expect("text");
+    assert!(!text.contains("2026-12-06 In"), "{text}");
+    books.undoes("2 transactions imported", &before).await;
+}
+
 /// What the mapping screen said about the names is remembered in the same save,
 /// so one undo takes that back too.
 #[tokio::test]

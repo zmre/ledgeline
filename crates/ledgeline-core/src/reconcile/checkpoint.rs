@@ -238,7 +238,12 @@ impl Checkpoints {
     }
 
     /// [`first_from`](Self::first_from), as its place in [`all`](Self::all).
-    fn first_at(&self, account: &str, commodity: &Commodity, date: &str) -> Option<usize> {
+    pub(super) fn first_at(
+        &self,
+        account: &str,
+        commodity: &Commodity,
+        date: &str,
+    ) -> Option<usize> {
         self.covering(account)
             .filter_map(|(name, all)| {
                 let from = all.partition_point(|&at| self.all[at].date.as_str() < date);
@@ -488,6 +493,13 @@ pub(crate) fn quantity_in(posting: &Posting, commodity: &Commodity) -> Result<De
         .iter()
         .filter(|amount| amount.commodity == *commodity)
         .try_fold(Dec::zero(), |total, amount| total.add(amount.quantity))
+}
+
+/// Whether `posting` says itself which statement it is on, with
+/// `reconciled:DATE`.
+#[must_use]
+pub fn names_its_statement(posting: &Posting) -> bool {
+    matches!(OwnTag::of(posting), OwnTag::Reconciled(_))
 }
 
 /// Whether `txn` closes a statement period, rather than recording money.
