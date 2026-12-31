@@ -118,7 +118,11 @@ fn cents(amount: &Value, symbol: &str) -> i128 {
         0 => mantissa * 100,
         1 => mantissa * 10,
         2 => mantissa,
-        places => panic!("{places} places"),
+        places => {
+            let parts = 10_i128.pow(u32::try_from(places - 2).expect("a few places"));
+            assert_eq!(mantissa % parts, 0, "not whole cents: {amount}");
+            mantissa / parts
+        }
     }
 }
 
@@ -504,5 +508,189 @@ async fn a_preview_needs_the_token() {
             .await
             .expect("router responds");
         assert_eq!(response.status(), expected);
+    }
+}
+
+/// `uri` within `text`, as a report's figure opens the journal.
+fn within(uri: &str, text: &str) -> String {
+    asking(uri, text).replace("q=", "within=")
+}
+
+/// Debits less credits in cents of `symbol`, of a journal summary.
+fn net(summary: &Value, symbol: &str) -> i128 {
+    let Some(totals) = summary["debitCredit"].as_array() else {
+        return 0;
+    };
+    totals
+        .iter()
+        .find(|total| total["commodity"] == symbol)
+        .map_or(0, |total| {
+            let side = |key: &str| {
+                let figure = &total[key];
+                cents(
+                    &json!({ symbol: {"mantissa": figure["m"], "places": figure["p"]} }),
+                    symbol,
+                )
+            };
+            side("debit") - side("credit")
+        })
+}
+
+/// Click a figure on a filtered report, and the journal that opens comes to it:
+/// a transaction with one matching posting adds that one, not all it has.
+#[tokio::test]
+async fn a_figure_is_the_total_of_the_journal_it_opens() {
+    let router = app(&two_lives());
+    let mut compared = 0;
+    for text in [
+        ":biz",
+        "not::biz",
+        "tag:class=rental",
+        "not:tag:class",
+        "payee:pine",
+        "cur:EUR",
+        "not:cur:EUR",
+    ] {
+        // Nothing in this range is dated apart from its transaction.
+        let range = "from=2024-07-03&to=2025-06-30";
+        let report = ok(
+            &router,
+            &asking(&format!("/api/reports/accounts?{range}&depth=9"), text),
+        )
+        .await;
+        for row in report["sections"]
+            .as_array()
+            .expect("sections")
+            .iter()
+            // Money exchanged is in the journal's total at its cost.
+            .filter(|section| section["section"] != "assets")
+            .flat_map(|section| section["rows"].as_array().expect("rows"))
+        {
+            let account = row["account"].as_str().expect("an account");
+            let uri = format!("/api/journal/summary?{range}&accounts={account}");
+            let journal = ok(&router, &within(&uri, text)).await;
+            for symbol in ["$", "EUR"] {
+                // Income and debts read as positive on the report.
+                assert_eq!(
+                    net(&journal, symbol).abs(),
+                    cents(&row["summary"], symbol).abs(),
+                    "{text} {account} {symbol}"
+                );
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared > 40, "too few figures compared: {compared}");
+}
+
+/// Each way of asking about the journal takes the report's filter.
+#[tokio::test]
+async fn every_journal_route_is_within_the_filter() {
+    let router = app(&two_lives());
+    let rows = ok(
+        &router,
+        &within("/api/journal/rows?limit=500&order=asc", ":biz"),
+    )
+    .await;
+    // As `hledger reg :biz` lists.
+    assert_eq!(rows["total"], 15);
+    let layout = ok(&router, &within("/api/journal/layout", ":biz")).await;
+    assert_eq!(layout["total"], 15, "{layout:#}");
+    let summary = ok(&router, &within("/api/journal/summary", ":biz")).await;
+    assert_eq!(summary["total"], 15);
+
+    let chart = "/api/journal/chart?commodity=EUR&depth=5&mode=pie";
+    let whole = ok(&router, chart).await;
+    let part = ok(&router, &within(chart, "assets:biz:euro")).await;
+    assert!(whole["groups"].as_array().expect("groups").len() > 1);
+    assert_eq!(part["groups"], json!(["assets:biz:euro"]));
+
+    // The tenant's rent is no part of the business, so it has no row.
+    let tenant = "/api/journal/position?index=12";
+    assert!(ok(&router, tenant).await["position"].is_number());
+    let hidden = ok(&router, &within(tenant, ":biz")).await;
+    assert_eq!(hidden["position"], Value::Null);
+    assert_eq!(hidden["total"], 15);
+
+    let export = get(&router, &within("/api/journal/export/hledger", ":biz")).await;
+    let export = String::from_utf8(export.body).expect("text");
+    assert!(export.contains("Filter: :biz"), "{export}");
+    assert!(!export.contains("Tenant"), "{export}");
+    assert!(export.contains("Corner Shop"), "{export}");
+}
+
+/// The Balance column under a filter runs over the postings it picks.
+#[tokio::test]
+async fn a_pinned_balance_runs_over_what_the_filter_picks() {
+    let router = app(&two_lives());
+    let uri = "/api/journal/rows?limit=500&order=asc&accounts=expenses&balance=expenses&balanceCommodity=$";
+    // $20.00 of food and the $12.00 and $150.00 of repairs, taken back out at
+    // the close, as `hledger reg expenses` with the tag has it.
+    let answer = ok(&router, &within(uri, "tag:class=rental")).await;
+    let balances: Vec<String> = answer["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .map(|row| {
+            let balance = &row["running"]["balance"]["qty"];
+            format!("{}e-{}", balance["m"].as_str().expect("m"), balance["p"])
+        })
+        .collect();
+    assert_eq!(balances, ["1200e-2", "3200e-2", "18200e-2", "2000e-2"]);
+}
+
+#[tokio::test]
+async fn a_journal_route_refuses_a_filter_it_can_t_use() {
+    let router = app(&two_lives());
+    for uri in [
+        "/api/journal/rows?limit=5",
+        "/api/journal/layout",
+        "/api/journal/summary",
+        "/api/journal/chart?commodity=$&depth=2&mode=pie",
+        "/api/journal/position?index=1",
+        "/api/journal/export/hledger",
+    ] {
+        let plain = get(&router, uri).await;
+        assert_eq!(plain.status, StatusCode::OK, "{uri}");
+        let blank = get(&router, &within(uri, " ")).await;
+        assert_eq!(blank.body, plain.body, "{uri}");
+        let got = get(&router, &within(uri, "desc:(")).await;
+        assert_eq!(got.status, StatusCode::BAD_REQUEST, "{uri}");
+        assert_eq!(got.kind.as_deref(), Some("filter"), "{uri}");
+    }
+}
+
+/// Takings in two commodities on one posting.
+const TAKINGS: &str = "\
+commodity $1,000.00
+commodity EUR 1,000.00
+P 2026-01-01 EUR $1.10
+
+2026-01-10 Mixed takings
+    income:sales      $-100.00
+    income:sales    EUR -30.00
+    assets:owed
+
+2026-01-11 Takings
+    income:sales    EUR -10.00
+    assets:owed
+";
+
+/// Show in one commodity converts what the filter picks and no more: of takings
+/// in two, the euros alone.
+#[tokio::test]
+async fn converted_journal_figures_are_of_what_the_filter_picks() {
+    let router = app(&parse_journal(TAKINGS, "takings.journal").expect("parses"));
+    // The debts are what holds both commodities on one posting.
+    let chart = "/api/journal/chart?accounts=assets&valueIn=$&commodity=$&depth=9&mode=pie";
+    let summary = "/api/journal/summary?accounts=income&valueIn=$";
+    for (text, owed, sales) in [("cur:EUR", 44.0, 4_400), ("owed sales", 144.0, 14_400)] {
+        let pie = ok(&router, &within(chart, text)).await["pie"].clone();
+        assert_eq!(pie[0]["account"], "assets:owed", "{text}");
+        assert_eq!(pie[0]["value"], owed, "{text}");
+        let figures = ok(&router, &within(summary, text)).await;
+        let income = &figures["perCommodity"][0]["income"];
+        let income = json!({"$": {"mantissa": income["m"], "places": income["p"]}});
+        assert_eq!(cents(&income, "$"), sales, "{text}: {figures:#}");
     }
 }

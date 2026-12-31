@@ -430,10 +430,10 @@ impl ViewCache {
     }
 
     /// The running balance the rows of `filter` show for `root`, when it is
-    /// not the whole journal's: with a search, only the transactions `filter`
+    /// not the whole journal's: with a search or a report's filter, only the transactions `filter`
     /// keeps (its dates aside) are summed — `hledger reg -H ROOT QUERY`, so
     /// the first row in range opens at the matching balance before it. `None`
-    /// without a search. An empty result is fine: nothing matched, and every
+    /// without either. An empty result is fine: nothing matched, and every
     /// row carries a zero balance.
     fn searched_running(
         &self,
@@ -441,7 +441,7 @@ impl ViewCache {
         root: &str,
         filter: &JournalFilter,
     ) -> Result<Option<Arc<Running>>, AppError> {
-        if filter.search().is_empty() {
+        if !filter.is_selective() {
             return Ok(None);
         }
         let matching = filter.undated();
@@ -449,12 +449,16 @@ impl ViewCache {
             root: root.to_string(),
             matching: Some(matching.clone()),
         };
+        self.hold_scope(journal, &matching);
         self.cached_running(key, || {
             let haystacks = matching.searches_text().then(|| self.haystacks(journal));
             let keep = kept_mask(journal, haystacks.as_deref().map(Vec::as_slice), &matching);
             let balance =
                 RunningBalance::build_matching(journal, &self.posting_order(journal), root, |at| {
-                    keep.get(at as usize).copied().unwrap_or(false)
+                    keep.get(at.position as usize)
+                        .is_some_and(|kept| *kept)
+                        .then(|| matching.balance_posting(journal, at))
+                        .flatten()
                 })
                 .map_err(|error| overflowed(root, &error))?;
             Ok(Running {
@@ -538,9 +542,17 @@ impl ViewCache {
         }))
     }
 
+    /// Give `filter` what its report's filter picks, from the reports' cache.
+    fn hold_scope(&self, journal: &Journal, filter: &JournalFilter) {
+        if let Some(report) = filter.report_filter() {
+            filter.use_scope(self.scope(journal, report));
+        }
+    }
+
     /// The positions `filter` keeps and the rows they show as, in display
     /// order — from the cache when a recent request asked the same question.
     pub(crate) fn filtered(&self, journal: &Journal, filter: &JournalFilter) -> Arc<Filtered> {
+        self.hold_scope(journal, filter);
         {
             let mut cache = self.lock_filters();
             if let Some(at) = cache.iter().position(|(key, _)| key == filter) {
@@ -869,8 +881,11 @@ pub(crate) fn journal_filter(
     to: Option<String>,
     accounts: Option<&str>,
     q: Option<&str>,
+    within: Option<&str>,
     today: &str,
 ) -> Result<JournalFilter, AppError> {
+    let within = Filter::parse(within.unwrap_or_default(), today)
+        .map_err(|error| AppError::Filter(error.to_string()))?;
     let accounts = accounts
         .unwrap_or_default()
         .split(',')
@@ -884,6 +899,7 @@ pub(crate) fn journal_filter(
         search,
         today,
     )
+    .map(|filter| filter.within(within))
     .map_err(|why| AppError::BadRequest(format!("can't search for `{}`: {why}", search.trim())))
 }
 
@@ -892,7 +908,7 @@ const MAX_ROWS: usize = 1000;
 /// Rows per request when `limit` is absent: one client block.
 const DEFAULT_ROWS: usize = 200;
 
-/// `?from&to&accounts&q&offset&limit&order&today&balance&balanceCommodity&collapse`.
+/// `?from&to&accounts&q&within&offset&limit&order&today&balance&balanceCommodity&collapse`.
 ///
 /// `/api/journal/layout` reads the same query, so the two can never disagree
 /// on which rows a view shows; it ignores the window (`offset`, `limit`) and
@@ -904,6 +920,9 @@ pub(crate) struct RowsQuery {
     to: Option<String>,
     accounts: Option<String>,
     q: Option<String>,
+    /// The filter of the report the journal was opened from: only postings it
+    /// picks are listed and counted ([`JournalFilter::within`]).
+    within: Option<String>,
     offset: Option<usize>,
     limit: Option<usize>,
     order: Option<String>,
@@ -944,6 +963,7 @@ impl RowSelection {
                 query.to.clone(),
                 query.accounts.as_deref(),
                 query.q.as_deref(),
+                query.within.as_deref(),
                 &today,
             )?,
             ascending: ascending(query.order.as_deref())?,
@@ -1561,7 +1581,7 @@ pub(crate) async fn running_series_route(
     .await
 }
 
-/// `?from&to&accounts&q&today&reviewLimit&reviewMaxDays` — the filter, plus
+/// `?from&to&accounts&q&within&today&reviewLimit&reviewMaxDays` — the filter, plus
 /// the client's date and review settings for the (unfiltered) review counts.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1570,6 +1590,8 @@ pub(crate) struct SummaryQuery {
     to: Option<String>,
     accounts: Option<String>,
     q: Option<String>,
+    /// As on `/api/journal/rows`.
+    within: Option<String>,
     today: Option<String>,
     review_limit: Option<usize>,
     review_max_days: Option<u32>,
@@ -1686,6 +1708,7 @@ pub(crate) async fn summary_route(
         query.to,
         query.accounts.as_deref(),
         query.q.as_deref(),
+        query.within.as_deref(),
         &review.today,
     )?;
     let mode = recognition_mode(query.recognition.as_deref())?;
@@ -1794,6 +1817,8 @@ pub(crate) struct ChartQuery {
     to: Option<String>,
     accounts: Option<String>,
     q: Option<String>,
+    /// As on `/api/journal/rows`.
+    within: Option<String>,
     /// The client's today, which a query's relative dates are read against.
     today: Option<String>,
     mode: Option<String>,
@@ -1863,6 +1888,7 @@ pub(crate) async fn chart_route(
         query.to,
         query.accounts.as_deref(),
         query.q.as_deref(),
+        query.within.as_deref(),
         &today,
     )?;
     let mode = chart_mode(query.mode.as_deref(), query.interval.as_deref())?;
@@ -1929,6 +1955,8 @@ pub(crate) struct PositionQuery {
     to: Option<String>,
     accounts: Option<String>,
     q: Option<String>,
+    /// As on `/api/journal/rows`.
+    within: Option<String>,
     /// The client's today, which a query's relative dates are read against.
     today: Option<String>,
     /// As on `/api/journal/rows`.
@@ -1966,6 +1994,7 @@ pub(crate) async fn position_route(
         query.to,
         query.accounts.as_deref(),
         query.q.as_deref(),
+        query.within.as_deref(),
         &today,
     )?;
     let tindex = query.index;

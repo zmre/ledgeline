@@ -2,7 +2,7 @@
 //! plain hledger journal ([`ledgeline_core::export::journal`]).
 //!
 //! It reads the same filter query as `/api/journal/rows` (`from`, `to`,
-//! `accounts`, `q`), so the file holds exactly the transactions the table
+//! `accounts`, `q`, `within`), so the file holds exactly the transactions the table
 //! lists — both halves of a linked transfer, every recognition entry, whatever
 //! the table folds. `today` dates the header. The body is `text/plain`, tagged
 //! with the snapshot (and date) like every journal-view route.
@@ -20,7 +20,7 @@ use ledgeline_core::title::journal_title;
 use ledgeline_core::view::filter::JournalFilter;
 use serde::Deserialize;
 
-/// `?from&to&accounts&q&today`: the rows filter, and the day the header names.
+/// `?from&to&accounts&q&within&today`: the rows filter, and the day the header names.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ExportQuery {
@@ -28,6 +28,7 @@ pub(crate) struct ExportQuery {
     to: Option<String>,
     accounts: Option<String>,
     q: Option<String>,
+    within: Option<String>,
     today: Option<String>,
 }
 
@@ -47,6 +48,9 @@ fn filter_lines(filter: &JournalFilter) -> Vec<String> {
     if !filter.search().is_empty() {
         lines.push(format!("Search: \"{}\"", filter.search()));
     }
+    if let Some(within) = filter.report_filter() {
+        lines.push(format!("Filter: {}", within.text()));
+    }
     lines
 }
 
@@ -62,6 +66,7 @@ pub(crate) async fn export_hledger(
         query.to,
         query.accounts.as_deref(),
         query.q.as_deref(),
+        query.within.as_deref(),
         &today,
     )?;
     let snapshot = state.snapshot();
