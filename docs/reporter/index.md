@@ -34,7 +34,7 @@ Reports and the journals they read often come from other people, so Reporter tre
 
 Reporter is released with Ledgeline, on the same [GitHub releases page](https://github.com/zmre/ledgeline/releases/latest). You don't need Ledgeline itself to use it. [Install](../index.md#install) has more on each system.
 
-- **macOS (Apple silicon, macOS 14 or later).** Download `LedgelineReporter-<version>-arm64.dmg` and drag the app to Applications. It is signed and notarized, and bundles hledger 2.
+- **macOS (Apple silicon, macOS 14 or later).** Download `Ledgeline-<version>-arm64.dmg`, which holds all three apps, and drag **Ledgeline Reporter** to Applications. It is signed and notarized, and bundles hledger 2.
 - **Windows.** Run `LedgelineReporter-<version>-windows-x64.msi`, or `-windows-arm64.msi` on an Arm PC. It bundles hledger 2. The [portable zip](../index.md#install) holds Reporter too, as `ledgeline-reporter.exe`.
 - **Nix.** The Ledgeline package holds all three apps. To run Reporter without installing it:
 

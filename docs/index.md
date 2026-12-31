@@ -23,7 +23,15 @@ Ledgeline reads the journal itself and reproduces hledger's numbers exactly, wit
 
 ## Install
 
-**macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). It needs macOS 14 or later. The app is signed and notarized. Drag it to Applications. [Ledgeline Invoicer](invoicer/index.md), the optional invoicing app, and [Ledgeline Reporter](reporter/index.md), the optional app for reports and dashboards, are separate downloads on the same page: `LedgelineInvoicer-<version>-arm64.dmg` and `LedgelineReporter-<version>-arm64.dmg`. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
+**macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). It needs macOS 14 or later. Open it and drag **Ledgeline** to Applications. The same window holds two optional apps, which you can drag across too if you want them:
+
+| App                                          | What it's for                                                 |
+|----------------------------------------------|---------------------------------------------------------------|
+| **Ledgeline**                                | Your books: accounts, reports, budget and investments         |
+| [Ledgeline Invoicer](invoicer/index.md)      | Optional. Send invoices and track time                        |
+| [Ledgeline Reporter](reporter/index.md)      | Optional. Build reports and dashboards                        |
+
+All three are signed and notarized, and each works without the others. To update, download the new DMG and drag across every app you use, replacing the old copies. Up to 0.5.1, each app had its own DMG. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
 
 **Windows (x64 and Arm).** Download `Ledgeline-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Snapdragon and other Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only, with no administrator prompt, and bundles its own `hledger` 2. The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**. Ledgeline Invoicer and Ledgeline Reporter have their own MSIs on the same page. All three apps need the Microsoft Edge WebView2 runtime, which Windows 11 includes; on Windows 10, the app links to Microsoft's installer if it's missing.
 

@@ -367,10 +367,10 @@ across repos, leaving out what the other journals in a root include tree
 already record.
 
 `just package-mac` wraps `.#macApp` and copies a writable copy to `dist/Ledgeline.app`.
-`just package-dmg` goes one step further and builds an **unsigned**
-`dist/Ledgeline-<version>-arm64.dmg` for inspecting the packaging locally. The
-signed, notarized, distributable DMG is built only by the release workflow.
-See [releasing.md](releasing.md).
+`just package-dmg` builds all three apps and an **unsigned**
+`dist/Ledgeline-<version>-arm64.dmg` holding them, for inspecting the packaging
+locally. The signed, notarized, distributable DMG is built only by the release
+workflow. See [The DMG window](releasing.md#the-dmg-window).
 
 ### Opening journals from Finder
 

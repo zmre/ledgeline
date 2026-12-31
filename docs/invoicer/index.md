@@ -32,7 +32,7 @@ Every invoice is a markdown file in your books folder, and so is every customer.
 
 ## Getting it
 
-**macOS.** Download `LedgelineInvoicer-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest), open it and drag **Ledgeline Invoicer** to Applications. It is signed and notarized. It runs on Apple silicon Macs only; on an Intel Mac, use Nix or Cargo below.
+**macOS.** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest), open it and drag **Ledgeline Invoicer** to Applications. The DMG holds all three apps, and you don't need the other two. It is signed and notarized. It runs on Apple silicon Macs only; on an Intel Mac, use Nix or Cargo below.
 
 **Windows (x64 and Arm).** Download `LedgelineInvoicer-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only. The installers aren't signed yet, so SmartScreen says "Windows protected your PC". Choose **More info → Run anyway**.
 

@@ -21,7 +21,7 @@ Choose **Yes, check** or **No**. Pressing <kbd>Escape</kbd> counts as No. Ledgel
 
 With checking on, Ledgeline makes one request each time it starts. If the latest release is newer than yours, a dialog names both versions and offers:
 
-- **Open download page**, which opens the release's page on GitHub in your browser. Download the new DMG or MSI from there and install it the way you installed this one.
+- **Open download page**, which opens the release's page on GitHub in your browser. Download the new DMG or MSI from there and install it the way you installed this one. On a Mac, one DMG holds all three apps, so drag across each one you use.
 - **Not now**, which asks again next launch.
 - **Skip this version**, which doesn't mention that version again. A later release still gets a dialog.
 

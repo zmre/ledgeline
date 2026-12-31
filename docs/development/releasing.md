@@ -1,13 +1,13 @@
 ---
 title: Releasing
-description: "Cutting a release: signed and notarized macOS DMGs, crates.io publishing, and the bundled hledger."
+description: "Cutting a release: the signed and notarized macOS DMG, crates.io publishing, and the bundled hledger."
 order: 20
 tags: [development]
 ---
 
 # Releasing Ledgeline
 
-Tagging `vX.Y.Z` builds, signs, notarizes and publishes the macOS DMGs, and
+Tagging `vX.Y.Z` builds, signs, notarizes and publishes the macOS DMG, and
 builds the Windows MSIs and portable zips.
 `.github/workflows/release.yml` is the whole pipeline. This document covers what
 cannot live in a comment there: the one-time Apple setup, and what to do when
@@ -15,15 +15,13 @@ notarization fails.
 
 ## What ships
 
-Three DMGs, six MSIs and two portable zips, attached to one GitHub Release with
-one `SHA256SUMS.txt` covering all eleven, plus ten crates on crates.io (see
+One DMG, six MSIs and two portable zips, attached to one GitHub Release with
+one `SHA256SUMS.txt` covering all nine, plus ten crates on crates.io (see
 [Publishing to crates.io](#publishing-to-cratesio)):
 
 | Installer                                    | App                                  | Built by                                                     |
 |----------------------------------------------|--------------------------------------|--------------------------------------------------------------|
-| `Ledgeline-X.Y.Z-arm64.dmg`                  | `Ledgeline.app`                      | `package` leg, `flake.nix` `macApp`                          |
-| `LedgelineInvoicer-X.Y.Z-arm64.dmg`          | `Ledgeline Invoicer.app`             | `package` leg, `flake.nix` `invoicerMacApp`                  |
-| `LedgelineReporter-X.Y.Z-arm64.dmg`          | `Ledgeline Reporter.app`             | `package` leg, `flake.nix` `reporterMacApp`                  |
+| `Ledgeline-X.Y.Z-arm64.dmg`                  | all three `.app`s                    | `dmg` job, from the three `package` legs                     |
 | `Ledgeline-X.Y.Z-windows-x64.msi`            | `ledgeline.exe` + `hledger`          | `windows` leg (x64), `assets/windows/ledgeline.wxs`          |
 | `Ledgeline-X.Y.Z-windows-arm64.msi`          | `ledgeline.exe` + `hledger`          | `windows` leg (arm64), the same                              |
 | `LedgelineInvoicer-X.Y.Z-windows-x64.msi`    | `ledgeline-invoicer.exe`             | `windows` leg (x64), `assets/windows/ledgeline-invoicer.wxs` |
@@ -33,14 +31,17 @@ one `SHA256SUMS.txt` covering all eleven, plus ten crates on crates.io (see
 | `Ledgeline-X.Y.Z-windows-x64-portable.zip`   | all three `.exe`s + `hledger`        | `windows` leg (x64), `assets/windows/portable/`              |
 | `Ledgeline-X.Y.Z-windows-arm64-portable.zip` | all three `.exe`s + `hledger`        | `windows` leg (arm64), the same                              |
 
-The release job fails unless all eleven, and their checksums, are there. See
+The release job fails unless all nine, and their checksums, are there. See
 [Windows](#windows) for the MSIs and [Portable zip](#portable-zip).
 
-The DMGs are Apple Silicon only. Intel Macs were dropped in 0.4.0 (see
+The DMG is Apple Silicon only. Intel Macs were dropped in 0.4.0 (see
 [No Intel build](#no-intel-build)). The same `mkMacApp` assembles all three
 apps, and they are signed with the same Developer ID certificate and notary
-key. Nothing about signing is per-app. The release job fails unless every DMG,
-and its checksum, is there.
+key. Nothing about signing is per-app.
+
+Up to 0.5.1 each app had its own DMG. The one DMG kept Ledgeline's file name.
+The update check names no file, only the release's page, so installed copies of
+any of the three apps still find it.
 
 Each app is:
 
@@ -57,25 +58,56 @@ Each app is:
 
 ### The matrix
 
-The matrix is the only place the app and the architecture are named:
+The `package` matrix is the only place the apps are named to the build:
 
 ```yaml
 runs-on: macos-15            # EVERY leg; pinned, as in ci.yml
 matrix:
   include:
     - {app: ledgeline, appName: Ledgeline, exe: ledgeline, flakeAttr: macApp,
-       dmgPrefix: Ledgeline, arch: arm64,  nixSystem: aarch64-darwin}
+       arch: arm64, nixSystem: aarch64-darwin}
     - {app: invoicer, appName: Ledgeline Invoicer, exe: ledgeline-invoicer,
-       flakeAttr: invoicerMacApp, dmgPrefix: LedgelineInvoicer,
-       arch: arm64, nixSystem: aarch64-darwin}
+       flakeAttr: invoicerMacApp, arch: arm64, nixSystem: aarch64-darwin}
     - {app: reporter, appName: Ledgeline Reporter, exe: ledgeline-reporter,
-       flakeAttr: reporterMacApp, dmgPrefix: LedgelineReporter,
-       arch: arm64, nixSystem: aarch64-darwin}
+       flakeAttr: reporterMacApp, arch: arm64, nixSystem: aarch64-darwin}
 ```
 
 Everything downstream reads the matrix entry. The job builds
 `.#packages.<nixSystem>.<flakeAttr>` and asserts `lipo -archs` on every
-Mach-O in the bundle, so a DMG is always the architecture its name claims.
+Mach-O in the bundle, so the DMG is always the architecture its name claims.
+
+Each leg signs, notarizes and staples its app and uploads it. The `dmg` job then
+downloads the three, puts them in one DMG, signs, notarizes and staples that, and
+asks Gatekeeper about every app inside it. It has an `arch` matrix of its own, so
+a second architecture is one entry there and three in `package`.
+
+### The DMG window
+
+`scripts/make-dmg.sh` builds the DMG with `hdiutil`. The window shows which app
+to drag to Applications, what each app is for, and that two of them are optional.
+
+- **The picture** is `assets/dmg/background.tiff`, holding a 1x and a 2x version.
+  `just dmg-art` draws it from `graphics-sources/dmg-background.svg`. Run it after
+  changing the SVG and commit both. `just dmg-art /tmp/window.png` also writes a
+  mock-up with the icons in place.
+- **The layout** (window size, icon positions, which picture) is a `.DS_Store`
+  that `scripts/dmg-layout.py` writes, with no Finder involved. The icon positions
+  are constants there, and the SVG is drawn around them, so move both together.
+- **If the layout can't be made,** a release still gets its DMG: the same apps and
+  Applications shortcut in a plain window, and a warning on the run. Dry runs and
+  `just package-dmg` fail instead.
+
+After any change to it, open the window and look. Nothing automatic can tell
+whether Finder draws it properly. Check that:
+
+1. The picture shows and is sharp, and the names sit on their coloured pills, in
+   light and in dark mode.
+2. There are no scroll bars, and nothing is cut off at the bottom.
+3. Dragging each app to Applications works, and it opens from there. (An unsigned
+   DMG only opens freely on the Mac that built it.)
+
+Look on the oldest macOS supported and on the newest. If you had opened a DMG of
+the same version before, eject it first.
 
 ### No Intel build
 
@@ -94,7 +126,7 @@ an MSI with WiX. Those runners have no Nix, so the leg differs from the Mac legs
 
 - **The SPAs come from Linux.** The `spas` job builds `.#spaBuild`,
   `.#invoicerSpaBuild` and `.#reporterSpaBuild` with Nix and hands them over
-  as an artifact, so the MSIs embed the same bytes as the DMGs. The leg checks
+  as an artifact, so the MSIs embed the same bytes as the DMG. The leg checks
   that no binary embeds build.rs's placeholder.
 - **It uses rustup, not the flake's toolchain.** Both read the exact version in
   `rust-toolchain.toml`, so every platform is built with the same Rust.
@@ -220,7 +252,7 @@ Once the GitHub Release is published, the workflow's `stable-tag` job moves the 
 `set X.Y.Z --commit` commits and tags in one go, but the tag then sits on the branch commit rather than the merge, so the flow above tags after merging.
 
 The run takes roughly 15–25 minutes when the Cachix layer is warm. Most of that
-is waiting on Apple for two notarization round trips (the app, then the DMG).
+is waiting on Apple for two notarization round trips (the apps, then the DMG).
 
 Publishing the GitHub Release notifies users. Ledgeline's and the Invoicer's [update
 check](../settings/updates.md) reads `releases/latest` on the next launch of
@@ -272,10 +304,18 @@ scripts/release.sh check v0.2.0     # ...and that the tag matches
 
 Run the workflow manually from the Actions tab with **dry_run** checked. It
 builds and packages exactly as a real release does, then stops before signing,
-notarization and publishing, and uploads the unsigned DMG as a workflow artifact.
+notarization and publishing, and uploads the unsigned DMG as a workflow artifact,
+`ledgeline-macos-arm64`.
 
-Use it whenever the packaging changes. It is the only way to test the DMG
-layout without using up a version tag.
+Use it whenever the packaging changes. To see it:
+
+1. Download `ledgeline-macos-arm64` from the run's page and unzip it.
+2. Open the DMG. If macOS refuses because it is unsigned, clear the download mark
+   with `xattr -d com.apple.quarantine Ledgeline-X.Y.Z-arm64.dmg`.
+3. Go through the list in [The DMG window](#the-dmg-window).
+
+For the window alone, `just package-dmg` is quicker: it builds the same DMG on
+your Mac. `just package-dmg result/Applications` reuses apps you already built.
 
 ## One-time Apple setup
 
@@ -427,8 +467,8 @@ rehearses the packaging locally.
 `CARGO_REGISTRY_TOKEN`, from <https://crates.io/settings/tokens>.
 
 **Until that secret exists the publish step skips with a notice and the job still
-passes.** It runs *after* the DMGs on purpose. A crates.io release cannot be
-withdrawn, only yanked, so publishing before the DMGs are known good would
+passes.** It runs *after* the DMG on purpose. A crates.io release cannot be
+withdrawn, only yanked, so publishing before the DMG is known good would
 permanently use up a version number on a release that never shipped.
 
 The token is scoped to the crate pattern `ledgeline*`, with **`publish-new`**

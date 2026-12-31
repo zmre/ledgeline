@@ -627,7 +627,7 @@ jobs:
       - name: cargo publish --dry-run
         run: ./scripts/publish-crates.sh --dry-run
 
-  # The three SPAs the Windows legs embed, built by Nix exactly as the DMGs'
+  # The three SPAs the Windows legs embed, built by Nix exactly as the DMG's
   # are (`.#spaBuild`, `.#invoicerSpaBuild`, `.#reporterSpaBuild`), so every
   # platform ships the same bytes. Nix doesn't run on Windows; this Linux job hands them over.
   spas:
@@ -845,7 +845,7 @@ jobs:
           Get-Content "SHA256SUMS-Ledgeline-portable-windows-$env:ARCH.txt"
           Pop-Location
 
-      # Always uploaded, as the DMGs are: a dry run's MSIs and zip can be
+      # Always uploaded, as the DMG is: a dry run's MSIs and zip can be
       # tried from the run's page. `-windows-<arch>` is what `release`
       # downloads by.
       - name: Upload the MSIs and the portable zip

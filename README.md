@@ -147,9 +147,9 @@ Ledgeline is a local app, but its UI is a web UI, which makes it cross-platform 
 
 The [install section of the manual](https://zmre.github.io/ledgeline/) has detailed instructions.
 
-**macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). It needs macOS 14 or later. The app is signed and notarized and bundles its own `hledger` 2 (a build of hledger's development branch, 2.0.99). Drag it to Applications. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
+**macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). It needs macOS 14 or later. The app is signed and notarized and bundles its own `hledger` 2 (a build of hledger's development branch, 2.0.99). Open the DMG and drag **Ledgeline** to Applications. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
 
-The invoicer has its own download on the same release page, `LedgelineInvoicer-<version>-arm64.dmg`. It runs on Apple silicon only, is signed and notarized too, and doesn't need hledger because it reads and writes the journal itself. Reporter's is `LedgelineReporter-<version>-arm64.dmg`, also signed and notarized, with `hledger` 2 bundled.
+The same DMG holds two optional apps. Drag them across too if you want them: **Ledgeline Invoicer**, for sending invoices and tracking time, and **Ledgeline Reporter**, for reports and dashboards. Both are signed and notarized. The invoicer doesn't need hledger, because it reads and writes the journal itself; Reporter bundles `hledger` 2.
 
 **Windows (x64 and Arm).** Download `Ledgeline-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Snapdragon and other Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only, with no administrator prompt, and bundles its own `hledger` 2 (2.0.99, as on macOS). The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**. Ledgeline Invoicer and Ledgeline Reporter have their own MSIs on the same page.
 
@@ -253,7 +253,7 @@ The [development section of the manual](https://zmre.github.io/ledgeline/develop
 
 - **[Architecture](https://zmre.github.io/ledgeline/development/architecture/)**: how core, the server and the hosts fit together, and where a native UI would plug in.
 - **[Building](https://zmre.github.io/ledgeline/development/building/)**: the Nix + Crane build cache, the `nix build .#{ledgeline,clippy,tests,fmt,macApp}` outputs, CI, and how the SPA is built and embedded.
-- **[Releasing](https://zmre.github.io/ledgeline/development/releasing/)**: `scripts/release.sh`, the signed and notarized DMGs, and crates.io publishing.
+- **[Releasing](https://zmre.github.io/ledgeline/development/releasing/)**: `scripts/release.sh`, the signed and notarized DMG, and crates.io publishing.
 - **[Imports internals](https://zmre.github.io/ledgeline/development/imports-internals/)**: the CSV rules-file editor, including its format-preserving model, what it will and won't edit, and the guards on its write path.
 - **[Docs site](https://zmre.github.io/ledgeline/development/docs-site/)**: how this manual is built with mbr and published.
 - **[Invoicer code layout](https://zmre.github.io/ledgeline/development/invoicer/)**: the invoicer's crates, its SPA and the shared `packages/ui`.
