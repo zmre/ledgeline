@@ -1,16 +1,11 @@
 // A report as an Excel workbook: a cover sheet (title,
 // journals, when), then one sheet per block that has a table. Amounts go in
 // as numbers with their commodity's format; everything else as text.
-import {numberFormat, type CoverSheet, type TableSheet, type XlsxCell} from "#ui/export/xlsx.js";
-import type {BlockResult, GridCell, RenderAll} from "./types.js";
+import type {CoverSheet, TableSheet} from "#ui/export/xlsx.js";
+import {gridSheet} from "#ui/report/grid.js";
+import type {BlockResult, RenderAll} from "./types.js";
 
-/** One grid cell for the workbook: a number when it is an exact single amount. */
-export function cellValue(cell: GridCell): XlsxCell {
-    if (cell.quantity === undefined) return cell.text === "" ? null : cell.text;
-    const value = Number(cell.quantity);
-    if (!Number.isFinite(value)) return cell.text;
-    return {value, format: numberFormat(cell.commodity ?? "", cell.precision ?? 0, cell.precision ?? 0)};
-}
+export {cellValue} from "#ui/report/grid.js";
 
 /** A block's sheet name: its name for people (`title=`, the heading above it, its command), else its table's title, else "Block N". */
 export function blockSheetTitle(block: BlockResult): string {
@@ -21,17 +16,7 @@ export function blockSheetTitle(block: BlockResult): string {
 
 /** The blocks' tables as sheets; blocks without a grid (errors) are left out. */
 export function blockSheets(blocks: readonly BlockResult[]): TableSheet[] {
-    return blocks.flatMap((block) =>
-        block.grid === null
-            ? []
-            : [
-                  {
-                      name: blockSheetTitle(block),
-                      header: block.grid.header,
-                      rows: block.grid.rows.map((row) => ({cells: row.cells.map(cellValue), strong: row.strong, depth: row.depth})),
-                  },
-              ]
-    );
+    return blocks.flatMap((block) => (block.grid === null ? [] : [gridSheet(blockSheetTitle(block), block.grid)]));
 }
 
 /** The cover sheet. `exported` is the caller's clock (local, readable). */

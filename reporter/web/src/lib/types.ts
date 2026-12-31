@@ -1,5 +1,8 @@
 // The server's shapes (ledgeline-reporter's API). Kept in one
 // place so the SPA and the widget read the same contract.
+import type {Grid} from "#ui/report/grid.js";
+
+export type {Grid, GridCell, GridRow} from "#ui/report/grid.js";
 
 export type View = "document" | "dashboard" | "slides";
 
@@ -56,25 +59,6 @@ export interface ReportDetail {
     noJournal?: boolean;
     /** `journal:` entries starting with `/` (they depend on the folder opened). */
     rootJournals?: string[];
-}
-
-/** One cell of a block's text grid; amounts carry their exact quantity. */
-export interface GridCell {
-    text: string;
-    quantity?: string;
-    commodity?: string;
-    precision?: number;
-}
-
-export interface GridRow {
-    cells: GridCell[];
-    strong: boolean;
-    depth: number | null;
-}
-
-export interface Grid {
-    header: string[];
-    rows: GridRow[];
 }
 
 /** A rendered block (`POST /api/blocks/render`, `render-all`). */
