@@ -442,6 +442,36 @@ async fn investment_records_are_written_as_shares_at_their_price() {
     }
 }
 
+/// A brokerage's shares aren't what a bank account holds.
+#[tokio::test]
+async fn a_bank_account_is_in_money_after_a_brokerages_file() {
+    let tree = Tree::with_journal(
+        "alias Checking = assets:bank:checking\nalias Broker = assets:broker\n\
+         alias Food = expenses:food\nalias Broker:ACME = assets:broker:ACME\n",
+    );
+    let trade = |action: &str| format!("D1/5/26\nN{action}\nYACME\nI10.00\nQ7\nT70.00\n^\n");
+    let broker = format!(
+        "!Account\nNBroker\nTInvst\n^\n!Type:Invst\n{}{}",
+        trade("Buy"),
+        trade("Sell")
+    );
+    let journal = tree.journal_text();
+    std::fs::write(
+        tree.dir.path().join("main.journal"),
+        format!("{journal}\n2025-01-01 Cash\n    assets:broker  $1.00\n    equity:opening\n"),
+    )
+    .expect("written");
+    let tree = Tree::with_journal(&tree.journal_text());
+    let checking = registers(&[("Checking", &record("1/6/26", "-7.00", "", "Lunch", "Food"))]);
+    for file in [&broker, &checking] {
+        let stage_id = stage_text(&tree, file).await;
+        commit(&tree, &stage_id).await;
+    }
+    let text = tree.journal_text();
+    assert!(text.contains("7 ACME @ $10.00"), "{text}");
+    assert!(text.contains("assets:bank:checking  $-7.00"), "{text}");
+}
+
 /// Payees, memos and categories that mean something in a journal, as a bank's
 /// export writes them.
 const AWKWARD: &str = "!Account\nNChecking\nTBank\n^\n!Type:Bank\n\

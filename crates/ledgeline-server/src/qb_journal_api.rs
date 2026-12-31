@@ -64,6 +64,7 @@ use axum::extract::{Path as AxumPath, Query, State};
 use axum::response::Response;
 use ledgeline_core::accounts::tags::AccountChange;
 use ledgeline_core::edit::InsertPosition;
+use ledgeline_core::holdings::Currencies;
 use ledgeline_core::import::audit::Check;
 use ledgeline_core::import::details;
 use ledgeline_core::import::sources;
@@ -1684,7 +1685,8 @@ fn wire_id_matches(
 /// 1. The journal's own declared default (a `D AMOUNT` directive —
 ///    [`Journal::default_commodity`]).
 /// 2. The commodity used most often across the journal's own posting amounts
-///    already, first-seen order breaking a tie (the same "first occurrence"
+///    already. Something other than a currency with a cost or a lot is an
+///    investment, so it is never the answer, and counts as what it cost: a brokerage's file has more lines of shares than of money. First-seen order breaking a tie (the same "first occurrence"
 ///    precedent [`Journal::commodity_styles`]'s own docs name).
 /// 3. The journal's ONE declared [`Journal::commodity_styles`] entry, if it
 ///    has exactly one — found necessary against a real, freshly-split
@@ -1713,21 +1715,38 @@ pub(crate) fn commodity_for(journal: &Journal) -> Commodity {
     if let Some(commodity) = &journal.default_commodity {
         return commodity.clone();
     }
-    let mut counts: Vec<(Commodity, usize)> = Vec::new();
-    for txn in &journal.transactions {
-        for posting in &txn.postings {
-            for amount in &posting.amounts {
-                match counts
-                    .iter_mut()
-                    .find(|(seen, _)| seen == &amount.commodity)
-                {
-                    Some((_, count)) => *count += 1,
-                    None => counts.push((amount.commodity.clone(), 1)),
-                }
+    let amounts = || {
+        let postings = journal.transactions.iter().flat_map(|txn| &txn.postings);
+        postings.flat_map(|posting| &posting.amounts)
+    };
+    let declared = declared_types(&account_decls_from(&journal.accounts));
+    let currencies = Currencies::from_declared(&journal.transactions, &declared)
+        .with_currency_tags(&journal.commodity_tags);
+    // Euros bought with dollars are still money.
+    let is_unit =
+        |amount: &Amount| amount.is_annotated() && !currencies.is_currency(&amount.commodity.0);
+    let investments: HashSet<&Commodity> = amounts()
+        .filter(|amount| is_unit(amount))
+        .map(|amount| &amount.commodity)
+        .collect();
+    let mut counts: Vec<(&Commodity, usize)> = Vec::new();
+    let money = amounts()
+        .map(|amount| {
+            if is_unit(amount) {
+                paid_in(amount)
+            } else {
+                amount
             }
+        })
+        .map(|amount| &amount.commodity)
+        .filter(|commodity| !investments.contains(commodity));
+    for commodity in money {
+        match counts.iter_mut().find(|(seen, _)| *seen == commodity) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((commodity, 1)),
         }
     }
-    let mut best: Option<(Commodity, usize)> = None;
+    let mut best: Option<(&Commodity, usize)> = None;
     for (commodity, count) in counts {
         let beats_current = best.as_ref().is_none_or(|(_, current)| count > *current);
         if beats_current {
@@ -1735,12 +1754,19 @@ pub(crate) fn commodity_for(journal: &Journal) -> Commodity {
         }
     }
     if let Some((commodity, _)) = best {
-        return commodity;
+        return commodity.clone();
     }
     match &journal.commodity_styles[..] {
-        [(commodity, _)] => commodity.clone(),
+        [(commodity, _)] if !investments.contains(commodity) => commodity.clone(),
         _ => Commodity(String::new()),
     }
+}
+
+/// What `amount` cost, or itself.
+fn paid_in(amount: &Amount) -> &Amount {
+    let cost = amount.cost.as_ref().map(|cost| &cost.amount);
+    let lot = || amount.lot_cost().map(|cost| &cost.amount);
+    cost.or_else(lot).unwrap_or(amount)
 }
 
 /// Which of the TARGET journal's accounts a QuickBooks line's per-line `Name`
@@ -2864,6 +2890,31 @@ mod tests {
             Commodity("$".to_string()),
             "both commodities appear once; the one seen first wins"
         );
+    }
+
+    /// A brokerage's shares are bought with the money, and aren't it.
+    #[test]
+    fn shares_are_never_the_money_however_often_they_are_posted() {
+        let bought = journal(
+            "commodity $1000.00\n\
+             2026-01-01 a\n    x:ACME  1 ACME @ $2.00\n    x  $-2.00\n\n\
+             2026-01-02 b\n    x:ACME  1 ACME @ $2.00\n    x:ACME  1 ACME @ $2.00\n    x\n\n\
+             2026-01-03 c\n    x:ACME  -1 ACME\n    y:ACME  1 ACME\n",
+        );
+        assert_eq!(commodity_for(&bought), Commodity("$".to_string()));
+        // Its price is the only money there is.
+        let paid_by_transfer =
+            journal("2026-01-01 a\n    x  1 ACME @ $2.00\n    y  -1 ACME @ $2.00\n");
+        assert_eq!(commodity_for(&paid_by_transfer), Commodity("$".to_string()));
+        // Held by lot.
+        let lots = journal("2026-01-01 a\n    x  1 ACME {$2.00}\n    y  -1 ACME {$2.00}\n");
+        assert_eq!(commodity_for(&lots), Commodity("$".to_string()));
+        // Money that was bought is money.
+        let euros = journal(
+            "2026-01-01 a\n    assets:bank  EUR 10 @ $1.10\n    assets:usd\n\n\
+             2026-01-02 b\n    assets:bank  EUR -5\n    expenses:food  EUR 5\n",
+        );
+        assert_eq!(commodity_for(&euros), Commodity("EUR".to_string()));
     }
 
     /// The real report: a freshly-split multi-file journal whose main file
