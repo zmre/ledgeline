@@ -395,8 +395,11 @@ async function drain(): Promise<void> {
             const classified = classify(cause);
             queue = queue.filter((held) => held !== save);
             if (save.epoch !== epoch) {
-                lost += 1;
-                why ??= classified;
+                // One the user chose not to save isn't a failure, and mustn't hide one.
+                if (classified.kind !== "cancelled") {
+                    lost += 1;
+                    why ??= classified;
+                }
                 save.resolve({ok: false, failure: classified});
                 // Each transaction stands on its own, so the rest are still
                 // tried, unless it is the engine that is missing.
