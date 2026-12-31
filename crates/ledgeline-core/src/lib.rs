@@ -113,6 +113,7 @@ pub mod new_ledger;
 // comparator the oracle suites use. Test support, off by default.
 #[cfg(feature = "oracle")]
 pub mod oracle;
+pub mod own_programs;
 pub mod parse;
 pub mod periodic;
 pub mod pinned;

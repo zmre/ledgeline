@@ -597,16 +597,23 @@ async fn run_token_command(argv: &[String], limit: std::time::Duration) -> Resul
         .filter_map(|(k, _)| k.into_string().ok())
         .filter(|k| k.starts_with(ENV_TOKEN))
         .collect();
-    let run = others
+    let mut command = others
         .iter()
         .fold(tokio::process::Command::new(program), |mut c, k| {
             c.env_remove(k);
             c
-        })
+        });
+    command
         .args(args)
         .stdin(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .output();
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let run = async {
+        let child = command.spawn()?;
+        let _ours = child.id().map(ledgeline_core::own_programs::Running::new);
+        child.wait_with_output().await
+    };
     let output = tokio::time::timeout(limit, run)
         .await
         .map_err(|_| {

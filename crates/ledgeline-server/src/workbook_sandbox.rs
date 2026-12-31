@@ -302,6 +302,7 @@ fn run_worker(
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
     let mut child = command.spawn().map_err(|_| WorkerFailure::Spawn)?;
+    let _ours = ledgeline_core::own_programs::Running::new(child.id());
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         reap(&mut child);
         return Err(WorkerFailure::Spawn);

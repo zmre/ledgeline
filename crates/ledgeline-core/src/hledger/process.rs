@@ -883,6 +883,7 @@ impl Invocation {
         // so waiting out a busy binary can never extend a call past its timeout.
         let mut child = spawn_retrying_while_busy(&mut command, deadline)
             .map_err(|_| HledgerError::Unrunnable)?;
+        let _ours = crate::own_programs::Running::new(child.id());
 
         let over = Arc::new(AtomicBool::new(false));
         let out = drain(child.stdout.take(), self.max_output, &over);
@@ -1524,6 +1525,38 @@ mod path_search_tests {
         std::fs::write(&file, "#!/bin/sh\n").expect("write");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         file
+    }
+
+    /// Its answer is its own number, asked about while it runs.
+    #[cfg(feature = "process")]
+    #[test]
+    fn hledger_is_a_tool_of_ours_while_it_runs() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = executable(dir.path());
+        std::fs::write(
+            &file,
+            "#!/bin/sh\necho $$ > id.new; mv id.new id; exec sleep 1\n",
+        )
+        .expect("write");
+        let tool = Hledger::for_tests(&file);
+        std::thread::scope(|scope| {
+            let run = scope.spawn(|| {
+                tool.invoke(["--version"])
+                    .current_dir(dir.path())
+                    .timeout(Duration::from_secs(5))
+                    .run()
+            });
+            let id = loop {
+                let said = std::fs::read_to_string(dir.path().join("id"));
+                if let Some(id) = said.ok().and_then(|id| id.trim().parse().ok()) {
+                    break id;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            };
+            assert!(crate::own_programs::is_running(id));
+            let _ = run.join().expect("it ran");
+            assert!(!crate::own_programs::is_running(id));
+        });
     }
 
     // Security finding 9: the `PATH` fallback is resolved here, to an
