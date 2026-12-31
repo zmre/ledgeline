@@ -4665,6 +4665,7 @@ mod tests {
             held_behind_latest: 0,
             rows: Vec::new(),
             missing: Vec::new(),
+            listed: Vec::new(),
         };
 
         let redactor = Redactor::default();
