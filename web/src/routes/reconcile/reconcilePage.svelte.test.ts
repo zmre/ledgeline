@@ -594,7 +594,7 @@ const through = (query: URLSearchParams, overrides: Record<string, unknown> = {}
     );
 };
 
-const keptTicks = (): unknown[] => engine.to("/api/reconcile/draft").map((put) => [put.body.date, put.body.ticked]);
+const keptDays = (): unknown[] => engine.to("/api/reconcile/draft").map((put) => put.body.date);
 
 async function hidePage(state: "hidden" | "visible" = "hidden"): Promise<void> {
     vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
@@ -618,7 +618,9 @@ describe("COMPONENT which statement an account opens on", () => {
         const draft = {date: "2026-03-12", reopen: null, statement: cents(90000), ticked: ["grocer"], lost: []};
         await open(CHECKING, {accounts: accountsWire([accountWire({reconciled: DONE})]), session: (query) => after(query, {draft})});
         await screen.findByTestId("statement-form");
-        expect(text("statement-notice")).toContain("ending March 12, can't be picked up again, so its ticks were dropped. It is reconciled through March 31 already.");
+        expect(text("statement-notice")).toContain(
+            "ending March 12, can't be picked up again, so its ticks were dropped. It is reconciled through March 31 already."
+        );
         expect(engine.to("/api/reconcile/draft").map(({method, query}) => [method, new URLSearchParams(query).get("account")])).toEqual([
             ["DELETE", "assets:bank:checking"],
         ]);
@@ -669,7 +671,7 @@ describe("COMPONENT changing what the statement says", () => {
         await press("Enter", {ctrlKey: true});
         await screen.findByTestId("reconcile-finished");
         expect(engine.to("/api/reconcile/finish")[0].body.date).toBe("2026-03-31");
-        expect(keptTicks().filter(([date]) => date !== "2026-03-31")).toEqual([]);
+        expect(keptDays().filter((date) => date !== "2026-03-31")).toEqual([]);
     });
 
     it("keeps every tick when the day is changed and changed back", async () => {
@@ -744,7 +746,9 @@ describe("COMPONENT changing what the statement says", () => {
 
 describe("COMPONENT leaving in a hurry, and answers that don't come", () => {
     it("keeps the ticks as soon as the page is out of sight, however many, and says when they are kept", async () => {
-        const many = Array.from({length: 4000}, (_, i) => rowWire(`an-entry-with-a-fingerprint-${i}`, "2026-03-05", "Many", -1, {index: 100 + i, group: "older"}));
+        const many = Array.from({length: 4000}, (_, i) =>
+            rowWire(`an-entry-with-a-fingerprint-${i}`, "2026-03-05", "Many", -1, {index: 100 + i, group: "older"})
+        );
         await open(CHECKING, {session: () => sessionWire([...many, ...MARCH])});
         await begin();
         sheet.set(
