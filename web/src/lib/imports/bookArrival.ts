@@ -49,11 +49,15 @@ export function arrivalHeadline(arrival: Arrival, saved: boolean): string {
     return saved ? `Everything arrived${but}` : `Everything in the file will arrive${but}`;
 }
 
-/** Entries imported before now lack something the file has. This import leaves them as they are. */
-export function earlierNote(arrival: Arrival): string | null {
+/**
+ * Entries imported before now lack something the file has. The import leaves
+ * them as they are, unless it fills them in: `offered` says that it could.
+ */
+export function earlierNote(arrival: Arrival, offered = false): string | null {
     const count = arrival.missingEarlier;
     if (count === 0) return null;
-    return `${counted(count, "detail")} in the file ${count === 1 ? "isn't" : "aren't"} in entries you imported before. Those entries stay as they are.`;
+    const then = offered ? `"Fill in missing details" can add what has a place.` : "Those entries stay as they are.";
+    return `${counted(count, "detail")} in the file ${count === 1 ? "isn't" : "aren't"} in entries you imported before. ${then}`;
 }
 
 const PART_WORDS: Readonly<Record<ArrivalPart, string>> = Object.freeze({

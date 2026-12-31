@@ -8,6 +8,7 @@
     import ImportMatches from "#lib/matching/ui/ImportMatches.svelte";
     import {settings} from "#lib/stores/settings.svelte.js";
     import {balanceWords, counted, reconciledResult} from "../bookMapping";
+    import {filledWords, leftWords} from "../bookFill";
     import {problemsAsText} from "../bookProblems";
     import type {QbCommitResult} from "../importTypes";
     import {filesNeedingSort, qbIdMatchesSummary, qbReorderOffer} from "../qbJournalModel";
@@ -33,6 +34,11 @@
 
     const arm = revealArm();
     let copied = $state(false);
+    const filled = $derived(filledWords(result.filled));
+    const headline = $derived.by(() => {
+        if (result.imported > 0 || result.updated > 0) return `Imported ${counted(result.imported, "transaction")}`;
+        return filled === null ? "There was nothing new to import" : "Missing details filled in";
+    });
     const merged = $derived(result.balances.some((balance) => balance.names.length > 1));
     const cashOnly = $derived(result.balances.some((balance) => balance.cashOnly));
 
@@ -66,7 +72,7 @@
 <section class="@container flex flex-col gap-4" aria-label="Import result" data-testid="qb-result">
     <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 class="text-xl font-semibold tracking-tight outline-none" tabindex="-1" use:takeFocus data-testid="qb-imported">
-            {result.imported === 0 && result.updated === 0 ? "There was nothing new to import" : `Imported ${counted(result.imported, "transaction")}`}
+            {headline}
         </h2>
         <div class="flex flex-wrap gap-2">
             <button type="button" class="btn btn-ghost btn-sm" onclick={onBack} data-testid="book-back">Back to the names</button>
@@ -74,6 +80,12 @@
         </div>
     </div>
 
+    {#if filled !== null}
+        <div class="flex flex-col gap-1 rounded-box border border-success/50 p-3 text-sm" data-testid="qb-filled">
+            <p>{filled}</p>
+            {#each result.filled === null ? [] : leftWords(result.filled) as words (words)}<p class="text-muted">{words}</p>{/each}
+        </div>
+    {/if}
     {#if result.arrival !== null}
         <ArrivalCount arrival={result.arrival} saved />
     {:else if result.arrivalFailed !== null}

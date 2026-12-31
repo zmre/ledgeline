@@ -7,7 +7,7 @@
 //! import's one save.
 
 use ledgeline_core::accounts::tags::AccountChange;
-use ledgeline_core::import::details::{self, Counts, Detail, DetailKind, Found, counted};
+use ledgeline_core::import::details::{self, Counts, Found, Listed, counted};
 use ledgeline_core::model::{Journal, Transaction};
 use ledgeline_core::reimport::IdIndex;
 use serde::Serialize;
@@ -78,49 +78,9 @@ impl WireFill {
 }
 
 /// One line of the list: an entry, what it gets and what it doesn't.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct WireFoundEntry {
-    index: u32,
-    date: String,
-    description: String,
-    added: Vec<WireDetail>,
-    /// What the file says and the entry, having something else there, doesn't
-    /// get.
-    kept: Vec<WireDetail>,
-    editable: bool,
-}
-
-#[derive(Debug, Serialize)]
-struct WireDetail {
-    kind: DetailKind,
-    text: String,
-    /// The account of the line it is about; `null` for the entry.
-    account: Option<String>,
-}
-
-pub(crate) fn wire_entry(
-    journal: &Journal,
-    found: &Found,
-    redactor: &Redactor,
-) -> Option<WireFoundEntry> {
+pub(crate) fn wire_entry(journal: &Journal, found: &Found, redactor: &Redactor) -> Option<Listed> {
     let entry = &journal.transactions[position_of(journal, found.index)?];
-    let wire = |detail: &Detail| WireDetail {
-        kind: detail.kind,
-        text: reported(redactor, &detail.text),
-        account: detail
-            .posting
-            .and_then(|at| entry.postings.get(at))
-            .map(|posting| redactor.apply(&posting.account.0)),
-    };
-    Some(WireFoundEntry {
-        index: found.index.0,
-        date: entry.date.clone(),
-        description: reported(redactor, &entry.description),
-        added: found.missing.added.iter().map(wire).collect(),
-        kept: found.missing.kept.iter().map(wire).collect(),
-        editable: found.editable,
-    })
+    Some(found.listed(entry, &|text| reported(redactor, text)))
 }
 
 /// What an account gets.

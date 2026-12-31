@@ -90,11 +90,11 @@
     /** The reconciled total of each account the source says one for, beside the first name it goes by. */
     const reconciled = $derived(
         new Map<string, QbReconciled>(
-            (preview?.reconciled ?? []).flatMap((entry) => (entry.sources[0] === undefined ? [] : [[entry.sources[0], entry] as const]))
+            qbJournalStore.marks.reconciled.flatMap((entry) => (entry.sources[0] === undefined ? [] : [[entry.sources[0], entry] as const]))
         )
     );
 
-    const unplaced = $derived((preview?.reconciled ?? []).filter((entry) => !rows.some((row) => row.source.name === entry.sources[0])));
+    const unplaced = $derived(qbJournalStore.marks.reconciled.filter((entry) => !rows.some((row) => row.source.name === entry.sources[0])));
 
     function inSection(section: MapSection): Item[] {
         const mine = found.filter((row) => row.section === section);

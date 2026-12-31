@@ -342,13 +342,24 @@ export function heldAlready(idMatches: QbIdMatches | null): string | null {
 }
 
 /** Beside Import: what is still open, and what pressing it does about that. */
-export function importNote({open, problems, missing}: {readonly open: number; readonly problems: number; readonly missing: number}): string {
+export function importNote({
+    open,
+    problems,
+    missing,
+    button = "Import",
+}: {
+    readonly open: number;
+    readonly problems: number;
+    readonly missing: number;
+    /** What the button is called. */
+    readonly button?: string;
+}): string {
     if (missing > 0) return `${counted(missing, "name")} ${missing === 1 ? "needs" : "need"} an account first.`;
     const left = [
         open > 0 ? `${counted(open, "name")} to check, which ${open === 1 ? "goes" : "go"} in as shown` : null,
         problems > 0 ? `${counted(problems, "record")} that can't be read, which ${problems === 1 ? "is" : "are"} left out` : null,
     ].filter((part) => part !== null);
-    return left.length === 0 ? "Nothing is written until you press Import." : `Still ${left.join(", and ")}.`;
+    return left.length === 0 ? `Nothing is written until you press ${button}.` : `Still ${left.join(", and ")}.`;
 }
 
 /** The names that become one account, or null: said before the import, because they can't be told apart afterwards. */

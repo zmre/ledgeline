@@ -397,15 +397,7 @@ pub struct WireRowFill {
     pub counts: details::Counts,
     /// The entries that gain something. Capped at [`MAX_ID_REPORTS`];
     /// `entries` is the real number.
-    pub list: Vec<WireRowFilled>,
-}
-
-/// One entry that gains something.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WireRowFilled {
-    pub index: u32,
-    pub added: Vec<details::Detail>,
+    pub list: Vec<details::Listed>,
 }
 
 /// One clearing status this statement moved.
@@ -2859,6 +2851,8 @@ pub struct IdReconciliation {
     pub rows: Vec<Transaction>,
     /// What the entries held already are missing.
     pub missing: Vec<details::Found>,
+    /// The first [`MAX_ID_REPORTS`] of them that can be filled in, to show.
+    pub listed: Vec<details::Listed>,
 }
 
 /// What `journal`'s entries are missing of `rows`, those with the same ids. Only
@@ -2948,24 +2942,7 @@ impl IdReconciliation {
             conflicting_total: self.conflicting.len(),
             fill: WireRowFill {
                 counts: details::Counts::of(&self.missing),
-                list: self
-                    .missing
-                    .iter()
-                    .filter(|entry| entry.is_filled())
-                    .take(MAX_ID_REPORTS)
-                    .map(|entry| WireRowFilled {
-                        index: entry.index.0,
-                        added: entry
-                            .missing
-                            .added
-                            .iter()
-                            .map(|detail| details::Detail {
-                                text: reported(redactor, &detail.text),
-                                ..detail.clone()
-                            })
-                            .collect(),
-                    })
-                    .collect(),
+                list: self.listed.clone(),
             },
         }
     }
@@ -3098,6 +3075,7 @@ pub fn reconcile_ids(
     let held_behind_latest = dedup_free.as_ref().map_or(0, |journal| {
         held(&journal.transactions).saturating_sub(held(&proposed.transactions))
     });
+    let missing = rows_missing(&snapshot.raw, classified, &plan.target_key());
     IdOutcome::Matched(IdReconciliation {
         entries: kept.into_owned(),
         count,
@@ -3106,7 +3084,16 @@ pub fn reconcile_ids(
         unchanged,
         conflicting,
         held_behind_latest,
-        missing: rows_missing(&snapshot.raw, classified, &plan.target_key()),
+        listed: missing
+            .iter()
+            .filter(|found| found.is_filled())
+            .filter_map(|found| {
+                let (entry, _) = index.get(&found.id)?;
+                Some(found.listed(entry, &|text| reported(&plan.redactor, text)))
+            })
+            .take(MAX_ID_REPORTS)
+            .collect(),
+        missing,
         rows: classified.clone(),
     })
 }

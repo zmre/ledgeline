@@ -23,6 +23,7 @@
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import {importSince} from "#lib/matching/model.js";
     import ImportMatches from "#lib/matching/ui/ImportMatches.svelte";
+    import {filledWords} from "../bookFill";
     import {reorderOffer, writtenLines} from "../importModel";
     import {reveal, revealArm} from "#ui/ui/reveal.js";
     import UnusedByRules from "./UnusedByRules.svelte";
@@ -32,6 +33,7 @@
         view,
         result,
         error,
+        filled = false,
         sorting,
         sortMoved,
         sortError,
@@ -41,6 +43,8 @@
         view: import("#lib/stores/loadState.js").DataView;
         result: CommitResult | null;
         error: Error | null;
+        /** The write was asked to fill in what the entries held already were missing. */
+        filled?: boolean;
         sorting: boolean;
         /** How many transactions the confirmed re-sort moved, or null before one ran. */
         sortMoved: number | null;
@@ -61,6 +65,9 @@
                 {#each writtenLines(commit) as line (line)}
                     <li>{line}</li>
                 {/each}
+                {#if filled && filledWords(commit.idMatches?.fill ?? null) !== null}
+                    <li data-testid="imports-filled">{filledWords(commit.idMatches?.fill ?? null)}</li>
+                {/if}
             </ul>
 
             <UnusedByRules arrival={commit.arrival} saved />

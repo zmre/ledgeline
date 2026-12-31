@@ -143,6 +143,7 @@ const ID_MATCHES_JSON = {
     statusChangedTotal: 1,
     conflicting: [{id: "FIT0002", index: 7, diffs: [{field: "posting 1 amount", existing: "-35.60", incoming: "-32.10"}]}],
     conflictingTotal: 1,
+    fill: null,
 };
 
 /** The staged file as the SPA holds it — decoded once, reused by the model tests. */
@@ -423,6 +424,7 @@ describe("UNIT import wire decoders", () => {
             statusChangedTotal: 1,
             conflicting: [{id: "FIT0002", index: 7, diffs: [{field: "posting 1 amount", existing: "-35.60", incoming: "-32.10"}]}],
             conflictingTotal: 1,
+            fill: null,
         });
     });
 
@@ -1118,7 +1120,7 @@ describe("UNIT dry run rendering", () => {
     it("says nothing when there is an id column but nothing to report about it", () => {
         // `new`/`unchanged` alone are not worth a section — they are already
         // reflected in the transaction count and the ordinary skip warning.
-        expect(idMatchesSummary({new: 3, unchanged: 5, statusChanged: [], statusChangedTotal: 0, conflicting: [], conflictingTotal: 0})).toBeNull();
+        expect(idMatchesSummary({new: 3, unchanged: 5, statusChanged: [], statusChangedTotal: 0, conflicting: [], conflictingTotal: 0, fill: null})).toBeNull();
     });
 
     it("reports a status sync", () => {
@@ -1131,6 +1133,7 @@ describe("UNIT dry run rendering", () => {
             statusChangedTotal: 1,
             conflicting: [],
             conflictingTotal: 0,
+            fill: null,
         });
         expect(summary).toContain("1");
         expect(summary?.toLowerCase()).toContain("status");
@@ -1146,6 +1149,7 @@ describe("UNIT dry run rendering", () => {
             statusChangedTotal: 0,
             conflicting: [{id: "FIT0002", index: 4, diffs: [{field: "amount", existing: "-35.60", incoming: "-32.10"}]}],
             conflictingTotal: 1,
+            fill: null,
         });
         expect(summary).toContain("1");
         expect(summary?.toLowerCase()).toMatch(/not (?:been )?(?:changed|touched|imported|edited)|left (?:as|alone)|untouched/);
@@ -1153,7 +1157,15 @@ describe("UNIT dry run rendering", () => {
 
     it("counts conflicts by their real total, not the capped list length", () => {
         const conflict: Conflict = {id: "x", index: 1, diffs: [{field: "amount", existing: "1", incoming: "2"}]};
-        const summary = idMatchesSummary({new: 0, unchanged: 0, statusChanged: [], statusChangedTotal: 0, conflicting: [conflict], conflictingTotal: 200});
+        const summary = idMatchesSummary({
+            new: 0,
+            unchanged: 0,
+            statusChanged: [],
+            statusChangedTotal: 0,
+            conflicting: [conflict],
+            conflictingTotal: 200,
+            fill: null,
+        });
         expect(summary).toContain("200");
     });
 

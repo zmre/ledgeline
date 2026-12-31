@@ -110,6 +110,11 @@ import type {
     HledgerStatus,
     HledgerUnavailableReason,
     IdMatches,
+    BookFill,
+    FillCounts,
+    FoundDetail,
+    FoundEntry,
+    FoundPage,
     ImportCapabilities,
     JournalTarget,
     MovedAlias,
@@ -1538,6 +1543,8 @@ interface RawIdMatches {
     statusChangedTotal?: number;
     conflicting?: RawConflict[];
     conflictingTotal?: number;
+    // Absent from an engine that predates filling in missing details.
+    fill?: unknown;
 }
 
 interface RawDryRun {
@@ -1669,6 +1676,8 @@ interface RawQbPreview {
     // Absent from an engine that predates the mapping screen.
     sources?: unknown;
     arrival?: unknown;
+    // Absent from an engine that predates filling in missing details.
+    fill?: unknown;
 }
 
 interface RawQbFileOrdering {
@@ -1699,6 +1708,7 @@ interface RawQbCommitResult {
     balances?: unknown;
     overrides?: number;
     journalEdited?: number;
+    filled?: unknown;
 }
 
 interface RawPrefs {
@@ -5231,6 +5241,85 @@ function decodeIdMatches(raw: RawIdMatches | null | undefined, context: string):
         statusChangedTotal: num(raw.statusChangedTotal, `${context} statusChangedTotal`),
         conflicting: frozen((raw.conflicting ?? []).map((conflict, i) => decodeConflict(conflict, `${context} conflicting[${i}]`))),
         conflictingTotal: num(raw.conflictingTotal, `${context} conflictingTotal`),
+        fill: decodeRowFill(raw.fill, `${context} fill`),
+    });
+}
+
+function decodeFillCounts(raw: Readonly<Record<string, unknown>>, context: string): FillCounts {
+    return {
+        entries: num(raw.entries, `${context} entries`),
+        notes: num(raw.notes, `${context} notes`),
+        checkNumbers: num(raw.checkNumbers, `${context} checkNumbers`),
+        classes: num(raw.classes, `${context} classes`),
+        tags: num(raw.tags, `${context} tags`),
+        kept: num(raw.kept, `${context} kept`),
+        notEditable: num(raw.notEditable, `${context} notEditable`),
+    };
+}
+
+const DETAIL_KINDS: readonly FoundDetail["kind"][] = ["note", "check-number", "class", "tag"];
+
+function decodeFoundEntry(raw: unknown, context: string): FoundEntry {
+    const entry = qbObject(raw, context);
+    const details = (value: unknown, at: string): readonly FoundDetail[] =>
+        frozen(
+            qbArray(value, at).map((item, i) => {
+                const detail = qbObject(item, `${at}[${i}]`);
+                return Object.freeze({
+                    kind: decodeEnum(DETAIL_KINDS, detail.kind as string, `${at}[${i}] kind`),
+                    text: str(detail.text, `${at}[${i}] text`),
+                    account: optStr(detail.account, `${at}[${i}] account`),
+                });
+            })
+        );
+    return Object.freeze({
+        index: num(entry.index, `${context} index`),
+        date: str(entry.date, `${context} date`),
+        description: optStr(entry.description, `${context} description`) ?? "",
+        added: details(entry.added, `${context} added`),
+        kept: details(entry.kept, `${context} kept`),
+        editable: entry.editable === true,
+    });
+}
+
+function decodeRowFill(raw: unknown, context: string): IdMatches["fill"] {
+    if (raw === undefined || raw === null) return null;
+    const fill = qbObject(raw, context);
+    return Object.freeze({
+        ...decodeFillCounts(fill, context),
+        list: frozen(qbArray(fill.list, `${context} list`).map((item, i) => decodeFoundEntry(item, `${context} list[${i}]`))),
+    });
+}
+
+/** What filling in changes in a whole-book export's entries and accounts, or null when nothing says. */
+function decodeBookFill(raw: unknown, context: string): BookFill | null {
+    if (raw === undefined || raw === null) return null;
+    const fill = qbObject(raw, context);
+    return Object.freeze({
+        ...decodeFillCounts(fill, context),
+        accounts: num(fill.accounts, `${context} accounts`),
+        marked: num(fill.marked, `${context} marked`),
+        ...decodeQbReconciled(fill, context),
+    });
+}
+
+/** `POST …/details` → one page of the entries that are missing something. */
+export function decodeFoundPage(raw: unknown): FoundPage {
+    const page = qbObject(raw, "details");
+    return Object.freeze({
+        total: num(page.total, "details total"),
+        entries: frozen(qbArray(page.entries, "details entries").map((item, i) => decodeFoundEntry(item, `details entries[${i}]`))),
+        accounts: frozen(
+            qbArray(page.accounts, "details accounts").map((item, i) => {
+                const at = `details accounts[${i}]`;
+                const account = qbObject(item, at);
+                return Object.freeze({
+                    account: str(account.account, `${at} account`),
+                    note: optStr(account.note, `${at} note`),
+                    tags: frozen(decodeStrings(qbArray(account.tags, `${at} tags`), `${at} tags`)),
+                });
+            })
+        ),
     });
 }
 
@@ -5713,6 +5802,7 @@ export function decodeQbPreview(raw: unknown): QbPreview {
         ...decodeQbReconciled(preview, "qb preview"),
         sources: frozen(qbArray(preview.sources, "qb preview sources").map((item, i) => decodeBookSource(item, `qb preview sources[${i}]`))),
         arrival: decodeArrival(preview.arrival, "qb preview arrival"),
+        fill: decodeBookFill(preview.fill, "qb preview fill"),
     });
 }
 
@@ -5763,6 +5853,7 @@ export function decodeQbCommitResult(raw: unknown): QbCommitResult {
         balances: frozen(qbArray(result.balances, "qb commit result balances").map((item, i) => decodeBookBalance(item, `qb commit result balances[${i}]`))),
         overrides: optNum(result.overrides, "qb commit result overrides") ?? 0,
         journalEdited: optNum(result.journalEdited, "qb commit result journalEdited") ?? 0,
+        filled: decodeBookFill(result.filled, "qb commit result filled"),
     });
 }
 

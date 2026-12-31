@@ -275,6 +275,8 @@
                         onWrite={pressed(() => void importStore.writeChanges())}
                         onInstallConf={pressed((revision: string) => void importStore.installConfAliases(revision))}
                         review={csvReview}
+                        filling={importStore.filling}
+                        onFilling={(filling) => importStore.setFilling(filling)}
                     />
                 </div>
             {/if}
@@ -285,6 +287,7 @@
                         view={importStore.committedView}
                         result={importStore.committed}
                         error={importStore.committedError}
+                        filled={importStore.filled}
                         sorting={importStore.sorting}
                         sortMoved={importStore.sortMoved}
                         sortError={importStore.sortError}

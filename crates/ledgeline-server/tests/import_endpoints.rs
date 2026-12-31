@@ -4705,7 +4705,7 @@ async fn filling_in_adds_what_the_rules_read_now_to_the_entries_held() {
     assert_eq!(fill(&preview), [2, 1, 2, 1], "{preview}");
     assert_eq!(
         preview["idMatches"]["fill"]["list"][1]["added"],
-        json!([{"kind": "check-number", "text": "FIT0002", "posting": null}])
+        json!([{"kind": "check-number", "text": "FIT0002", "account": null}])
     );
     // Not without being asked.
     import_statement(&tree, "first.ofx").await;

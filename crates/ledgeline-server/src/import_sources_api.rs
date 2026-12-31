@@ -21,7 +21,7 @@ use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use ledgeline_core::edit::render_dec;
-use ledgeline_core::import::details::Found;
+use ledgeline_core::import::details::{Found, Listed};
 use ledgeline_core::import::sources::{self, Example, SourceGroup, SourceUse};
 use ledgeline_core::model::Journal;
 use ledgeline_core::qb_import;
@@ -36,7 +36,7 @@ use crate::AppState;
 use crate::edit_api::json_body;
 use crate::error::AppError;
 use crate::import_api::{self, export_noun};
-use crate::import_details::{self, WireFoundAccount, WireFoundEntry};
+use crate::import_details::{self, WireFoundAccount};
 use crate::import_fixes::{ProblemIds, WireFix, WireProblems};
 use crate::import_marks::{self, money};
 use crate::import_review::{StagedPlace, WireStagedTxn, wire_txns};
@@ -306,7 +306,7 @@ pub(crate) struct WireDetailsRequest {
 struct WireDetails {
     /// How many entries there are, on every page.
     total: usize,
-    entries: Vec<WireFoundEntry>,
+    entries: Vec<Listed>,
     /// Every account that gets something, on every page.
     accounts: Vec<WireFoundAccount>,
 }

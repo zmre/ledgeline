@@ -32,7 +32,7 @@ pub enum DetailKind {
 }
 
 /// One thing the file says about an entry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detail {
     pub kind: DetailKind,
     /// The note, the number, or the tag's value. Any other tag has its name in
@@ -173,6 +173,52 @@ impl Found {
     #[must_use]
     pub fn is_filled(&self) -> bool {
         self.editable && !self.missing.is_empty()
+    }
+}
+
+/// A [`Found`] as a person reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Listed {
+    pub index: u32,
+    pub date: String,
+    pub description: String,
+    pub added: Vec<ListedDetail>,
+    /// What the file says and the entry, having something else there, doesn't
+    /// get.
+    pub kept: Vec<ListedDetail>,
+    pub editable: bool,
+}
+
+/// A [`Detail`] as a person reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListedDetail {
+    pub kind: DetailKind,
+    pub text: String,
+    /// The account of the line it is about; `None` for the entry.
+    pub account: Option<String>,
+}
+
+impl Found {
+    /// This as a line of a list. `entry` is the one it is about, and `reported`
+    /// makes text fit to send.
+    #[must_use]
+    pub fn listed(&self, entry: &Transaction, reported: &dyn Fn(&str) -> String) -> Listed {
+        let detail = |detail: &Detail| ListedDetail {
+            kind: detail.kind,
+            text: reported(&detail.text),
+            account: detail
+                .posting
+                .and_then(|at| entry.postings.get(at))
+                .map(|posting| reported(&posting.account.0)),
+        };
+        Listed {
+            index: self.index.0,
+            date: entry.date.clone(),
+            description: reported(&entry.description),
+            added: self.missing.added.iter().map(detail).collect(),
+            kept: self.missing.kept.iter().map(detail).collect(),
+            editable: self.editable,
+        }
     }
 }
 

@@ -435,6 +435,67 @@ export interface IdMatches {
     readonly conflicting: readonly Conflict[];
     /** How many there are — `conflicting` may be capped by the engine. */
     readonly conflictingTotal: number;
+    /** What the rows the journal holds are missing of this statement; on a commit asked to fill it in, what they got. Null from an older engine. */
+    readonly fill: (FillCounts & {readonly list: readonly FoundEntry[]}) | null;
+}
+
+/** What entries imported before are missing of what their file says, counted. */
+export interface FillCounts {
+    /** Entries that get a note, a number, a class or a tag. */
+    readonly entries: number;
+    readonly notes: number;
+    readonly checkNumbers: number;
+    readonly classes: number;
+    readonly tags: number;
+    /** What the file says and an entry doesn't get, because it has something else there. */
+    readonly kept: number;
+    /** Entries that would gain something, in a file Ledgeline doesn't change. */
+    readonly notEditable: number;
+}
+
+/** One thing an entry gains, or doesn't because something else is there. */
+export interface FoundDetail {
+    readonly kind: "note" | "check-number" | "class" | "tag";
+    readonly text: string;
+    /** The account of the line it is about, or null for the entry. */
+    readonly account: string | null;
+}
+
+/** An entry imported before, and what its file says that it doesn't. */
+export interface FoundEntry {
+    readonly index: number;
+    readonly date: string;
+    readonly description: string;
+    readonly added: readonly FoundDetail[];
+    readonly kept: readonly FoundDetail[];
+    readonly editable: boolean;
+}
+
+/** What an account gains. */
+export interface FoundAccount {
+    readonly account: string;
+    readonly note: string | null;
+    /** `tax: Schedule A`. */
+    readonly tags: readonly string[];
+}
+
+/** `POST /api/import/qb-journal/{stageId}/details`: one page of the entries a fill changes, and every account it does. */
+export interface FoundPage {
+    /** How many entries there are on every page together. */
+    readonly total: number;
+    readonly entries: readonly FoundEntry[];
+    readonly accounts: readonly FoundAccount[];
+}
+
+/** What filling in missing details changes, or changed, in the entries and accounts a journal has. */
+export interface BookFill extends FillCounts {
+    /** Accounts that get a note or a tax tag. */
+    readonly accounts: number;
+    /** Lines newly recorded as reconciled. */
+    readonly marked: number;
+    /** What is recorded of what the source says is reconciled, once it is filled in. */
+    readonly reconciled: readonly QbReconciled[];
+    readonly reconciledNotes: readonly string[];
 }
 
 /** A successful dry run: what hledger would write, and everything that must be seen before it is. */
@@ -804,6 +865,8 @@ export interface QbPreview {
     readonly sources: readonly BookSource[];
     /** Whether everything in the file's own lines would be in the journal, or null for a source whose lines aren't counted. */
     readonly arrival: Arrival | null;
+    /** What the entries imported before are missing of this file. Null while a name has no account. */
+    readonly fill: BookFill | null;
 }
 
 /** What a name in a whole-book export is, as the engine tells them apart. */
@@ -1006,4 +1069,6 @@ export interface QbCommitResult {
     readonly overrides: number;
     /** Existing journal transactions edited in the same write. */
     readonly journalEdited: number;
+    /** What was filled in, or null when that wasn't asked for. */
+    readonly filled: BookFill | null;
 }

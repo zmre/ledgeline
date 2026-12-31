@@ -14,12 +14,21 @@
 // commit names every account the screen shows. `commitStage` is the only write.
 
 import {classify, type EditFailure} from "#lib/api/editFailure.js";
-import {LedgelineApi, type QbEntriesBody, type QbJournalCommitBody, type QbMapping, type QbPreviewBody} from "#lib/api/native.js";
-import {decodeQbCommitResult, decodeQbEntries, decodeQbPreview, decodeQbProblemPage, decodeSortResult, decodeSourceExamples} from "#lib/api/nativeDecode.js";
+import {LedgelineApi, type QbDetailsBody, type QbEntriesBody, type QbJournalCommitBody, type QbMapping, type QbPreviewBody} from "#lib/api/native.js";
+import {
+    decodeFoundPage,
+    decodeQbCommitResult,
+    decodeQbEntries,
+    decodeQbPreview,
+    decodeQbProblemPage,
+    decodeSortResult,
+    decodeSourceExamples,
+} from "#lib/api/nativeDecode.js";
 import {counted, keptMapping, openChecks, mapRows, previewMapping, withoutAccount, writtenMapping, type Answer, type Answers, type MapRow} from "./bookMapping";
 import {problemRows, withListed, type ProblemRow} from "./bookProblems";
 import {headerFilename, isInFlight} from "./importModel";
-import type {BookFix, QbCommitResult, QbNameMode, QbPreview, QbProblem, SourceExample} from "./importTypes";
+import {canFill} from "./bookFill";
+import type {BookFix, FoundPage, QbCommitResult, QbNameMode, QbPreview, QbProblem, SourceExample} from "./importTypes";
 import type {Transaction} from "#lib/domain/types.js";
 import type {ReplayReport, StagedOverride, StagedRef, StagedSink, StagedTxn} from "./reviewTypes";
 import {createStagedEdits} from "./stagedEdits.svelte";
@@ -148,6 +157,18 @@ let exportTxns = $state.raw<{built: QbPreview; txns: ReadonlyMap<string, Transac
 /** The first entries as they would be written, for the preview they were read against. */
 let sample = $state.raw<{built: QbPreview; entries: readonly StagedTxn[] | "failed"} | null>(null);
 
+/** Whether to fill in what the entries imported before are missing, as the user said; null while they haven't. */
+let fillPick = $state<boolean | null>(null);
+/** Until they do: whether the file had nothing new when it was first read. Correcting a record later doesn't change it. */
+let fillAtFirst = $state<boolean | null>(null);
+/** The entries that are missing something, and those with something else there, for the preview they were read against. */
+let found = $state.raw<{built: QbPreview; added: FoundPage | "failed" | null; kept: FoundPage | "failed" | null} | null>(null);
+/** The same page is never asked for twice at once. */
+let foundReading: {built: QbPreview; kept: boolean} | null = null;
+
+/** How many entries one page of a fill's list holds. */
+const FOUND_PAGE = 100;
+
 /** How many entries What will be written shows. */
 const SAMPLE_ENTRIES = 6;
 
@@ -185,6 +206,7 @@ async function readPreview(serverUrl: string, stageId: string, said: Answers = a
 function adopt(fresh: QbPreview | null): void {
     if (fresh === null) return;
     reopened = new Set();
+    fillAtFirst ??= fresh.idMatches === null ? null : fresh.idMatches.new === 0;
     // Keeping the names lists none of them to answer for.
     if (fresh.keep === null) known = new Set(fresh.sources.map((source) => source.name));
     const checks = fresh.sources.filter((source) => source.group === "check" && !asked.has(source.name));
@@ -305,6 +327,9 @@ function resetForNewStage(): void {
     reviewError = null;
     exportTxns = null;
     sample = null;
+    fillPick = null;
+    fillAtFirst = null;
+    found = null;
 }
 
 /* eslint-disable svelte/prefer-svelte-reactivity -- `updateIds` is an immutable
@@ -683,6 +708,57 @@ export const qbJournalStore = {
         await this.refreshPreview(serverUrl, stageId);
     },
 
+    // --- filling in what entries imported before are missing --------------------
+    /**
+     * Whether Import fills it in too. When the file has nothing new it is all
+     * that Import could do, so it is on until the user says otherwise.
+     */
+    get filling(): boolean {
+        const built = this.preview;
+        return canFill(built?.fill ?? null) && (fillPick ?? fillAtFirst ?? false);
+    },
+    /** What is recorded of what the file says is reconciled, on the import as it stands. */
+    get marks(): Pick<QbPreview, "reconciled" | "reconciledNotes"> {
+        const built = this.preview;
+        return (this.filling ? built?.fill : built) ?? {reconciled: [], reconciledNotes: []};
+    },
+    setFilling(fill: boolean): void {
+        fillPick = fill;
+    },
+    /** The entries that gain something, as far as they are read. */
+    get foundAdded(): FoundPage | "failed" | null {
+        return found?.built === preview.value ? (found?.added ?? null) : null;
+    },
+    /** The entries with something else where the file has something. */
+    get foundKept(): FoundPage | "failed" | null {
+        return found?.built === preview.value ? (found?.kept ?? null) : null;
+    },
+    /** Read the next page of either. */
+    async loadFound(serverUrl: string, kept: boolean): Promise<void> {
+        const built = preview.value;
+        if (built === null || (foundReading?.built === built && foundReading.kept === kept)) return;
+        const reading = {built, kept};
+        foundReading = reading;
+        const held = kept ? this.foundKept : this.foundAdded;
+        const before = held === "failed" || held === null ? [] : held.entries;
+        const body: QbDetailsBody = {
+            mode: built.mode,
+            ...answered(mappingFor(built)),
+            ...(kept ? {kept} : {}),
+            offset: before.length,
+            limit: FOUND_PAGE,
+        };
+        const page = await new LedgelineApi(serverUrl)
+            .qbJournalDetails(built.stageId, body)
+            .then(decodeFoundPage)
+            .then((next) => ({...next, entries: [...before, ...next.entries]}))
+            .catch(() => "failed" as const);
+        if (foundReading === reading) foundReading = null;
+        if (preview.value !== built) return;
+        const others = found?.built === built ? found : {built, added: null, kept: null};
+        found = {...others, ...(kept ? {kept: page} : {added: page})};
+    },
+
     // --- commit ---------------------------------------------------------------
     get commitRequested(): boolean {
         return commitRequested;
@@ -754,6 +830,7 @@ export const qbJournalStore = {
             // Only when there are some, so a commit without review is the body it always was.
             ...(overrides.length === 0 ? {} : {overrides}),
             ...(journalEdits.length === 0 ? {} : {journalEdits: [...journalEdits]}),
+            ...(this.filling ? {fillDetails: true} : {}),
         };
         await commit.load(serverUrl, body);
         if (commit.error === null && commit.query === body) {
@@ -761,7 +838,8 @@ export const qbJournalStore = {
             updateIds = new Set();
             // The write moved the journal on: the conflicts (and their indices) are re-read.
             const written = commit.value;
-            if (written !== null && written.imported + written.updated + written.journalEdited > 0) await this.refreshPreviewQuietly(serverUrl, stageId);
+            if (written !== null && (written.imported + written.updated + written.journalEdited > 0 || canFill(written.filled)))
+                await this.refreshPreviewQuietly(serverUrl, stageId);
         } else if (commit.error !== null && classify(commit.error).kind === "conflict" && (overrides.length > 0 || chosen.length > 0)) {
             // An override or a row choice went stale: rebuild the preview and
             // replay against it (a choice for a row that no longer conflicts drops).
