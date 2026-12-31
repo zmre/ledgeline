@@ -916,6 +916,8 @@ export interface QbPreview {
     readonly fill: BookFill | null;
     /** How many of the new entries look like ones the journal has from somewhere else. */
     readonly similar: number;
+    /** Why an import would be refused as things are, such as a balance in the journal it would make wrong. Null when it wouldn't be. */
+    readonly refused: string | null;
 }
 
 /** What a name in a whole-book export is, as the engine tells them apart. */

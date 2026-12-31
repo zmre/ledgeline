@@ -2345,6 +2345,7 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)",
             review: null,
             fill: null,
             similar: 0,
+            refused: null,
             // An engine that predates keeping QuickBooks names only ever renamed.
             mode: "rename",
             defaultMode: "rename",

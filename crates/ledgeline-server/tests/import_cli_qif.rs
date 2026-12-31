@@ -216,6 +216,80 @@ fn what_the_file_says_is_reconciled_is_told_before_and_after() {
     assert_eq!(tree.journal_text(), text);
 }
 
+/// Run the import of `books` twice, first with `--dry-run`: both fail, and the
+/// first with what the second says.
+fn both_refuse(tree: &Tree, books: &str, more: &[&str]) -> String {
+    std::fs::write(tree.dir.path().join("books.qif"), books).expect("write qif");
+    let before = tree.journal_text();
+    let args = [&["-i", "books.qif", "-j", "main.journal"], more].concat();
+    let dry = tree.import(&[&args[..], &["--dry-run"]].concat());
+    assert!(!dry.status.success(), "{}", transcript(&dry));
+    let real = tree.import(&args);
+    assert!(!real.status.success(), "{}", transcript(&real));
+    let said = |output: &Output| String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(said(&dry), said(&real));
+    assert_eq!(tree.journal_text(), before);
+    said(&dry)
+}
+
+#[test]
+fn a_dry_run_fails_where_the_import_would_be_refused() {
+    let books =
+        "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD1/5/26\nT-12.50\nPLate\nLBank Charges\n^\n";
+    for typed in [
+        "assets:bank:checking  $0.00 = $1000.00",
+        "assets:bank:checking   = $1000.00",
+    ] {
+        let tree = Tree::write(&format!(
+            "{ALIASES}\n{OPENING}\n2026-03-31 Quarter end\n    {typed}\n"
+        ));
+        let said = both_refuse(&tree, books, &[]);
+        assert!(
+            said.contains(
+                "Your journal says assets:bank:checking holds $1000.00 on Mar 31, 2026, and with \
+                 these entries it would hold $987.50, so nothing was imported."
+            ),
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn a_dry_run_fails_where_the_import_would_ask() {
+    let books = "!Account\nNChecking\nTBank\n^\n!Type:Bank\n\
+        D1/12/26\nT800\nCX\nPDeposit\nLBank Charges\n^\n";
+    let tree = Tree::write(&format!("commodity $1000.00\n{ALIASES}"));
+    std::fs::write(tree.dir.path().join("books.qif"), books).expect("write qif");
+    let first = tree.import(&["-i", "books.qif", "-j", "main.journal"]);
+    assert!(first.status.success(), "{}", transcript(&first));
+    // A statement a person reconciled, with another amount on it.
+    let theirs = tree
+        .journal_text()
+        .replace(", from-import:", "")
+        .replace("800", "790");
+    let tree = Tree::write(&theirs);
+    let said = both_refuse(&tree, books, &["--update-changed"]);
+    assert!(
+        said.contains(
+            "it won't match its statement until you have put it right. Nothing was written. Give \
+             --into-reconciled to import anyway."
+        ),
+        "{said}"
+    );
+    let dry = [
+        "-i",
+        "books.qif",
+        "-j",
+        "main.journal",
+        "--update-changed",
+        "--into-reconciled",
+        "--dry-run",
+    ];
+    let dry = tree.import(&dry);
+    assert!(dry.status.success(), "{}", transcript(&dry));
+    assert_eq!(tree.journal_text(), theirs);
+}
+
 /// Books an earlier import of `transfers.qif` left without one of its notes.
 fn imported() -> Tree {
     let tree = Tree::write(&format!("{ALIASES}\n{OPENING}"));

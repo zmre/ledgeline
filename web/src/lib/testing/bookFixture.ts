@@ -94,6 +94,7 @@ export function bookPreview(stageId: string, over: Record<string, unknown> = {})
         arrival: null,
         fill: null,
         similar: 0,
+        refused: null,
         ...over,
     };
 }

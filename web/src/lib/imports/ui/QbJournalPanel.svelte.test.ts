@@ -429,6 +429,16 @@ describe("COMPONENT QbJournalPanel — reconciled entries", () => {
         await fireEvent.click(screen.getByTestId("qb-commit"));
         await vi.waitFor(() => expect(said(within(screen.getByTestId("qb-result")).getAllByTestId("qb-reconciled"))).toEqual(messages));
     });
+
+    it("says why nothing can be imported before the write is tried", async () => {
+        const stageId = "refused-1";
+        const refused = "Your journal says assets:checking holds $1000.00 on Mar 31, 2026.";
+        await connectFakeEngine({[`/api/import/qb-journal/${stageId}/preview`]: {...previewMapped(stageId), refused}});
+
+        render(QbJournalPanel, {props: {stageId, accountNames: []}});
+
+        await vi.waitFor(() => expect(screen.getByTestId("imports-refused").textContent).toBe(`This can't be imported as it is. ${refused}`));
+    });
 });
 
 describe("COMPONENT QbJournalPanel — records that can't be read", () => {

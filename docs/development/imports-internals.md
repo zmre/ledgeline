@@ -1249,6 +1249,8 @@ What only looks like the other side is a `Maybe`: it is written, and listed. `a_
 
 **Problems.** `GET …/problems?offset=200&limit=200` has the next ones after the preview's, in the same two fields, `problemCount` and `problems`. The limits are the same as for entries.
 
+**What would be refused.** `refused` on the preview is the reason a commit would give, or null. The preview makes the commit's edit on a copy of the editor (`edit_api::try_import`) to find out, and so does `ledgeline import --dry-run`, which fails with it. The command also fails when the commit would ask first. The preview leaves that question to the commit.
+
 **Reading the file again.** `PUT …` takes the corrected file as the upload that staged it did: its bytes, with its name in `X-Ledgeline-Filename`. The stage keeps its id and its Account List, so the answers made so far still apply.
 
 ```json

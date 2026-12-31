@@ -1968,6 +1968,7 @@ async fn an_import_before_a_balance_with_no_amount_says_which_it_is() {
         &record("1/5/26", "30.00", "", "Late deposit", "Salary"),
     )]);
     let stage_id = stage_text(&tree, &late).await;
+    let shown = preview(&tree, &stage_id).await;
     let body = json!({"stageId": stage_id});
     let (status, said) = with_json(&tree, "POST", "/api/import/qb-journal/commit", body).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{said}");
@@ -1980,6 +1981,9 @@ async fn an_import_before_a_balance_with_no_amount_says_which_it_is() {
     );
     assert!(said.to_string().contains(&expected), "{said}");
     assert_eq!(tree.journal_text(), before);
+    // The preview says so before anything is tried.
+    let refused = shown["refused"].as_str().expect("refused");
+    assert!(refused.contains(&expected), "{refused}");
 }
 
 /// What an import of one late checking record says of checking, and the journal
@@ -1990,6 +1994,7 @@ async fn late_record(journal: &str, date: &str, amount: &str) -> (String, String
     let stage_id = stage_text(&tree, &late).await;
     let body = preview(&tree, &stage_id).await;
     let said = body["reconciled"][0]["message"].as_str().expect("said");
+    assert_eq!(body["refused"], Value::Null);
     commit(&tree, &stage_id).await;
     hledger_accepts(&tree);
     (said.to_string(), tree.journal_text())

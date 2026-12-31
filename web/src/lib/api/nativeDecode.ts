@@ -1689,6 +1689,8 @@ interface RawQbPreview {
     fill?: unknown;
     // Null while a name has no account.
     similar?: number | null;
+    // Absent from an engine that doesn't try the import first.
+    refused?: string | null;
 }
 
 interface RawQbFileOrdering {
@@ -5873,6 +5875,7 @@ export function decodeQbPreview(raw: unknown): QbPreview {
         arrival: decodeArrival(preview.arrival, "qb preview arrival"),
         fill: decodeBookFill(preview.fill, "qb preview fill"),
         similar: optNum(preview.similar, "qb preview similar") ?? 0,
+        refused: optStr(preview.refused, "qb preview refused"),
     });
 }
 
