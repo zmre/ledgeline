@@ -118,7 +118,7 @@ const UNSHOWN_POSTING_TAGS: ReadonlySet<string> = new Set(["generated-posting", 
 /** The written tags a reader is shown, `id:` not among them, that `shown` agrees to. */
 function tagsText(tags: readonly (readonly [string, string])[], shown: (name: string) => boolean = () => true): string {
     return tags
-        .filter(([name]) => isCardTag(name) && isReadTag(name) && shown(name))
+        .filter(([name, value]) => isCardTag(name) && isReadTag(name, value) && shown(name))
         .map(([name, value]) => `${name}:${value}`)
         .join(" ");
 }

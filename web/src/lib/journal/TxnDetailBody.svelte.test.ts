@@ -67,6 +67,9 @@ describe("COMPONENT TxnDetailBody", () => {
         await rerender({txn: {...TXN, comment: "id: st-1", tags: [["id", "st-1"]]}});
         expect(screen.queryByTestId("detail-comment")).toBeNull();
         expect(screen.queryByTestId("detail-tags")).toBeNull();
+        // A value with a space in it is a person's own note.
+        await rerender({txn: {...TXN, comment: "id: ask Anna", tags: [["id", "ask Anna"]]}});
+        expect(screen.getByTestId("detail-tags").textContent).toBe("Tags: id:ask Anna");
     });
 
     it("says which CSV row an entry was made from, and nothing for any other", async () => {

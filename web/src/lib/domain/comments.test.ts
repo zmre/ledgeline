@@ -14,6 +14,10 @@ describe("UNIT comments", () => {
         ["; id:7", ""],
         ["\n\nid: st-1", ""],
         ["Weekly shop\nid: st-1\nand bread", "Weekly shop\nand bread"],
+        // A value with a space in it is a person's own note.
+        ["id: ask Anna about this", "id: ask Anna about this"],
+        ["wire id:123 from Bob", "wire id:123 from Bob"],
+        ["id: ask Anna, id: qif-3f1c0a9d ", "id: ask Anna"],
         // Only a tag named exactly `id`.
         ["paid:cash, ID:7, invoice-id:8, _id:9", "paid:cash, ID:7, invoice-id:8, _id:9"],
         // A comment with no id is left exactly as written.
@@ -25,6 +29,8 @@ describe("UNIT comments", () => {
     });
 
     it("leaves out id alone", () => {
-        expect(["id", "Id", "ids", "original", "statement", "invoice"].filter((name) => !isReadTag(name))).toEqual(["id"]);
+        expect(["id", "Id", "ids", "original", "statement", "invoice"].filter((name) => !isReadTag(name, "st-1"))).toEqual(["id"]);
+        expect(isReadTag("id", "")).toBe(false);
+        expect(isReadTag("id", "ask Anna about this")).toBe(true);
     });
 });

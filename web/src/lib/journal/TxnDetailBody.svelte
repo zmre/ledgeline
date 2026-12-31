@@ -38,7 +38,7 @@
     const tagText = (tags: [string, string][]): string => tags.map(([name, value]) => (value === "" ? name : `${name}:${value}`)).join(", ");
     const amountText = (posting: Posting): string => (posting.amounts.length === 0 ? "—" : posting.amounts.map((amount) => formatAmount(amount)).join(", "));
     const origin = $derived(csvNote(txn));
-    const readTags = $derived(txn.tags.filter(([name]) => isReadTag(name)));
+    const readTags = $derived(txn.tags.filter(([name, value]) => isReadTag(name, value)));
     const txnComment = $derived(commentFreeText(txn.comment));
     const negative = (posting: Posting): boolean => posting.amounts.length > 0 && posting.amounts.every((amount) => amount.qty.m < 0n);
     /** A commodity's style, from the transaction's own amounts (a lot's cost carries none). */
