@@ -1477,6 +1477,59 @@ async fn a_late_row_before_a_balance_written_by_hand_still_goes_in() {
     }
 }
 
+/// What else is wrong doesn't keep a statement from being put right.
+#[tokio::test]
+async fn a_late_row_is_marked_though_a_balance_written_by_hand_is_wrong_too() {
+    require_hledger!();
+    let tree = Tree::new();
+    let id = tree.connect().await;
+    tree.first_sync_at_now(&id).await;
+    let mut journal = tree.read("sample.journal");
+    journal.push_str(
+        "\n2026-07-14 Payday\n    assets:bank:checking  $0.00  = $31,668.23\n\n\
+         2026-07-15 * Statement balance  ; assert:, reconciled:2026-07-15, statement:31668.23\n    \
+         assets:bank:checking  $0.00  = $31,668.23\n",
+    );
+    std::fs::write(tree.path("sample.journal"), journal).expect("write");
+    tree.a_late_bakery_row();
+    let run = tree.state.run_sync_now(NOW + DAY).await;
+    let journal = tree.read("sample.journal");
+    assert!(journal.contains("Corner Bakery"), "{run}");
+    assert!(journal.contains("outstanding:2026-07-15"), "{journal}");
+    assert!(journal.contains("$0.00  = $31,660.98\n"), "{journal}");
+    assert!(journal.contains("$0.00  = $31,668.23\n"), "{journal}");
+}
+
+/// A statement Ledgeline can't correct keeps the rows out: in the journal, they
+/// would make its balance check fail with nobody told why.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_late_row_stays_out_when_its_statement_can_not_be_corrected() {
+    require_hledger!();
+    let tree = Tree::new();
+    let id = tree.connect().await;
+    tree.first_sync_at_now(&id).await;
+    let outside = tempfile::Builder::new()
+        .prefix("shared-books")
+        .tempdir()
+        .expect("temp dir");
+    let linked = outside.path().join("shared.journal");
+    let statement = "2026-07-15 * Statement balance  ; assert:, reconciled:2026-07-15, \
+                     statement:31668.23\n    assets:bank:checking  $0.00  = $31,668.23\n";
+    std::fs::write(&linked, statement).expect("write");
+    std::os::unix::fs::symlink(&linked, tree.path("shared.journal")).expect("link");
+    let mut journal = tree.read("sample.journal");
+    journal.push_str("\ninclude shared.journal\n");
+    std::fs::write(tree.path("sample.journal"), &journal).expect("write");
+    tree.a_late_bakery_row();
+    let run = tree.state.run_sync_now(NOW + DAY).await;
+    assert_eq!(tree.read("sample.journal"), journal, "{run}");
+    assert!(
+        run.to_string().contains("Statement balance"),
+        "it says which entry: {run}"
+    );
+}
+
 /// A sync runs with nobody to ask. An entry it adds to a reconciled month wasn't
 /// on that statement, so it waits for the next one and nothing is wrong.
 #[tokio::test]

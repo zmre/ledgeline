@@ -17,7 +17,7 @@ use crate::edit::{EditError, EditOp, JournalEditor};
 use crate::model::{AccountName, Commodity, Journal, Status, Tindex, Transaction};
 use crate::pipeline::processed;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -494,6 +494,15 @@ fn remove_in(
     Ok(removed)
 }
 
+/// What a change may do that [`verify`] otherwise refuses.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Leave {
+    /// The statements that may add up to something else.
+    pub restated: BTreeSet<Key>,
+    /// A balance somebody wrote may fail.
+    pub wrong_balances: bool,
+}
+
 /// Refuse unless what `scratch` holds is true, against what the books said
 /// `before`: `closed` is there and matches, every other statement but the one
 /// `taken` back adds up to what it did, and no balance check fails that didn't.
@@ -504,7 +513,19 @@ pub(super) fn verify(
     taken: Option<&Key>,
     books: Books,
 ) -> Result<(), ReconcileError> {
-    holds(before, scratch.journal(), closed, taken, books)?;
+    verify_but(before, scratch, closed, taken, books, &Leave::default())
+}
+
+/// [`verify`], but for what `leave` allows.
+pub(super) fn verify_but(
+    before: &Arc<Journal>,
+    scratch: &JournalEditor,
+    closed: Option<&CheckpointSpec>,
+    taken: Option<&Key>,
+    books: Books,
+    leave: &Leave,
+) -> Result<(), ReconcileError> {
+    holds(before, scratch.journal(), closed, taken, books, leave)?;
     if !books.sorted {
         return Ok(());
     }
@@ -521,7 +542,7 @@ pub(super) fn verify(
     if moved == 0 {
         return Ok(());
     }
-    holds(before, sorted.journal(), closed, taken, books)
+    holds(before, sorted.journal(), closed, taken, books, leave)
 }
 
 fn holds(
@@ -530,6 +551,7 @@ fn holds(
     closed: Option<&CheckpointSpec>,
     taken: Option<&Key>,
     books: Books,
+    leave: &Leave,
 ) -> Result<(), ReconcileError> {
     let mut now = totals(after);
     if let Some(spec) = closed {
@@ -559,7 +581,7 @@ fn holds(
         let is = now.get(&key);
         // A change can take one out, and its caller looks for that.
         let gone = closed.is_none() && taken.is_none() && is.is_none();
-        if !gone && is != Some(&was) {
+        if !gone && is != Some(&was) && !leave.restated.contains(&key) {
             let (account, _, date, _) = key;
             return Err(ReconcileError::Refused(format!(
                 "it would have changed what is on the {} statement of {}",
@@ -567,6 +589,9 @@ fn holds(
                 words::date(&date)
             )));
         }
+    }
+    if leave.wrong_balances {
+        return Ok(());
     }
     still_pass(before, after, books)
 }
@@ -621,7 +646,7 @@ fn totals(journal: &Journal) -> BTreeMap<Key, Vec<Option<Dec>>> {
     totals
 }
 
-fn key(checkpoint: &Checkpoint) -> Key {
+pub(super) fn key(checkpoint: &Checkpoint) -> Key {
     (
         checkpoint.account.0.clone(),
         checkpoint.commodity.0.clone(),

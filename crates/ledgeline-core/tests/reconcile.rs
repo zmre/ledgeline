@@ -12,9 +12,9 @@ use ledgeline_core::model::{Journal, Status, Transaction};
 use ledgeline_core::parse_journal;
 use ledgeline_core::reconcile::keep::Standing;
 use ledgeline_core::reconcile::{
-    AccountFlags, Ask, CheckpointSpec, Checkpoints, Corrected, FlaggedEntry, HeldLines,
-    NoCheckpoint, Place, affected_by_import, finish, into_reconciled, open, plan_flags_with,
-    remove,
+    AccountFlags, Ask, CheckpointSpec, Checkpoints, Checks, Corrected, Effect, FlaggedEntry,
+    HeldLines, NoCheckpoint, Place, affected_by_import, finish, into_reconciled, open,
+    plan_flags_with, remove,
 };
 use ledgeline_core::{Dec, model::AccountName, model::Commodity};
 use proptest::prelude::*;
@@ -445,13 +445,15 @@ fn lines_added_to_a_period_an_import_closed_are_counted_in_it() {
         .concat(),
     );
     assert_eq!(accounts[0].through.as_deref(), Some("2025-06-01"));
-    let corrected = |date: &str, computed| {
+    assert_eq!(
+        accounts[0].corrects,
         Some(Corrected {
-            date: date.to_string(),
-            computed,
+            date: "2026-02-28".to_string(),
+            computed: true,
+            effect: Effect::Counted,
+            checks: Checks::Own,
         })
-    };
-    assert_eq!(accounts[0].corrects, corrected("2026-02-28", true));
+    );
     let text = books.text();
     assert!(text.contains("$30.00  ; reconciled:2025-06-01\n"), "{text}");
     assert!(
@@ -525,6 +527,8 @@ fn lines_added_to_a_period_a_person_closed_are_not_on_its_statement() {
         Some(Corrected {
             date: "2026-02-28".to_string(),
             computed: false,
+            effect: Effect::Waiting,
+            checks: Checks::Own,
         })
     );
     assert_eq!(accounts[0].balance, Some(dollars("30")));

@@ -238,7 +238,12 @@ impl Checkpoints {
     }
 
     /// [`first_from`](Self::first_from), as its place in [`all`](Self::all).
-    fn first_at(&self, account: &str, commodity: &Commodity, date: &str) -> Option<usize> {
+    pub(super) fn first_at(
+        &self,
+        account: &str,
+        commodity: &Commodity,
+        date: &str,
+    ) -> Option<usize> {
         self.covering(account)
             .filter_map(|(name, all)| {
                 let from = all.partition_point(|&at| self.all[at].date.as_str() < date);

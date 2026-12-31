@@ -1628,7 +1628,7 @@ async fn entries_added_before_a_day_an_import_closed_correct_its_balance() {
         account["message"],
         "Checking: reconciled in the QIF file through Jun 1, 2025, balance $30.00. Does that \
          match your last statement? The journal is reconciled through Jan 12, 2026 already, so \
-         the entries are marked and no balance check is added. This adds entries from before Jan \
+         the entries are marked and no balance check is added. This adds entries dated up to Jan \
          12, 2026, so the balance an earlier import wrote for that day is corrected to include \
          them."
     );
@@ -1881,7 +1881,7 @@ async fn entries_added_before_a_day_a_person_reconciled_are_not_on_that_statemen
     let said = body["reconciled"][0]["message"].as_str().expect("said");
     assert!(
         said.ends_with(
-            "This adds entries from before Jan 31, 2026, when you last reconciled this account. \
+            "This adds entries dated up to Jan 31, 2026, when you last reconciled this account. \
              They are marked as not on that statement. Its balance stays as you entered it, and \
              the balance check of that day is corrected."
         ),
@@ -1917,6 +1917,95 @@ async fn an_import_that_a_balance_in_the_journal_rules_out_writes_nothing() {
         "{said}"
     );
     assert_eq!(tree.journal_text(), before);
+}
+
+/// The same is said of a balance with no amount, whose entry stops adding up.
+#[tokio::test]
+async fn an_import_before_a_balance_with_no_amount_says_which_it_is() {
+    let by_hand = "2026-01-01 Open\n    assets:bank:checking  $500.00\n    equity:opening\n\n\
+        2026-01-31 Month end\n    assets:bank:checking    = $500.00\n";
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{by_hand}"));
+    let before = tree.journal_text();
+    let late = registers(&[(
+        "Checking",
+        &record("1/5/26", "30.00", "", "Late deposit", "Salary"),
+    )]);
+    let stage_id = stage_text(&tree, &late).await;
+    let body = json!({"stageId": stage_id});
+    let (status, said) = with_json(&tree, "POST", "/api/import/qb-journal/commit", body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{said}");
+    let line = before.lines().position(|line| line.contains("    = $500"));
+    let line = line.expect("there") + 1;
+    let expected = format!(
+        "Your journal says assets:bank:checking holds $500.00 on Jan 31, 2026, and with these \
+         entries it would hold $530.00, so nothing was imported. Correct or remove that balance \
+         (the amount after = in main.journal, line {line})"
+    );
+    assert!(said.to_string().contains(&expected), "{said}");
+    assert_eq!(tree.journal_text(), before);
+}
+
+/// What an import of one late checking record says of checking, and the journal
+/// afterwards.
+async fn late_record(journal: &str, date: &str, amount: &str) -> (String, String) {
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{journal}"));
+    let late = registers(&[("Checking", &record(date, amount, "", "Late", "Salary"))]);
+    let stage_id = stage_text(&tree, &late).await;
+    let body = preview(&tree, &stage_id).await;
+    let said = body["reconciled"][0]["message"].as_str().expect("said");
+    commit(&tree, &stage_id).await;
+    hledger_accepts(&tree);
+    (said.to_string(), tree.journal_text())
+}
+
+/// A record of the statement's own day comes after its balance check, and is
+/// marked with that statement, whatever comes later.
+#[tokio::test]
+async fn a_record_of_the_day_of_a_statement_is_said_to_wait() {
+    let open = "2026-01-01 Open\n    assets:bank:checking  $500.00\n    equity:opening\n";
+    let closed = |date: &str| {
+        format!(
+            "\n{date} * Statement balance  ; assert:, reconciled:{date}, statement:500.00\n    \
+             assets:bank:checking  $0.00 = $500.00\n"
+        )
+    };
+    let january = closed("2026-01-31");
+    let started = "This adds entries dated up to Jan 31, 2026, when you last reconciled this \
+                   account. They are marked as not on that statement. Its balance stays as you \
+                   entered it";
+    let (said, text) = late_record(&format!("{open}{january}"), "1/31/26", "30.00").await;
+    assert!(
+        said.to_lowercase()
+            .ends_with(&format!("{started}.").to_lowercase()),
+        "{said}"
+    );
+    assert!(text.contains("outstanding:2026-01-31"), "{text}");
+    let both = format!("{open}{january}{}", closed("2026-02-28"));
+    let (said, text) = late_record(&both, "1/31/26", "30.00").await;
+    let ends = format!("{started}, and the balance checks after it are corrected.");
+    assert!(
+        said.to_lowercase().ends_with(&ends.to_lowercase()),
+        "{said}"
+    );
+    assert!(text.contains("outstanding:2026-01-31"), "{text}");
+}
+
+/// The record that makes a statement match was on it.
+#[tokio::test]
+async fn a_record_a_statement_was_missing_is_on_it() {
+    let books = "2026-01-01 Open\n    assets:bank:checking  $500.00\n    equity:opening\n\n\
+        2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, statement:530.00\n    \
+        assets:bank:checking  $0.00 = $500.00\n";
+    let (said, text) = late_record(books, "1/20/26", "30.00").await;
+    assert!(
+        said.ends_with(
+            "this adds the entries your statement of Jan 31, 2026 was missing, so it matches now, \
+             and the balance check of that day is corrected."
+        ),
+        "{said}"
+    );
+    assert!(!text.contains("outstanding:"), "{text}");
+    assert!(text.contains("= $530.00\n"), "{text}");
 }
 
 /// A journal that includes `shared.journal`, a link to a file in another folder,

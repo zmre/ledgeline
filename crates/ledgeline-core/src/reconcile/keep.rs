@@ -9,18 +9,21 @@
 //! ([`Checkpoint::computed`]), so with more entries they are worked out again.
 //! A person who reconciled took the statement's balance from the bank. It
 //! stays, the import marks its entries as not on that statement
-//! ([`super::plan_flags`], [`super::settle`]), and only what the books hold
+//! ([`super::plan_flags`], [`super::settle_added`]), and only what the books hold
 //! moves. One that changes what was on such a statement leaves it not matching,
 //! which [`super::affected`] finds and the person is asked about first. One
 //! that makes any other balance check fail is refused.
 
-use super::checkpoint::{Checkpoint, Checkpoints};
-use super::{Corrected, STATEMENT, words};
+use super::checkpoint::{Checkpoint, Checkpoints, covers};
+use super::{Checks, Corrected, Effect, OUTSTANDING, STATEMENT, words};
 use crate::accrual::tag_value;
 use crate::assertions::{AssertionFailure, check_balance_assertions};
 use crate::decimal::{Dec, DecError};
 use crate::edit::{EditError, EditOp, JournalEditor, render_amount, render_dec};
-use crate::model::{AccountName, Amount, AmountStyle, BalanceAssertion, Commodity, Journal};
+use crate::lots::conversions_balanced;
+use crate::model::{
+    AccountName, Amount, AmountStyle, BalanceAssertion, Commodity, Journal, Posting,
+};
 use crate::parse::{UnbalancedTransaction, check_transaction_balances};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -193,35 +196,88 @@ impl Standing {
         Ok(Self {
             periods,
             passes: failures.is_empty(),
-            balances: check_transaction_balances(journal).is_ok_and(|off| off.is_empty()),
+            balances: check_transaction_balances(&conversions_balanced(journal))
+                .is_ok_and(|off| off.is_empty()),
             given: Given::all(journal).collect(),
         })
     }
 
-    /// The first statement of each account whose balance check says another
-    /// figure in `after`.
-    #[must_use]
-    pub fn corrected(&self, after: &Self) -> Vec<(AccountName, Corrected)> {
+    /// What an import that added the entries at `added` did to the statements,
+    /// which it left as `after`: the first of each account that has a new entry
+    /// dated in its period.
+    ///
+    /// # Errors
+    /// [`DecError`] when a total overflows.
+    pub fn corrected(
+        &self,
+        after: &Journal,
+        added: &HashSet<usize>,
+    ) -> Result<Vec<(AccountName, Corrected)>, DecError> {
+        let now = Self::of(after)?;
+        let aside: Vec<(&Posting, String)> = added
+            .iter()
+            .flat_map(|&position| &after.transactions[position].postings)
+            .filter_map(|posting| Some((posting, tag_value(&posting.tags, OUTSTANDING)?.into())))
+            .collect();
+        let waits = |checkpoint: &Checkpoint| {
+            aside.iter().any(|(posting, date)| {
+                *date == checkpoint.date
+                    && covers(
+                        &checkpoint.account.0,
+                        checkpoint.inclusive,
+                        &posting.account.0,
+                    )
+                    && posting
+                        .amounts
+                        .iter()
+                        .any(|amount| amount.commodity == checkpoint.commodity)
+            })
+        };
+        let periods: Vec<(&Period, &Period)> = self
+            .periods
+            .iter()
+            .zip(&now.periods)
+            .filter(|(old, new)| old.is(new))
+            .collect();
+        let moved = |(old, new): &(&Period, &Period)| old.asserted != new.asserted;
         let mut found: Vec<(AccountName, Corrected)> = Vec::new();
-        for (old, new) in self.periods.iter().zip(&after.periods) {
+        for (at, period) in periods.iter().enumerate() {
+            let (old, new) = period;
             let checkpoint = &old.checkpoint;
-            if !old.is(new)
-                || old.asserted == new.asserted
-                || found
-                    .iter()
-                    .any(|(account, _)| *account == checkpoint.account)
+            if found
+                .iter()
+                .any(|(account, _)| *account == checkpoint.account)
             {
                 continue;
             }
+            let effect = if !old.matches() && new.matches() {
+                Effect::Missing
+            } else if waits(checkpoint) || moved(period) {
+                Effect::Waiting
+            } else {
+                continue;
+            };
+            let checks = if moved(period) {
+                Checks::Own
+            } else if periods[at + 1..]
+                .iter()
+                .any(|later| later.0.is_like(old) && moved(later))
+            {
+                Checks::Later
+            } else {
+                Checks::None
+            };
             found.push((
                 checkpoint.account.clone(),
                 Corrected {
                     date: checkpoint.date.clone(),
                     computed: checkpoint.computed,
+                    effect,
+                    checks,
                 },
             ));
         }
-        found
+        Ok(found)
     }
 
     /// `editor` holds what an import adds, unsaved. Correct the balances that
@@ -243,11 +299,9 @@ impl Standing {
                 continue;
             }
             // One that didn't match before is for a person to look at.
-            let matched =
-                old.checkpoint.statement.is_some() && old.checkpoint.statement == old.total;
             let restated = new
                 .total
-                .filter(|total| checkpoint.computed && matched && Some(*total) != old.total);
+                .filter(|total| checkpoint.computed && old.matches() && Some(*total) != old.total);
             let off = old.held == old.asserted && new.held != new.asserted;
             if restated.is_none() && !off {
                 continue;
@@ -318,8 +372,17 @@ impl Standing {
         {
             return Err(self.broken(failure, after, added));
         }
+        self.still_adds_up(after)
+    }
+
+    /// Refuse `after` when every entry added up to zero before and one doesn't
+    /// now.
+    ///
+    /// # Errors
+    /// [`KeepError`] about the first that doesn't.
+    pub fn still_adds_up(&self, after: &Journal) -> Result<(), KeepError> {
         if self.balances
-            && let Some(off) = check_transaction_balances(after)
+            && let Some(off) = check_transaction_balances(&conversions_balanced(after))
                 .unwrap_or_default()
                 .first()
         {
@@ -422,6 +485,17 @@ impl Standing {
 }
 
 impl Period {
+    /// Whether its entries come to what the statement says.
+    fn matches(&self) -> bool {
+        self.total.is_some() && self.total == self.checkpoint.statement
+    }
+
+    /// Whether it is a statement of the same account and money.
+    fn is_like(&self, other: &Self) -> bool {
+        let (a, b) = (&self.checkpoint, &other.checkpoint);
+        (&a.account, &a.commodity, a.inclusive) == (&b.account, &b.commodity, b.inclusive)
+    }
+
     fn is(&self, other: &Self) -> bool {
         let (a, b) = (&self.checkpoint, &other.checkpoint);
         (&a.account, &a.commodity, &a.date, a.inclusive)

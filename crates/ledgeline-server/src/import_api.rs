@@ -2592,6 +2592,9 @@ fn cli_import_csv(
                     noted(balance),
                 )));
             }
+            if let Some(refused) = &proposal.refused {
+                return Err(AppError::BadRequest(refused.clone()));
+            }
             let balance = proposal.balance.as_ref().map(|balance| {
                 format!(
                     "{} matches the journal on {}{}{}",

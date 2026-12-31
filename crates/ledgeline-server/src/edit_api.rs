@@ -849,6 +849,13 @@ fn apply_import(
     apply_replacements(editor, &write.replacements)
         .map_err(|(label, error)| labeled(error, format!("transaction {label}")))?;
     apply_additions(editor, &write.additions, position).map_err(|(index, error)| {
+        // An entry the journal has stops adding up with these: say which.
+        if let (None, EditError::Unbalanced(_)) = (index, &error)
+            && let Ok(with) = editor.read_with(&write.additions)
+            && let Err(why) = before.still_adds_up(&with)
+        {
+            return AppError::BadRequest(why.to_string());
+        }
         let context = match index {
             Some(index) => {
                 let label = write

@@ -208,6 +208,9 @@ pub struct WireProposal {
     /// The reconciled periods new rows come before, whose balance checks a
     /// commit corrects: the first of each account.
     pub corrected: Vec<WireCorrected>,
+    /// Why a commit would refuse this and import nothing, or `null`: a balance in
+    /// the journal, or the bank's own, would be wrong.
+    pub refused: Option<String>,
 }
 
 /// The account rewrites the forwarded aliases performed on this import.
@@ -2129,6 +2132,15 @@ pub fn run_dry_run(
     state: &dyn ImportHost,
     request: &WireDryRunRequest,
 ) -> Result<WireDryRun, ImportError> {
+    dry_run(state, request, false)
+}
+
+/// [`run_dry_run`], for nobody to read when `unattended`.
+fn dry_run(
+    state: &dyn ImportHost,
+    request: &WireDryRunRequest,
+    unattended: bool,
+) -> Result<WireDryRun, ImportError> {
     let plan = Plan::resolve(state, request)?;
     // Before hledger reads the rules, so an edit landing during the run makes
     // this token stale rather than the preview silently newer than it.
@@ -2183,7 +2195,11 @@ pub fn run_dry_run(
 
     let rows = bare.as_ref().map_or(&proposal, |bare| &bare.entries);
     let asked = statement::asked(&plan, request, rows)?;
-    let Checked { balance, corrected } = statement::check(state, &plan, asked.as_ref(), entries)?;
+    let Checked {
+        balance,
+        corrected,
+        refused,
+    } = statement::check(state, &plan, asked.as_ref(), entries, unattended)?;
 
     let arrival = arrival(
         &plan,
@@ -2247,6 +2263,7 @@ pub fn run_dry_run(
         rules_revision,
         arrival,
         corrected,
+        refused,
     })))
 }
 
@@ -3149,9 +3166,13 @@ pub fn run_commit(
     // too, against that same proposal.
     // New rows can come before a balance the journal gives. The ones that close
     // a statement are put right; any other refuses the import. So does a
-    // balance of the bank's on a new row, when the books come to another.
-    let fits =
-        !request.unattended && (plan.can_give_balances() || has_assertions(&state.books().raw));
+    // balance of the bank's on a new row, when the books come to another. With
+    // nobody to refuse to, only a statement that can't be put right does.
+    let fits = if request.unattended {
+        statement::closes_a_period(&plan)?
+    } else {
+        plan.can_give_balances() || has_assertions(&state.books().raw)
+    };
     let records = request.write_assertion && request.plan.balance.is_some();
     let mut balance = None;
     let mut rows = None;
@@ -3176,7 +3197,7 @@ pub fn run_commit(
         Some(edited)
     };
     if fits && let Some(rows) = &rows {
-        statement::require_room(state, &plan, edited, rows)?;
+        statement::require_room(state, &plan, edited, rows, request.unattended)?;
     }
 
     // A broken import state stops the import here, before the CSV is written.
@@ -4120,7 +4141,7 @@ pub fn headless_dry_run(
     import: &HeadlessImport,
 ) -> Result<HeadlessPreview, ImportError> {
     plant_seed(import)?;
-    Ok(match run_dry_run(state, &headless_request(import))? {
+    Ok(match dry_run(state, &headless_request(import), true)? {
         WireDryRun::Proposed(proposal) => HeadlessPreview::Proposed {
             count: proposal.count,
             entries: proposal.entries,
