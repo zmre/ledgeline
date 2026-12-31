@@ -48,6 +48,8 @@
 //!   invoiced side business), embedded and moved to the current month
 //! - `session_dir` — a process's private temp folder, removed when it ends or by
 //!   the next start
+//! - `main_journal` — which journal in a folder is the main one: the one no
+//!   other includes
 //! - `title` — the derived "what am I looking at" title for the open journal
 //! - `accounts` — `account NAME  ; tags...` declarations: the format-preserving
 //!   span editor over them (Account list editor)
@@ -102,6 +104,7 @@ pub mod ledger_file;
 pub mod location;
 pub mod lot_writer;
 pub mod lots;
+pub mod main_journal;
 pub mod matching;
 pub mod model;
 pub mod new_ledger;
