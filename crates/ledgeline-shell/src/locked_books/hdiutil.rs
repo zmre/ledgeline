@@ -15,6 +15,13 @@
 //!   exit code. Only an encrypted image has a `uuid`.
 //! - `info` keeps listing an image under the name it was attached by, even once
 //!   the file is renamed.
+//! - After a `detach` that succeeds the image is no longer listed, and can be
+//!   attached again at once. While one is under way, another for the same disk
+//!   may fail straight away with "Bad file descriptor", or succeed too early. The
+//!   image is then listed with fewer and fewer disks, at last with none, until it
+//!   is gone. Attaching it before that fails, or answers with disks that go.
+//!   After two at once it can stay listed for seconds with none of its disks
+//!   there, and its disks' names can be given to the next one meanwhile.
 //! - Messages can be in the user's language. The numbers `-verbose` prints
 //!   aren't, so those are read first.
 
@@ -22,6 +29,7 @@ use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use zeroize::Zeroizing;
 
@@ -38,6 +46,9 @@ const VOLUMES: &str = "/Volumes";
 const LONGEST_PASSWORD: usize = 4096;
 /// `hdiutil detach`'s exit code when something is in use: `EBUSY`.
 const BUSY: i32 = 16;
+/// How long an eject somebody else began may take to finish.
+const LEAVING: Duration = Duration::from_secs(3);
+const BETWEEN_LOOKS: Duration = Duration::from_millis(50);
 /// What separates the device from the process serving it in an
 /// [`Unlocked::instance`].
 const INSTANCE_SEPARATOR: char = '#';
@@ -47,6 +58,8 @@ const INSTANCE_SEPARATOR: char = '#';
 pub struct Hdiutil {
     hdiutil: PathBuf,
     lsof: PathBuf,
+    /// Whether a `/dev/disk8` exists.
+    is_there: fn(&str) -> bool,
 }
 
 impl Hdiutil {
@@ -57,6 +70,7 @@ impl Hdiutil {
         Self {
             hdiutil: PathBuf::from("/usr/bin/hdiutil"),
             lsof: PathBuf::from("/usr/sbin/lsof"),
+            is_there: |device| Path::new(device).exists(),
         }
     }
 
@@ -157,7 +171,7 @@ impl Unlocker for Hdiutil {
 
     fn unlocked(&self) -> Result<Vec<Unlocked>, ToolError> {
         let output = self.run(&["info", "-plist"], None)?;
-        Ok(attached_images(&property_list(&output)?))
+        Ok(attached_images(&property_list(&output)?, self.is_there))
     }
 
     fn unlock(&self, file: &Path, password: Option<&Password>) -> Result<Unlocked, UnlockError> {
@@ -189,22 +203,26 @@ impl Unlocker for Hdiutil {
 
     fn lock(&self, books: &Unlocked) -> Result<(), LockError> {
         let output = self.run(&["detach", disk_of(books)], None)?;
-        if output.status.success() {
-            return Ok(());
-        }
-        if output.status.code() == Some(BUSY) || last_message(&output).contains("Resource busy") {
+        let refused = (!output.status.success()).then(|| last_message(&output));
+        if output.status.code() == Some(BUSY)
+            || refused
+                .as_ref()
+                .is_some_and(|m| m.contains("Resource busy"))
+        {
             return Err(LockError::Busy(Vec::new()));
         }
-        // Ejected by hand a moment ago, perhaps.
-        let gone = self
-            .unlocked()?
-            .iter()
-            .all(|image| image.instance != books.instance);
-        if gone {
-            Ok(())
-        } else {
-            Err(LockError::Failed(last_message(&output)))
+        // Finder may have ejected it a moment ago, or be doing so now. Then
+        // neither answer says that it is gone.
+        let give_up = Instant::now() + LEAVING;
+        while self.unlocked()?.iter().any(|image| is_same(image, books)) {
+            if Instant::now() >= give_up {
+                return Err(LockError::Failed(
+                    refused.unwrap_or_else(|| "it was ejected, and is still there".into()),
+                ));
+            }
+            std::thread::sleep(BETWEEN_LOOKS);
         }
+        Ok(())
     }
 
     fn holders(&self, books: &Unlocked) -> Vec<Holder> {
@@ -240,6 +258,20 @@ fn disk_of(image: &Unlocked) -> &str {
         .unwrap_or_default()
 }
 
+/// Whether `image` is the unlocking `books` names. While it is being ejected its
+/// disks leave the list one by one, so the process serving it is what counts.
+fn is_same(image: &Unlocked, books: &Unlocked) -> bool {
+    let served_by = |of: &Unlocked| {
+        of.instance
+            .split_once(INSTANCE_SEPARATOR)
+            .map(|(_, process)| process.to_string())
+            .filter(|process| !process.is_empty())
+    };
+    image.instance == books.instance
+        || (image.file == books.file
+            && served_by(books).is_some_and(|process| served_by(image) == Some(process)))
+}
+
 /// What `output` says, if the tool succeeded.
 fn property_list(output: &Output) -> Result<Value, ToolError> {
     if !output.status.success() {
@@ -251,20 +283,30 @@ fn property_list(output: &Output) -> Result<Value, ToolError> {
         .ok_or_else(|| ToolError("hdiutil's answer couldn't be read".into()))
 }
 
-/// The images `hdiutil info -plist` lists.
-fn attached_images(info: &Value) -> Vec<Unlocked> {
-    info.get("images")
+/// The images `hdiutil info -plist` lists, but for those that are gone.
+fn attached_images(info: &Value, is_there: fn(&str) -> bool) -> Vec<Unlocked> {
+    let listed: Vec<Unlocked> = info
+        .get("images")
         .map(Value::items)
         .unwrap_or_default()
         .iter()
         .filter_map(|image| {
-            let entities = image.get("system-entities")?.items();
-            let disk = entities.iter().filter_map(device).min_by_key(|device| {
-                // `/dev/disk8` before `/dev/disk8s1`. An APFS image has a second
-                // whole disk for what is inside, which came later. Detaching
-                // either ejects the image.
-                (device.len(), (*device).to_string())
-            })?;
+            let entities = image
+                .get("system-entities")
+                .map(Value::items)
+                .unwrap_or_default();
+            // `/dev/disk8` before `/dev/disk8s1`. An APFS image has a second
+            // whole disk for what is inside, which came later. Detaching either
+            // ejects the image. At the end of an eject there is none, and the
+            // image is still there.
+            let disk = entities
+                .iter()
+                .filter_map(device)
+                .min_by_key(|device| (device.len(), *device))
+                .unwrap_or_default();
+            if !disk.is_empty() && !entities.iter().filter_map(device).any(is_there) {
+                return None;
+            }
             // The process serving it. Images macOS attached itself have none.
             let served_by = image
                 .get("hdid-pid")
@@ -281,6 +323,16 @@ fn attached_images(info: &Value) -> Vec<Unlocked> {
                 writable: image.get("writeable").and_then(Value::bool) == Some(true),
             })
         })
+        .collect();
+    let has_its_disk = |other: &Unlocked, image: &Unlocked| {
+        !other.folders.is_empty() && disk_of(other) == disk_of(image)
+    };
+    listed
+        .iter()
+        .filter(|image| {
+            !image.folders.is_empty() || !listed.iter().any(|other| has_its_disk(other, image))
+        })
+        .cloned()
         .collect()
 }
 
@@ -371,7 +423,23 @@ mod tests {
     use super::*;
 
     fn info() -> Vec<Unlocked> {
-        attached_images(&plist::parse(INFO).expect("a property list"))
+        attached_images(&plist::parse(INFO).expect("a property list"), |_| true)
+    }
+
+    #[test]
+    fn info_goes_on_listing_what_is_gone() {
+        let info = plist::parse(INFO).expect("a property list");
+        let left = attached_images(&info, |device| device.starts_with("/dev/disk1"));
+        assert_eq!(
+            left.iter().map(disk_of).collect::<Vec<_>>(),
+            // Of the first, one of its two disks is still there.
+            ["/dev/disk8", "/dev/disk12", "/dev/disk14"]
+        );
+        // Its name was given to the next one.
+        let again = INFO.replace("disk14", "disk8").replace("disk15", "disk10");
+        let left = attached_images(&plist::parse(&again).expect("a property list"), |_| true);
+        assert_eq!(left.len(), 3);
+        assert_eq!(left[0].folders, [PathBuf::from("/Volumes/Our Books")]);
     }
 
     #[test]
@@ -455,6 +523,7 @@ mod tests {
             let tool = Hdiutil {
                 hdiutil: program.clone(),
                 lsof: program,
+                is_there: |_| true,
             };
             (dir, tool)
         }
@@ -593,6 +662,45 @@ mod tests {
                 ..books
             };
             assert_eq!(tool.lock(&gone), Ok(()));
+        }
+
+        /// Ejecting a disk that something else is ejecting fails at once, and the
+        /// disk is still listed for a moment.
+        #[test]
+        fn a_disk_somebody_else_is_ejecting_is_waited_for() {
+            let books = info().remove(0);
+            let (dir, tool) = stand_in(
+                "echo '<plist><dict></dict></plist>' > later\n\
+                 (sleep 0.3; mv later info.plist) >/dev/null 2>&1 &\n\
+                 echo 'hdiutil: couldn'\\''t eject \"(null)\" - Bad file descriptor' >&2; exit 3",
+            );
+            assert_eq!(tool.lock(&books), Ok(()));
+            assert_eq!(read(&dir, "args").matches("detach").count(), 1);
+        }
+
+        /// The second of two ejects may succeed first, with the image still there.
+        #[test]
+        fn an_eject_is_over_when_the_disk_is_gone() {
+            let books = info().remove(0);
+            let served_by = books.instance.split_once('#').expect("two parts").1;
+            for left in ["/dev/disk10", ""] {
+                let (dir, tool) = stand_in("(sleep 0.3; mv later info.plist) >/dev/null 2>&1 &");
+                let list = |images: &str| {
+                    format!("<plist><dict><key>images</key><array>{images}</array></dict></plist>")
+                };
+                let entity = format!("<dict><key>dev-entry</key><string>{left}</string></dict>");
+                let leaving = list(&format!(
+                    "<dict><key>image-path</key><string>{}</string>\
+                     <key>hdid-pid</key><integer>{served_by}</integer>\
+                     <key>system-entities</key><array>{}</array></dict>",
+                    books.file.display().to_string().replace('&', "&amp;"),
+                    if left.is_empty() { "" } else { &entity },
+                ));
+                std::fs::write(dir.path().join("info.plist"), leaving).expect("written");
+                std::fs::write(dir.path().join("later"), list("")).expect("written");
+                assert_eq!(tool.lock(&books), Ok(()));
+                assert_eq!(tool.unlocked(), Ok(Vec::new()), "it waited: {left:?}");
+            }
         }
 
         #[test]

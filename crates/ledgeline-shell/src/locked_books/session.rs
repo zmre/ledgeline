@@ -25,6 +25,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use ledgeline_core::pinned::FileIdentity;
 use serde::{Deserialize, Serialize};
@@ -42,6 +43,9 @@ const LEASE_EXTENSION: &str = "lease";
 const MARKER_FILE: &str = "unlocked-by-us.json";
 /// How often to try for a gate whose folder keeps being tidied away.
 const GATE_ATTEMPTS: usize = 100;
+/// How long a file somebody is ejecting may take to go.
+const LEAVING: Duration = Duration::from_secs(3);
+const BETWEEN_LOOKS: Duration = Duration::from_millis(50);
 /// What to call an app whose name can't be read.
 const SOME_APP: &str = "another Ledgeline app";
 
@@ -131,11 +135,12 @@ impl LockedBooks {
         let _gate = Gate::enter(&folder).map_err(untracked)?;
         let lease = Lease::take(&folder, self.app).map_err(untracked)?;
 
-        let before = self.unlocker.unlocked()?;
         let marker = Marker::read(&folder);
-        let already = before
-            .iter()
-            .find(|books| is_file(books, &file) || marker.as_ref().is_some_and(|m| m.names(books)));
+        let is_it = |books: &&Unlocked| {
+            is_file(books, &file) || marker.as_ref().is_some_and(|m| m.names(books))
+        };
+        let before = self.settled(is_it)?;
+        let already = before.iter().find(is_it);
         let ours = match (&marker, already) {
             (Some(marker), Some(books)) => marker.covers(books),
             _ => false,
@@ -200,6 +205,28 @@ impl LockedBooks {
             lease,
             unlocker: Arc::clone(&self.unlocker),
         })
+    }
+
+    /// Everything unlocked now, once the one `is_it` picks isn't on its way out.
+    ///
+    /// The gate keeps our own apps from locking a file while another opens it,
+    /// but not Finder, nor the tool of an app that was killed while locking. In
+    /// the middle of an eject the file is still listed, with its folders already
+    /// gone, and unlocking it then fails or answers with folders that are about
+    /// to go. A file nobody is ejecting can look the same, so this gives up.
+    fn settled(&self, is_it: impl Fn(&&Unlocked) -> bool) -> Result<Vec<Unlocked>, ToolError> {
+        let give_up = Instant::now() + LEAVING;
+        loop {
+            let unlocked = self.unlocker.unlocked()?;
+            let leaving = unlocked
+                .iter()
+                .find(&is_it)
+                .is_some_and(|books| books.folders.is_empty());
+            if !leaving || Instant::now() >= give_up {
+                return Ok(unlocked);
+            }
+            std::thread::sleep(BETWEEN_LOOKS);
+        }
     }
 
     /// Lock books that an app and its helper both left unlocked: the helper was

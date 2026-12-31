@@ -133,8 +133,10 @@ impl Drop for Images {
                 .stderr(Stdio::null())
                 .status();
         }
+        // The helper of a test that dropped its books may be ejecting one now.
+        // The eject above then fails at once, and the image goes a moment later.
         assert!(
-            std::thread::panicking() || !self.is_unlocked(),
+            std::thread::panicking() || eventually(|| !self.is_unlocked()),
             "every image was ejected"
         );
     }
@@ -278,6 +280,72 @@ fn what_finder_unlocked_is_joined_and_left_alone() {
     assert!(!open.password_proven());
     drop(open);
     assert!(stays(|| images.attached().len() == 2));
+}
+
+/// Quitting and opening again at once, and locking and unlocking at once: the
+/// helper may be ejecting the file at that very moment.
+#[test]
+fn a_file_opens_again_right_after_it_was_locked() {
+    let Some(images) = Images::new() else { return };
+    let file = images.make("b.dmg", true, &["-fs", "APFS"]);
+    let books = images.books("Ledgeline");
+    let open = || {
+        let open = books.open(&file, Some(&password())).expect("opened");
+        let note = open.folders()[0].join("main.journal");
+        std::fs::write(note, "; books\n").expect("saved");
+        open
+    };
+    for round in 0..5_u64 {
+        let first = open();
+        assert_eq!(first.lock(), Ok(()));
+        let second = open();
+        drop((first, second));
+        // Somewhere in the helper's eject.
+        std::thread::sleep(Duration::from_millis(60 * round));
+        let third = open();
+        assert!(stays(
+            || images.attached().len() == 1 && third.folders()[0].is_dir()
+        ));
+    }
+}
+
+/// As Finder's eject button would, at different points of our own eject and
+/// unlock.
+#[test]
+fn an_eject_by_somebody_else_is_no_trouble() {
+    let Some(images) = Images::new() else { return };
+    let file = images.make("b.dmg", true, &["-fs", "APFS"]);
+    let books = images.books("Ledgeline");
+    let eject = |after: u64| {
+        let attached = images.attached();
+        let disk = attached[0].instance.split('#').next().unwrap_or_default();
+        let eject = Command::new(HDIUTIL)
+            .args(["detach", disk])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("hdiutil runs");
+        std::thread::sleep(Duration::from_millis(after));
+        eject
+    };
+    for after in [0, 40, 80, 120, 160, 200] {
+        let open = books.open(&file, Some(&password())).expect("opened");
+        let mut theirs = eject(after);
+        assert_eq!(open.lock(), Ok(()), "{after} ms in");
+        assert!(!images.is_unlocked(), "{after} ms in");
+        theirs.wait().expect("ends");
+    }
+    let mut open = books.open(&file, Some(&password())).expect("opened");
+    for _ in 0..6 {
+        let folder = open.folders()[0].clone();
+        let mut theirs = eject(0);
+        assert!(eventually(|| !folder.exists()));
+        // The disk is still listed now, without its folder.
+        open = books.open(&file, Some(&password())).expect("opened again");
+        assert!(stays(|| open.folders()[0].is_dir()));
+        theirs.wait().expect("ends");
+    }
+    assert_eq!(open.lock(), Ok(()));
 }
 
 #[test]

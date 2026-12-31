@@ -74,6 +74,13 @@ impl Unlocker for FakeTool {
     }
 
     fn unlocked(&self) -> Result<Vec<Unlocked>, ToolError> {
+        // An eject somebody else began: the folders go first, then the rest.
+        if self.is("leaving-soon") {
+            std::fs::rename(self.at.join("leaving-soon"), self.at.join("leaving")).expect("set");
+        } else if self.is("leaving") {
+            self.unset("leaving");
+            std::fs::remove_file(self.at.join("Our Books.dmg.unlocked")).expect("ejected");
+        }
         Ok(std::fs::read_dir(&self.at)
             .expect("the world")
             .flatten()
@@ -84,7 +91,7 @@ impl Unlocker for FakeTool {
                 Unlocked {
                     file: file.into(),
                     instance: instance.into(),
-                    folders: if self.is("no-folders") {
+                    folders: if self.is("no-folders") || self.is("leaving") {
                         Vec::new()
                     } else {
                         vec![self.at.join("inside")]
@@ -96,6 +103,9 @@ impl Unlocker for FakeTool {
     }
 
     fn unlock(&self, file: &Path, password: Option<&Password>) -> Result<Unlocked, UnlockError> {
+        if self.is("leaving") {
+            return Err(UnlockError::Failed("no mountable file systems".into()));
+        }
         let listed = || {
             let all = self.unlocked().expect("listed");
             all.into_iter().find(|books| books.file == file)
@@ -326,6 +336,22 @@ fn what_somebody_else_unlocked_is_joined_and_left_alone() {
 }
 
 /// Ejected in Finder while the app had it, then opened there again.
+/// The tool would answer with a disk that is about to go, or fail over it.
+#[test]
+fn a_file_that_is_being_ejected_is_opened_afresh() {
+    let mac = Mac::new();
+    mac.tool.unlock_elsewhere(&mac.file);
+    mac.tool.set("leaving-soon");
+    let open = mac
+        .books("Ledgeline")
+        .open(&mac.file, Some(&mac.password()))
+        .expect("opened");
+    assert!(open.password_proven());
+    assert!(mac.is_unlocked());
+    drop(open);
+    assert!(eventually(|| !mac.is_unlocked()), "it was ours to lock");
+}
+
 #[test]
 fn what_was_unlocked_again_by_somebody_else_is_left_alone() {
     let mac = Mac::new();
