@@ -576,7 +576,7 @@
         const fields = quickFieldsAt(cursor.index);
         const here = focus === "description" ? fields.description : fields.account !== null;
         reveal(cursor.index, "nearest");
-        if (here) quickEdit.open({...fields, txn: slot.shows.txn, half: slot.half !== null, focus});
+        if (here) quickEdit.open({...fields, txn: slot.shows.txn, half: isNested(slot), focus});
         else openWhole(slot);
     }
 
@@ -866,6 +866,9 @@
         const month = recognitionMonth(row.txn);
         return month !== null && recognitionExpand.has(month) ? month : null;
     }
+
+    /** Whether a slot's row is drawn under another one: a transfer's half, or an entry of an expanded month. */
+    const isNested = (slot: Slot): boolean => slot.half !== null || (slot.shows !== null && memberMonth(slot.shows) !== null);
 
     /** The month `l` and Enter act on at `row`: its group's, or an expanded group's entry's. */
     function cursorMonth(row: JournalRow): string | null {
@@ -1347,7 +1350,7 @@
         reconciled={shows.reconciled === true}
         transfer={slot.half === null ? shows.transfer : undefined}
         expanded={openPositions.includes(slot.position)}
-        nested={slot.half !== null || memberMonth(shows) !== null}
+        nested={isNested(slot)}
         linked={slot.half !== null || shows.linked === true}
         onToggle={() => toggleTransfer(slot.position)}
         onUnlink={() => ((armedDelete = null), (armedMatch = {kind: "unlink", row: shows}))}

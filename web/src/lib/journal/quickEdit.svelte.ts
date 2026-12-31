@@ -39,7 +39,7 @@ export interface QuickFields {
 export interface QuickTarget extends QuickFields {
     /** The transaction as it was when the fields opened. */
     readonly txn: Transaction;
-    /** It is a half of an expanded transfer, which shares its index with the transfer's own row. */
+    /** Its row is drawn under another one (`nested`), which can have the same index: a half of an expanded transfer, an entry of an expanded month. */
     readonly half: boolean;
     /** The field that takes the focus. */
     readonly focus: QuickField;
