@@ -13,21 +13,24 @@ export function tagName(segment: string): string | null {
 /**
  * Tags an entry is shown without wherever it is only read (the journal's list,
  * its posting lines and the detail sheet): an importer's `id:` is long and
- * tells a person nothing. The editor shows every tag, and what is saved never
- * comes from here.
+ * tells a person nothing. One with a space in its value is a person's own note
+ * and is shown. The editor shows every tag, and what is saved never comes from
+ * here.
  */
 const UNREAD_TAGS: ReadonlySet<string> = new Set(["id"]);
 
 /** Whether a tag is shown where an entry is only read. */
-export function isReadTag(name: string): boolean {
-    return !UNREAD_TAGS.has(name);
+export function isReadTag(name: string, value: string): boolean {
+    return !UNREAD_TAGS.has(name) || /\s/.test(value.trim());
 }
 
 /** A comma segment without its tag, when that is one a reader isn't shown: the words before it, or null for none. */
 function readSegment(segment: string): string | null {
     const name = tagName(segment);
-    if (name === null || isReadTag(name)) return segment;
-    const words = segment.slice(0, segment.indexOf(`${name}:`)).replace(/[\s;|·–—-]+$/, "");
+    if (name === null) return segment;
+    const start = segment.indexOf(`${name}:`);
+    if (isReadTag(name, segment.slice(start + name.length + 1))) return segment;
+    const words = segment.slice(0, start).replace(/[\s;|·–—-]+$/, "");
     return words === "" ? null : words;
 }
 

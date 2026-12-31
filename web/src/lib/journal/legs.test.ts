@@ -148,6 +148,11 @@ describe("UNIT legs — signed posting lines", () => {
         ]);
     });
 
+    it("keeps an id that is a person's note, with a space in it", () => {
+        const noted = txn("Corner Grocer", [posting("expenses:food", [usd(100)], {comment: "id: ask Anna", tags: [["id", "ask Anna"]]})]);
+        expect(transactionLegs(noted, {amounts: "signed", styleOf}).lines.map((line) => line.note)).toEqual(["id:ask Anna"]);
+    });
+
     it("draws every posting of the revenue recognition with its comment and signed amount", () => {
         const {header, lines} = transactionLegs(RECOGNITION, {amounts: "signed", styleOf});
         expect(header.factsText).toBe("ref:JE-0412");
