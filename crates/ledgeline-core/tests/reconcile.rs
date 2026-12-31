@@ -13,7 +13,7 @@ use ledgeline_core::parse_journal;
 use ledgeline_core::reconcile::keep::Standing;
 use ledgeline_core::reconcile::{
     AccountFlags, Ask, CheckpointSpec, Checkpoints, Checks, Corrected, Effect, FlaggedEntry,
-    HeldLines, NoCheckpoint, Place, affected_by_import, finish, into_reconciled, open,
+    HeldLines, NoCheckpoint, Place, Restated, affected_by_import, finish, into_reconciled, open,
     plan_flags_with, remove,
 };
 use ledgeline_core::{Dec, model::AccountName, model::Commodity};
@@ -411,7 +411,7 @@ fn a_line_that_cleared_later_moves_to_the_next_statement() {
     );
     assert_eq!(
         (accounts[0].recorded, accounts[0].corrects.clone()),
-        (1, None)
+        (1, Vec::new())
     );
     let text = quiet.text();
     assert!(
@@ -447,12 +447,12 @@ fn lines_added_to_a_period_an_import_closed_are_counted_in_it() {
     assert_eq!(accounts[0].through.as_deref(), Some("2025-06-01"));
     assert_eq!(
         accounts[0].corrects,
-        Some(Corrected {
+        vec![Corrected {
             date: "2026-02-28".to_string(),
             computed: true,
             effect: Effect::Counted,
             checks: Checks::Own,
-        })
+        }]
     );
     let text = books.text();
     assert!(text.contains("$30.00  ; reconciled:2025-06-01\n"), "{text}");
@@ -524,12 +524,12 @@ fn lines_added_to_a_period_a_person_closed_are_not_on_its_statement() {
     );
     assert_eq!(
         accounts[0].corrects,
-        Some(Corrected {
+        vec![Corrected {
             date: "2026-02-28".to_string(),
             computed: false,
             effect: Effect::Waiting,
             checks: Checks::Own,
-        })
+        }]
     );
     assert_eq!(accounts[0].balance, Some(dollars("30")));
     let text = books.text();
@@ -571,7 +571,8 @@ fn lines_added_to_a_period_a_person_closed_are_not_on_its_statement() {
     let text = changed.text();
     assert!(text.contains("statement:1000.00\n"), "{text}");
     assert!(text.contains("= $925.00\n"), "{text}");
-    let affected = affected_by_import(books.journal(), changed.journal()).expect("adds up");
+    let affected =
+        affected_by_import(books.journal(), changed.journal(), &Restated::new()).expect("adds up");
     assert_eq!(
         into_reconciled(&affected).as_deref(),
         Some(

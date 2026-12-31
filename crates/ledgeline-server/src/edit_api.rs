@@ -680,6 +680,8 @@ pub(crate) struct ImportWrite {
     pub(crate) labels: Vec<String>,
     /// The entries that close a reconciled period.
     pub(crate) checkpoints: Vec<CheckpointSpec>,
+    /// The statements `additions` make match, and later ones they are on too.
+    pub(crate) restated: reconcile::Restated,
 }
 
 impl ImportWrite {
@@ -706,6 +708,8 @@ pub(crate) struct ImportWritten {
     pub(crate) imported: usize,
     pub(crate) replaced_ids: Vec<String>,
     pub(crate) declared: crate::qb_accounts_api::WireQbDeclared,
+    /// [`ImportWrite::restated`].
+    restated: reconcile::Restated,
 }
 
 /// Write an import in one edit and one save: it all lands, or no file changes.
@@ -761,7 +765,7 @@ pub(crate) fn write_import(
         let before = (!into_reconciled).then(|| Arc::clone(editor.journal()));
         let applied = apply_import(state, editor, edits, position, plan, &refused);
         let applied = applied.and_then(|written| match &before {
-            Some(before) => ask_first(before, editor).map(|()| written),
+            Some(before) => ask_first(before, editor, &written.restated).map(|()| written),
             None => Ok(written),
         });
         match applied {
@@ -791,10 +795,15 @@ pub(crate) fn write_import(
 }
 
 /// An error with the question to ask, when a statement a person reconciled
-/// `before` no longer matches what `editor` holds.
-fn ask_first(before: &Journal, editor: &JournalEditor) -> Result<(), ImportFailure> {
-    let affected =
-        reconcile::affected_by_import(before, editor.journal()).map_err(AppError::from)?;
+/// `before` no longer matches what `editor` holds. The entries of `restated`
+/// are what those were missing.
+fn ask_first(
+    before: &Journal,
+    editor: &JournalEditor,
+    restated: &reconcile::Restated,
+) -> Result<(), ImportFailure> {
+    let affected = reconcile::affected_by_import(before, editor.journal(), restated)
+        .map_err(AppError::from)?;
     match reconcile::into_reconciled(&affected) {
         Some(question) => Err(AppError::IntoReconciled(question).into()),
         None => Ok(()),
@@ -905,6 +914,7 @@ fn apply_import(
         imported: write.additions.len(),
         replaced_ids: write.replaced_ids,
         declared,
+        restated: write.restated,
     })
 }
 

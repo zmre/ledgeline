@@ -3295,7 +3295,7 @@ async fn an_import_says_which_reconciled_periods_it_corrects() {
     for (more, said) in [
         (
             "",
-            "assets:bank:checking: this adds entries dated up to Jan 17, 2026, when you last \
+            "assets:bank:checking: this adds entries dated up to Jan 17, 2026, when you \
              reconciled this account. They are marked as not on that statement. Its balance stays \
              as you entered it, and the balance check of that day is corrected.",
         ),
@@ -3311,9 +3311,13 @@ async fn an_import_says_which_reconciled_periods_it_corrects() {
             closed("2026-01-17", "1000.00", more),
             closed("2026-02-28", "1000.00", more)
         ));
-        let corrected = json!([{
-            "account": "assets:bank:checking", "date": "2026-01-17", "message": said,
-        }]);
+        let corrected = json!([
+            {"account": "assets:bank:checking", "date": "2026-01-17", "message": said},
+            {
+                "account": "assets:bank:checking", "date": "2026-02-28",
+                "message": said.replace("Jan 17", "Feb 28"),
+            },
+        ]);
         let (_, staged) = upload(&tree, "bank.csv", STATEMENT.as_bytes().to_vec()).await;
         let id = staged["stageId"].as_str().expect("a stageId");
         let body = dry_run_body(id, "import/bank.csv.rules");
@@ -3408,7 +3412,7 @@ async fn a_conversion_in_the_books_does_not_hide_an_entry_that_stops_adding_up()
 #[tokio::test]
 async fn a_row_of_the_day_of_a_statement_is_said_to_wait() {
     require_hledger!();
-    let started = "assets:bank:checking: this adds entries dated up to Jan 31, 2026, when you last \
+    let started = "assets:bank:checking: this adds entries dated up to Jan 31, 2026, when you \
                    reconciled this account. They are marked as not on that statement. Its balance \
                    stays as you entered it";
     let row = deposits(&[("01/31/2026", "12.50")]);
@@ -3471,7 +3475,7 @@ async fn a_row_a_statement_was_missing_is_on_it() {
         (missing(""), "the balance check of that day is corrected."),
         (
             format!("{}{february}", missing("")),
-            "the balance check of that day is corrected.",
+            "the balance checks from that day on are corrected.",
         ),
     ] {
         let tree = tree_of(&format!("{OPENING}{books}"));
@@ -3497,6 +3501,111 @@ async fn a_row_a_statement_was_missing_is_on_it() {
     committed(&tree, &deposits(&[("01/20/2026", "50.00")])).await;
     let text = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
     assert!(text.contains("outstanding:2026-01-31"), "{text}");
+}
+
+/// Each statement that gets rows is named, and one that counts only tagged
+/// entries isn't said to have had any marked.
+#[tokio::test]
+async fn each_statement_is_said_to_get_what_it_gets() {
+    require_hledger!();
+    let january = closed("2026-01-31", "1000.00", "");
+    let february = closed("2026-02-28", "1000.00", "");
+    let tree = tree_of(&format!("{OPENING}{january}{february}"));
+    let rows = deposits(&[("01/05/2026", "12.50"), ("02/05/2026", "7.50")]);
+    let said = said_of_periods(&tree, &rows).await;
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].contains("dated up to Jan 31, 2026"), "{said:?}");
+    assert!(said[1].contains("dated up to Feb 28, 2026"), "{said:?}");
+    sound(&tree);
+
+    let tree = tree_of(&format!("{OPENING}{january}{february}"));
+    let said = said_of_periods(&tree, &deposits(&[("01/05/2026", "12.50")])).await;
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].ends_with("and the balance checks from that day on are corrected."),
+        "{said:?}"
+    );
+
+    let only_tagged =
+        closed("2026-01-31", "0.00", ", only-tagged:").replace("= $0.00", "= $1000.00");
+    let tree = tree_of(&format!("{OPENING}{only_tagged}"));
+    let said = said_of_periods(&tree, &deposits(&[("01/05/2026", "12.50")])).await;
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("They don't count as on that statement, and the balance check"),
+        "{said:?}"
+    );
+    assert!(!sound(&tree).contains("outstanding:"));
+}
+
+/// An account of two currencies has a statement in each.
+#[tokio::test]
+async fn a_statement_in_each_currency_is_named() {
+    require_hledger!();
+    let euros = "\n2026-01-02 Euros\n    assets:bank:checking  100.00 EUR\n    equity:opening\n";
+    let closed = |amount: &str, zero: &str| {
+        format!(
+            "\n2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, \
+             statement:{}\n    assets:bank:checking  {zero} = {amount}\n",
+            amount.trim_matches(|c: char| !c.is_ascii_digit())
+        )
+    };
+    let tree = tree_of(&format!(
+        "{OPENING}{euros}{}{}",
+        closed("$1000.00", "$0.00"),
+        closed("100.00 EUR", "0.00 EUR")
+    ));
+    let rules = std::fs::read_to_string(tree.path("import/bank.csv.rules")).expect("rules");
+    let rules = format!(
+        "{rules}\nif DEPOSIT\n    account2 assets:bank:checking\n    amount2 -5 EUR\n    account3 equity:opening\n"
+    );
+    std::fs::write(tree.path("import/bank.csv.rules"), rules).expect("write");
+    let said = said_of_periods(&tree, &deposits(&[("01/05/2026", "12.50")])).await;
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(
+        said.iter()
+            .any(|one| one.starts_with("assets:bank:checking ($): this adds")),
+        "{said:?}"
+    );
+    assert!(
+        said.iter()
+            .any(|one| one.starts_with("assets:bank:checking (EUR): this adds")),
+        "{said:?}"
+    );
+}
+
+/// A balance with no amount gives its entry whatever makes it true. When that
+/// entry is on a statement, a row before it can't go in.
+#[tokio::test]
+async fn a_row_that_would_change_an_entry_on_a_statement_says_which() {
+    require_hledger!();
+    let adjusted = "\n2026-01-20 Adjust\n    assets:bank:checking    = $990.00\n    \
+                    expenses:adjust\n";
+    let books = format!("{OPENING}{adjusted}{}", closed("2026-01-31", "990.00", ""));
+    let tree = tree_of(&books);
+    let refused = refused_unchanged(&tree, &deposits(&[("01/05/2026", "12.50")])).await;
+    let line = books.lines().position(|line| line.contains("    = $990"));
+    let expected = format!(
+        "“DEPOSIT” on Jan 5, 2026 would change “Adjust” on Jan 20, 2026, which is on a statement \
+         you have already reconciled, so nothing was imported. That entry gives a balance and no \
+         amount for assets:bank:checking (main.journal, line {}). Write the amount there, \
+         $-10.00, in place of the balance, then import again.",
+        line.expect("there") + 1
+    );
+    assert!(refused.contains(&expected), "{refused}");
+    // The entry that closes the statement keeps its balance.
+    let alone = closed("2026-01-31", "1000.00", "").replace("  $0.00 = ", "    = ");
+    let tree = tree_of(&format!("{OPENING}{alone}"));
+    let refused = refused_unchanged(&tree, &deposits(&[("01/05/2026", "12.50")])).await;
+    assert!(
+        refused.contains("Write the amount there, $0.00, in front of the balance, then"),
+        "{refused}"
+    );
+    // As it says.
+    let text = books.replace("    = $990.00\n    expenses", "  $-10.00\n    expenses");
+    std::fs::write(tree.path("main.journal"), text).expect("write");
+    committed(&tree, &deposits(&[("01/05/2026", "12.50")])).await;
+    sound(&tree);
 }
 
 /// A preview of what would be refused says so, and why.

@@ -14,15 +14,17 @@
 //! which [`super::affected`] finds and the person is asked about first. One
 //! that makes any other balance check fail is refused.
 
-use super::checkpoint::{Checkpoint, Checkpoints, covers};
-use super::{Checks, Corrected, Effect, OUTSTANDING, STATEMENT, words};
+use super::checkpoint::{Checkpoint, Checkpoints, covers, is_checkpoint};
+use super::finish::key;
+use super::flags::worth_saying;
+use super::{Corrected, Effect, OUTSTANDING, STATEMENT, words};
 use crate::accrual::tag_value;
-use crate::assertions::{AssertionFailure, check_balance_assertions};
+use crate::assertions::{AssertionFailure, check_balance_assertions, effective_date};
 use crate::decimal::{Dec, DecError};
 use crate::edit::{EditError, EditOp, JournalEditor, render_amount, render_dec};
 use crate::lots::conversions_balanced;
 use crate::model::{
-    AccountName, Amount, AmountStyle, BalanceAssertion, Commodity, Journal, Posting,
+    AccountName, Amount, AmountStyle, BalanceAssertion, Commodity, Journal, Posting, Transaction,
 };
 use crate::parse::{UnbalancedTransaction, check_transaction_balances};
 use std::collections::{BTreeMap, HashSet};
@@ -67,6 +69,21 @@ pub enum KeepError {
         date: String,
         asserted: String,
         calculated: String,
+    },
+    /// A balance with no amount, whose entry is on a statement.
+    #[error(
+        "{new} would change {entry}, which is on a statement you have already reconciled, so \
+         nothing was imported. That entry gives a balance and no amount for {account} ({at}). Write \
+         the amount there, {instead}, then import again."
+    )]
+    Assigned {
+        new: String,
+        entry: String,
+        account: String,
+        /// The file and line.
+        at: String,
+        /// The amount, and where it goes.
+        instead: String,
     },
     #[error(
         "“{description}” on {date} in {file} would no longer add up to zero, and hledger would \
@@ -203,8 +220,8 @@ impl Standing {
     }
 
     /// What an import that added the entries at `added` did to the statements,
-    /// which it left as `after`: the first of each account that has a new entry
-    /// dated in its period.
+    /// which it left as `after`: each that has a new entry dated in its period,
+    /// by account and commodity.
     ///
     /// # Errors
     /// [`DecError`] when a total overflows.
@@ -212,7 +229,7 @@ impl Standing {
         &self,
         after: &Journal,
         added: &HashSet<usize>,
-    ) -> Result<Vec<(AccountName, Corrected)>, DecError> {
+    ) -> Result<Vec<(AccountName, Commodity, Corrected)>, DecError> {
         let now = Self::of(after)?;
         let aside: Vec<(&Posting, String)> = added
             .iter()
@@ -233,51 +250,127 @@ impl Standing {
                         .any(|amount| amount.commodity == checkpoint.commodity)
             })
         };
-        let periods: Vec<(&Period, &Period)> = self
-            .periods
+        let checkpoints = Checkpoints::find(after);
+        let dated_in: HashSet<_> = added
             .iter()
-            .zip(&now.periods)
-            .filter(|(old, new)| old.is(new))
+            .map(|&position| &after.transactions[position])
+            .flat_map(|txn| txn.postings.iter().map(move |posting| (txn, posting)))
+            .flat_map(|(txn, posting)| {
+                let of = |amount: &Amount| {
+                    let date = effective_date(txn, posting);
+                    checkpoints.first_from(&posting.account.0, &amount.commodity, date)
+                };
+                posting.amounts.iter().filter_map(of).map(key)
+            })
             .collect();
-        let moved = |(old, new): &(&Period, &Period)| old.asserted != new.asserted;
-        let mut found: Vec<(AccountName, Corrected)> = Vec::new();
-        for (at, period) in periods.iter().enumerate() {
-            let (old, new) = period;
-            let checkpoint = &old.checkpoint;
-            if found
-                .iter()
-                .any(|(account, _)| *account == checkpoint.account)
-            {
-                continue;
+        // The statements of one account, in date order.
+        let mut accounts: BTreeMap<_, Vec<(&Period, &Period)>> = BTreeMap::new();
+        for (old, new) in self.periods.iter().zip(&now.periods) {
+            if old.is(new) {
+                let of = &old.checkpoint;
+                accounts
+                    .entry((&of.account.0, &of.commodity.0, of.inclusive))
+                    .or_default()
+                    .push((old, new));
             }
-            let effect = if !old.matches() && new.matches() {
-                Effect::Missing
-            } else if waits(checkpoint) || moved(period) {
-                Effect::Waiting
-            } else {
-                continue;
-            };
-            let checks = if moved(period) {
-                Checks::Own
-            } else if periods[at + 1..]
-                .iter()
-                .any(|later| later.0.is_like(old) && moved(later))
-            {
-                Checks::Later
-            } else {
-                Checks::None
-            };
-            found.push((
-                checkpoint.account.clone(),
-                Corrected {
-                    date: checkpoint.date.clone(),
-                    computed: checkpoint.computed,
-                    effect,
-                    checks,
-                },
-            ));
+        }
+        let mut found = Vec::new();
+        for periods in accounts.values() {
+            let effects = periods.iter().map(|(old, new)| {
+                let its_own = dated_in.contains(&key(&old.checkpoint));
+                let effect = if its_own && !old.matches() && new.matches() {
+                    Some(Effect::Missing)
+                } else {
+                    waits(&old.checkpoint).then_some(Effect::Waiting)
+                };
+                (effect, old.asserted != new.asserted)
+            });
+            for (at, effect, checks) in worth_saying(effects, Effect::Apart) {
+                let checkpoint = &periods[at].0.checkpoint;
+                found.push((
+                    checkpoint.account.clone(),
+                    checkpoint.commodity.clone(),
+                    Corrected {
+                        date: checkpoint.date.clone(),
+                        computed: checkpoint.computed,
+                        effect,
+                        checks,
+                    },
+                ));
+            }
         }
         Ok(found)
+    }
+
+    /// The entry in the way when `after`, with the new entries at `added`, would
+    /// change what is on a statement: one that gives a balance and no amount,
+    /// so that it holds whatever makes the balance true.
+    pub(crate) fn in_the_way(
+        &self,
+        before: &Journal,
+        after: &Journal,
+        added: &HashSet<usize>,
+    ) -> Option<KeepError> {
+        let checkpoints = Checkpoints::find(before);
+        let there = (0..after.transactions.len()).filter(|at| !added.contains(at));
+        let (entry, posting, amount) = there
+            .zip(&before.transactions)
+            .flat_map(|(at, was)| {
+                let now = &after.transactions[at];
+                let postings = now.postings.iter().zip(&was.postings);
+                postings.map(move |(is, was)| (now, is, was))
+            })
+            .find_map(|(entry, now, was)| {
+                let given = now.balance_assertion.as_ref().filter(|_| now.elided)?;
+                let date = effective_date(entry, now);
+                checkpoints.first_from(&now.account.0, &given.amount.commodity, date)?;
+                let none = || Amount {
+                    quantity: Dec {
+                        mantissa: 0,
+                        places: given.amount.quantity.places,
+                    },
+                    cost: None,
+                    ..given.amount.clone()
+                };
+                let amount = was.amounts.first().cloned().unwrap_or_else(none);
+                (now.amounts != was.amounts).then_some((entry, now, amount))
+            })?;
+        let assertion = posting.balance_assertion.as_ref()?;
+        let changes = |new: &&Transaction| {
+            new.date <= entry.date
+                && new.postings.iter().any(|line| {
+                    covers(&posting.account.0, assertion.inclusive, &line.account.0)
+                        && line
+                            .amounts
+                            .iter()
+                            .any(|amount| amount.commodity == assertion.amount.commodity)
+                })
+        };
+        let mut new: Vec<_> = added.iter().map(|&at| &after.transactions[at]).collect();
+        new.sort_by_key(|new| &new.date);
+        let new = new.into_iter().find(changes)?;
+        let named = |entry: &Transaction| {
+            format!("“{}” on {}", entry.description, words::date(&entry.date))
+        };
+        let line = self.line_before(
+            &entry.source_file,
+            &posting.account,
+            assertion.position.line,
+            after,
+        );
+        // One that closes a statement needs its balance.
+        let place = if is_checkpoint(entry) {
+            "in front of"
+        } else {
+            "in place of"
+        };
+        Some(KeepError::Assigned {
+            new: named(new),
+            entry: named(entry),
+            account: posting.account.0.clone(),
+            at: format!("{}, line {line}", file_name(&entry.source_file)),
+            instead: format!("{}, {place} the balance", render_amount(&amount)),
+        })
     }
 
     /// `editor` holds what an import adds, unsaved. Correct the balances that
@@ -488,12 +581,6 @@ impl Period {
     /// Whether its entries come to what the statement says.
     fn matches(&self) -> bool {
         self.total.is_some() && self.total == self.checkpoint.statement
-    }
-
-    /// Whether it is a statement of the same account and money.
-    fn is_like(&self, other: &Self) -> bool {
-        let (a, b) = (&self.checkpoint, &other.checkpoint);
-        (&a.account, &a.commodity, a.inclusive) == (&b.account, &b.commodity, b.inclusive)
     }
 
     fn is(&self, other: &Self) -> bool {

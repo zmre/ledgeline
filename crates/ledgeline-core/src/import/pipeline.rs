@@ -205,8 +205,8 @@ pub struct WireProposal {
     /// It goes over every row the rules read, those the journal has already
     /// among them.
     pub arrival: Option<Check>,
-    /// The reconciled periods new rows come before, whose balance checks a
-    /// commit corrects: the first of each account.
+    /// The reconciled periods new rows are dated in, and what a commit does
+    /// there.
     pub corrected: Vec<WireCorrected>,
     /// Why a commit would refuse this and import nothing, or `null`: a balance in
     /// the journal, or the bank's own, would be wrong.
@@ -3571,7 +3571,8 @@ pub fn preflight_journal_edits(
     crate::edit_wire::apply_edits(&mut edited, edits)?;
     before.keep(&mut edited).map_err(kept)?;
     before.still_passes(edited.journal()).map_err(kept)?;
-    let affected = reconcile::affected_by_import(editor.journal(), edited.journal())
+    let nothing = reconcile::Restated::new();
+    let affected = reconcile::affected_by_import(editor.journal(), edited.journal(), &nothing)
         .map_err(|error| ImportError::BadRequest(error.to_string()))?;
     Ok((edited, reconcile::into_reconciled(&affected)))
 }

@@ -1530,6 +1530,35 @@ async fn a_late_row_stays_out_when_its_statement_can_not_be_corrected() {
     );
 }
 
+/// The same when the row would change an entry that a balance with no amount
+/// gives its amount to, and that is on the statement. It says which to change.
+#[tokio::test]
+async fn a_late_row_that_would_change_an_entry_on_a_statement_says_which() {
+    require_hledger!();
+    let tree = Tree::new();
+    let id = tree.connect().await;
+    tree.first_sync_at_now(&id).await;
+    let mut journal = tree.read("sample.journal");
+    journal.push_str(
+        "\n2026-07-14 Adjust\n    assets:bank:checking    = $31,600.00\n    expenses:adjust\n\n\
+         2026-07-15 * Statement balance  ; assert:, reconciled:2026-07-15, statement:31600.00\n    \
+         assets:bank:checking  $0.00  = $31,600.00\n",
+    );
+    std::fs::write(tree.path("sample.journal"), &journal).expect("write");
+    tree.a_late_bakery_row();
+    let run = tree.state.run_sync_now(NOW + DAY).await;
+    assert_eq!(tree.read("sample.journal"), journal, "{run}");
+    let line = journal.lines().position(|line| line.contains("    = $31,"));
+    let said = run.to_string();
+    for part in [
+        "“Corner Bakery” on Jul 13, 2026 would change “Adjust” on Jul 14, 2026".to_string(),
+        format!("sample.journal, line {}", line.expect("there") + 1),
+        "Write the amount there, $-68.23, in place of the balance".to_string(),
+    ] {
+        assert!(said.contains(&part), "{part}: {said}");
+    }
+}
+
 /// A sync runs with nobody to ask. An entry it adds to a reconciled month wasn't
 /// on that statement, so it waits for the next one and nothing is wrong.
 #[tokio::test]

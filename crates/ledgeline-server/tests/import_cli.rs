@@ -756,7 +756,7 @@ fn entries_for_a_reconciled_period_go_in_and_its_balance_is_corrected() {
     assert!(text.contains("= $7,277.55\n"), "{text}");
     assert!(
         stdout(&done).contains(
-            "assets:bank:checking: this adds entries dated up to Dec 31, 2026, when you last \
+            "assets:bank:checking: this adds entries dated up to Dec 31, 2026, when you \
              reconciled this account."
         ),
         "{}",

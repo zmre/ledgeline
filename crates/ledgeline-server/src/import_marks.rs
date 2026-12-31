@@ -13,8 +13,8 @@ use ledgeline_core::import::details::{Found, pair_postings};
 use ledgeline_core::model::{Amount, Commodity, Journal, Posting, Tindex, Transaction};
 use ledgeline_core::qb_journal::{ImportSource, QbJournal, SourceRole};
 use ledgeline_core::reconcile::{
-    AccountFlags, CheckpointSpec, FlaggedEntry, HeldLines, NoCheckpoint, Place, plan_flags_with,
-    words::date as readable_date,
+    AccountFlags, CheckpointSpec, FlaggedEntry, HeldLines, NoCheckpoint, Place, Restated,
+    plan_flags_with, words::date as readable_date,
 };
 use ledgeline_core::reimport::{ID_TAG, IdIndex, RowClassification};
 use ledgeline_core::{Dec, JournalEditor};
@@ -145,7 +145,7 @@ impl Marks {
             checkpoint: flags.no_checkpoint.is_none() && flags.through.is_some(),
             recorded: flags.recorded,
             unrecorded: flags.unrecorded,
-            corrects: flags.corrects.as_ref().map(|check| check.date.clone()),
+            corrects: flags.corrects.first().map(|check| check.date.clone()),
             message: redactor.apply(&message),
         }
     }
@@ -207,11 +207,11 @@ impl Marks {
                 counted(flags.unrecorded, "entry is", "entries are")
             ));
         }
-        if let Some(corrected) = &flags.corrects {
-            let about = if said.is_empty() {
-                format!("{name}: this")
-            } else {
-                "This".to_string()
+        for (nth, corrected) in flags.corrects.iter().enumerate() {
+            let about = match nth {
+                0 if said.is_empty() => format!("{name}: this"),
+                0 => "This".to_string(),
+                _ => "This also".to_string(),
             };
             said.push(corrected.message(&about));
         }
@@ -469,6 +469,7 @@ pub(crate) fn plan(
     let mut planned = PlannedMarks::default();
     let mut tags: BTreeMap<u32, Vec<EditOp>> = BTreeMap::new();
     let mut checkpoints: Vec<CheckpointSpec> = Vec::new();
+    let mut restated = Restated::new();
     if fill {
         planned.found = import_details::find(journal, index, &held, editable);
         for entry in planned.found.iter().filter(|entry| entry.is_filled()) {
@@ -549,6 +550,7 @@ pub(crate) fn plan(
             }
         }
         checkpoints = plan.checkpoints;
+        restated = plan.restated;
         planned.accounts = plan.accounts;
     }
 
@@ -577,6 +579,7 @@ pub(crate) fn plan(
             additions: additions.into_iter().map(|(what, _)| what).collect(),
             labels,
             checkpoints,
+            restated,
         },
         planned,
     ))

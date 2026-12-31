@@ -101,9 +101,14 @@ impl Closed {
         self.held == self.asserted
     }
 
+    /// Whether its entries add up to its statement.
+    fn matches(&self) -> bool {
+        self.total.is_some() && self.total == self.checkpoint.statement
+    }
+
     /// Whether it says what its statement said, too.
     fn holds(&self) -> bool {
-        self.passes() && self.total.is_some() && self.total == self.checkpoint.statement
+        self.passes() && self.matches()
     }
 
     fn is(&self, other: &Self) -> bool {
@@ -186,16 +191,31 @@ fn changed_from(was: &[Closed], after: &Journal) -> Result<Vec<Affected>, Reconc
 }
 
 /// [`affected`], of the statements a person reconciled. An import puts the
-/// others right by itself ([`super::keep`]).
+/// others right by itself ([`super::keep`]). One in `restated` that changed by
+/// what is given there, and nothing else, isn't among them. Nor is one whose
+/// balance check failed before, when what is on it stays the same.
 ///
 /// # Errors
 /// As [`affected`].
 pub fn affected_by_import(
     before: &Journal,
     after: &Journal,
+    restated: &Restated,
 ) -> Result<Vec<Affected>, ReconcileError> {
+    let is = Closed::all(after)?;
+    let as_given = |old: &Closed| {
+        let added = restated.get(&finish::key(&old.checkpoint));
+        let added = added.copied().unwrap_or_else(Dec::zero);
+        let new = is.iter().find(|new| new.is(old));
+        new.is_some_and(|new| {
+            let total = old.total.and_then(|total| total.add(added).ok());
+            total == new.total
+                && old.checkpoint.statement == new.checkpoint.statement
+                && old.passes() == new.passes()
+        })
+    };
     let mut was = Closed::all(before)?;
-    was.retain(|closed| !closed.checkpoint.computed);
+    was.retain(|closed| !closed.checkpoint.computed && !as_given(closed));
     changed_from(&was, after)
 }
 
@@ -276,14 +296,17 @@ pub(super) struct NewLine<'a> {
     pub quantity: Dec,
 }
 
+/// How much more the entries on a statement come to, by which one it is.
+pub type Restated = BTreeMap<finish::Key, Dec>;
+
 /// Which statements new lines put right.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Completed {
     /// Those that didn't match, and do with the lines that are on them: they
     /// were missing them.
     pub statements: BTreeSet<usize>,
-    /// These, and later ones the same lines are on too.
-    pub restated: BTreeSet<usize>,
+    /// These, and later ones the same lines are on too, with what they add.
+    pub restated: BTreeMap<usize, Dec>,
 }
 
 /// Find which of `checkpoints`, whose entries come to `totals`, match once
@@ -335,7 +358,8 @@ pub(super) fn completed(
             totals[other] = totals[other]
                 .map(|total| with(total, &checkpoints[other]))
                 .transpose()?;
-            found.restated.insert(other);
+            let added = found.restated.entry(other).or_insert_with(Dec::zero);
+            *added = with(*added, &checkpoints[other])?;
         }
         found.statements.insert(at);
     }
@@ -386,10 +410,6 @@ pub fn settle_added(
     } else {
         Completed::default()
     };
-    let keys = |of: &BTreeSet<usize>| {
-        let all = of.iter().map(|&at| finish::key(&checkpoints.all()[at]));
-        all.collect::<BTreeSet<_>>()
-    };
     let touched: Vec<Touched> = added
         .iter()
         .map(|&position| Touched {
@@ -398,7 +418,11 @@ pub fn settle_added(
         })
         .collect();
     let leave = Leave {
-        restated: keys(&completed.restated),
+        restated: completed
+            .restated
+            .keys()
+            .map(|&at| finish::key(&checkpoints.all()[at]))
+            .collect(),
         wrong_balances: unattended,
     };
     let complete: Vec<&Checkpoint> = completed
@@ -413,7 +437,8 @@ pub fn settle_added(
 /// one that leaves every statement as it was: a line now dated in a reconciled
 /// period, and not in it before, was not on that statement, and the balances
 /// asserted from there on are what the books hold now. One that was wrong
-/// already stays as it is.
+/// already stays as it is, unless a change to an entry that was there makes its
+/// statement match again.
 ///
 /// # Errors
 /// [`ReconcileError::Refused`] when it changes what was on a statement. That
@@ -470,17 +495,29 @@ fn settle_but(
         }
     }
     let was = Closed::all(before)?;
+    let mut leave = leave.clone();
+    // What is on a statement now says whether it matches again.
+    let changes = touched.iter().any(|touched| touched.old.is_some());
+    if changes {
+        let tags = unlocked(&scratch, std::mem::take(&mut edits))?;
+        apply(&mut scratch, &tags)?;
+    }
+    let journal = Arc::clone(scratch.journal());
     for new in Closed::all(&journal)? {
         let Some(old) = was.iter().find(|old| old.is(&new)) else {
             continue;
         };
-        if old.passes() && new.asserted == old.asserted && !new.passes() {
+        let again = changes && !old.matches() && new.matches();
+        if again {
+            leave.restated.insert(finish::key(&new.checkpoint));
+        }
+        if (again || old.passes()) && new.asserted == old.asserted && !new.passes() {
             assert_instead(&journal, &new, new.held, &mut edits);
         }
     }
     let edits = unlocked(&scratch, edits)?;
     apply(&mut scratch, &edits)?;
-    verify_but(before, &scratch, None, None, books, leave)?;
+    verify_but(before, &scratch, None, None, books, &leave)?;
     for new in Closed::all(scratch.journal())? {
         let old = was.iter().find(|old| old.is(&new));
         if old.is_some_and(|old| old.checkpoint.statement != new.checkpoint.statement)
@@ -582,7 +619,8 @@ fn on_statements(
 
 /// Entries already in the books that a reconciled period no longer matches
 /// because of: they weren't on that statement. Tag them so, and move the
-/// balances asserted from there on that are off because of them.
+/// balances asserted from there on that are off because of them. A statement
+/// that matches then asserts what the books hold.
 ///
 /// # Errors
 /// [`ReconcileError::Refused`] when that isn't all that is wrong with the
@@ -636,8 +674,18 @@ pub fn set_aside(
             "none of these entries is why a reconciled statement no longer matches".to_string(),
         ));
     }
-    for closed in Closed::all(&before)? {
-        if closed.held == closed.asserted {
+    let tags = unlocked(&scratch, edits)?;
+    apply(&mut scratch, &tags)?;
+    let mut edits = Edits::new();
+    for (was, closed) in Closed::all(&before)?
+        .iter()
+        .zip(Closed::all(scratch.journal())?)
+    {
+        if closed.passes() {
+            continue;
+        }
+        if !was.matches() && closed.matches() {
+            assert_instead(&before, &closed, closed.held, &mut edits);
             continue;
         }
         let moved = moved_before(&before, &closed.checkpoint, &aside)?;

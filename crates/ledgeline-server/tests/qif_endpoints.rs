@@ -1881,7 +1881,7 @@ async fn entries_added_before_a_day_a_person_reconciled_are_not_on_that_statemen
     let said = body["reconciled"][0]["message"].as_str().expect("said");
     assert!(
         said.ends_with(
-            "This adds entries dated up to Jan 31, 2026, when you last reconciled this account. \
+            "This adds entries dated up to Jan 31, 2026, when you reconciled this account. \
              They are marked as not on that statement. Its balance stays as you entered it, and \
              the balance check of that day is corrected."
         ),
@@ -1970,7 +1970,7 @@ async fn a_record_of_the_day_of_a_statement_is_said_to_wait() {
         )
     };
     let january = closed("2026-01-31");
-    let started = "This adds entries dated up to Jan 31, 2026, when you last reconciled this \
+    let started = "This adds entries dated up to Jan 31, 2026, when you reconciled this \
                    account. They are marked as not on that statement. Its balance stays as you \
                    entered it";
     let (said, text) = late_record(&format!("{open}{january}"), "1/31/26", "30.00").await;
@@ -2006,6 +2006,98 @@ async fn a_record_a_statement_was_missing_is_on_it() {
     );
     assert!(!text.contains("outstanding:"), "{text}");
     assert!(text.contains("= $530.00\n"), "{text}");
+}
+
+const CLOSED_AT_500: &str = "2026-01-01 Open\n    assets:bank:checking  $500.00\n    \
+    equity:opening\n";
+
+fn closed_at(date: &str, statement: &str, asserted: &str) -> String {
+    format!(
+        "\n{date} * Statement balance  ; assert:, reconciled:{date}, statement:{statement}\n    \
+         assets:bank:checking  $0.00 {asserted}\n"
+    )
+}
+
+/// It moves the balance check of a later statement that is off for another
+/// reason, which isn't a change to ask about.
+#[tokio::test]
+async fn a_missing_record_goes_in_whatever_a_later_statement_lacks() {
+    let january = closed_at("2026-01-31", "530.00", "= $500.00");
+    let february = closed_at("2026-02-28", "550.00", "= $500.00");
+    let books = format!("{CLOSED_AT_500}{january}{february}");
+    let (said, text) = late_record(&books, "1/20/26", "30.00").await;
+    assert!(
+        said.ends_with(
+            "this adds the entries your statement of Jan 31, 2026 was missing, so it matches now, \
+             and the balance checks from that day on are corrected."
+        ),
+        "{said}"
+    );
+    assert!(!text.contains("outstanding:"), "{text}");
+    assert_eq!(text.matches("= $530.00\n").count(), 2, "{text}");
+}
+
+/// A statement that takes in subaccounts is judged with the entries of them all.
+#[tokio::test]
+async fn records_of_two_accounts_complete_the_statement_of_both() {
+    let books = |statement: &str| {
+        format!(
+            "alias Sub = assets:bank:checking:sub\n\n{CLOSED_AT_500}\
+             \n2026-01-01 Sub\n    assets:bank:checking:sub  $0.00\n    equity:opening\n{}",
+            closed_at("2026-01-31", statement, "=* $500.00")
+        )
+    };
+    let two = |first: &str, second: &str| {
+        registers(&[
+            ("Checking", &record("1/20/26", first, "", "One", "Salary")),
+            ("Sub", &record("1/21/26", second, "", "Two", "Salary")),
+        ])
+    };
+    for (first, second, complete) in [("30.00", "20.00", true), ("50.00", "50.00", false)] {
+        let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{}", books("550.00")));
+        let stage_id = stage_text(&tree, &two(first, second)).await;
+        commit(&tree, &stage_id).await;
+        hledger_accepts(&tree);
+        let text = tree.journal_text();
+        assert_eq!(text.contains("outstanding:"), !complete, "{text}");
+    }
+}
+
+/// A check that fails already isn't said to be corrected, and each statement
+/// that gets entries is named.
+#[tokio::test]
+async fn each_statement_is_said_to_get_what_it_gets() {
+    let failing = closed_at("2026-01-31", "500.00", "= $490.00");
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{CLOSED_AT_500}{failing}"));
+    let late = registers(&[("Checking", &record("1/5/26", "30.00", "", "Late", "Salary"))]);
+    let stage_id = stage_text(&tree, &late).await;
+    let body = preview(&tree, &stage_id).await;
+    let said = body["reconciled"][0]["message"].as_str().expect("said");
+    assert!(
+        said.contains("not on that statement") && !said.contains("corrected"),
+        "{said}"
+    );
+    // hledger refused the journal before, so there is nothing to ask about.
+    commit(&tree, &stage_id).await;
+    let text = tree.journal_text();
+    assert!(text.contains("= $490.00\n"), "{text}");
+    assert!(text.contains("outstanding:2026-01-31"), "{text}");
+
+    let both = [("2026-01-31", "500.00"), ("2026-02-28", "500.00")]
+        .map(|(date, statement)| closed_at(date, statement, "= $500.00"))
+        .concat();
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{CLOSED_AT_500}{both}"));
+    let rows = [("1/5/26", "30.00"), ("2/5/26", "20.00")]
+        .map(|(date, amount)| record(date, amount, "", "Late", "Salary"))
+        .concat();
+    let stage_id = stage_text(&tree, &registers(&[("Checking", &rows)])).await;
+    let body = preview(&tree, &stage_id).await;
+    let said = body["reconciled"][0]["message"].as_str().expect("said");
+    for date in ["Jan 31, 2026", "Feb 28, 2026"] {
+        assert!(said.contains(&format!("dated up to {date}")), "{said}");
+    }
+    commit(&tree, &stage_id).await;
+    hledger_accepts(&tree);
 }
 
 /// A journal that includes `shared.journal`, a link to a file in another folder,

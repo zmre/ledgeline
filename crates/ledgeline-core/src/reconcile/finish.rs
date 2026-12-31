@@ -7,7 +7,7 @@
 //! caller saves the result as one edit.
 
 use super::checkpoint::{
-    Checkpoint, CheckpointSpec, Checkpoints, OwnTag, covers, own_date, quantity_in,
+    Checkpoint, CheckpointSpec, Checkpoints, OwnTag, covers, is_checkpoint, own_date, quantity_in,
 };
 use super::session::{Ask, Group, Locked, ReconcileError, Row, Session, apart, iso, named};
 use super::{OUTSTANDING, RECONCILED, words};
@@ -499,7 +499,7 @@ fn remove_in(
 pub(super) struct Leave {
     /// The statements that may add up to something else.
     pub restated: BTreeSet<Key>,
-    /// A balance somebody wrote may fail.
+    /// A balance somebody wrote may fail, but not a statement's.
     pub wrong_balances: bool,
 }
 
@@ -590,10 +590,7 @@ fn holds(
             )));
         }
     }
-    if leave.wrong_balances {
-        return Ok(());
-    }
-    still_pass(before, after, books)
+    still_pass_but(before, after, books, leave)
 }
 
 /// Refuse when a balance check that passed in `before` fails in `after`, read
@@ -603,9 +600,26 @@ pub(super) fn still_pass(
     after: &Arc<Journal>,
     books: Books,
 ) -> Result<(), ReconcileError> {
-    let failed = failures(&processed(before, books.auto))?;
-    let failing = check_balance_assertions(&processed(after, books.auto))?;
-    let now = counted(&failing);
+    still_pass_but(before, after, books, &Leave::default())
+}
+
+/// [`still_pass`], but for what `leave` allows.
+fn still_pass_but(
+    before: &Arc<Journal>,
+    after: &Arc<Journal>,
+    books: Books,
+    leave: &Leave,
+) -> Result<(), ReconcileError> {
+    let failing = |journal: &Journal| {
+        let mut failing = check_balance_assertions(journal)?;
+        failing.retain(|one| {
+            !leave.wrong_balances || is_checkpoint(&journal.transactions[one.transaction_index])
+        });
+        Ok::<_, ReconcileError>(failing)
+    };
+    let failed = counted(&failing(&processed(before, books.auto))?);
+    let after_rules = failing(&processed(after, books.auto))?;
+    let now = counted(&after_rules);
     let more = now
         .iter()
         .find(|(key, count)| **count > failed.get(*key).copied().unwrap_or(0));
@@ -613,7 +627,7 @@ pub(super) fn still_pass(
         return Ok(());
     };
     // With the rules off it passes, so it is what they add.
-    if books.auto && failures(after)?.len() < now.len() {
+    if books.auto && counted(&failing(after)?).len() < now.len() {
         let (account, date, _) = key;
         return Err(ReconcileError::Refused(format!(
             "your automatic posting rules add to {}, so its balance on {} would be one thing with \
@@ -622,7 +636,7 @@ pub(super) fn still_pass(
             words::date(date)
         )));
     }
-    match failing.iter().find(|failure| which(failure) == *key) {
+    match after_rules.iter().find(|failure| which(failure) == *key) {
         Some(failure) => Err(ReconcileError::Balance(Box::new(failure.clone()))),
         None => Ok(()),
     }
@@ -630,7 +644,7 @@ pub(super) fn still_pass(
 
 /// Which statement: its account, commodity, date and whether it takes in
 /// subaccounts.
-pub(super) type Key = (String, String, String, bool);
+pub type Key = (String, String, String, bool);
 
 /// What each statement's entries add up to, by which statement it is.
 fn totals(journal: &Journal) -> BTreeMap<Key, Vec<Option<Dec>>> {
@@ -656,12 +670,6 @@ pub(super) fn key(checkpoint: &Checkpoint) -> Key {
 }
 
 /// How many balance checks fail, by account, date and commodity.
-fn failures(
-    journal: &Journal,
-) -> Result<BTreeMap<(String, String, String), usize>, ReconcileError> {
-    Ok(counted(&check_balance_assertions(journal)?))
-}
-
 fn counted(failures: &[AssertionFailure]) -> BTreeMap<(String, String, String), usize> {
     failures.iter().fold(BTreeMap::new(), |mut counted, one| {
         *counted.entry(which(one)).or_insert(0) += 1;

@@ -45,7 +45,7 @@ pub mod session;
 pub mod words;
 
 pub use absorb::{
-    Affected, Touched, affected, affected_by_import, into_reconciled, set_aside, settle,
+    Affected, Restated, Touched, affected, affected_by_import, into_reconciled, set_aside, settle,
     settle_added,
 };
 pub use adjust::{Adjust, adjust, usual_account};

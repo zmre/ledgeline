@@ -8,17 +8,18 @@
 //! those count (`only-tagged:`). Read back by the rule in
 //! [`Checkpoints::on_statement`], both give exactly the source's marks.
 
-use super::absorb::{NewLine, completed};
+use super::absorb::{Completed, NewLine, Restated, completed};
 use super::checkpoint::{
-    Checkpoint, CheckpointSpec, Checkpoints, OwnTag, is_checkpoint, is_on, quantity_in,
+    Checkpoint, CheckpointSpec, Checkpoints, OwnTag, covers, is_checkpoint, is_on, quantity_in,
 };
+use super::finish::key;
 use super::{OUTSTANDING, RECONCILED, words};
-use crate::assertions::effective_date;
+use crate::assertions::{check_balance_assertions, effective_date};
 use crate::decimal::{Dec, DecError};
 use crate::edit::{EditOp, upsert_tag};
 use crate::model::{AccountName, Commodity, Journal, Posting, Transaction};
 use crate::reports::periods::add_days;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// An entry of the source, as the journal has it or will have it.
 #[derive(Debug, Clone)]
@@ -150,9 +151,9 @@ pub struct AccountFlags {
     /// How many lines the source says are reconciled and the journal still
     /// doesn't.
     pub unrecorded: usize,
-    /// The first checkpoint the import adds lines to the period of. Balances
-    /// that are off with them are corrected by [`super::keep::Standing::keep`].
-    pub corrects: Option<Corrected>,
+    /// The checkpoints the import adds lines to the period of. Balances that
+    /// are off with them are corrected by [`super::keep::Standing::keep`].
+    pub corrects: Vec<Corrected>,
 }
 
 /// A checkpoint that an import adds lines to the period of.
@@ -170,8 +171,12 @@ pub struct Corrected {
 pub enum Effect {
     /// Not on it. They are tagged so.
     Waiting,
+    /// Not on it, and nothing had to be tagged: it has only what is.
+    Apart,
     /// Counted in what an earlier import worked out.
     Counted,
+    /// The same, but that was wrong already and stays as it is.
+    Added,
     /// What it was missing: it matches now.
     Missing,
 }
@@ -181,6 +186,8 @@ pub enum Effect {
 pub enum Checks {
     /// The statement's own.
     Own,
+    /// Its own, and later ones.
+    OwnAndLater,
     /// Only later ones: the lines are of the statement's own day, and come after
     /// its check.
     Later,
@@ -192,6 +199,7 @@ impl Checks {
     fn said(self) -> &'static str {
         match self {
             Self::Own => ", and the balance check of that day is corrected.",
+            Self::OwnAndLater => ", and the balance checks from that day on are corrected.",
             Self::Later => ", and the balance checks after it are corrected.",
             Self::None => ".",
         }
@@ -213,12 +221,20 @@ impl Corrected {
                 "{about} adds entries dated up to {date}, so the balance an earlier import wrote \
                  for that day is corrected to include them."
             ),
+            (Effect::Added, _) => format!(
+                "{about} adds entries dated up to {date}, which an earlier import recorded as \
+                 reconciled{checks}"
+            ),
+            (Effect::Apart, _) => format!(
+                "{about} adds entries dated up to {date}, which you have already reconciled. They \
+                 don't count as on that statement{checks}"
+            ),
             (Effect::Waiting, true) => format!(
                 "{about} adds entries dated up to {date}, which an earlier import recorded as \
                  reconciled. They are marked as not on that statement{checks}"
             ),
             (Effect::Waiting, false) => format!(
-                "{about} adds entries dated up to {date}, when you last reconciled this account. \
+                "{about} adds entries dated up to {date}, when you reconciled this account. \
                  They are marked as not on that statement. Its balance stays as you entered \
                  it{checks}"
             ),
@@ -226,11 +242,40 @@ impl Corrected {
     }
 }
 
+/// What to say of an account's statements, in order, each by its place. Given
+/// is what an import does to each, if it is worth saying, and whether it moves
+/// its balance check. When only a check moves, the statement before says so, or
+/// `else_say` when there is none.
+pub(super) fn worth_saying(
+    statements: impl IntoIterator<Item = (Option<Effect>, bool)>,
+    else_say: Effect,
+) -> Vec<(usize, Effect, Checks)> {
+    let mut said: Vec<(usize, Effect, Checks)> = Vec::new();
+    for (at, (effect, moves)) in statements.into_iter().enumerate() {
+        let own = if moves { Checks::Own } else { Checks::None };
+        match (effect, said.last_mut()) {
+            (Some(effect), _) => said.push((at, effect, own)),
+            (None, Some((.., checks))) if moves => {
+                *checks = match checks {
+                    Checks::Own | Checks::OwnAndLater => Checks::OwnAndLater,
+                    Checks::Later | Checks::None => Checks::Later,
+                };
+            }
+            (None, None) if moves => said.push((at, else_say, own)),
+            (None, _) => {}
+        }
+    }
+    said
+}
+
 /// What [`plan_flags`] works out.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FlagPlan {
     pub tags: Vec<LineTag>,
     pub checkpoints: Vec<CheckpointSpec>,
+    /// The statements that match with the new lines, which they were missing,
+    /// and later ones the same lines are on.
+    pub restated: Restated,
     /// Each account with something to say, by name.
     pub accounts: Vec<AccountFlags>,
 }
@@ -342,13 +387,72 @@ pub fn plan_flags_with(
     }
     add_unknown_lines(existing, entries, &mut groups)?;
 
-    let mut plan = FlagPlan::default();
-    let totals = checkpoints.statement_totals(existing);
+    let standing = Before::of(existing, &checkpoints, &groups)?;
+    let restated = standing.completed.restated.iter();
+    let mut plan = FlagPlan {
+        restated: restated
+            .map(|(&at, &added)| (key(&checkpoints.all()[at]), added))
+            .collect(),
+        ..FlagPlan::default()
+    };
     for group in groups.values() {
-        let completed = group.completed(&checkpoints, &totals)?;
-        group.plan(&checkpoints, &completed, tags_only, held, &mut plan)?;
+        group.plan(&checkpoints, &standing, tags_only, held, &mut plan)?;
     }
     Ok(plan)
+}
+
+/// How the checkpoints of a journal stand before an import, by their place in
+/// [`Checkpoints::all`].
+struct Before {
+    /// Their balance check fails already, so it stays as it is.
+    failing: HashSet<usize>,
+    /// They don't match what their entries come to.
+    off: HashSet<usize>,
+    /// Those that the new lines put right.
+    completed: Completed,
+}
+
+impl Before {
+    fn of(
+        journal: &Journal,
+        checkpoints: &Checkpoints,
+        groups: &BTreeMap<(&str, &str), Group<'_>>,
+    ) -> Result<Self, DecError> {
+        let all = checkpoints.all();
+        let failures = check_balance_assertions(journal)?;
+        let fails = |checkpoint: &Checkpoint| {
+            failures.iter().any(|failure| {
+                failure.transaction_index == checkpoint.position
+                    && failure.account == checkpoint.account
+                    && failure.commodity == checkpoint.commodity
+            })
+        };
+        let totals = checkpoints.statement_totals(journal);
+        let mut lines: Vec<NewLine<'_>> = Vec::new();
+        for group in groups.values() {
+            lines.extend(group.untagged(checkpoints));
+        }
+        // What replaces an entry of a statement changes it, and isn't added.
+        lines.retain(|line| {
+            let checkpoint = &all[line.on];
+            !groups.values().any(|group| {
+                !group.replaced.is_empty()
+                    && checkpoint.commodity == *group.commodity
+                    && covers(
+                        &checkpoint.account.0,
+                        checkpoint.inclusive,
+                        &group.account.0,
+                    )
+            })
+        });
+        Ok(Self {
+            failing: (0..all.len()).filter(|&at| fails(&all[at])).collect(),
+            off: (0..all.len())
+                .filter(|&at| totals[at].is_none() || totals[at] != all[at].statement)
+                .collect(),
+            completed: completed(all, &totals, &lines)?,
+        })
+    }
 }
 
 /// Add the journal's own lines to `groups`: those the source doesn't know of,
@@ -430,18 +534,9 @@ impl<'a> Group<'a> {
         }
     }
 
-    /// Which statements were missing the lines the import adds.
-    fn completed(
-        &self,
-        checkpoints: &Checkpoints,
-        totals: &[Option<Dec>],
-    ) -> Result<BTreeSet<usize>, DecError> {
-        // What replaces an entry of a statement changes it, and isn't added.
-        if !self.replaced.is_empty() {
-            return Ok(BTreeSet::new());
-        }
-        let lines: Vec<NewLine<'_>> = self
-            .lines
+    /// The lines the import adds, on the statement they are dated in.
+    fn untagged(&self, checkpoints: &Checkpoints) -> Vec<NewLine<'_>> {
+        self.lines
             .iter()
             .filter(|line| line.is_new() && line.own == OwnTag::None)
             .filter_map(|line| {
@@ -451,8 +546,7 @@ impl<'a> Group<'a> {
                     quantity: line.quantity,
                 })
             })
-            .collect();
-        Ok(completed(checkpoints.all(), totals, &lines)?.statements)
+            .collect()
     }
 
     /// The statement `line` is on for its date, as its place in
@@ -466,7 +560,7 @@ impl<'a> Group<'a> {
     fn plan(
         &self,
         checkpoints: &Checkpoints,
-        completed: &BTreeSet<usize>,
+        standing: &Before,
         tags_only: &BTreeMap<String, NoCheckpoint>,
         held: HeldLines,
         plan: &mut FlagPlan,
@@ -519,7 +613,7 @@ impl<'a> Group<'a> {
                     recorded: 0,
                     recorded_held: 0,
                     unrecorded: pending.len(),
-                    corrects: None,
+                    corrects: Vec::new(),
                 });
                 return Ok(());
             }
@@ -549,7 +643,7 @@ impl<'a> Group<'a> {
             };
             let is_missing = || {
                 self.on(checkpoints, line)
-                    .is_some_and(|at| completed.contains(&at))
+                    .is_some_and(|at| standing.completed.statements.contains(&at))
             };
             if late(line) && line.own == OwnTag::None && is_missing() {
                 continue;
@@ -632,7 +726,7 @@ impl<'a> Group<'a> {
             // Only those can be in a file that isn't changed.
             recorded_held: held_pending - unrecorded,
             unrecorded,
-            corrects: self.corrected(checkpoints, completed, &tags)?,
+            corrects: self.corrected(checkpoints, standing, &tags)?,
         });
         plan.tags.append(&mut tags);
         Ok(())
@@ -726,14 +820,14 @@ impl<'a> Group<'a> {
             .try_fold(Dec::zero(), |sum, line| sum.add(line.quantity))
     }
 
-    /// The first checkpoint of this account that the import adds lines to the
-    /// period of, given the `tags` they get.
+    /// The checkpoints of this account that the import adds lines to the period
+    /// of, given the `tags` they get.
     fn corrected(
         &self,
         checkpoints: &Checkpoints,
-        completed: &BTreeSet<usize>,
+        standing: &Before,
         tags: &[LineTag],
-    ) -> Result<Option<Corrected>, DecError> {
+    ) -> Result<Vec<Corrected>, DecError> {
         let tag_of: HashMap<(usize, usize), &LineTag> = tags
             .iter()
             .map(|tag| ((tag.entry, tag.posting), tag))
@@ -750,57 +844,46 @@ impl<'a> Group<'a> {
             .enumerate()
             .filter(|(_, checkpoint)| {
                 checkpoint.commodity == *self.commodity
-                    && super::checkpoint::covers(
-                        &checkpoint.account.0,
-                        checkpoint.inclusive,
-                        &self.account.0,
-                    )
+                    && covers(&checkpoint.account.0, checkpoint.inclusive, &self.account.0)
             })
             .collect();
-        for (nth, &(at, checkpoint)) in closed.iter().enumerate() {
-            let own = self.moves(checkpoint)?;
-            let dated = |name: &str| {
-                let by_then = new
-                    .iter()
-                    .filter(|(date, _)| *date <= checkpoint.date.as_str());
-                by_then
-                    .filter(|(_, tag)| tag.name == name)
-                    .map(|(_, tag)| tag.date.as_str())
-                    .min()
-            };
-            let (claimed, waiting) = (dated(RECONCILED), dated(OUTSTANDING));
-            let effect = if completed.contains(&at) {
-                Effect::Missing
-            } else if checkpoint.computed
-                && claimed.is_some_and(|date| own || date <= checkpoint.date.as_str())
-            {
-                Effect::Counted
-            } else if own || waiting.is_some() || (!checkpoint.computed && claimed.is_some()) {
-                Effect::Waiting
+        let mut effects = Vec::with_capacity(closed.len());
+        for &(at, checkpoint) in &closed {
+            let day = checkpoint.date.as_str();
+            let differs = self.differs(checkpoint)?;
+            let moves = differs && !standing.failing.contains(&at);
+            let claimed = new
+                .iter()
+                .filter(|(date, tag)| *date <= day && tag.name == RECONCILED)
+                .any(|(_, tag)| differs || tag.date.as_str() <= day);
+            // Dated in its period, and no earlier one's.
+            let its_own = new.iter().any(|(date, _)| {
+                checkpoints.first_at(&self.account.0, self.commodity, date) == Some(at)
+            });
+            let effect = if standing.completed.statements.contains(&at) {
+                Some(Effect::Missing)
+            } else if checkpoint.computed && claimed {
+                let kept = moves || !standing.off.contains(&at);
+                Some(if kept { Effect::Counted } else { Effect::Added })
             } else {
-                continue;
+                its_own.then_some(Effect::Waiting)
             };
-            let mut later = closed[nth + 1..].iter();
-            let checks = if own {
-                Checks::Own
-            } else if later.try_fold(false, |found, (_, later)| Ok(found || self.moves(later)?))? {
-                Checks::Later
-            } else {
-                Checks::None
-            };
-            return Ok(Some(Corrected {
-                date: checkpoint.date.clone(),
-                computed: checkpoint.computed,
+            effects.push((effect, moves));
+        }
+        let said = worth_saying(effects, Effect::Waiting).into_iter();
+        Ok(said
+            .map(|(nth, effect, checks)| Corrected {
+                date: closed[nth].1.date.clone(),
+                computed: closed[nth].1.computed,
                 effect,
                 checks,
-            }));
-        }
-        Ok(None)
+            })
+            .collect())
     }
 
-    /// Whether the balance `checkpoint` asserts is another once the import is
-    /// in. Lines of its own day go below it, so they don't count.
-    fn moves(&self, checkpoint: &Checkpoint) -> Result<bool, DecError> {
+    /// Whether what the balance check of `checkpoint` finds is another once the
+    /// import is in. Lines of its own day go below it, so they don't count.
+    fn differs(&self, checkpoint: &Checkpoint) -> Result<bool, DecError> {
         let date = checkpoint.date.as_str();
         let added = self
             .lines

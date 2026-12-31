@@ -139,7 +139,7 @@ fn newest_date(text: &str, today: &str) -> Option<String> {
         .max()
 }
 
-/// A reconciled period whose balance check an import corrects.
+/// A reconciled period that an import adds entries to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WireCorrected {
@@ -223,13 +223,22 @@ pub fn check(
     }
 }
 
-fn said(corrected: &[(AccountName, Corrected)], plan: &Plan) -> Vec<WireCorrected> {
+fn said(corrected: &[(AccountName, Commodity, Corrected)], plan: &Plan) -> Vec<WireCorrected> {
+    let several = |account: &AccountName, commodity: &Commodity| {
+        let mut others = corrected.iter();
+        others.any(|(other, with, _)| other == account && with != commodity)
+    };
     corrected
         .iter()
-        .map(|(account, period)| {
-            let account = plan.redactor.apply(&account.0);
+        .map(|(name, commodity, period)| {
+            let account = plan.redactor.apply(&name.0);
+            let about = if several(name, commodity) {
+                format!("{account} ({}): this", commodity.0)
+            } else {
+                format!("{account}: this")
+            };
             WireCorrected {
-                message: period.message(&format!("{account}: this")),
+                message: period.message(&about),
                 date: period.date.clone(),
                 account,
             }
@@ -323,7 +332,7 @@ fn on_disk(plan: &Plan, given: &HashMap<VaultPath, String>) -> Result<Arc<Journa
 /// What was done about the reconciled periods an import adds entries to.
 #[derive(Debug, Default)]
 struct Aside {
-    corrected: Vec<(AccountName, Corrected)>,
+    corrected: Vec<(AccountName, Commodity, Corrected)>,
     /// What is wrong now and nobody was there to be refused.
     wrong: Option<KeepError>,
 }
@@ -344,7 +353,9 @@ fn set_rows_aside(
             ReconcileError::Balance(failure) => {
                 kept(standing.broken(&failure, editor.journal(), imported))
             }
-            error => refused(&error),
+            error => standing
+                .in_the_way(before, editor.journal(), imported)
+                .map_or_else(|| refused(&error), kept),
         }
     })?;
     let wrong = standing.still_passes_with(editor.journal(), imported).err();
@@ -368,7 +379,7 @@ pub struct Landed<'a> {
     pub added: bool,
     /// The statement balance to record.
     pub asked: Option<&'a Asked>,
-    /// Nobody is there to read an error, so a balance that is off is logged.
+    /// Nobody is there to read an error, so what is wrong is logged.
     pub unattended: bool,
 }
 
@@ -378,8 +389,23 @@ pub struct Landed<'a> {
 ///
 /// # Errors
 /// The journal has changed since and no longer matches, or can't be saved. The
-/// import itself stays.
+/// import itself stays. None when `unattended`: what was imported has to be
+/// kept, or it is imported again.
 pub fn land(
+    state: &dyn ImportHost,
+    plan: &Plan,
+    landed: &Landed,
+) -> Result<Vec<WireCorrected>, ImportError> {
+    match put_in(state, plan, landed) {
+        Err(error) if landed.unattended => {
+            eprintln!("ledgeline: {error}");
+            Ok(Vec::new())
+        }
+        done => done,
+    }
+}
+
+fn put_in(
     state: &dyn ImportHost,
     plan: &Plan,
     landed: &Landed,
