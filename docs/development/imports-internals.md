@@ -1197,9 +1197,9 @@ A payee's suggestions come from every entry it has in the journal. `ReviewIndex:
 
 ### Counting a file's own lines
 
-Someone's notes once went missing in an import, and nothing said so. `import/audit.rs` counts a QIF file's transactions, notes, check numbers and classes from its raw lines, and `audit_rows.rs` the check numbers and memos of a CSV or OFX statement. Neither shares anything with the readers: a mistake made in both places would agree with itself. Each thing is then looked for in the entry its record became, by `id:` for QIF, and by amount and text for a statement.
+Someone's notes once went missing in an import, and nothing said so. `import/audit.rs` counts a QIF file's transactions, notes, check numbers and classes from its raw lines, and compares each record's `D` and `T` with its entry, and `audit_rows.rs` the check numbers and memos of a CSV or OFX statement. Neither shares anything with the readers: a mistake made in both places would agree with itself. Each thing is then looked for in the entry its record became, by `id:` for QIF, and by amount and text for a statement.
 
-It runs on what would be written, and again on the files read back from disk after the save. `--strict` makes anything missing an error. The tests break the reader on purpose, once for each way a note was ever lost, and check that the count names the line.
+It runs on what would be written, and again on the files read back from disk after the save. A statement's rows are looked for in the whole journal as it was reopened, because a file with `include` lines can't be read by itself. `arrivalFailed` says why when that isn't possible. `--strict` makes anything missing an error. The tests break the reader on purpose, once for each way a note was ever lost, and check that the count names the line.
 
 ### Moving names out of aliases
 
@@ -1227,7 +1227,7 @@ It runs on what would be written, and again on the files read back from disk aft
 
 ## Reconciled marks from an export
 
-QIF, YNAB and GnuCash say of each line whether it is reconciled. `ledgeline_core::reconcile` turns that into plain hledger: one `Statement balance` entry per account and commodity, called a **checkpoint**, and a tag on the lines that need one. What it looks like is on the user page, [Reconciled entries](../imports/qif.md#reconciled-entries). Four tag names are used, each defined once in `reconcile/mod.rs`: `reconciled:`, `outstanding:`, `statement:` and `only-tagged:`.
+QIF, YNAB and GnuCash say of each line whether it is reconciled. `ledgeline_core::reconcile` turns that into plain hledger: one `Statement balance` entry per account and commodity, called a **checkpoint**, and a tag on the lines that need one. What it looks like is on the user page, [Reconciled entries](../imports/qif.md#reconciled-entries). Five tag names are used, each defined once in `reconcile/mod.rs`: `reconciled:`, `outstanding:`, `statement:`, `only-tagged:` and `from-import:`.
 
 A posting is reconciled as of a day by the first of these that applies:
 
@@ -1239,6 +1239,14 @@ A posting is reconciled as of a day by the first of these that applies:
 `plan_flags` picks the shorter way to say an account's marks. It tags the outstanding lines when there are no more of them than reconciled ones, and the reconciled lines, with `only-tagged:`, otherwise. It also takes the second way when the journal has lines of its own in the period, because nothing says whether those are reconciled.
 
 A failing balance assertion makes hledger refuse the whole journal, so a checkpoint is written only when it is shown to pass. The commit makes every edit in one `JournalEditor`: tags, replaced entries, new entries, checkpoints, then the sort into date order. It then checks each new checkpoint against the running balance in hledger's own order. If one fails, the edits are thrown away and made again without it, keeping its account's tags. There is one save at the end, so a failure leaves every file as it was.
+
+Later imports add entries before earlier checkpoints: people export one file per account or per year. `reconcile/keep.rs` takes the `Standing` of every checkpoint before the edits and puts them right after the new entries are in, before the new checkpoints:
+
+- One tagged `from-import:` was worked out from entries, so both its figures are worked out again.
+- Without the tag, a person's `statement:` figure is the bank's and never changes. `plan_flags` tags the new lines so that they aren't on that statement (`reconciled:` the day after it, or `outstanding:`), and only the asserted balance moves. An import that would still change the statement's total is refused.
+- If every balance assertion passed before and one doesn't at the end, the import is refused. That covers assertions which are not checkpoints.
+
+A line added on the statement's own day goes below the checkpoint. It counts towards the statement, not the asserted balance.
 
 `tests/reconcile.rs` writes random marks and reads the same set back. With `LEDGELINE_HLEDGER_IMPORT_CHECK=1` it also runs `hledger check` on the result, with hledger 1 too when it is installed as `hledger1`.
 

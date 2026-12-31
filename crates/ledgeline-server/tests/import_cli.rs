@@ -1234,6 +1234,30 @@ fn check_numbers_and_memos_the_rules_dont_use_are_named() {
     assert!(said.contains("2 notes: 0 in the journal, 2 not"), "{said}");
 }
 
+/// A journal that includes others can't be read by itself, so what arrived is
+/// looked for in the whole tree.
+#[test]
+fn what_arrived_is_found_in_a_journal_that_includes_others() {
+    require_hledger!();
+    let tree = with_checks(&format!("{RULES}{USES_BOTH}"));
+    let args = tree.standard_args();
+    let target = "2026/2026.journal";
+    let text = std::fs::read_to_string(tree.path(target)).expect("the journal");
+    std::fs::write(
+        tree.path(target),
+        format!("include prices/*.journal\n{text}"),
+    )
+    .expect("writes");
+    let prices = tree.path(target).with_file_name("prices");
+    std::fs::create_dir(&prices).expect("a folder");
+    std::fs::write(prices.join("2026.journal"), "P 2026-01-01 EUR $1.10\n").expect("the prices");
+
+    let output = tree.import(&[&args[..], &["--strict"]].concat());
+    assert!(output.status.success(), "{}", transcript(&output));
+    let said = stdout(&output);
+    assert!(said.contains("1 check number: 1 in the journal"), "{said}");
+}
+
 #[test]
 fn a_rules_file_that_uses_them_passes_strict() {
     require_hledger!();

@@ -547,6 +547,15 @@ pub enum ProblemReason {
     MissingAmount,
     #[error("{value:?} isn't an amount")]
     UnreadableAmount { value: String },
+    /// `1,234`, in a file where nothing says what a comma is.
+    #[error("{value:?} can be a number in the thousands or one with three decimals")]
+    UnclearAmount { value: String },
+    #[error("{count} amounts can't be read")]
+    SeveralBadAmounts { count: usize },
+    #[error("two dates, {first:?} and {second:?}: they look like two transactions run together")]
+    TwoDates { first: String, second: String },
+    #[error("two amounts, {first:?} and {second:?}: they look like two transactions run together")]
+    TwoAmounts { first: String, second: String },
     #[error("the amounts are too large to add up")]
     AmountOverflow,
 }
@@ -567,8 +576,13 @@ impl ProblemReason {
             Self::MissingDate | Self::UnreadableDate { .. } | Self::DateOrder { .. } => {
                 Some(FixablePart::Date)
             }
-            Self::MissingAmount | Self::UnreadableAmount { .. } => Some(FixablePart::Amount),
-            Self::AmountOverflow => None,
+            Self::MissingAmount | Self::UnreadableAmount { .. } | Self::UnclearAmount { .. } => {
+                Some(FixablePart::Amount)
+            }
+            Self::SeveralBadAmounts { .. }
+            | Self::TwoDates { .. }
+            | Self::TwoAmounts { .. }
+            | Self::AmountOverflow => None,
         }
     }
 }

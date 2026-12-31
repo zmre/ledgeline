@@ -208,7 +208,7 @@ fn what_the_file_says_is_reconciled_is_told_before_and_after() {
     let stdout = String::from_utf8_lossy(&done.stdout);
     assert!(stdout.contains(line), "{}", transcript(&done));
     let text = tree.journal_text();
-    assert!(text.contains("statement:800.00\n"), "{text}");
+    assert!(text.contains("statement:800.00, from-import:\n"), "{text}");
 
     let again = tree.import(&args);
     let stdout = String::from_utf8_lossy(&again.stdout);

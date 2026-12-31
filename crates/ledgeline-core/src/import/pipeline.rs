@@ -21,7 +21,7 @@
 //! screen when something goes wrong, so they pass through a
 //! [`Redactor`](crate::redact::Redactor) that rewrites the paths we know.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -491,6 +491,10 @@ pub struct WireCommit {
     /// journal as it was saved. As [`WireProposal::arrival`], but the rows this
     /// import didn't add count as skipped.
     pub arrival: Option<Check>,
+    /// Why the journal couldn't be looked in, or `null` when it was, or when
+    /// the file has nothing to look for. What was imported is written all the
+    /// same.
+    pub arrival_failed: Option<String>,
 }
 
 /// Whether the journal is still in date order after the import, and what a
@@ -2611,7 +2615,6 @@ pub fn run_dry_run(
         &plan,
         bare.as_ref()
             .map_or(proposal.as_str(), |bare| bare.entries.as_str()),
-        None,
     );
 
     // The choices this REQUEST carries and no others: a dry-run has not been
@@ -3786,9 +3789,24 @@ pub fn run_commit(
     // next transaction edit sees a stale fingerprint and reports a conflict the
     // user did not cause. A failure here is reported to the log rather than to
     // the client — the import itself landed, and the file watcher will retry.
-    if let Some(Err(error)) = state.reopen_editor() {
+    let reopened = state.reopen_editor();
+    if let Some(Err(error)) = &reopened {
         eprintln!("ledgeline: the journal could not be re-read after an import: {error}");
     }
+    let saved = match reopened {
+        Some(Ok(())) => Ok(state.books().raw),
+        Some(Err(error)) => Err(error.to_string()),
+        // No editor to have read it.
+        None => plan
+            .location
+            .reparse(&HashMap::new())
+            .map(Arc::new)
+            .map_err(|error| error.to_string()),
+    };
+    let (arrival, arrival_failed) = match arrival_in(&plan, &reviewed.text, saved) {
+        Ok(check) => (check, None),
+        Err(why) => (None, Some(plan.redactor.apply(&why))),
+    };
 
     Ok(WireCommit {
         csv_written: request.plan.csv_path.clone(),
@@ -3801,31 +3819,56 @@ pub fn run_commit(
         id_matches: ids.map(|ids| ids.wire(&plan.redactor, true)),
         overrides: request.plan.overrides.len(),
         journal_edited,
-        arrival: arrival(&plan, &reviewed.text, Some(&text)),
+        arrival,
+        arrival_failed,
     })
 }
 
 /// The check numbers and memos of `plan`'s statement, looked for in `entries`,
-/// or in those of them that `saved`, the journal's file after the import, has.
-/// `None` when the file has none to look for, or either can't be read back.
-fn arrival(plan: &Plan, entries: &str, saved: Option<&str>) -> Option<Check> {
+/// what the import would add. `None` when the file has none to look for, or the
+/// entries can't be read back.
+fn arrival(plan: &Plan, entries: &str) -> Option<Check> {
     let rows = plan.staged.rows()?;
-    let read = |text: &str| crate::parse_journal(text, "arrival").ok();
-    let entries = read(entries)?.transactions;
-    let check = match saved {
-        None => audit_rows::check(rows, &entries),
-        Some(saved) => {
-            let ours: HashSet<(&str, &str)> = entries
-                .iter()
-                .map(|txn| (txn.date.as_str(), txn.description.as_str()))
-                .collect();
-            let saved = read(saved)?.transactions;
-            let saved = saved
-                .iter()
-                .filter(|txn| ours.contains(&(txn.date.as_str(), txn.description.as_str())));
-            audit_rows::check(rows, saved)
-        }
+    let entries = crate::parse_journal(entries, "arrival").ok()?.transactions;
+    worth_saying(audit_rows::check(rows, &entries))
+}
+
+/// [`arrival`] once `entries` are written, in those of them that `saved`, the
+/// journal read again, has in the file they went to.
+///
+/// # Errors
+/// Why there is nothing to compare with: the journal or the entries can't be
+/// read, or the entries aren't there.
+fn arrival_in(
+    plan: &Plan,
+    entries: &str,
+    saved: Result<Arc<Journal>, String>,
+) -> Result<Option<Check>, String> {
+    let Some(rows) = plan.staged.rows() else {
+        return Ok(None);
     };
+    let ours = crate::parse_journal(entries, "arrival").map_err(|error| error.to_string())?;
+    let ours: HashSet<(&str, &str)> = ours
+        .transactions
+        .iter()
+        .map(|txn| (txn.date.as_str(), txn.description.as_str()))
+        .collect();
+    let saved = saved?;
+    let file = plan.location.key(&plan.target_path);
+    let written: Vec<&Transaction> = saved
+        .transactions
+        .iter()
+        .filter(|txn| ours.contains(&(txn.date.as_str(), txn.description.as_str())))
+        .filter(|txn| txn.source_file == file)
+        .collect();
+    if written.is_empty() && !ours.is_empty() {
+        return Err("the new entries aren't in the journal".to_string());
+    }
+    Ok(worth_saying(audit_rows::check(rows, written)))
+}
+
+/// `check`, unless the file had nothing to look for.
+fn worth_saying(check: Check) -> Option<Check> {
     (check.check_numbers.in_file + check.notes.in_file > 0).then_some(check)
 }
 

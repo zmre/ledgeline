@@ -167,7 +167,9 @@ pub fn parse_and_import_with(
     fixes: &[RecordFix],
 ) -> Result<QbJournal, QifError> {
     let mut parsed = import(&qif::parse_with(bytes, fixes)?, &fallback_account(name))?;
-    parsed.raw = Some(audit::count_qif(bytes));
+    let mut raw = audit::count_qif(bytes);
+    raw.correct(fixes);
+    parsed.raw = Some(raw);
     Ok(parsed)
 }
 
@@ -1151,8 +1153,8 @@ fn action_of(raw: &str) -> (Action, bool) {
             "rtrncap" => Action::ReturnOfCapital,
             "shrsin" => Action::SharesIn,
             "shrsout" => Action::SharesOut,
-            "xin" => Action::TransferIn,
-            "xout" => Action::TransferOut,
+            "xin" | "contrib" | "contribx" => Action::TransferIn,
+            "xout" | "withdrw" | "withdrwx" => Action::TransferOut,
             "cash" => Action::Cash,
             "margint" | "miscexp" => Action::Expense,
             _ => return None,

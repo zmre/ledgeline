@@ -793,6 +793,43 @@ fn documents_are_found_by_number_rebooked_and_voided() {
     ));
 }
 
+/// A line dated apart from its invoice, by a `date:` tag, is written, booked
+/// again and voided on that date.
+#[test]
+fn an_invoice_with_a_dated_line_can_be_written_rebooked_and_voided() {
+    let (_, books) = mem_books(SERVICE_BOOKS);
+    let mut loaded = books.load().expect("loads");
+    let mut spec = invoice_spec(
+        loaded.journal(),
+        "106",
+        "2026-02-01",
+        "Customer X",
+        &[("revenue:consulting", 50_000, "Workshop")],
+    );
+    spec.lines[0].tags.push(tag("date", "2026-02-20"));
+    loaded
+        .write_document(&spec, "2026-02-01", false, None)
+        .expect("books it");
+    let mut loaded = books.load().expect("loads");
+    spec.lines[0].tags[0] = tag("item", "Second workshop");
+    loaded
+        .rebook_document(&spec, "2026-02-03", false, None)
+        .expect("books it again");
+    let voided = books
+        .load()
+        .expect("loads")
+        .void_document(AccrualRole::Receivable, "106", "2026-02-10", None)
+        .expect("voids");
+    let dates = |txn: &ledgeline_core::model::Transaction| -> Vec<Option<String>> {
+        txn.postings.iter().map(|p| p.date.clone()).collect()
+    };
+    let dated = [None, Some("2026-02-20".to_string())];
+    assert_eq!(dates(&voided.transaction), dated);
+    let loaded = books.load().expect("loads");
+    let found = loaded.find_document("106").expect("found");
+    assert_eq!(dates(&found.transaction), dated);
+}
+
 /// A contractor's bill as Invoicer's *Pay* books it: no number, a
 /// `reference:`.
 fn reference_bill(journal: &Journal, reference: &str, cents: i128) -> DocumentSpec {

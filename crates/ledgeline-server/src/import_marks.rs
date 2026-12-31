@@ -14,6 +14,7 @@ use ledgeline_core::model::{Amount, Commodity, Journal, Posting, Tindex, Transac
 use ledgeline_core::qb_journal::{ImportSource, QbJournal, SourceRole};
 use ledgeline_core::reconcile::{
     AccountFlags, CheckpointSpec, FlaggedEntry, HeldLines, NoCheckpoint, Place, plan_flags_with,
+    readable_date,
 };
 use ledgeline_core::reimport::{ID_TAG, IdIndex, RowClassification};
 use ledgeline_core::{Dec, JournalEditor};
@@ -46,18 +47,16 @@ struct Fed {
 }
 
 impl Marks {
-    /// What `parsed` says, or `None` for a source that doesn't mark lines
-    /// reconciled. `renamed` is `parsed` with the names its lines are looked up
+    /// What `parsed` says. A source that doesn't mark lines reconciled says
+    /// nothing, but what it adds can still fall in a period that is closed.
+    /// `renamed` is `parsed` with the names its lines are looked up
     /// under ([`ledgeline_core::qb_import::under_earlier_names`]), and
     /// `resolve` the journal account each is.
     pub(crate) fn of(
         parsed: &QbJournal,
         renamed: &QbJournal,
         resolve: impl Fn(&str) -> Option<String>,
-    ) -> Option<Self> {
-        if !parsed.source.marks_reconciled() {
-            return None;
-        }
+    ) -> Self {
         let mut accounts: HashMap<&str, Option<String>> = HashMap::new();
         let mut money: BTreeMap<String, Fed> = BTreeMap::new();
         let mut holdings: BTreeMap<String, Fed> = BTreeMap::new();
@@ -109,11 +108,11 @@ impl Marks {
                 ..fed
             });
         }
-        Some(Self {
+        Self {
             source: parsed.source,
             fed: money,
             unplaced: unplaced(parsed),
-        })
+        }
     }
 
     fn tags_only(&self, refused: &BTreeSet<String>) -> BTreeMap<String, NoCheckpoint> {
@@ -146,7 +145,7 @@ impl Marks {
             checkpoint: flags.no_checkpoint.is_none() && flags.through.is_some(),
             recorded: flags.recorded,
             unrecorded: flags.unrecorded,
-            breaks: flags.breaks.clone(),
+            corrects: flags.corrects.as_ref().map(|check| check.date.clone()),
             message: redactor.apply(&message),
         }
     }
@@ -208,18 +207,25 @@ impl Marks {
                 counted(flags.unrecorded, "entry is", "entries are")
             ));
         }
-        if let Some(date) = &flags.breaks {
+        if let Some(corrected) = &flags.corrects {
             let about = if said.is_empty() {
                 format!("{name}: this")
             } else {
                 "This".to_string()
             };
-            said.push(format!(
-                "{about} adds entries from before {date}, which the journal says is reconciled. \
-                 The balance check of that day will fail, and hledger won't read the journal \
-                 until it is corrected.",
-                date = readable_date(date)
-            ));
+            let date = readable_date(&corrected.date);
+            said.push(if corrected.computed {
+                format!(
+                    "{about} adds entries from before {date}, so the balance an earlier import \
+                     wrote for that day is corrected to include them."
+                )
+            } else {
+                format!(
+                    "{about} adds entries from before {date}, when you last reconciled this \
+                     account. They are marked as not on that statement. Its balance stays as you \
+                     entered it, and the balance check of that day is corrected."
+                )
+            });
         }
         said.join(" ")
     }
@@ -319,21 +325,6 @@ fn counted(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
-/// `2026-01-12` as `Jan 12, 2026`; anything else as it is.
-fn readable_date(iso: &str) -> String {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let mut parts = iso.splitn(3, '-');
-    let read = || {
-        let (year, month, day) = (parts.next()?, parts.next()?, parts.next()?);
-        let month = MONTHS.get(month.parse::<usize>().ok()?.checked_sub(1)?)?;
-        Some(format!("{month} {}, {year}", day.parse::<u8>().ok()?))
-    };
-    let read: Option<String> = { read }();
-    read.unwrap_or_else(|| iso.to_string())
-}
-
 /// `quantity` of `commodity`, as `journal` writes it.
 pub(crate) fn money(journal: &Journal, commodity: &Commodity, quantity: Dec) -> String {
     let style = infer_style(journal, commodity, quantity.places);
@@ -389,8 +380,9 @@ pub(crate) struct WireReconciled {
     recorded: usize,
     /// How many are reconciled in the export and not in the journal afterwards.
     unrecorded: usize,
-    /// The day of an existing balance check that the import makes fail.
-    breaks: Option<String>,
+    /// The day of the first balance check in the journal that is corrected for
+    /// what the import adds before it.
+    corrects: Option<String>,
     /// All of this in words.
     message: String,
 }

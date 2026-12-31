@@ -93,7 +93,7 @@ ledgeline import -i Journal.xlsx -j main.journal --dry-run
 | `--account-list FILE`  | QuickBooks only. The Account List report, which gives the accounts their types.                                                                                       |
 | `--update-changed`     | Replace transactions you imported before that the export now shows differently. Without it, they are listed and left alone.                                           |
 | `--fill-details`       | Also [fill in what transactions imported before are missing](../imports/qif.md#fill-in-missing-details): notes, check numbers, classes and reconciled marks.          |
-| `--strict`             | QIF only. Write nothing if a transaction, note, check number or class of the file wouldn't be in the journal. Without it, anything missing is listed.                 |
+| `--strict`             | QIF only. Write nothing if a transaction, date, total, note, check number or class of the file wouldn't be in the journal. Without it, anything missing is listed.    |
 | `--skip-problems`      | QIF only. Import the rest of a file when some of its records can't be read. Without it, those records are listed and nothing is written.                             |
 
 The command can't ask you what an account is. If one has no type yet, or no alias and no `original:` tag, nothing is written and the error names it. The first import of a set of books is easier in the app, where you choose these. After that, the command can repeat it.

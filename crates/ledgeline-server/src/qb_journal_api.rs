@@ -1135,7 +1135,7 @@ fn preview_of(
     let (id_matches, review, marks, fill, similar, arrival) = if unmapped.is_empty() {
         let (declaring, _) = naming.declarations(journal, original, mode);
         let built = build_and_classify(journal, &index, &names, parsed, &declaring.declare)?;
-        let marks = Marks::of(original, parsed, |name| names.resolve(name));
+        let marks = Some(Marks::of(original, parsed, |name| names.resolve(name)));
         let accounts = naming.missing(journal, original, mode);
         let (fill, _) = preview_fill(
             &snapshot,
@@ -2428,8 +2428,9 @@ pub(crate) fn replaced_lines(
 
 /// `incoming`, each line with the mark and the statement tags of the line of
 /// `existing` it replaces. A line for an account the entry didn't have keeps its
-/// own. One with another amount isn't reconciled any more: the statement it was
-/// on has the old amount.
+/// own. One with another amount isn't reconciled any more, as the statement it
+/// was on has the old amount. It says so: without a tag it would count as on the
+/// first statement after its date.
 fn with_marks_of(existing: &[Posting], incoming: &[Posting]) -> Vec<Posting> {
     incoming
         .iter()
@@ -2443,13 +2444,17 @@ fn with_marks_of(existing: &[Posting], incoming: &[Posting]) -> Vec<Posting> {
                 status: was.status,
                 ..posting.clone()
             };
-            let reconciled = same_amount.then_some(reconcile::RECONCILED);
-            for name in [Some(reconcile::OUTSTANDING), reconciled]
-                .into_iter()
-                .flatten()
-            {
+            let reconciled = if same_amount {
+                reconcile::RECONCILED
+            } else {
+                reconcile::OUTSTANDING
+            };
+            for (name, now) in [
+                (reconcile::OUTSTANDING, reconcile::OUTSTANDING),
+                (reconcile::RECONCILED, reconciled),
+            ] {
                 if let Some(value) = ledgeline_core::accrual::tag_value(&was.tags, name) {
-                    reconcile::set_tag(&mut kept, name, Some(value));
+                    reconcile::set_tag(&mut kept, now, Some(value));
                 }
             }
             kept
@@ -2616,7 +2621,7 @@ pub(crate) fn classify_parsed(
     }
     let (declaring, _) = naming.declarations(&snapshot.raw, original, mode);
     let built = build_and_classify(&snapshot.raw, &index, &names, parsed, &declaring.declare)?;
-    let marks = Marks::of(original, parsed, |name| names.resolve(name));
+    let marks = Some(Marks::of(original, parsed, |name| names.resolve(name)));
     drop(names);
     Ok(ClassifiedExport {
         snapshot,

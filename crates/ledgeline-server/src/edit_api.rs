@@ -93,7 +93,7 @@ use ledgeline_core::model::{
     Amount, CostKind, Journal, Posting, PostingType, Status, Tindex, Transaction,
 };
 use ledgeline_core::periodic::MAX_ACCOUNT_BYTES;
-use ledgeline_core::reconcile::CheckpointSpec;
+use ledgeline_core::reconcile::{self, CheckpointSpec, KeepError};
 use ledgeline_core::{EditError, JournalEditor};
 use serde::{Deserialize, Serialize};
 
@@ -618,7 +618,8 @@ pub(crate) struct ImportWritten {
 /// `edits` (a review's edits to entries already there) are in. It goes in as:
 /// account declarations, tags on existing entries, replacements, additions, then the entries that
 /// close a reconciled period, which need everything else in place to know what
-/// the books hold. A multi-year import has thousands of additions, so they are
+/// the books hold. The ones of earlier periods that it adds entries before are
+/// corrected first ([`reconcile::keep`]). A multi-year import has thousands of additions, so they are
 /// one bulk edit ([`JournalEditor::add_transactions`]), not one reparse each.
 ///
 /// With `autoSortJournal` on, the files this changed are then put in date
@@ -630,6 +631,8 @@ pub(crate) struct ImportWritten {
 /// hledger refuses a whole journal over one failing check, so one that can't be
 /// shown to pass is not written. `plan` is then asked again, with the accounts
 /// it was for: how else to record what is reconciled is its decision.
+///
+/// One that was there already, passed, and wouldn't now stops the import.
 ///
 /// # Naming which one failed
 ///
@@ -704,6 +707,8 @@ fn apply_import(
     plan: &mut PlanImport<'_>,
     refused: &BTreeSet<String>,
 ) -> Result<ImportWritten, ImportFailure> {
+    let before = reconcile::Standing::of(editor.journal())
+        .map_err(|error| AppError::from(EditError::from(error)))?;
     // While every index these name still means what it meant when the client
     // read it.
     if !edits.is_empty() {
@@ -732,6 +737,13 @@ fn apply_import(
         };
         labeled(error, context)
     })?;
+    let kept = |result: Result<(), KeepError>| {
+        result.map_err(|error| match error {
+            KeepError::Edit(error) => labeled(error, "correcting a reconciled period".to_string()),
+            other => AppError::BadRequest(other.to_string()),
+        })
+    };
+    kept(before.keep(editor))?;
     let checked = |result: Result<(), EditError>| {
         result.map_err(|error| match error {
             EditError::CheckpointRefused { accounts } => ImportFailure::Checkpoints(accounts),
@@ -747,6 +759,7 @@ fn apply_import(
     if sorted > 0 {
         checked(editor.verify_checkpoints(&write.checkpoints))?;
     }
+    kept(before.still_passes(editor.journal()))?;
     Ok(ImportWritten {
         touched: editor
             .dirty_files()

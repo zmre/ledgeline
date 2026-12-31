@@ -271,6 +271,122 @@ fn transactions_in_a_section_nobody_reads_are_missing() {
 }
 
 #[test]
+fn an_entry_with_another_date_or_total_is_not_the_record() {
+    let file = "!Type:Bank\nD1/15/26\nT-1,234.50\nPStore\nLFood\n^\n";
+    let parsed = parse_and_import("x.qif", file.as_bytes()).expect("imports");
+    assert_eq!(missing(&of(&parsed)), []);
+    let mut wrong = parsed.clone();
+    wrong.transactions[0].date = "2026-01-16".to_string();
+    assert_eq!(missing(&of(&wrong)), [(Part::Line, 2, "D1/15/26")]);
+    let mut wrong = parsed;
+    for posting in &mut wrong.transactions[0].postings {
+        posting.amount = Dec::zero();
+    }
+    assert_eq!(missing(&of(&wrong)), [(Part::Line, 3, "T-1,234.50")]);
+}
+
+/// The reader may say it left out a second date or amount, and it is still
+/// money that isn't in the books.
+#[test]
+fn a_record_the_reader_dropped_is_missing_though_it_says_so() {
+    let run_on = "!Type:Bank\nD1/15/26\nT10\nPOne\nD1/16/26\nT20\nPTwo\n^\n";
+    let mut parsed = parse_and_import("x.qif", b"!Type:Bank\nD1/15/26\nT10\nPOne\nKx\nKy\nKz\n^\n")
+        .expect("imports");
+    parsed.raw = Some(count_qif(run_on.as_bytes()));
+    let found = missing(&of(&parsed)).len();
+    assert_eq!(found, 2, "{:?}", of(&parsed).missing);
+    // As it is read now: a problem, and neither of the two is imported.
+    let parsed = parse_and_import("x.qif", run_on.as_bytes());
+    let check = of(&parsed.expect("imports"));
+    assert_eq!(missing(&check), []);
+    assert_eq!(check.transactions.skipped, 1);
+}
+
+fn invested(action: &str, fields: &str) -> Check {
+    let file =
+        format!("!Account\nNBroker\nTInvst\n^\n!Type:Invst\nD1/15/26\nN{action}\n{fields}^\n");
+    let parsed = parse_and_import("x.qif", file.as_bytes()).expect("imports");
+    of(&parsed)
+}
+
+#[test]
+fn an_action_that_moves_no_cash_and_has_an_amount_is_missing() {
+    for action in ["ContribX", "WithdrwX", "XIn", "XOut", "Div", "MiscExp"] {
+        let check = invested(action, "T7.00\nL[Checking]\n$7.00\n");
+        assert_eq!(missing(&check), [], "{action}");
+    }
+    for fields in ["T7.00\n", "$7.00\n"] {
+        let check = invested("Grant", fields);
+        assert_eq!(missing(&check), [(Part::Line, 8, fields.trim_end())]);
+        assert!(!check.is_complete());
+    }
+    assert!(invested("Reminder", "T0.00\n").is_complete());
+}
+
+#[test]
+fn a_share_split_is_listed_for_a_person_to_see() {
+    let check = invested("StkSplit", "YACME\nQ20\n");
+    assert!(check.is_complete());
+    let [split] = &check.left_out[..] else {
+        panic!("{:?}", check.left_out)
+    };
+    assert_eq!(
+        (split.reason, &split.lines.lines[..]),
+        (Reason::ShareSplit, &[7][..])
+    );
+    let said = check.report(true);
+    assert!(
+        said[1].starts_with("not used: 1 line, a share split"),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn a_total_is_compared_however_the_file_writes_it() {
+    for (text, mark, amounts) in [
+        ("-1,234.50", None, &["-1234.5"][..]),
+        ("1.234,50", None, &["1234.5"]),
+        ("1'234.50", None, &["1234.5"]),
+        ("$ 12", None, &["12"]),
+        ("1.234.567", None, &["1234567"]),
+        ("1.234", Some(','), &["1234"]),
+        ("1.234", Some('.'), &["1.234"]),
+        ("0,125", Some('.'), &["0.125"]),
+        ("1,234", None, &["1.234", "1234"]),
+    ] {
+        let read: Vec<String> = figures(text, mark)
+            .into_iter()
+            .map(|amount| crate::edit::render_dec(amount.normalized(), '.'))
+            .collect();
+        assert_eq!(read, amounts, "{text}");
+    }
+}
+
+#[test]
+fn a_corrected_record_is_compared_with_the_correction() {
+    use crate::qb_journal::RecordFix;
+    use crate::qif_import::parse_and_import_with;
+    let file = b"!Type:Bank\nDnever\nTsome\nPStore\n^\n";
+    let fix = RecordFix {
+        line: 2,
+        date: Some("2026-01-15".to_string()),
+        amount: Some("-7.5".to_string()),
+    };
+    let parsed = parse_and_import_with("x.qif", file, &[fix]).expect("imports");
+    let check = of(&parsed);
+    assert_eq!(missing(&check), []);
+    assert_eq!(check.transactions, tally(1, 1, 0));
+}
+
+#[test]
+fn a_file_with_bare_carriage_returns_arrives_whole() {
+    let file = EVERYTHING.replace('\n', "\r");
+    let check = misread(&file, &file);
+    assert_eq!(missing(&check), []);
+    assert_eq!(check.transactions, tally(2, 2, 0));
+}
+
+#[test]
 fn a_line_nothing_accounts_for_is_missing() {
     let file = "!Type:Bank\nD1/5/26\nT-9\nZodd\n^\n";
     let mut parsed = parse_and_import("x.qif", file.as_bytes()).expect("imports");
