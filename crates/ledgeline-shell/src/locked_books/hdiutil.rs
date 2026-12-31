@@ -744,7 +744,7 @@ mod tests {
             std::fs::write(
                 &program,
                 format!(
-                    "#!/bin/sh\ncd '{at}'\n[ \"$1\" = -p ] && {{ /bin/cat \"served-by-$2\" 2>/dev/null; exit 0; }}\necho \"$@\" >> args\necho {name} \"$1\" >> ran\nexport -p >> env\nPATH='{path}'\n\
+                    "#!/bin/sh\ncd '{at}'\n[ \"$1\" = -p ] && {{ PATH='{path}'; cat \"served-by-$2\" 2>/dev/null; exit 0; }}\necho \"$@\" >> args\necho {name} \"$1\" >> ran\nexport -p >> env\nPATH='{path}'\n\
                      {AS_THE_REAL_ONES}\n{script}\n",
                     // It is started with none, and `cat` isn't in one place
                     // everywhere.
