@@ -157,8 +157,7 @@ impl DesktopHost for GuiHost {
             .set_title("Choose a report")
             .add_filter("Reports", &["md", "markdown"]);
         match folder {
-            // Windows' dialog doesn't take the `\\?\` spelling.
-            Some(folder) => dialog.set_directory(dunce::simplified(folder)),
+            Some(folder) => dialog.set_directory(shell::dialog_folder(folder)),
             None => dialog,
         }
         .pick_file()
