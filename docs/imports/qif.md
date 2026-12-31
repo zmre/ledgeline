@@ -44,7 +44,7 @@ The names you will see:
 | In the file | Name in the table |
 | --- | --- |
 | An account (`!Account`, or the register a transaction is in) | Its name, such as `Checking` |
-| A transfer, `L[Savings]` | The other account's name, `Savings`, so one mapping covers the account and every transfer into it |
+| A transfer, `L[Savings]` | The other account's name, `Savings`, so one mapping covers the account and every transfer into it. A `/` inside the brackets, as in `L[Joint A/B]`, is part of the name |
 | A category, `LFood:Groceries` | The category path, `Food:Groceries` |
 | A category spelled exactly like an account, or like one that a transfer names | The name with ` (category)` added, so the two can be mapped apart |
 | No category | `Uncategorized`, or the file's own `?` or `(null)`. All of them are suggested as `expenses:Uncategorized` |
@@ -91,7 +91,7 @@ A transaction can have more notes than its memo: a second memo line, a memo that
 
 ### Cleared status
 
-`C*` and `Cc` (cleared) are written as hledger's `*`. So are `CX` and `CR` (reconciled), because hledger has no separate reconciled state. `C!` is written as pending, `!`.
+`C*` and `Cc` (cleared) are written as hledger's `*`. So are `CX` and `CR`, and what is [reconciled](#reconciled-entries) is recorded besides. `C!` is written as pending, `!`.
 
 The two sides of a transfer clear on two statements. When both have the same mark, it goes on the transaction. When they differ, each goes on its own posting:
 
@@ -100,6 +100,56 @@ The two sides of a transfer clear on two statements. When both have the same mar
     * assets:bank:checking    $-50.00  ; Roof
     assets:bank:savings        $50.00  ; Roof fund / No. 88
 ```
+
+### Reconciled entries
+
+hledger has no reconciled mark, so Ledgeline records what the file says is reconciled in tags and [balance assertions](../accounting/reconciliation-and-closing.md#balance-assertions-recording-a-reconciled-balance-in-hledger), which hledger reads and checks like any others. For each account it adds one entry on the day of its last reconciled transaction, and marks the transactions up to then that were *not* reconciled as `outstanding:`.
+
+```journal
+2026-01-05 * Paycheck
+    assets:bank:checking    $1000.00
+    income:salary          $-1000.00
+
+2026-01-08 Groceries
+    assets:bank:checking    $-40.00  ; outstanding:2026-01-12
+    expenses:food            $40.00
+
+2026-01-12 * To savings
+    assets:bank:checking   $-200.00
+    assets:bank:savings     $200.00
+
+2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, statement:800.00
+    assets:bank:checking      $0.00  = $760.00
+```
+
+Everything in checking through January 12 is reconciled, except the groceries. `statement:` is the total of what is reconciled, so it should be the balance on the statement you last reconciled. The `= $760.00` is the balance of the whole account, with the groceries in it. If someone later changes, adds or deletes an entry from before that day, hledger stops and reports the difference.
+
+To see an account's reconciled balance from a terminal, leave out what is outstanding:
+
+```sh
+hledger -f main.journal balance assets:bank:checking not:tag:outstanding -e 2026-01-13
+```
+
+If more of an account's transactions are not reconciled than are, or your journal has entries in it that the file doesn't know about, the marks are the other way round: each reconciled line gets `reconciled:` with the date, and the entry has an `only-tagged:` tag, which says that nothing else is reconciled. Use `tag:reconciled` in place of `not:tag:outstanding`.
+
+The panel shows each account's last reconciled day and balance before you import, and again in the result:
+
+> Checking: reconciled in the QIF file through Jan 12, 2026, balance $800.00. Does that match your last statement?
+
+Compare it with the statement. The figure is lower or higher than the statement's when:
+
+- a reconciled record [can't be read](#records-it-cant-read) and is left out, which the panel tells you;
+- the account's opening balance was never reconciled in the source app;
+- the export starts after the account does, so what was reconciled before then isn't in the file.
+
+Some accounts get their marks and no balance entry, and the panel says which:
+
+- Two accounts of the file that you map to one account. Their statements are separate, so no one balance is right for both.
+- Shares in an investment account. Its cash is recorded like a bank account's.
+- An account your journal already has reconciled through a later day.
+- An account where the balance can't be shown to hold on that day, because its last transaction by then comes from a CSV file or from a file outside the journal's folder. The panel says so in the result.
+
+Some investment actions, such as `DivX`, move money through another account and nothing in their own. A reconciled mark on one of those has no line to go on. The panel counts them.
 
 ### Transfers written twice
 
@@ -142,7 +192,9 @@ A trade with no security or no share count is written as the money it moves, wit
 
 ## Importing again
 
-QIF has no transaction ids, so Ledgeline makes one for each transaction from its date, account, amount and payee, plus a count that tells identical transactions on the same day apart. The id is written as an `id:` tag starting `qif-`. Importing the same file again, or a later export that overlaps it, skips the transactions already in your journal. The comparison works exactly as described for [QuickBooks](quickbooks.md#importing-again), including the list of rows your journal holds differently and the **Keep mine** / **Use the export's** choice for each (`--update-changed` from a terminal). A different cleared mark is not a difference: you mark transactions as you reconcile them, and those marks stay, even on a transaction you update.
+QIF has no transaction ids, so Ledgeline makes one for each transaction from its date, account, amount and payee, plus a count that tells identical transactions on the same day apart. The id is written as an `id:` tag starting `qif-`. Importing the same file again, or a later export that overlaps it, skips the transactions already in your journal. The comparison works exactly as described for [QuickBooks](quickbooks.md#importing-again), including the list of rows your journal holds differently and the **Keep mine** / **Use the export's** choice for each (`--update-changed` from a terminal). A different cleared mark is not a difference: you mark transactions as you reconcile them, and those marks stay, even on a transaction you update. So do the `reconciled:` and `outstanding:` tags.
+
+Transactions you have reconciled in the source app since then are recorded as [reconciled](#reconciled-entries) the next time you import its export, along with the new ones. Books that were imported before Ledgeline recorded this are left as they are: the panel says how many entries are reconciled in the file and not in the journal.
 
 A transfer's id ignores which side it was read from, so importing one account's file and then the other account's file doesn't write the transfer twice.
 
@@ -151,7 +203,8 @@ If you change a transaction's date, amount or payee in the source app and export
 ## What QIF can't carry
 
 - **Currencies.** QIF has no currency field. Every amount is written in your journal's default commodity. For a second currency, import its file into a journal whose default is that currency, or edit the amounts afterwards.
-- **Budgets, scheduled transactions, attachments and reconciliation history.** Banktivity and Quicken don't export them.
+- **Budgets, scheduled transactions and attachments.** Banktivity and Quicken don't export them.
+- **Past statements.** The file says which entries are [reconciled](#reconciled-entries), not on which statement, so each account is recorded as reconciled once, on its last reconciled day.
 - **Share lots and price history.** Shares come in with their cost (see [Investments](#investments)), but specific lots and stock splits don't, and a `!Type:Prices` list is skipped. hledger can still value holdings from the trade prices with `--infer-market-prices`.
 - **Memorized transactions** (`!Type:Memorized`) are skipped.
 

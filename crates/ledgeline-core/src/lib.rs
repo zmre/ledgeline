@@ -120,6 +120,7 @@ pub mod qb_journal;
 pub mod qif;
 pub mod qif_import;
 pub mod query;
+pub mod reconcile;
 pub mod redact;
 pub mod reimport;
 pub mod report_options;

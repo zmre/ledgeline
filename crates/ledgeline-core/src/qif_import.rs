@@ -28,7 +28,8 @@
 //! - **Investments**: see [`investment`]. Holdings are
 //!   `Account:Security`; income is `Investment Income:…`.
 //!
-//! A class (`LFood/Household`) becomes the posting's `class:` tag. Quicken
+//! A `/` inside the brackets of `L[Joint A/B]` belongs to the name. A class
+//! (`LFood/Household`) becomes the posting's `class:` tag. Quicken
 //! writes its tags in the same place, several of them as `A:B`: see
 //! [`Names::classes`].
 //!
@@ -76,6 +77,10 @@
 //! so its two mirrored copies get the same id — which lets a re-import of
 //! either side, even from separate files, dedupe against the other.
 //!
+//! An id never changes between versions. So a transfer to an account with a `/`
+//! in its name, which earlier versions took for a category, is hashed as they
+//! hashed it, and its two copies get an id each ([`key`]).
+//!
 //! Editing a transaction's date, amount or payee in the source app gives it a
 //! new id, so a re-import writes it again rather than updating it.
 
@@ -84,10 +89,11 @@ use crate::edit::render_dec;
 use crate::grouped_csv::day_number;
 use crate::qb_import::{is_no_category, name_suggests_other};
 use crate::qb_journal::{
-    CheckReason, ImportProblem, ImportSource, ImportStatus, ProblemReason, QbJournal, QbPosting,
-    QbTransaction, SourceAccount, SourceAccountKind, SourceRole, Units,
+    CheckReason, ImportProblem, ImportSource, ImportStatus, Mark, ProblemReason, QbJournal,
+    QbPosting, QbTransaction, SourceAccount, SourceAccountKind, SourceRole, Units, UnplacedMark,
+    mark_lines,
 };
-use crate::qif::{self, QifError, QifFile, QifRecord, RegisterKind};
+use crate::qif::{self, QifError, QifFile, QifRecord, RegisterKind, bracketed, category_and_class};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The source name for a record or split with no category.
@@ -165,6 +171,15 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
                 .map_or(fallback, |name| name)
         })
         .collect();
+    // Earlier versions didn't see the name in `L[Joint A/B]`, and called the
+    // register after the file.
+    let renamed: HashSet<&str> = file
+        .registers
+        .iter()
+        .filter(|register| register.account.is_none())
+        .filter_map(|register| register.opens.as_deref())
+        .filter(|name| name.contains('/'))
+        .collect();
     let records: Vec<(&str, RegisterKind, &QifRecord)> = file
         .registers
         .iter()
@@ -211,14 +226,32 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
     }
     problems.sort_by_key(|problem| problem.line);
 
+    for row in &mut built {
+        if renamed.contains(row.register.as_str()) {
+            row.under_file_name(fallback);
+        }
+    }
+
     let ids = ids(&built);
     let copies = mirrored(&built);
     let sources = sources(file, &names, &registers, &built, &copies);
+    // Such a record is never the one dropped as a transfer's second copy: that
+    // one has a line for its own account.
+    let unplaced_marks = built
+        .iter()
+        .filter(|row| row.mark.reconciled && row.own.is_empty())
+        .map(|row| UnplacedMark {
+            line: row.line,
+            account: row.register.clone(),
+            date: row.date.clone(),
+        })
+        .collect();
     let mut parsed = QbJournal::new(
         unique_ids(merge(built, ids, &copies, &names)),
         dates.guess,
         ImportSource::Qif,
     );
+    parsed.unplaced_marks = unplaced_marks;
     parsed.earlier_names = earlier_names(&names, &parsed.transactions);
     parsed.problems = problems;
     parsed.ignored.clone_from(&file.ignored);
@@ -590,16 +623,13 @@ enum Target {
     Uncategorized,
 }
 
-/// `Food:Groceries/Class` as its category and its class.
-fn category_and_class(raw: &str) -> (&str, &str) {
-    let (category, class) = raw.split_once('/').unwrap_or((raw, ""));
-    (category.trim(), class.trim())
-}
-
-/// `[Savings]` as `Savings`.
-fn bracketed(category: &str) -> Option<&str> {
-    let inside = category.strip_prefix('[')?.strip_suffix(']')?;
-    Some(inside.trim())
+/// The category earlier versions read in `raw`, when it names an account with
+/// a `/` in its name: `[Joint A/B]` was `[Joint A`.
+fn misread(raw: &str) -> Option<&str> {
+    let name = bracketed(category_and_class(raw).0)?;
+    name.contains('/')
+        .then(|| raw.split_once('/'))?
+        .map(|(cut, _)| cut.trim())
 }
 
 impl Names {
@@ -624,7 +654,7 @@ impl Names {
                 let splits = record.splits.iter().map(|split| &split.category);
                 std::iter::once(&record.category).chain(splits)
             })
-            .filter_map(|raw| bracketed(category_and_class(raw.as_deref()?.trim()).0))
+            .filter_map(|raw| bracketed(category_and_class(raw.as_deref()?).0))
             .filter(|name| !name.is_empty() && !accounts.contains(*name))
             .map(str::to_string)
             .collect();
@@ -663,7 +693,7 @@ impl Names {
     /// view of `register`, plus its classes. `opening`: a record naming its
     /// own account says what it began with.
     fn target(&self, raw: Option<&str>, register: &str, opening: bool) -> (Target, Vec<String>) {
-        let (category, class) = category_and_class(raw.unwrap_or("").trim());
+        let (category, class) = category_and_class(raw.unwrap_or(""));
         let target = match bracketed(category) {
             Some("") => Target::Uncategorized,
             Some(account) if account == register && opening => Target::Opening,
@@ -720,31 +750,26 @@ fn non_empty(value: &str) -> Option<String> {
 // One record → one transaction
 // ---------------------------------------------------------------------------
 
-/// A `C` line, as two facts: the mark hledger has, and whether it means
-/// reconciled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Mark {
-    status: ImportStatus,
-    reconciled: bool,
-}
-
-impl Mark {
-    fn of(mark: Option<char>) -> Self {
-        Self {
-            status: match mark {
-                Some('*' | 'c' | 'C' | 'x' | 'X' | 'r' | 'R') => ImportStatus::Cleared,
-                Some('!') => ImportStatus::Pending,
-                _ => ImportStatus::Unmarked,
-            },
-            reconciled: mark.is_some_and(qif::is_reconciled),
-        }
+/// What a `C` line says.
+fn mark_of(mark: Option<char>) -> Mark {
+    Mark {
+        status: match mark {
+            Some('*' | 'c' | 'C' | 'x' | 'X' | 'r' | 'R') => ImportStatus::Cleared,
+            Some('!') => ImportStatus::Pending,
+            _ => ImportStatus::Unmarked,
+        },
+        reconciled: mark.is_some_and(qif::is_reconciled),
     }
 }
 
 /// One record, built but not yet given an id.
 #[derive(Debug, Clone)]
 struct Built {
+    /// The record's first line in the file.
+    line: usize,
     register: String,
+    /// What an earlier version called the register, when that is in its ids.
+    earlier_register: Option<String>,
     date: String,
     payee: Option<String>,
     number: Option<String>,
@@ -786,6 +811,18 @@ impl Built {
             own,
             ..self
         }
+    }
+
+    /// Note that earlier versions took the register's name, `Joint A/B`, from
+    /// the file's: `joint`.
+    fn under_file_name(&mut self, file_name: &str) {
+        for posting in &mut self.postings {
+            let under = posting.account.strip_prefix(&self.register);
+            if let Some(rest) = under.filter(|rest| rest.is_empty() || rest.starts_with(':')) {
+                posting.misread_as = Some(format!("{file_name}{rest}"));
+            }
+        }
+        self.earlier_register = Some(file_name.to_string());
     }
 
     /// Take over what only `copy`, the other record of the same transfer,
@@ -839,20 +876,9 @@ impl Built {
                 }
             })
             .collect();
-        let first = marks.iter().flatten().next().map(|mark| mark.status);
-        let agree = marks
-            .iter()
-            .flatten()
-            .all(|mark| Some(mark.status) == first);
-        for (posting, mark) in self.postings.iter_mut().zip(marks) {
-            posting.reconciled = mark.is_some_and(|mark| mark.reconciled);
-            posting.status = mark.filter(|_| !agree).map(|mark| mark.status);
+        if let Some(status) = mark_lines(&mut self.postings, &marks) {
+            self.mark.status = status;
         }
-        self.mark.status = match first {
-            Some(status) if agree => status,
-            Some(_) => ImportStatus::Unmarked,
-            None => self.mark.status,
-        };
     }
 
     fn into_transaction(self, id: String) -> QbTransaction {
@@ -895,12 +921,14 @@ fn build(
     opening: bool,
 ) -> Result<Built, DecError> {
     let base = Built {
+        line: record.line,
         register: register.to_string(),
+        earlier_register: None,
         date,
         payee: record.payee.clone(),
         number: record.number.clone(),
         kind: String::new(),
-        mark: Mark::of(record.status),
+        mark: mark_of(record.status),
         opening,
         postings: Vec::new(),
         transfer_to: None,
@@ -919,6 +947,16 @@ fn build(
         .position(|posting| posting.memo.is_some() && posting.memo == record.memo);
     if let Some(posting) = row.postings.get_mut(noted.unwrap_or(0)) {
         posting.more_notes.clone_from(&record.more_notes);
+    }
+    let splits = record.splits.iter().map(|split| &split.category);
+    for raw in std::iter::once(&record.category).chain(splits).flatten() {
+        let Some(earlier) = misread(raw) else {
+            continue;
+        };
+        let now = names.source(&names.target(Some(raw), register, opening).0);
+        for posting in row.postings.iter_mut().filter(|p| p.account == now) {
+            posting.misread_as = Some(earlier.to_string());
+        }
     }
     Ok(row)
 }
@@ -1368,17 +1406,21 @@ fn fnv1a(text: &str) -> u64 {
 }
 
 /// What identifies a record, before its occurrence index.
+///
+/// A transfer to an account with a `/` in its name is identified as any other
+/// record is: earlier versions took it for a category, and an id never changes.
 fn key(row: &Built) -> String {
     let amount = row.amount();
     let render = |value: Dec| render_dec(value.normalized(), '.');
-    match &row.transfer_to {
+    let register = row.earlier_register.as_ref().unwrap_or(&row.register);
+    match row.transfer_to.as_ref().filter(|to| !to.contains('/')) {
         Some(other) => {
-            let (low, high, signed) = if row.register <= *other {
-                (row.register.as_str(), other.as_str(), amount)
+            let (low, high, signed) = if register <= other {
+                (register.as_str(), other.as_str(), amount)
             } else {
                 (
                     other.as_str(),
-                    row.register.as_str(),
+                    register.as_str(),
                     amount.neg().unwrap_or(amount),
                 )
             };
@@ -1387,7 +1429,7 @@ fn key(row: &Built) -> String {
         None => [
             "record",
             &row.date,
-            &row.register,
+            register,
             &render(amount),
             row.payee.as_deref().unwrap_or(""),
         ]
@@ -1553,6 +1595,62 @@ mod tests {
         .expect("imports");
         assert_eq!(journal.transactions[0].postings[0].account, "Visa Card");
         assert_eq!(fallback_account(".qif"), "QIF account");
+    }
+
+    /// Two accounts, one with a `/` in its name.
+    const JOINT: &str = "!Account\nNChecking\nTBank\n^\n!Type:Bank\n\
+        D1/5/26\nT-20\nPTo joint\nL[Joint A/B]/Lake\n^\n\
+        D1/6/26\nT-30\nPMonthly\nSFood/Lake\n$-10\nS[Joint A/B]\n$-20\n^\n\
+        !Account\nNJoint A/B\nTBank\n^\n!Type:Bank\n\
+        D1/1/26\nT100\nPOpening Balance\nL[Joint A/B]\n^\n\
+        D1/6/26\nT20\nPMonthly\nL[Checking]\n^\n\
+        D1/7/26\nT-1\nPFix\nL[Joint A/B]\n^\n";
+
+    #[test]
+    fn a_slash_in_an_accounts_name_is_part_of_the_name() {
+        let journal = import_text(JOINT);
+        balanced(&journal);
+        let read: Vec<(&str, Vec<&str>)> = journal
+            .transactions
+            .iter()
+            .map(|txn| {
+                let accounts = txn.postings.iter().map(|p| p.account.as_str());
+                (txn.id.as_str(), accounts.collect())
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("qif-f5a0f9ea6a549a61", vec!["Checking", "Joint A/B"]),
+                (
+                    "qif-495ad98606130a51",
+                    vec!["Checking", "Food", "Joint A/B"]
+                ),
+                ("qif-0f283d6c7523bfd6", vec!["Joint A/B", OPENING_BALANCES]),
+                ("qif-58a2a58d2c9c15a8", vec!["Joint A/B", ADJUSTMENTS]),
+            ],
+            "with the ids they always had, and the split's second copy gone"
+        );
+        let classes = |at: usize, leg: usize| journal.transactions[at].postings[leg].class.clone();
+        assert_eq!(classes(0, 1).as_deref(), Some("Lake"));
+        assert_eq!(classes(1, 1).as_deref(), Some("Lake"));
+        assert_eq!(classes(1, 2), None);
+    }
+
+    #[test]
+    fn a_single_account_file_may_open_an_account_with_a_slash() {
+        let journal = parse_and_import(
+            "joint.qif",
+            b"!Type:Bank\nD1/1/26\nT100\nPOpening Balance\nL[Joint A/B]\n^\nD1/2/26\nT-5\nLFood\n^\n",
+        )
+        .expect("imports");
+        let ids: Vec<&str> = journal.transactions.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["qif-c52985d7ee1c6a04", "qif-790a6665a020ec8a"]);
+        let posting = &journal.transactions[1].postings[0];
+        assert_eq!(
+            (posting.account.as_str(), posting.misread_as.as_deref()),
+            ("Joint A/B", Some("joint"))
+        );
     }
 
     const MIRRORED: &str = "!Account\nNChecking\nTBank\n^\n!Type:Bank\n\
@@ -2119,6 +2217,38 @@ mod tests {
         assert_eq!(
             marks(&journal.transactions[0]),
             (ImportStatus::Cleared, vec![(None, true), (None, true)])
+        );
+    }
+
+    #[test]
+    fn a_mark_with_no_line_of_its_own_is_listed() {
+        // The dividend goes straight to checking, so the brokerage account
+        // holds nothing of it. The bank's own record says what cleared there.
+        let paid_out = |bank: &str| {
+            import_text(&format!(
+                "!Account\nNBrokerage\nTInvst\n^\n!Type:Invst\n\
+                 D1/5/26\nNDivX\nYACME\nT12\nCX\nL[Checking]\n$12\n^\n\
+                 D1/6/26\nNDiv\nYACME\nT3\nCX\n^\n\
+                 !Account\nNChecking\nTBank\n^\n!Type:Bank\n{bank}"
+            ))
+        };
+        let expected = [UnplacedMark {
+            line: 6,
+            account: "Brokerage".into(),
+            date: "2026-01-05".into(),
+        }];
+        let alone = paid_out("");
+        assert_eq!(alone.unplaced_marks, expected);
+        assert_eq!(
+            marks(&alone.transactions[0]),
+            (ImportStatus::Cleared, vec![(None, false), (None, false)])
+        );
+        let both = paid_out("D1/5/26\nT12\nCX\nL[Brokerage]\n^\n");
+        assert_eq!(both.unplaced_marks, expected);
+        assert_eq!(
+            marks(&both.transactions[0]).1[0],
+            (None, true),
+            "checking's own"
         );
     }
 

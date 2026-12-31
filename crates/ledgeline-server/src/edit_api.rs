@@ -81,18 +81,19 @@
 //! absolute path the editor was opened with — see [`redacted`] for what is
 //! redacted, what deliberately is not, and why.
 
+use std::collections::BTreeSet;
 use std::sync::MutexGuard;
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use ledgeline_core::edit::InsertPosition;
-use ledgeline_core::edit::SavedChange;
+use ledgeline_core::edit::{EditOp, InsertPosition, SavedChange};
 use ledgeline_core::model::{
     Amount, CostKind, Journal, Posting, PostingType, Status, Tindex, Transaction,
 };
 use ledgeline_core::periodic::MAX_ACCOUNT_BYTES;
+use ledgeline_core::reconcile::CheckpointSpec;
 use ledgeline_core::{EditError, JournalEditor};
 use serde::{Deserialize, Serialize};
 
@@ -591,138 +592,241 @@ fn written_positions(
         .collect()
 }
 
-/// One replacement chosen by [`add_and_replace_transactions`]' `replace`: the
-/// transaction to overwrite, what to write over it, and a label naming it in
-/// an error.
+/// One entry an import writes over: the transaction to overwrite, what to
+/// write over it, and a label naming it in an error.
 pub(crate) struct Replacement {
     pub(crate) index: Tindex,
     pub(crate) transaction: Transaction,
     pub(crate) label: String,
 }
 
-/// Add several transactions in one edit, saving once.
+/// Everything one import writes, addressed to the journal it was worked out
+/// against.
+#[derive(Default)]
+pub(crate) struct ImportWrite {
+    /// Tags to set on entries the journal holds.
+    pub(crate) tags: Vec<(Tindex, Vec<EditOp>)>,
+    pub(crate) replacements: Vec<Replacement>,
+    /// The export's id of each of `replacements`.
+    pub(crate) replaced_ids: Vec<String>,
+    pub(crate) additions: Vec<Transaction>,
+    /// Names each of `additions` in an error. May be shorter.
+    pub(crate) labels: Vec<String>,
+    /// The entries that close a reconciled period.
+    pub(crate) checkpoints: Vec<CheckpointSpec>,
+}
+
+impl ImportWrite {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.tags.is_empty()
+            && self.replacements.is_empty()
+            && self.additions.is_empty()
+            && self.checkpoints.is_empty()
+    }
+}
+
+/// Works out what an import writes to the journal the editor holds, with no
+/// balance check for the accounts named.
+pub(crate) type PlanImport<'a> =
+    dyn FnMut(&JournalEditor, &BTreeSet<String>) -> Result<ImportWrite, AppError> + 'a;
+
+/// What [`write_import`] wrote.
+pub(crate) struct ImportWritten {
+    /// The files it changed.
+    pub(crate) touched: Vec<std::path::PathBuf>,
+    /// How many transactions the `autoSortJournal` preference moved.
+    pub(crate) sorted: usize,
+    pub(crate) imported: usize,
+    pub(crate) replaced_ids: Vec<String>,
+}
+
+/// Write an import in one edit and one save: it all lands, or no file changes.
 ///
-/// The QuickBooks Journal import's write step: calls
-/// [`ledgeline_core::JournalEditor::add_transactions`] (the CORE bulk path,
-/// added to fix the import's real-world scale finding) through the same
-/// `lock_editor` → `bound` → `save_and_publish` sequence [`set_statuses`]
-/// already uses for a batch of writes, so a multi-year import costs ONE
-/// whole-journal reparse and ONE save, not one of each per transaction —
-/// which is what made a real, several-thousand-transaction QuickBooks import
-/// never complete before this fix (`add_transaction`, called once per row in
-/// a loop, is `O(N)` full reparses of an ever-growing journal). Returns the
-/// files [`JournalEditor::dirty_files`] reported just before the save, so a
-/// caller that has to know which files were actually touched (the QuickBooks
-/// import's per-file ordering report) does not have to guess from
-/// [`InsertPosition::DateOrdered`]'s placement rule itself.
+/// `plan` works out what to write against the journal the editor holds, after
+/// `edits` (a review's edits to entries already there) are in. It goes in as:
+/// tags on existing entries, replacements, additions, then the entries that
+/// close a reconciled period, which need everything else in place to know what
+/// the books hold. A multi-year import has thousands of additions, so they are
+/// one bulk edit ([`JournalEditor::add_transactions`]), not one reparse each.
 ///
-/// On ANY failure the editor is re-synced from disk exactly as
-/// [`set_statuses`] does, so the in-memory editor and the served snapshot
-/// never diverge from the file — nothing here is written unless every
-/// transaction in `transactions` added cleanly (the bulk core method itself
-/// guarantees this: it validates the WHOLE batch before mutating anything).
+/// With `autoSortJournal` on, the files this changed are then put in date
+/// order, as [`keep_sorted`] does. The rows are placed in order already, but
+/// only a file that was in order before stays in order that way.
+///
+/// # A balance check that can't pass
+///
+/// hledger refuses a whole journal over one failing check, so one that can't be
+/// shown to pass is not written. `plan` is then asked again, with the accounts
+/// it was for: how else to record what is reconciled is its decision.
 ///
 /// # Naming which one failed
 ///
-/// `labels[i]`, when present, is prepended to the error a failure
-/// ATTRIBUTABLE to `transactions[i]` produces — found necessary against a
-/// real, several-thousand-transaction QuickBooks import: an `EditError` names
-/// a LINE or a mismatch, never which of several thousand attempted
-/// transactions it was, because by the time it is raised nothing here still
-/// has that context. A caller with thousands of these to add and a natural
-/// per-transaction label (a QuickBooks Trans #, a bank statement's own row
-/// id) can supply one; `labels` may be shorter than `transactions` or omitted
-/// (`&[]`), in which case an out-of-range index falls back to a plain
-/// position.
+/// A failure that belongs to one addition is reported under its label: an
+/// [`EditError`] names a line or a mismatch, never which of several thousand
+/// transactions it was. One that belongs to none of them says how many there
+/// were instead.
 ///
-/// Not every bulk failure is attributable to one transaction — e.g. the
-/// combined result failing to re-parse at all, which
-/// [`ledgeline_core::EditError::BulkTransaction`] deliberately does NOT wrap
-/// (see its own docs). Those fall back to a "batch of N" framing instead of
-/// naming one row.
-///
-/// # Replacing, in the same edit
-///
-/// After the additions, `replace` picks existing transactions to overwrite in
-/// place (the QuickBooks import's opt-in "update changed entries"). Both
-/// happen under ONE editor lock and are saved ONCE, so a failure anywhere
-/// leaves the file exactly as it was. `replace` is handed the journal the editor holds AFTER the additions, for
-/// [`set_statuses`]' reason: the additions have just shifted every file-order
-/// index after their insertion points, so the caller resolves its targets
-/// (by id) against that journal and a stale index cannot reach the editor.
-/// [`JournalEditor::replace_transaction`] keeps the transaction count and
-/// order, so each index it returns stays valid across the replacements before
-/// it.
-///
-/// # Editing, first
-///
-/// `edits` — the batch route's edits to EXISTING transactions, a QuickBooks
-/// import review's `journalEdits` — are applied before
-/// anything else, under the same lock and in the same save, so they land with
-/// the import or not at all.
-///
-/// Returns the touched files and how many transactions were replaced.
-pub(crate) fn add_and_replace_transactions(
+/// On any failure the editor is re-synced from disk, so what it holds and what
+/// is served never diverge from the files.
+pub(crate) fn write_import(
     state: &AppState,
     edits: &[crate::review_api::BatchEditIn],
-    transactions: &[Transaction],
-    labels: &[String],
     position: InsertPosition,
-    replace: &dyn Fn(&Journal) -> Vec<Replacement>,
-) -> Result<(Vec<std::path::PathBuf>, usize), AppError> {
+    plan: &mut PlanImport<'_>,
+) -> Result<ImportWritten, AppError> {
     let mut guard = lock_editor(state)?;
-    let editor = bound(&mut guard)?;
-    // The review's edits to EXISTING transactions go first, while
-    // every index they name still means what it meant when the client read
-    // it — the additions below shift them. In memory and atomic; any later
-    // failure re-syncs from disk, which discards them with the rest.
-    if !edits.is_empty() {
-        crate::review_api::apply_edits(editor, edits)?;
-    }
-    let editor = bound(&mut guard)?;
-    let added = if transactions.is_empty() {
-        Ok(())
-    } else {
-        apply_additions(editor, transactions, position)
+    let mut refused = BTreeSet::new();
+    let written = loop {
+        let editor = bound(&mut guard)?;
+        match apply_import(state, editor, edits, position, plan, &refused) {
+            Ok(written) => break written,
+            Err(ImportFailure::Checkpoints(accounts))
+                if accounts.iter().any(|account| !refused.contains(account)) =>
+            {
+                resync_from_disk(state, &mut guard)?;
+                refused.extend(accounts);
+            }
+            Err(failure) => {
+                resync_from_disk(state, &mut guard)?;
+                return Err(failure.into());
+            }
+        }
     };
-    if let Err((index, error)) = added {
-        resync_from_disk(state, &mut guard)?;
+    if !written.touched.is_empty() {
+        let updated = written.replaced_ids.len() + edits.len();
+        let what = if written.imported > 0 {
+            counted(written.imported, "transaction", "imported")
+        } else {
+            counted(updated.max(1), "transaction", "updated by an import")
+        };
+        save_change(state, &mut guard, what)?;
+    }
+    Ok(written)
+}
+
+/// Why [`apply_import`] stopped.
+enum ImportFailure {
+    /// These accounts' balance checks can't be shown to pass.
+    Checkpoints(Vec<String>),
+    Other(AppError),
+}
+
+impl From<AppError> for ImportFailure {
+    fn from(error: AppError) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl From<ImportFailure> for AppError {
+    fn from(failure: ImportFailure) -> Self {
+        match failure {
+            ImportFailure::Checkpoints(accounts) => {
+                EditError::CheckpointRefused { accounts }.into()
+            }
+            ImportFailure::Other(error) => error,
+        }
+    }
+}
+
+/// [`write_import`]'s edit, in memory. Its own function so the borrow of the
+/// editor ends before the caller re-syncs the slot that lends it.
+fn apply_import(
+    state: &AppState,
+    editor: &mut JournalEditor,
+    edits: &[crate::review_api::BatchEditIn],
+    position: InsertPosition,
+    plan: &mut PlanImport<'_>,
+    refused: &BTreeSet<String>,
+) -> Result<ImportWritten, ImportFailure> {
+    // While every index these name still means what it meant when the client
+    // read it.
+    if !edits.is_empty() {
+        crate::review_api::apply_edits(editor, edits).map_err(AppError::from)?;
+    }
+    let write = plan(editor, refused)?;
+    apply_tags(editor, &write.tags)
+        .map_err(|error| labeled(error, "marking what is reconciled".to_string()))?;
+    apply_replacements(editor, &write.replacements)
+        .map_err(|(label, error)| labeled(error, format!("transaction {label}")))?;
+    apply_additions(editor, &write.additions, position).map_err(|(index, error)| {
         let context = match index {
             Some(index) => {
-                let label = labels
+                let label = write
+                    .labels
                     .get(index)
                     .map_or_else(|| format!("#{}", index + 1), Clone::clone);
                 format!(
                     "transaction {label} ({} of {})",
                     index + 1,
-                    transactions.len()
+                    write.additions.len()
                 )
             }
-            None => format!("batch of {} transactions", transactions.len()),
+            None => format!("batch of {} transactions", write.additions.len()),
         };
-        return Err(labeled(error, context));
+        labeled(error, context)
+    })?;
+    let checked = |result: Result<(), EditError>| {
+        result.map_err(|error| match error {
+            EditError::CheckpointRefused { accounts } => ImportFailure::Checkpoints(accounts),
+            other => ImportFailure::Other(labeled(other, "closing a reconciled period".into())),
+        })
+    };
+    checked(editor.add_checkpoints(&write.checkpoints))?;
+    let sorted = if crate::ui_prefs::auto_sort_journal(state) {
+        sort_changed(editor)
+    } else {
+        0
+    };
+    if sorted > 0 {
+        checked(editor.verify_checkpoints(&write.checkpoints))?;
     }
-    let editor = bound(&mut guard)?;
-    let replacements = replace(editor.journal());
-    if let Err((label, error)) = apply_replacements(editor, &replacements) {
-        resync_from_disk(state, &mut guard)?;
-        return Err(labeled(error, format!("transaction {label}")));
+    Ok(ImportWritten {
+        touched: editor
+            .dirty_files()
+            .into_iter()
+            .map(std::path::Path::to_path_buf)
+            .collect(),
+        sorted,
+        imported: write.additions.len(),
+        replaced_ids: write.replaced_ids,
+    })
+}
+
+/// Set `tags` on entries the journal holds, in one edit.
+fn apply_tags(editor: &mut JournalEditor, tags: &[(Tindex, Vec<EditOp>)]) -> Result<(), EditError> {
+    if tags.is_empty() {
+        return Ok(());
     }
-    let touched: Vec<std::path::PathBuf> = bound(&mut guard)?
-        .dirty_files()
+    let indices: Vec<Tindex> = tags.iter().map(|(index, _)| *index).collect();
+    let edits = editor
+        .transaction_fingerprints(&indices)
         .into_iter()
-        .map(std::path::Path::to_path_buf)
-        .collect();
-    if !touched.is_empty() {
-        let what = if transactions.is_empty() {
-            let updated = replacements.len() + edits.len();
-            counted(updated, "transaction", "updated by an import")
-        } else {
-            counted(transactions.len(), "transaction", "imported")
-        };
-        save_change(state, &mut guard, what)?;
-    }
-    Ok((touched, replacements.len()))
+        .zip(tags)
+        .map(|(fingerprint, (index, ops))| {
+            let fingerprint = fingerprint.ok_or(EditError::TransactionNotFound(index.0))?;
+            Ok((*index, fingerprint, ops.clone()))
+        })
+        .collect::<Result<Vec<_>, EditError>>()?;
+    editor.apply_batch(&edits)
+}
+
+/// Put each file `editor` has changed in date order, and return how many
+/// transactions moved. Best effort, one file at a time: a file the sort refuses
+/// is left as it is, and the ordering report then offers the manual sort, which
+/// says why. A file outside the journal's folder is never reordered.
+fn sort_changed(editor: &mut JournalEditor) -> usize {
+    editor
+        .dirty_sources()
+        .iter()
+        .map(|file| {
+            editor
+                .sort_sources(std::slice::from_ref(file))
+                .unwrap_or_else(|error| {
+                    eprintln!("ledgeline: a file could not be re-sorted after an import: {error}");
+                    0
+                })
+        })
+        .sum()
 }
 
 /// Replace each of `replacements` in order, stopping at the first error and
@@ -767,6 +871,9 @@ fn apply_additions(
     transactions: &[Transaction],
     position: InsertPosition,
 ) -> Result<(), (Option<usize>, EditError)> {
+    if transactions.is_empty() {
+        return Ok(());
+    }
     editor
         .add_transactions(transactions, position)
         .map_err(|error| match error {
@@ -1319,15 +1426,15 @@ mod tests {
             "QB-200 — 2024-02-02 Bad".to_string(),
         ];
 
-        let error = add_and_replace_transactions(
-            &state,
-            &[],
-            &[good, bad],
-            &labels,
-            InsertPosition::Append,
-            &|_| Vec::new(),
-        )
-        .expect_err("the second transaction does not balance");
+        let error = write_import(&state, &[], InsertPosition::Append, &mut |_, _| {
+            Ok(ImportWrite {
+                additions: vec![good.clone(), bad.clone()],
+                labels: labels.clone(),
+                ..ImportWrite::default()
+            })
+        })
+        .err()
+        .expect("the second transaction does not balance");
         let message = error.to_string();
         assert!(
             message.contains("QB-200"),
@@ -1368,11 +1475,14 @@ mod tests {
             ],
         );
 
-        let error =
-            add_and_replace_transactions(&state, &[], &[bad], &[], InsertPosition::Append, &|_| {
-                Vec::new()
+        let error = write_import(&state, &[], InsertPosition::Append, &mut |_, _| {
+            Ok(ImportWrite {
+                additions: vec![bad.clone()],
+                ..ImportWrite::default()
             })
-            .expect_err("unbalanced");
+        })
+        .err()
+        .expect("unbalanced");
         assert!(
             error.to_string().contains('#'),
             "falls back to a plain position rather than panicking on a short labels slice: {error}"

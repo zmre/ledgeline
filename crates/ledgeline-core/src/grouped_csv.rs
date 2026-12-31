@@ -81,10 +81,12 @@ use crate::convert::delimited::{self, MAX_ROWS};
 use crate::convert::{self, ConvertError, ConvertNote, MAX_INPUT_BYTES, SourceFormat, Tabular};
 use crate::decimal::Dec;
 use crate::edit::render_dec;
-use crate::qb_journal::{ImportSource, ImportStatus, QbJournal, QbPosting, QbTransaction};
+use crate::qb_journal::{
+    ImportSource, ImportStatus, Mark, QbJournal, QbPosting, QbTransaction, mark_lines,
+};
 use crate::rules::generate::{DateFormatGuess, guess_date_format};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use thiserror::Error;
 
 // ---------------------------------------------------------------------------
@@ -1162,8 +1164,12 @@ const GNUCASH_AMOUNT: &[&str] = &["valuenum", "amountnum", "valuewithsym", "amou
 /// are carried down to its split rows. A row with an account is a split; its
 /// `Value Num.` (in the transaction's currency, so the splits sum to zero) is
 /// the amount, debit positive. `Amount Num.` is used only when there is no value
-/// column. A split reconciled (`y`) or cleared (`c`) marks the transaction
-/// cleared. Voided transactions are skipped and counted.
+/// column. Voided transactions are skipped and counted.
+///
+/// A split reconciled (`y`) or cleared (`c`) is written cleared, and only `y`
+/// is reconciled. Every split has a mark, a category's an `n` that means
+/// nothing, so only the accounts with a `y` or `c` somewhere in the file count
+/// as having any.
 fn gnucash(
     table: &Table,
     report: &mut ImportReport,
@@ -1231,11 +1237,31 @@ fn gnucash(
         live.iter()
             .filter_map(|(id, _)| heads.get(id).and_then(|head| head.date.as_deref())),
     )?;
+    let mark_at = |index: usize| {
+        let row = &table.rows[index];
+        let state = cell(row, reconcile).map(str::to_ascii_lowercase);
+        let reconciled = state.as_deref() == Some("y");
+        let cleared = reconciled || state.as_deref() == Some("c");
+        Mark {
+            status: if cleared {
+                ImportStatus::Cleared
+            } else {
+                ImportStatus::Unmarked
+            },
+            reconciled,
+        }
+    };
+    let marked: HashSet<&str> = live
+        .iter()
+        .flat_map(|(_, indices)| indices)
+        .filter(|index| mark_at(**index).status == ImportStatus::Cleared)
+        .filter_map(|&index| cell(&table.rows[index], Some(account)))
+        .collect();
     let drafts = live
         .into_iter()
         .map(|(id, indices)| {
             let head = &heads[&id];
-            let postings = indices
+            let mut postings = indices
                 .iter()
                 .map(|&index| {
                     let line = &table.rows[index];
@@ -1247,10 +1273,15 @@ fn gnucash(
                     Ok(posting(name, value, owned(line, memo)))
                 })
                 .collect::<Result<Vec<_>, GroupedCsvError>>()?;
-            let cleared = indices.iter().any(|&index| {
-                cell(&table.rows[index], reconcile)
-                    .is_some_and(|mark| matches!(mark.to_ascii_lowercase().as_str(), "y" | "c"))
-            });
+            let marks: Vec<Option<Mark>> = indices
+                .iter()
+                .map(|&index| {
+                    cell(&table.rows[index], Some(account))
+                        .filter(|name| marked.contains(name))
+                        .map(|_| mark_at(index))
+                })
+                .collect();
+            let status = mark_lines(&mut postings, &marks).unwrap_or_default();
             let raw_date = head
                 .date
                 .as_deref()
@@ -1263,11 +1294,7 @@ fn gnucash(
                 num: head.num.clone(),
                 name: head.name.clone(),
                 postings,
-                status: if cleared {
-                    ImportStatus::Cleared
-                } else {
-                    ImportStatus::Unmarked
-                },
+                status,
             })
         })
         .collect::<Result<Vec<_>, GroupedCsvError>>()?;

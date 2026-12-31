@@ -475,6 +475,9 @@ fn print_qb_report(report: &ledgeline::CliQbReport) {
             );
         }
     }
+    for line in &report.reconciled {
+        println!("{line}");
+    }
     match &report.written {
         None if report.update_changed => println!(
             "{} transaction{} would be imported and {} updated. Nothing was written (--dry-run).",

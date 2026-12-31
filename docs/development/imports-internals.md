@@ -33,6 +33,8 @@ Statement conversion handles CSV/TSV/SSV, OFX/QFX/QBO, and xls/xlsx/xlsm/xlsb/od
 | `crates/ledgeline-core/src/reimport.rs` | Matching a re-downloaded statement against the journal by row id, and the four-way split that follows |
 | `crates/ledgeline-core/src/journal_text.rs` | Making a payee, memo, code or category name safe to write |
 | `crates/ledgeline-core/src/sort.rs` | Format-preserving date sort of a journal file |
+| `crates/ledgeline-core/src/reconcile/` | Reconciled periods: the tags, reading and writing the `Statement balance` entry, and working both out from an export's marks |
+| `crates/ledgeline-server/src/import_marks.rs` | Lining an export's marks up with the journal, and saying the result in words |
 | `crates/ledgeline-core/src/journals.rs` | Ranking candidate target journals, by content only |
 | `crates/ledgeline-core/src/aliases.rs` | `alias` directives: forwarding them to `--alias`, and the one-line-wide span editor |
 | `crates/ledgeline-core/src/hledger_conf.rs` | `hledger.conf`: reading its `--alias` options, and the escaping rule for writing one |
@@ -942,6 +944,23 @@ panel. The same file also works from the command line
 How to export the report and map accounts is on the user page, [Importing from QuickBooks](../imports/quickbooks.md).
 
 Re-imports are deduplicated by QuickBooks' own Trans #, which every imported transaction carries as an `id:` tag. The commit uses the same id index as the CSV/OFX path's [re-download matching](#matching-a-re-download-by-row-id): a transaction whose id is already in the journal is left alone, and one whose id is present but whose content differs is reported as a conflict and never overwritten. That is why re-running "All dates" every time is safe, and it is the recommended practice.
+
+## Reconciled marks from an export
+
+QIF, YNAB and GnuCash say of each line whether it is reconciled. `ledgeline_core::reconcile` turns that into plain hledger: one `Statement balance` entry per account and commodity, called a **checkpoint**, and a tag on the lines that need one. What it looks like is on the user page, [Reconciled entries](../imports/qif.md#reconciled-entries). Four tag names are used, each defined once in `reconcile/mod.rs`: `reconciled:`, `outstanding:`, `statement:` and `only-tagged:`.
+
+A posting is reconciled as of a day by the first of these that applies:
+
+1. Its own `reconciled:DATE`: yes when `DATE` is that day or earlier.
+2. Its own `outstanding:`: no.
+3. It is dated after the day: no.
+4. The first checkpoint of its account on or after its date, up to the day: no when that has `only-tagged:`, or when there is none. Otherwise yes.
+
+`plan_flags` picks the shorter way to say an account's marks. It tags the outstanding lines when there are no more of them than reconciled ones, and the reconciled lines, with `only-tagged:`, otherwise. It also takes the second way when the journal has lines of its own in the period, because nothing says whether those are reconciled.
+
+A failing balance assertion makes hledger refuse the whole journal, so a checkpoint is written only when it is shown to pass. The commit makes every edit in one `JournalEditor`: tags, replaced entries, new entries, checkpoints, then the sort into date order. It then checks each new checkpoint against the running balance in hledger's own order. If one fails, the edits are thrown away and made again without it, keeping its account's tags. There is one save at the end, so a failure leaves every file as it was.
+
+`tests/reconcile.rs` writes random marks and reads the same set back. With `LEDGELINE_HLEDGER_IMPORT_CHECK=1` it also runs `hledger check` on the result, with hledger 1 too when it is installed as `hledger1`.
 
 ## Writing someone else's text
 

@@ -68,6 +68,7 @@ mod hledger;
 mod import_api;
 mod import_host;
 mod import_mail;
+mod import_marks;
 mod intraday;
 mod invoicer_api;
 mod journal_api;

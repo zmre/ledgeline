@@ -2168,7 +2168,7 @@ pub struct CliImportWritten {
 #[derive(Debug, Clone)]
 pub enum CliRunReport {
     Csv(CliImportReport),
-    QbJournal(CliQbReport),
+    QbJournal(Box<CliQbReport>),
 }
 
 /// What a `ledgeline import` run against a QuickBooks Journal export did —
@@ -2207,6 +2207,9 @@ pub struct CliQbReport {
     pub update_changed: bool,
     /// The records left out because they can't be read (`--skip-problems`).
     pub problems: Vec<ledgeline_core::qb_journal::ImportProblem>,
+    /// What the source says is reconciled, and what the run does about it, one
+    /// line per account. Empty for a source that doesn't say.
+    pub reconciled: Vec<String>,
     /// How many of `conflicts` `--update-changed` would replace: an id
     /// carried by more than one transaction, or one differing only in what an
     /// update keeps (status, code, secondary date, header comment), is not.
@@ -2384,7 +2387,7 @@ fn cli_import(state: &AppState, args: &CliImport) -> Result<CliRunReport, AppErr
 
     if let Some(parsed) = detect_book(state, &name, &bytes) {
         return cli_import_qb_journal(state, args, parsed?, &name, &journal_id, &root_id)
-            .map(CliRunReport::QbJournal);
+            .map(|report| CliRunReport::QbJournal(Box::new(report)));
     }
     cli_import_csv(state, args, &location, &journal_id, &root_id, &name, &bytes)
         .map(CliRunReport::Csv)
@@ -2676,7 +2679,9 @@ fn cli_import_qb_journal(
         }
     });
 
-    let report = crate::qb_journal_api::classify_report(state, &parsed, Some(mode), &declaring)?;
+    let scope = crate::qb_journal_api::UpdateScope::all_if(args.update_changed);
+    let report =
+        crate::qb_journal_api::classify_report(state, &parsed, Some(mode), &scope, &declaring)?;
     let transaction_count = parsed.transactions.len();
     let posting_count = parsed
         .transactions
@@ -2699,6 +2704,7 @@ fn cli_import_qb_journal(
             conflicts: report.conflicts,
             update_changed: args.update_changed,
             problems: parsed.problems,
+            reconciled: report.marks.sentences(),
             updatable: report.updatable,
             names: mode.as_str(),
             account_list,
@@ -2768,6 +2774,7 @@ fn cli_import_qb_journal(
         conflicts: report.conflicts,
         update_changed: args.update_changed,
         problems: parsed.problems,
+        reconciled: commit.marks.sentences(),
         updatable: report.updatable,
         names: mode.as_str(),
         account_list,
