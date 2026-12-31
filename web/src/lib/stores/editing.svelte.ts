@@ -35,6 +35,7 @@ let conflict = $state(false);
 /** Transient failure from an INLINE edit (no modal to host the message) → a toast. */
 let notice = $state<EditFailure | null>(null);
 /** The entries whose mark is being changed. */
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, nothing draws it
 const marking = new Set<number>();
 
 function client(onUndoable?: (change: UndoableChange) => void): LedgelineApi | null {
