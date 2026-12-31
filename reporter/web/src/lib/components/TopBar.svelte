@@ -121,7 +121,6 @@
             <Icon name="chevron-up" />
             <span class="sr-only">Hide the bars</span>
         </ActionButton>
-        <LockButton store={lockedBooks} />
         <!-- The open folder: a button that opens another one on the desktop, a name elsewhere; hidden on a narrow window. -->
         {#if app.capabilities.dialogs}
             <ActionButton action="open-folder" class="btn hidden max-w-48 min-w-0 gap-1 btn-ghost font-normal btn-xs sm:inline-flex">
@@ -136,6 +135,7 @@
                 {folderName}
             </span>
         {/if}
+        <LockButton store={lockedBooks} />
     </div>
 </header>
 <!-- eslint-enable svelte/no-navigation-without-resolve -->
