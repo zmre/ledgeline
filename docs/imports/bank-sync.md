@@ -545,7 +545,7 @@ This is the same message the New transactions tab shows when it can't run hledge
 - the bank reports the balance with the opposite sign;
 - the opening balance is wrong.
 
-**What to do.** Press **Show me** to open the journal on this account's [running balance](../journal/running-balances.md) and look for where it drifts. If the difference is exactly twice the balance, set **Balance sign** to **Reversed** in the account's drawer. This is a note, not an error. It never stops a sync.
+**What to do.** Press **Find out why** to [reconcile the account](../journal/reconciling.md) against its statement, which names what could explain the difference. Or press **Show me** to open the journal on this account's [running balance](../journal/running-balances.md) and look for where it drifts. If the difference is exactly twice the balance, set **Balance sign** to **Reversed** in the account's drawer. This is a note, not an error. It never stops a sync.
 
 <a id="target"></a>
 

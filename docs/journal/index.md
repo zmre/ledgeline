@@ -27,7 +27,7 @@ Each transaction is one row, or a header line and a line per posting when it isn
 | Column | What it shows |
 | --- | --- |
 | Date | The transaction's primary date. |
-| Status | `*` for cleared, `!` for pending, a dot for unmarked. |
+| Status | An empty box for unmarked, `!` for pending, a tick in a box for cleared, and a tick in a green circle once the entry is [reconciled](reconciling.md). |
 | Description | The description, a comment marker when the transaction or a posting carries a comment, and a coloured dot when the [problems checks](problems.md) flagged it. |
 | Accounts | The accounts involved. A simple two-account transaction reads `source → destination`. A split shows every account as a chip. A **+N auto** badge counts postings that [automatic posting rules](automatic-postings.md) added. |
 | Amount | The size of the transaction: the sum of its positive postings, per commodity. |
@@ -159,7 +159,7 @@ One click on a description or an account opens both as fields in the row, with t
 - A transaction showing its posting lines opens its description only. A posting line's account can't be edited in place, and neither can the two accounts of a linked transfer.
 - When you rename a transaction, Ledgeline keeps what the bank called the payee in a `payee-key:` tag, as [review](review.md) does, so it can suggest the same name next time.
 
-Click the status badge to cycle it from unmarked to pending to cleared and back to unmarked.
+Click the status icon to cycle it from unmarked to pending to cleared and back to unmarked. On a [reconciled](reconciling.md#changing-something-already-reconciled) entry, Ledgeline asks first.
 
 A click anywhere else on a row selects it and shows **Edit details**, which opens the [transaction editor](#the-transaction-editor). So does a double-click anywhere on the row.
 
@@ -234,6 +234,10 @@ Ledgeline refuses a transaction that doesn't balance and shows the reason on the
 
 **Categorize** and **Check new entries**, next to **Add transaction**, bring up uncategorized and unreviewed transactions one card at a time. You can categorize, rename and mark each one reviewed from the keyboard, and fix similar transactions in the same step. See [Reviewing transactions](review.md).
 
+### Reconciling an account
+
+**Reconcile**, next to the review buttons, checks a bank or card account against its statement. You tick what's on the statement until the two agree. See [Reconciling an account](reconciling.md).
+
 ### Matching transfers
 
 **Find Matches**, next to the review buttons, pairs the two halves of each transfer between your own accounts, one imported from each bank feed, and links them with a `match:` tag. The journal then shows each linked pair as one row, such as *checking → amex*. See [Transfer matching](transfer-matching.md).
@@ -264,7 +268,7 @@ While the panel is open on a wide window, the table keeps nearly a window's heig
 - A commodity picker when the period uses more than one, and a category picker (expenses by default).
 - An **Account depth** slider that rolls the chart up to fewer, broader accounts.
 
-**Balances** shows how much cash you have right now. It ignores the filter bar and reads the whole journal as of today. It lists cash on hand, short-term liabilities and net cash, then each bank and card account with its balance and the date it last changed. A balance confirmed by a balance assertion in the journal is marked *checked*. Click an account, or press <kbd>Enter</kbd> on it, to filter the journal to that account and add its [running balance](running-balances.md) to the table. While an account is pinned, the totals are hidden and the pie becomes a line of that account's [balance over time](running-balances.md#balance-over-time).
+**Balances** shows how much cash you have right now. It ignores the filter bar and reads the whole journal as of today. It lists cash on hand, short-term liabilities and net cash, then each bank and card account with its balance and the date it last changed. A balance confirmed by a balance assertion in the journal is marked *checked*. The icon beside an account [reconciles](reconciling.md) it. Click an account, or press <kbd>Enter</kbd> on it, to filter the journal to that account and add its [running balance](running-balances.md) to the table. While an account is pinned, the totals are hidden and the pie becomes a line of that account's [balance over time](running-balances.md#balance-over-time).
 
 Which accounts count as cash or short-term debt comes from the `type:` and `bsterm:` account tags, the same ones the [balance sheet](../reports/balance-sheet.md) uses. See [Accounts](../settings/accounts.md) for declaring them. A negative cash balance shows in red here and also appears in [Problems](problems.md).
 
@@ -312,6 +316,7 @@ The totals cover every filtered transaction, not just the rows on screen. They d
 - [Filtering the journal](filtering.md)
 - [Running balances](running-balances.md)
 - [Reviewing transactions](review.md)
+- [Reconciling an account](reconciling.md)
 - [Transfer matching](transfer-matching.md)
 - [Revenue and expense recognition](accrual-recognition.md)
 - [Invoice matching](invoice-matching.md)

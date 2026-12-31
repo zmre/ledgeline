@@ -27,6 +27,7 @@ Both queues share one lookback window, 365 days by default. A transaction older 
 
 - future-dated transactions;
 - transactions tagged `reviewed:ignore`;
+- transactions you have [reconciled](reconciling.md) against a statement, unless their category is still unknown;
 - forecast transactions that `~` periodic rules generate;
 - transactions in files Ledgeline can't write to, which the run reports as "N not editable".
 

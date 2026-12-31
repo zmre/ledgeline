@@ -124,6 +124,8 @@ hledger has no reconciled mark, so Ledgeline records what the file says is recon
 
 Everything in checking through January 12 is reconciled, except the groceries. `statement:` is the total of what is reconciled, so it should be the balance on the statement you last reconciled. The `= $760.00` is the balance of the whole account, with the groceries in it. If someone later changes, adds or deletes an entry from before that day, hledger stops and reports the difference.
 
+Your next statement picks up from there on the [Reconcile](../journal/reconciling.md) page.
+
 To see an account's reconciled balance from a terminal, leave out what is outstanding:
 
 ```sh

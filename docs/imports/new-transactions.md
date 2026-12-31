@@ -149,6 +149,8 @@ hledger reads `%` followed by a letter, digit, `_` or `-` in a rule's value as a
 
 Press **Write changes**. Ledgeline appends the text you just saw, unaltered, to the journal you chose. It applies any review edits to transactions already in the journal in the same write. It then tells hledger to record the import so the same rows aren't proposed again. If that last step fails, Ledgeline restores the journal to how it was and reports the whole import as failed.
 
+If any of the new transactions belong to a period you have already [reconciled](../journal/reconciling.md), Ledgeline asks first, because they would stop that statement adding up. They are often duplicates.
+
 The result panel lists every file it wrote.
 
 ### Re-sorting by date

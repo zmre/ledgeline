@@ -27,6 +27,7 @@ A sequence such as <kbd>g</kbd> <kbd>j</kbd> means press <kbd>g</kbd>, release i
 | -------------------------------------------------------- | ------------------------------------------------ |
 | <kbd>?</kbd>                                             | Show or hide keyboard shortcuts                  |
 | <kbd>g</kbd> <kbd>j</kbd>                                | Go to Journal                                    |
+| <kbd>g</kbd> <kbd>c</kbd>                                | Go to [Reconcile](reconciling.md)                |
 | <kbd>g</kbd> <kbd>h</kbd>                                | Go to Holdings                                   |
 | <kbd>g</kbd> <kbd>b</kbd>                                | Go to Budget                                     |
 | <kbd>g</kbd> <kbd>p</kbd>                                | Go to Projections                                |
@@ -119,6 +120,51 @@ These work in the [review](review.md) of the journal or of an import. Most are s
 | <kbd>?</kbd> | Show the keyboard shortcuts |
 
 <kbd>Enter</kbd> presses the focused button or checkbox when one has focus. <kbd>Esc</kbd> on a card with unsaved edits asks before closing. A second <kbd>Esc</kbd> keeps editing.
+
+## Reconcile
+
+These work on the [Reconcile](reconciling.md) page. <kbd>?</kbd> there lists the ones that apply at each step.
+
+In the list of accounts:
+
+| Keys | Action |
+| --- | --- |
+| <kbd>j</kbd> or <kbd>↓</kbd>, <kbd>k</kbd> or <kbd>↑</kbd> | Next or previous account |
+| <kbd>Enter</kbd> | Open the account |
+| <kbd>a</kbd> | Show all accounts, or only banks and cards |
+
+While you type the statement's date and balance, <kbd>Enter</kbd> starts and <kbd>Esc</kbd> goes back. Then, on the entries:
+
+| Keys | Action |
+| --- | --- |
+| <kbd>j</kbd> or <kbd>↓</kbd>, <kbd>k</kbd> or <kbd>↑</kbd> | Next or previous entry |
+| <kbd>Space</kbd> | Tick the entry, or untick it, and go to the next |
+| <kbd>Shift</kbd>+<kbd>Space</kbd> | Tick everything down to the cursor |
+| <kbd>Shift</kbd>+<kbd>A</kbd> | Tick all the entries shown, or none |
+| <kbd>/</kbd> | Find an entry by payee or amount. <kbd>Enter</kbd> ticks it when it's the only match. |
+| <kbd>Enter</kbd> | Open the entry |
+| <kbd>n</kbd> | Add an entry that is missing |
+| <kbd>d</kbd> | Date an entry onto the statement, on one dated just after it |
+| <kbd>f</kbd> | Find what is off, or close the suggestions |
+| <kbd>1</kbd> to <kbd>5</kbd> | Take the suggestion with that number |
+| <kbd>y</kbd> | Tick the entries offered, when some add up exactly |
+| <kbd>o</kbd> | Show or fold older entries |
+| <kbd>b</kbd> | Change the statement's date or balance |
+| <kbd>Cmd</kbd>+<kbd>Enter</kbd> | Finish. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> on Linux and Windows. |
+| <kbd>Esc</kbd> | Close the suggestions, or save for later and leave |
+| <kbd>z</kbd> | [Undo](index.md#undo) the last change to the journal |
+
+When a reconciled statement [no longer matches](problems.md#reconciled-period-changed):
+
+| Keys | Action |
+| --- | --- |
+| <kbd>w</kbd> | It wasn't on that statement |
+| <kbd>x</kbd> | It's a duplicate: delete it |
+| <kbd>Enter</kbd> | Open the entry |
+| <kbd>r</kbd> | Reopen the statement |
+| <kbd>Esc</kbd> | Back to the accounts |
+
+When Ledgeline [asks before changing something reconciled](reconciling.md#changing-something-already-reconciled), each answer shows its key. <kbd>Esc</kbd> leaves everything as it was.
 
 ## Find Matches
 
@@ -304,4 +350,5 @@ The desktop window adds menu shortcuts. <kbd>Cmd</kbd> on macOS is <kbd>Ctrl</kb
 
 - [The journal](index.md)
 - [Reviewing transactions](review.md)
+- [Reconciling an account](reconciling.md)
 - [Filtering the journal](filtering.md)

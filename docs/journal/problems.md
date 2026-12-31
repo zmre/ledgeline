@@ -403,7 +403,7 @@ These checks cover the whole journal, including transactions dated in the future
 
 ### Pending
 
-The transaction is marked pending with `!`. Pending usually means "not yet confirmed by the bank". Once it clears, mark it cleared: click its status badge, or press <kbd>s</kbd> with the row under the cursor until it shows `*`.
+The transaction is marked pending with `!`. Pending usually means "not yet confirmed by the bank". Once it clears, mark it cleared: click its status icon, or press <kbd>s</kbd> with the row under the cursor, until it shows a tick.
 
 ### Uncategorized
 
@@ -464,9 +464,15 @@ A `Statement balance` entry records what your statement said (`statement:995.00`
 
 Something dated by that day was added, deleted, or given another amount, date or account since you reconciled. When one entry is exactly the difference and either isn't cleared or looks like a copy of another, the message names it. That is a likely cause, not a certain one: the journal keeps no copy of what it said before, so a deleted or edited entry can't be named.
 
-- If it is a duplicate, delete it.
-- If it is real but wasn't on that statement, tag its line for the account `outstanding:` with the statement's date. Then correct the balance asserted by that `Statement balance` entry and by later ones, or hledger refuses the journal.
-- If the statement was reconciled wrongly, delete its `Statement balance` entry and reconcile again.
+**See what changed** opens the [Reconcile](reconciling.md) page on that account. For each likely entry, choose:
+
+- **It wasn't on that statement** when the entry is real but the bank hadn't seen it yet. Ledgeline corrects the statement's record and any later ones, and the entry waits for the next statement.
+- **It's a duplicate, delete it** when it is in your books twice.
+- **Open it** to put its amount, date or account back.
+
+When no entry stands out, or the statement itself was reconciled wrongly, **Reopen** goes through it again. Only an account's newest statement can be reopened. When there are later ones, take those back first.
+
+[Undo](index.md#undo) takes back any of these.
 
 A change carries into every later statement, so only the first period it touches is listed. Changing a payee, a category or a note never causes this. If the entry's `statement:` value isn't a plain number, the message says the period can't be checked.
 

@@ -63,6 +63,7 @@ You don't have to write the command by hand. Set the import up on the New Transa
 | `--balance-account ACCOUNT` | The account that balance is for.                                                                                                            |
 | `--write-assertion`         | Also write the balance into the journal as a balance assertion.                                                                             |
 | `--sort`                    | Put the journal back in date order if the import left it out of order.                                                                      |
+| `--into-reconciled`         | Import even when it changes a period you have [reconciled](../journal/reconciling.md). Without it, nothing is written and it says which.    |
 | `--dry-run`                 | Say what would be imported, and write nothing.                                                                                              |
 
 Running the same import twice is safe. The second run finds nothing new and appends 0 transactions. See [Re-downloading a statement](../imports/new-transactions.md#re-downloading-a-statement).

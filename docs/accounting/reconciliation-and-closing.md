@@ -23,6 +23,8 @@ The steps:
 4. Confirm your balance on the statement date equals the statement's.
 5. Record that you did it, so you never re-check the same period.
 
+Ledgeline's [Reconcile](../journal/reconciling.md) page takes you through these. You tick what's on the statement, it helps find what doesn't agree, and it records the result as described next.
+
 ## Balance assertions (recording a reconciled balance in hledger)
 
 hledger records step 5 as a **balance assertion**. An `=` after a posting amount states what the account's balance must be after that posting. If it isn't, hledger reports an error and won't load the journal until you fix it.
@@ -65,7 +67,7 @@ hledger also lets you mark each transaction's status: `*` for **cleared** (it ap
     assets:bank:checking
 ```
 
-`hledger balance -C assets:bank:checking` then shows the cleared balance, which should equal the statement. The Journal tab lets you click a row's status badge, or press <kbd>s</kbd>, to cycle it. [Reviewing transactions](../journal/review.md) is a separate pass for categorizing imported entries.
+`hledger balance -C assets:bank:checking` then shows the cleared balance, which should equal the statement. The Journal tab lets you click a row's status icon, or press <kbd>s</kbd>, to cycle it. The [Reconcile](../journal/reconciling.md) page marks the entries you tick cleared when you finish. [Reviewing transactions](../journal/review.md) is a separate pass for categorizing imported entries.
 
 ## Opening balances (starting your books mid-stream)
 
@@ -108,7 +110,7 @@ On or before that date:
 
 Closing a period doesn't hide its Problems findings. To stop seeing warnings about old entries, set the separate [Ignore problems through](../journal/problems.md#everything-before-a-date) date in the Problems drawer, where **Use closing date** copies the closed-through date in one click.
 
-A closed period doesn't lock the journal. You can still edit or delete a transaction dated in it, in the Journal or in a text editor. A change to a month you reconciled against a statement shows up in Problems as [Reconciled period changed](../journal/problems.md#reconciled-period-changed). To catch a change to any other month, put a [balance assertion](#balance-assertions-recording-a-reconciled-balance-in-hledger) on its last day.
+A closed period doesn't lock the journal. You can still edit or delete a transaction dated in it, in the Journal or in a text editor. Ledgeline asks before a change to a month you reconciled against a statement, and one made elsewhere shows up in Problems as [Reconciled period changed](../journal/problems.md#reconciled-period-changed). To catch a change to any other month, put a [balance assertion](#balance-assertions-recording-a-reconciled-balance-in-hledger) on its last day.
 
 Settings → Books appears only when the [recognition helpers](../journal/accrual-recognition.md#when-the-helpers-appear) are on. On other books you can add `closed-through` to `ledgeline.toml` by hand, and the invoicer still honours it.
 
