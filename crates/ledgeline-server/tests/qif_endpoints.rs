@@ -1315,7 +1315,7 @@ async fn importing_again_keeps_what_was_reconciled_since() {
 
     // The user reconciles February in Ledgeline: the groceries cleared.
     let finished = format!(
-        "{}\n2026-02-28 * Statement balance  ; assert:, reconciled:2026-02-28, statement:760.00, from-import:\n    \
+        "{}\n2026-02-28 * Statement balance  ; assert:, reconciled:2026-02-28, statement:760.00\n    \
          assets:bank:checking  $0.00 = $760.00\n",
         once.replace("outstanding:2026-01-12", "reconciled:2026-02-28")
             .replace("2026-01-08 Groceries", "2026-01-08 * Groceries")
