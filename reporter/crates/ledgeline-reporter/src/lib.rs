@@ -66,6 +66,9 @@ struct AppCli {
     /// A folder of reports, or a journal (its folder opens). Without one the
     /// window opens the most recent books' folder, or none.
     path: Option<PathBuf>,
+    /// A report in that folder to open there (Ledgeline's "Open in Reporter").
+    #[arg(conflicts_with = "server")]
+    report: Option<PathBuf>,
     /// Serve headless on 127.0.0.1 (port 5180) instead of opening a window.
     #[arg(short = 's', long)]
     server: bool,

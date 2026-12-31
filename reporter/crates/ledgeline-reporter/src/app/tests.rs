@@ -204,6 +204,20 @@ async fn the_last_report_is_app_state_not_the_folders() {
     );
 }
 
+/// Ledgeline's "Open in Reporter" names a report: the folder opens at it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_named_report_is_the_one_the_folder_opens_at() {
+    let h = harness("books");
+    let folder = h.state.folder().expect("open");
+    let last = || h.state.last_reports().get(folder.root());
+    h.state.reopen_at(&folder, &h.root.join("reports/money.md"));
+    assert_eq!(last().as_deref(), Some("reports/money.md"));
+    for other in ["reports/gone.md", "all.journal", "../elsewhere.md"] {
+        h.state.reopen_at(&folder, &h.root.join(other));
+        assert_eq!(last().as_deref(), Some("reports/money.md"), "{other}");
+    }
+}
+
 /// MBR lays a dashboard out with `grid-template-narrow` below 62.5rem: the
 /// page carries the narrow template and the class its CSS keys on.
 #[tokio::test(flavor = "multi_thread")]
