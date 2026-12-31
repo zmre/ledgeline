@@ -144,7 +144,7 @@
             {#if status === "open" && problem.fix === null}Only the file can put it right: correct it there, and read the file again.{/if}
         </p>
     {/if}
-    {#if open === "fix"}
+    {#if open === "fix" && problem.fix !== null}
         <form class="flex flex-wrap items-center gap-2" onsubmit={save} use:takeFocus novalidate>
             {#if problem.fix === "date"}
                 <DateInput bind:value={typed} size="sm" aria-label="Date" onkeydown={onKeydown} />

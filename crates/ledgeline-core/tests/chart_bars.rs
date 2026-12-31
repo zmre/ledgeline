@@ -656,6 +656,32 @@ fn a_bar_narrows_the_search_there_is() {
     );
 }
 
+/// The text of the money without a tag is a query inside a query, whatever is
+/// in the tag's name.
+#[test]
+fn the_money_without_a_tag_is_found_whatever_the_tag_is_called() {
+    for tag in ["mum's", "o'b'c", "c++", "a.b", "due?", "x|y", "(z)"] {
+        let journal = written(&format!(
+            "2026-01-01 A  ; {tag}: one\n    expenses:food  $5.00\n    assets:cash\n\n\
+             2026-01-02 B\n    expenses:food  $7.00\n    assets:cash\n"
+        ));
+        let bar = Bar {
+            tag: Some(tag),
+            name: None,
+            similar: false,
+            category: Some(RootCategory::Expense),
+        };
+        let search = Vocabulary::of(&journal).narrowed("", bar);
+        let asked = Asked {
+            search: &search,
+            ..Asked::default()
+        };
+        let (chart, listed) = drawn(&journal, Some(&format!("tag:{tag}")), &asked);
+        assert_eq!(listed["total"], 1, "{search}");
+        assert_eq!(bar_of(&chart["bars"], None), Some((700, 1)), "{search}");
+    }
+}
+
 /// The accounts invented books use. The cash one has a tag of its own.
 const ACCOUNTS: [&str; 5] = [
     "expenses:food",

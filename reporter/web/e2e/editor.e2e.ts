@@ -101,14 +101,17 @@ test("n adds a tracker's block as its own section; alt+↑ moves it; mod+Backspa
     expect(text).toContain(`bal '^fitness:run(:|$)' -W -b "12 weeks ago"`);
 
     // The new block has the focus after the page reloads; it moves up past
-    // the Bar block's section.
+    // the Bar block's section. The page before a write still shows its blocks,
+    // and a key pressed as it goes is lost, so wait for the block's own place.
+    const focused = reportFrame(page).locator(".lr-block.lr-focused");
+    await expect(focused).toHaveAttribute("data-ordinal", "2");
     await blocksRendered(page);
-    await expect(reportFrame(page).locator(".lr-block.lr-focused")).toHaveCount(1);
     await page.keyboard.press("Alt+ArrowUp");
     await expect(page.getByTestId("notice")).toContainText("Moved the block up");
     text = file("reports/dashboard.md");
     expect(text.indexOf('-W -b "12 weeks ago"')).toBeLessThan(text.indexOf("bal fitness:run -M"));
 
+    await expect(focused).toHaveAttribute("data-ordinal", "1");
     await blocksRendered(page);
     await page.keyboard.press(`${mod}+Backspace`);
     await expect(page.getByTestId("confirm-delete")).toBeVisible();

@@ -449,11 +449,14 @@ async fn the_choice_is_kept_for_these_books_in_the_settings_file() {
         settings.contains(
             "customReport = { file = \"reports/spending.md\", block = \"lr-top-payees\", \
              index = 1, others = [\""
-        ) && settings.contains("\"], title = \"Top payees\", ownTitle = true }"),
+        ) && settings.contains("\"], title = \"Top payees\", text = \"lr-")
+            && settings.contains("\", ownTitle = \"Top payees\" }"),
         "{settings}"
     );
+    let document: toml_edit::DocumentMut = settings.parse().unwrap();
+    let ledgers = document["ledgers"].as_table_like().unwrap();
     assert!(
-        settings.contains(main.to_str().unwrap()) || cfg!(windows),
+        ledgers.contains_key(dunce::simplified(&main).to_str().unwrap()),
         "{settings}"
     );
     assert!(!books.root.join("ledgeline.toml").exists());
@@ -622,7 +625,9 @@ async fn the_desktop_browses_to_a_report_anywhere() {
     .await;
     let now = shown(state).await;
     assert_eq!(now["title"], "Rent");
-    assert!(!verbatim(&now["file"]) && !books.settings().contains(r"\\?\"));
+    assert!(!verbatim(&now["file"]), "{now}");
+    let settings = books.settings();
+    assert!(!settings.contains(r"\\?\"), "{settings}");
     assert_eq!(now["journals"], json!(["rent.journal"]));
     assert_eq!(now["problem"], Value::Null, "{now}");
 

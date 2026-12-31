@@ -1342,7 +1342,9 @@ impl Vocabulary {
         let Some(value) = bar.name else {
             // `not:tag:` alone finds no transaction that has the tag anywhere,
             // on another posting even, and this money is of single postings.
-            let without = Term::new("tag", self.tag_pattern(tag, None)).write();
+            // It goes inside another query's quotes, so it can have none.
+            let named = self.tag_pattern(tag, None).replace('\'', ".");
+            let without = Term::new("tag", named).write();
             let kind = bar.category.and_then(type_letter);
             let kind = kind.map_or(String::new(), |letter| format!("type:{letter} and "));
             return Term::new("any", format!("{kind}not {}", without.unwrap_or_default()));

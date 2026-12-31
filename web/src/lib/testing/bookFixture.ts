@@ -39,7 +39,7 @@ export function bookUnmapped(name: string): Record<string, unknown> {
 
 /** Whether everything arrives: everything does, unless `over` says otherwise. */
 export function bookArrival(over: Record<string, unknown> = {}): Record<string, unknown> {
-    const tally = (count: number): Record<string, number> => ({inFile: count, inBooks: count, joined: 0, skipped: 0, missing: 0});
+    const tally = (count: number): Record<string, number> => ({inFile: count, inBooks: count, joined: 0, matched: 0, skipped: 0, missing: 0});
     return {
         transactions: tally(9),
         notes: tally(4),
@@ -113,6 +113,7 @@ export function bookCommit(over: Record<string, unknown> = {}): Record<string, u
         balances: [],
         filled: null,
         same: 0,
+        leftOut: [],
         ...over,
     };
 }

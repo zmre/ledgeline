@@ -6,6 +6,8 @@
 //! found, and lists it a page at a time. `import_marks::plan` puts it in the
 //! import's one save.
 
+use std::collections::BTreeMap;
+
 use ledgeline_core::accounts::tags::AccountChange;
 use ledgeline_core::import::details::{self, Counts, Found, Listed, counted};
 use ledgeline_core::model::{Journal, Transaction};
@@ -17,27 +19,76 @@ use crate::qb_journal_api::{Classified, reported};
 use crate::redact::Redactor;
 
 /// What each of `held`, a place in `journal`'s transactions and the export's
-/// entry for it, is missing. An entry that shares its id with another is left
-/// out: nothing says which of the two the file means.
+/// entry for it, is missing. `told` has some of those entries as they are about to
+/// be. An entry that shares its id with another is left out: nothing says which
+/// of the two the file means.
+///
+/// Several of the export's can be of one entry: a split, and transfers in it.
 pub(crate) fn find(
     journal: &Journal,
     index: &IdIndex<'_>,
     held: &[(usize, &Classified)],
+    told: &BTreeMap<usize, Transaction>,
     editable: &dyn Fn(&Transaction) -> bool,
 ) -> Vec<Found> {
-    held.iter()
-        .filter(|(_, row)| index.get(&row.id).is_none_or(|(_, copies)| copies == 1))
-        .filter_map(|&(position, row)| {
+    let mut by_entry: BTreeMap<usize, Vec<&Classified>> = BTreeMap::new();
+    for &(position, row) in held {
+        let is_one = || index.get(&row.id).is_none_or(|(_, copies)| copies == 1);
+        if row.part_of.is_some() || is_one() {
+            by_entry.entry(position).or_default().push(row);
+        }
+    }
+    by_entry
+        .into_iter()
+        .filter_map(|(position, rows)| {
             let entry = &journal.transactions[position];
-            let missing = details::missing(entry, &row.transaction, row.noted);
+            let now = told.get(&position).unwrap_or(entry);
+            let (file, noted) = together(now, &rows);
+            let missing = details::missing(now, &file, noted);
             (!missing.is_empty() || !missing.kept.is_empty()).then(|| Found {
-                id: row.id.clone(),
+                ids: rows.iter().map(|row| row.id.clone()).collect(),
                 index: entry.index,
                 editable: editable(entry),
                 missing,
             })
         })
         .collect()
+}
+
+/// What `rows` say of `entry`, as one entry, and which of its lines has the note
+/// of the whole.
+fn together(entry: &Transaction, rows: &[&Classified]) -> (Transaction, Option<usize>) {
+    let whole = rows.iter().find(|row| row.part_of.is_none());
+    let (mut file, noted) = match whole {
+        Some(row) => (row.transaction.clone(), row.noted),
+        // It says nothing of the entry but what its transfers do.
+        None => (silent(entry), None),
+    };
+    let lines = details::pair_postings(&file.postings, &entry.postings, true);
+    for row in rows {
+        let Some(part) = &row.part_of else { continue };
+        let account = &entry.postings[part.line].account;
+        let line = lines.iter().position(|line| *line == Some(part.line));
+        // One line there can be several of the file's.
+        let line = line.or_else(|| {
+            let mut postings = file.postings.iter();
+            postings.position(|posting| posting.account == *account)
+        });
+        if let Some(line) = line {
+            details::say_side(&mut file, line, &row.transaction);
+        }
+    }
+    (file, noted)
+}
+
+fn silent(entry: &Transaction) -> Transaction {
+    let mut silent = entry.clone();
+    silent.code.clear();
+    silent.comment.clear();
+    for posting in &mut silent.postings {
+        posting.comment.clear();
+    }
+    silent
 }
 
 /// What filling in changes, or changed.

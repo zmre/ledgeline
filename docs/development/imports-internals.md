@@ -220,6 +220,43 @@ file holds the right balance) doesn't stop the import. The preview says why.
 The day is the request's `balanceDate`, else the one the file gives (OFX `DTASOF`), else that of
 its newest row.
 
+### New rows in a reconciled period
+
+`statement.rs` runs `reconcile::settle_added` over the same copy for every import, whether or not
+there is a statement balance to check. A new row dated in a reconciled period is tagged
+`outstanding:` with the first statement that covers it, whether or not that statement matches. The
+exception is a statement that doesn't match and does with the new rows: they stay untagged, so
+they are on it.
+
+The balance check of that day, and each later one the rows change, is corrected when it passed
+before. One that failed before is never moved, even when the same import corrects another. It is
+set to what the books hold once a person makes the statement match again, by setting an entry aside
+(`set_aside`) or by changing or deleting one (`settle`). Only the
+figure changes (`EditOp::SetAssertedQuantity`), in the number style it had. When that can't be read
+back, the amount is written as a new one would be.
+
+`corrected` on the dry run and the commit lists each such statement, with its account, its date and
+a sentence to show, worked out from the tags that were written. `ledgeline import` prints the
+sentence.
+
+Three things refuse the import, because hledger wouldn't read the journal afterwards. The dry run
+gives the reason in `refused`, and `ledgeline import --dry-run` fails with it:
+
+- a balance somebody wrote would fail;
+- an entry whose amount hledger works out from a balance would stop adding up;
+- the bank's running balance, which a `balance` field puts on the new rows, doesn't match
+  (`KeepError::BankBalance`). Entries the bank hasn't seen can explain that, so the message says
+  so and names the field.
+
+An unattended sync has nobody to tell, so these don't stop it: the rows go in, tagged, and the
+balance that is wrong is logged. It does stop, before it writes, when a statement's own check
+can't be corrected: the check is in a file Ledgeline doesn't change, automatic posting rules add to
+the account, or an entry on the statement takes its amount from a balance (`KeepError::Assigned`).
+Once the rows are in, an error is only logged, because the import state has to be saved or the next
+sync would add them again.
+
+Any error after the journal is locked reads the files from disk again before it returns.
+
 ### Why it reads the root
 
 Reading the target instead caused two failures, and the second is worse:
@@ -1145,7 +1182,7 @@ Both previews have these among their fields. Two of the four `sources` are shown
 }
 ```
 
-- `show` is `all` (the default) or `unknown`, for the entries whose category is unknown. `ids` narrows it to those entries. `limit` is 200 unless given, and at most 1,000.
+- `show` is `all` (the default), `unknown`, for the entries whose category is unknown, or `added`, for those the import adds: not held already, nor probably the same as one that is. `ids` narrows it to those entries. `limit` is 200 unless given, and at most 1,000.
 - `total` counts every page. `index` is the entry's place among all of them, counted from 1, whatever page or `show` it came from.
 - Each entry is a whole review row, as `/api/review/queue` has it; the example leaves out its postings and tags. Its `id` and `fingerprint` go in the commit's `overrides`.
 
@@ -1185,13 +1222,28 @@ Filling in also marks lines reconciled that an ordinary import leaves alone. `pl
             "amount": "$-42.10",
             "account": "assets:bank:checking",
             "existing": {"index": 1, "date": "2026-02-07", "description": "Corner Market", "amount": "$-42.10"},
-            "same": ["date", "amount"]
+            "same": ["date", "amount"],
+            "replaces": false
         }
     ]
 }
 ```
 
-A commit adds them all unless it says otherwise. `"same": {"count": 1, "except": []}` leaves out every one but those in `except`, and gives the journal's entries their ids. `count` is how many the user was shown. When the journal has another number by then the commit is a `409` and writes nothing. `import/lookalikes.rs` finds the pairs, each entry in one pair at most, the most alike first.
+A commit leaves out only what it names: `"same": [{"id": "qif-2f03a57c7b60d46d", "index": 1}]`, with the `index` of the journal's entry from the list. That entry gets the id. Any other entry is added, so a screen that didn't show the list can't leave anything out. When a named pair isn't one the server finds by then, the commit is a `409` and writes nothing. The answer has each pair it left out in `leftOut`, shaped as above, and their number in `same`. In `arrival`, `matched` counts them apart from `inBooks`.
+
+`import/lookalikes.rs` finds the pairs: the amount and the account have to be equal, and each entry is in one pair at most, the most alike first. `import_similar.rs` says which of the journal's entries it may look at. One with an id that the same source could have made (`ImportSource::can_have_made`) is never one of them, nor is one that can't be edited. An entry somebody typed that was matched to one line of it is looked at again for its other lines.
+
+A pair with `"same": ["transfer"]` is one that `import_transfers` made. Those are added unless the commit names them, where the screen names every other pair by itself: they are ticked at first. `replaces` says that the new entry is a split that takes the place of the journal's, so it is still one more entry imported. One new split can be in several of these pairs. A pair that can't be joined, because its entry has no id to itself, is a `400`.
+
+**A transfer from two files.** `import_transfers::join` runs on the built entries of a QIF file. A plain transfer that is a line of a split in the journal is `Join::Into` it: it counts as unchanged, and the journal's entry gets its id. A split with transfers in it that the journal has is `Join::Over` them: it counts as new, is written over the first and the rest are deleted. All the entries are replaced in one edit and deleted in another, so the journal is read twice however many there are. The ones that go are emptied in the first: with a transfer counted twice, a balance after it would look wrong and the import would be refused. The merged entry is made before the preview, so a review shows and edits what will be written. An entry with the ids of several sides is never updated from a plain one, which knows less.
+
+Joining two entries that aren't one transfer loses one of them, and nothing shows it. So the journal's entry has to be shown to be the other side:
+
+- Its id proves which of the source's accounts it was read from, and which two it is between. `qif_import::is_transfer_id` and `is_record_id` make the id again from the entry and compare. A resolved account proves nothing: two of the source's can be one account of the journal, and one can be under another.
+- Its line is for exactly the account the new side is from, has the same amount in the same commodity, and is no other transfer's. A line of the file that `mirrored` dropped in favour of another copy uses up a line too. Each transfer of a split has a line of its own. Versions before that wrote split lines without memos as one, so several transfers that add up to such a line are joined to it together.
+- The file doesn't have the entry's account as well. If it does, the file says what goes with what.
+
+What only looks like the other side is a `Maybe`: it is written, and listed. `a_file_per_account_comes_to_what_one_file_does` makes books at random, imports the registers in every order, and holds every account to what one file of all of them gives, or to a difference that is listed. `LEDGELINE_JOIN_RUNS=3000` runs more of them than the suite does.
 
 **Problems.** `GET …/problems?offset=200&limit=200` has the next ones after the preview's, in the same two fields, `problemCount` and `problems`. The limits are the same as for entries.
 
@@ -1209,7 +1261,7 @@ A payee's suggestions come from every entry it has in the journal. `ReviewIndex:
 
 ### Counting a file's own lines
 
-Someone's notes once went missing in an import, and nothing said so. `import/audit.rs` counts a QIF file's transactions, notes, check numbers and classes from its raw lines, and compares each record's `D` and `T` with its entry, and `audit_rows.rs` the check numbers and memos of a CSV or OFX statement. Neither shares anything with the readers: a mistake made in both places would agree with itself. Each thing is then looked for in the entry its record became, by `id:` for QIF, and by amount and text for a statement.
+Someone's notes once went missing in an import, and nothing said so. `import/audit.rs` counts a QIF file's transactions, notes, check numbers and classes from its raw lines, and compares each record's `D` and `T` with its entry, and `audit_rows.rs` the check numbers and memos of a CSV or OFX statement. Neither shares anything with the readers: a mistake made in both places would agree with itself. Each thing is then looked for in the entry its record became, by `id:` for QIF, and by amount and text for a statement. For QIF an id isn't enough: two records can't have the same line of an entry, so where a line is short one of them is missing, whatever ids the entry has.
 
 It runs on what would be written, and again on the files read back from disk after the save. A statement's rows are looked for in the whole journal as it was reopened, because a file with `include` lines can't be read by itself. `arrivalFailed` says why when that isn't possible. `--strict` makes anything missing an error. The tests break the reader on purpose, once for each way a note was ever lost, and check that the count names the line.
 

@@ -55,7 +55,7 @@ fn context(state: &AppState) -> prefs::Context<'_> {
         // desktop. Only ever a TOML table name, never sent to the client.
         ledger_id: location
             .as_deref()
-            .map(|location| location.key(location.main()).to_string_lossy().into_owned()),
+            .map(|location| prefs::ledger_key(&location.key(location.main()))),
     }
 }
 

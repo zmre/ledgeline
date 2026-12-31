@@ -62,7 +62,7 @@ use super::headless::{
 use super::host::{EditorGuard, ImportHost, SPREADSHEETS_UNSUPPORTED, bound, set_statuses};
 use super::review::{self, StagedPlace, StagedText, WireOverride, WireRecords, WireStagedTxn};
 use super::stage::{self, RUN_BARE, RUN_WITH_LATEST, Stage, StageId};
-use super::statement::{self, Landed, WireBalance};
+use super::statement::{self, Checked, Landed, WireBalance, WireCorrected};
 
 /// Longest accepted statement balance / account string. Both are echoed into
 /// error messages and one of them is written into a journal, so both are bounded
@@ -205,6 +205,12 @@ pub struct WireProposal {
     /// It goes over every row the rules read, those the journal has already
     /// among them.
     pub arrival: Option<Check>,
+    /// The reconciled periods new rows are dated in, and what a commit does
+    /// there.
+    pub corrected: Vec<WireCorrected>,
+    /// Why a commit would refuse this and import nothing, or `null`: a balance in
+    /// the journal, or the bank's own, would be wrong.
+    pub refused: Option<String>,
 }
 
 /// The account rewrites the forwarded aliases performed on this import.
@@ -469,6 +475,8 @@ pub struct WireCommit {
     /// the file has nothing to look for. What was imported is written all the
     /// same.
     pub arrival_failed: Option<String>,
+    /// As [`WireProposal::corrected`], of those that were.
+    pub corrected: Vec<WireCorrected>,
 }
 
 /// Whether the journal is still in date order after the import, and what a
@@ -1647,6 +1655,13 @@ impl Plan {
         })
     }
 
+    /// Whether the rules may write a balance on a new entry, from a bank's
+    /// running-balance column. They may when that can't be told.
+    pub(super) fn can_give_balances(&self) -> bool {
+        let rules = self.rules_doc.text().to_lowercase();
+        rules.contains("balance") || rules.contains("include")
+    }
+
     /// The destination's directory in the vault — where `.latest.NAME` lives —
     /// with the vault to read it through.
     pub fn latest_dir(&self) -> (&dyn Vault, VaultPath) {
@@ -2117,6 +2132,15 @@ pub fn run_dry_run(
     state: &dyn ImportHost,
     request: &WireDryRunRequest,
 ) -> Result<WireDryRun, ImportError> {
+    dry_run(state, request, false)
+}
+
+/// [`run_dry_run`], for nobody to read when `unattended`.
+fn dry_run(
+    state: &dyn ImportHost,
+    request: &WireDryRunRequest,
+    unattended: bool,
+) -> Result<WireDryRun, ImportError> {
     let plan = Plan::resolve(state, request)?;
     // Before hledger reads the rules, so an edit landing during the run makes
     // this token stale rather than the preview silently newer than it.
@@ -2170,9 +2194,12 @@ pub fn run_dry_run(
     let count = reviewed.count;
 
     let rows = bare.as_ref().map_or(&proposal, |bare| &bare.entries);
-    let balance = statement::asked(&plan, request, rows)?
-        .map(|asked| statement::check(state, &plan, &asked, entries))
-        .transpose()?;
+    let asked = statement::asked(&plan, request, rows)?;
+    let Checked {
+        balance,
+        corrected,
+        refused,
+    } = statement::check(state, &plan, asked.as_ref(), entries, unattended)?;
 
     let arrival = arrival(
         &plan,
@@ -2235,6 +2262,8 @@ pub fn run_dry_run(
         cli_note: cli_note(cli.reviewed_edits),
         rules_revision,
         arrival,
+        corrected,
+        refused,
     })))
 }
 
@@ -2434,7 +2463,7 @@ fn rows_missing(journal: &Journal, rows: &[Transaction], target: &Path) -> Vec<d
             };
             let missing = details::missing(entry, row, None);
             (!missing.is_empty() || !missing.kept.is_empty()).then(|| details::Found {
-                id: id.to_string(),
+                ids: vec![id.to_string()],
                 index: entry.index,
                 missing,
                 editable: entry.source_file == target,
@@ -2655,7 +2684,7 @@ pub fn reconcile_ids(
             .iter()
             .filter(|found| found.is_filled())
             .filter_map(|found| {
-                let (entry, _) = index.get(&found.id)?;
+                let (entry, _) = index.get(found.ids.first()?)?;
                 Some(found.listed(entry, &|text| reported(&plan.redactor, text)))
             })
             .take(MAX_ID_REPORTS)
@@ -3140,8 +3169,14 @@ pub fn run_commit(
     // A statement balance that does not match refuses the whole commit here
     // too, against that same proposal.
     // New rows can come before a balance the journal gives. The ones that close
-    // a statement are put right; any other refuses the import.
-    let fits = !request.unattended && has_assertions(&state.books().raw);
+    // a statement are put right; any other refuses the import. So does a
+    // balance of the bank's on a new row, when the books come to another. With
+    // nobody to refuse to, only a statement that can't be put right does.
+    let fits = if request.unattended {
+        statement::closes_a_period(&plan)?
+    } else {
+        plan.can_give_balances() || has_assertions(&state.books().raw)
+    };
     let records = request.write_assertion && request.plan.balance.is_some();
     let mut balance = None;
     let mut rows = None;
@@ -3166,7 +3201,7 @@ pub fn run_commit(
         Some(edited)
     };
     if fits && let Some(rows) = &rows {
-        statement::require_room(state, &plan, edited, rows)?;
+        statement::require_room(state, &plan, edited, rows, request.unattended)?;
     }
 
     // A broken import state stops the import here, before the CSV is written.
@@ -3326,7 +3361,7 @@ pub fn run_commit(
         eprintln!("ledgeline: the journal could not be re-read after an import: {error}");
     }
 
-    statement::land(
+    let corrected = statement::land(
         state,
         &plan,
         &Landed {
@@ -3418,6 +3453,7 @@ pub fn run_commit(
         journal_edited,
         arrival,
         arrival_failed,
+        corrected,
     })
 }
 
@@ -3542,7 +3578,8 @@ pub fn preflight_journal_edits(
     crate::edit_wire::apply_edits(&mut edited, edits)?;
     before.keep(&mut edited).map_err(kept)?;
     before.still_passes(edited.journal()).map_err(kept)?;
-    let affected = reconcile::affected_by_import(editor.journal(), edited.journal())
+    let nothing = reconcile::Restated::new();
+    let affected = reconcile::affected_by_import(editor.journal(), edited.journal(), &nothing)
         .map_err(|error| ImportError::BadRequest(error.to_string()))?;
     Ok((edited, reconcile::into_reconciled(&affected)))
 }
@@ -4112,7 +4149,7 @@ pub fn headless_dry_run(
     import: &HeadlessImport,
 ) -> Result<HeadlessPreview, ImportError> {
     plant_seed(import)?;
-    Ok(match run_dry_run(state, &headless_request(import))? {
+    Ok(match dry_run(state, &headless_request(import), true)? {
         WireDryRun::Proposed(proposal) => HeadlessPreview::Proposed {
             count: proposal.count,
             entries: proposal.entries,

@@ -15,20 +15,20 @@ use crate::decimal::Dec;
 use crate::edit::{JournalEditor, dominant_line_terminator, with_line_terminator};
 use crate::holdings::commodities::CurrencyCodes;
 use crate::holdings::shown::same_currency;
-use crate::model::{Commodity, Journal, Transaction};
+use crate::model::{AccountName, Commodity, Journal, Transaction};
 use crate::reconcile::explain::{Kind, TIME_LIMIT};
 use crate::reconcile::finish::locks;
-use crate::reconcile::keep::Standing;
-use crate::reconcile::session::{has_come, latest_today};
+use crate::reconcile::keep::{KeepError, Standing};
+use crate::reconcile::session::{has_come, latest_today, no_longer_right};
 use crate::reconcile::words::{self, Money};
 use crate::reconcile::{
-    self, Ask, Checkpoints, Finish, Group, Locked, ReconcileError, Row, Session, Touched,
+    self, Ask, Checkpoints, Corrected, Finish, Group, Locked, ReconcileError, Row, Session,
 };
 use crate::vault::VaultPath;
 
 use super::ImportError;
 use super::handles::quoted;
-use super::host::{ImportHost, bound};
+use super::host::{EditorGuard, ImportHost, bound};
 use super::pipeline::{
     Amount, Plan, WireDryRunRequest, appended_text, argument_field, has_assertions,
     journal_unreadable, kept, plain_field, read_text, split_amount,
@@ -139,18 +139,46 @@ fn newest_date(text: &str, today: &str) -> Option<String> {
         .max()
 }
 
+/// A reconciled period that an import adds entries to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireCorrected {
+    pub account: String,
+    /// The date of the account's first statement that is corrected.
+    pub date: String,
+    /// All of it in words, account and date too.
+    pub message: String,
+}
+
+/// What an import would do to the balances of the books.
+#[derive(Debug, Default)]
+pub struct Checked {
+    /// The statement balance it was asked about.
+    pub balance: Option<WireBalance>,
+    pub corrected: Vec<WireCorrected>,
+    /// Why a commit would refuse them, when it would.
+    pub refused: Option<String>,
+}
+
 /// Check `asked` against the books with `entries` appended as a commit appends
-/// them. Nothing is written, but whether it could be recorded is found out by
-/// doing it to a copy.
+/// them, and find which reconciled periods that corrects. Nothing is written,
+/// but whether the balance could be recorded is found out by doing it to a
+/// copy. With `unattended` nobody reads what it says of reconciled periods, so
+/// only `asked` is looked at.
 ///
 /// # Errors
 /// The journal can't be read, or it has no account of that name.
 pub fn check(
     state: &dyn ImportHost,
     plan: &Plan,
-    asked: &Asked,
+    asked: Option<&Asked>,
     entries: &str,
-) -> Result<WireBalance, ImportError> {
+    unattended: bool,
+) -> Result<Checked, ImportError> {
+    let fits = !unattended && (plan.can_give_balances() || has_assertions(&state.books().raw));
+    if asked.is_none() && !fits {
+        return Ok(Checked::default());
+    }
     let vault = plan.location.vault();
     let text = read_text(&**vault, &plan.target_path).map_err(journal_unreadable)?;
     let appended = appended_text(entries);
@@ -163,18 +191,59 @@ pub fn check(
     match JournalEditor::open_with(Arc::clone(vault), plan.location.main().clone(), &given) {
         Ok(mut editor) => {
             let imported = imported(editor.journal(), plan, text.as_bytes());
-            // What this can't do refuses the commit, which says why.
-            if let Ok(before) = on_disk(plan, &HashMap::new()) {
-                let _ = set_rows_aside(&mut editor, &before, &imported, books(state));
-            }
-            settle(&mut editor, asked, &imported, books(state))
+            let aside = on_disk(plan, &HashMap::new()).and_then(|before| {
+                set_rows_aside(&mut editor, &before, &imported, books(state), unattended)
+            });
+            let (aside, refused) = match aside {
+                Ok(aside) => (aside, None),
+                Err(error) => {
+                    let why = (!appended.is_empty()).then(|| error.to_string());
+                    (Aside::default(), why)
+                }
+            };
+            let balance = asked
+                .map(|asked| settle(&mut editor, asked, &imported, books(state)))
+                .transpose()?;
+            Ok(Checked {
+                balance,
+                corrected: said(&aside.corrected, plan),
+                refused: refused.map(|why| plan.redactor.apply(&why)),
+            })
         }
-        Err(error) => Ok(unknown(
-            asked,
-            String::new(),
-            plan.redactor.apply(&error.to_string()),
-        )),
+        Err(error) => Ok(Checked {
+            balance: asked.map(|asked| {
+                unknown(
+                    asked,
+                    String::new(),
+                    plan.redactor.apply(&error.to_string()),
+                )
+            }),
+            ..Checked::default()
+        }),
     }
+}
+
+fn said(corrected: &[(AccountName, Commodity, Corrected)], plan: &Plan) -> Vec<WireCorrected> {
+    let several = |account: &AccountName, commodity: &Commodity| {
+        let mut others = corrected.iter();
+        others.any(|(other, with, _)| other == account && with != commodity)
+    };
+    corrected
+        .iter()
+        .map(|(name, commodity, period)| {
+            let account = plan.redactor.apply(&name.0);
+            let about = if several(name, commodity) {
+                format!("{account} ({}): this", commodity.0)
+            } else {
+                format!("{account}: this")
+            };
+            WireCorrected {
+                message: period.message(&about),
+                date: period.date.clone(),
+                account,
+            }
+        })
+        .collect()
 }
 
 /// [`check`] before a commit writes anything: a balance that doesn't match
@@ -188,10 +257,12 @@ pub fn require_match(
     asked: &Asked,
     entries: &str,
 ) -> Result<(), ImportError> {
-    let found = check(state, plan, asked, entries)?;
-    if found.matches {
+    let Some(found) = check(state, plan, Some(asked), entries, false)?
+        .balance
+        .filter(|found| !found.matches)
+    else {
         return Ok(());
-    }
+    };
     Err(ImportError::BadRequest(format!(
         "the statement balance does not match what this import would produce, so NOTHING was \
          written — not the CSV, not the journal. {}",
@@ -200,8 +271,9 @@ pub fn require_match(
 }
 
 /// Refuse, before a commit writes anything, when `entries` can't go in without
-/// making a balance in the journal wrong. `edited` holds the commit's edits to
-/// the entries already there.
+/// making a balance in the journal, or their own, wrong. `edited` holds the commit's edits to
+/// the entries already there. With `unattended` a balance somebody wrote is no
+/// reason, and one that can't be corrected for the new entries still is.
 ///
 /// # Errors
 /// [`ImportError::BadRequest`] naming the balance, or why it can't be put right.
@@ -210,6 +282,7 @@ pub fn require_room(
     plan: &Plan,
     edited: Option<JournalEditor>,
     entries: &str,
+    unattended: bool,
 ) -> Result<(), ImportError> {
     let appended = appended_text(entries);
     if appended.is_empty() {
@@ -237,7 +310,16 @@ pub fn require_room(
     let mut editor =
         JournalEditor::open_with(Arc::clone(vault), plan.location.main().clone(), &given)?;
     let imported = imported(editor.journal(), plan, text.as_bytes());
-    set_rows_aside(&mut editor, &before, &imported, books(state))
+    set_rows_aside(&mut editor, &before, &imported, books(state), unattended).map(drop)
+}
+
+/// Whether the journal has a reconciled statement, by what its files say now.
+///
+/// # Errors
+/// The journal can't be read.
+pub fn closes_a_period(plan: &Plan) -> Result<bool, ImportError> {
+    let journal = on_disk(plan, &HashMap::new())?;
+    Ok(!Checkpoints::find(&journal).all().is_empty())
 }
 
 /// The journal as its files are now, but for the text of those in `given`. What
@@ -247,28 +329,45 @@ fn on_disk(plan: &Plan, given: &HashMap<VaultPath, String>) -> Result<Arc<Journa
     read.map_err(|error| ImportError::BadRequest(plan.redactor.apply(&error.to_string())))
 }
 
+/// What was done about the reconciled periods an import adds entries to.
+#[derive(Debug, Default)]
+struct Aside {
+    corrected: Vec<(AccountName, Commodity, Corrected)>,
+    /// What is wrong now and nobody was there to be refused.
+    wrong: Option<KeepError>,
+}
+
 /// The entries of `imported` that come before a statement already closed were
-/// not on it: tag them so, and correct the balances asserted from there on. A
-/// statement that didn't match before may have been missing them, so it is left
-/// for a person to look at.
+/// not on it, unless they are what it was missing: tag them so, and correct the
+/// balances asserted from there on.
 fn set_rows_aside(
     editor: &mut JournalEditor,
     before: &Arc<Journal>,
     imported: &HashSet<usize>,
     books: reconcile::Books,
-) -> Result<(), ImportError> {
-    if reconcile::breaks(before, editor.journal()).map_err(|error| refused(&error))? {
-        let touched: Vec<Touched> = imported
-            .iter()
-            .map(|&position| Touched {
-                old: None,
-                new: Some(position),
-            })
-            .collect();
-        reconcile::settle(editor, before, &touched, books).map_err(|error| refused(&error))?;
-    }
+    unattended: bool,
+) -> Result<Aside, ImportError> {
     let standing = Standing::of(before).map_err(kept)?;
-    standing.still_passes(editor.journal()).map_err(kept)
+    reconcile::settle_added(editor, before, imported, unattended, books).map_err(|error| {
+        match error {
+            ReconcileError::Balance(failure) => {
+                kept(standing.broken(&failure, editor.journal(), imported))
+            }
+            error => standing
+                .in_the_way(before, editor.journal(), imported)
+                .map_or_else(|| refused(&error), kept),
+        }
+    })?;
+    let wrong = standing.still_passes_with(editor.journal(), imported).err();
+    match wrong {
+        Some(error) if !unattended => Err(kept(error)),
+        wrong => Ok(Aside {
+            corrected: standing
+                .corrected(editor.journal(), imported)
+                .map_err(kept)?,
+            wrong,
+        }),
+    }
 }
 
 /// What there is to put right in the journal an import has just been written
@@ -280,26 +379,47 @@ pub struct Landed<'a> {
     pub added: bool,
     /// The statement balance to record.
     pub asked: Option<&'a Asked>,
-    /// Nobody is there to read an error, so a balance that is off is logged.
+    /// Nobody is there to read an error, so what is wrong is logged.
     pub unattended: bool,
 }
 
 /// Put the balances of the journal right after an import, and record the one
 /// it was imported with. That is not written when it can't be recorded:
-/// [`check`] said so, and why.
+/// [`check`] said so, and why. Returns the reconciled periods corrected.
 ///
 /// # Errors
 /// The journal has changed since and no longer matches, or can't be saved. The
-/// import itself stays.
-pub fn land(state: &dyn ImportHost, plan: &Plan, landed: &Landed) -> Result<(), ImportError> {
+/// import itself stays. None when `unattended`: what was imported has to be
+/// kept, or it is imported again.
+pub fn land(
+    state: &dyn ImportHost,
+    plan: &Plan,
+    landed: &Landed,
+) -> Result<Vec<WireCorrected>, ImportError> {
+    match put_in(state, plan, landed) {
+        Err(error) if landed.unattended => {
+            eprintln!("ledgeline: {error}");
+            Ok(Vec::new())
+        }
+        done => done,
+    }
+}
+
+fn put_in(
+    state: &dyn ImportHost,
+    plan: &Plan,
+    landed: &Landed,
+) -> Result<Vec<WireCorrected>, ImportError> {
     let without = || {
         let text = String::from_utf8_lossy(landed.before).into_owned();
         let given = HashMap::from([(plan.target_path.clone(), text)]);
-        on_disk(plan, &given).ok().filter(|it| has_assertions(it))
+        on_disk(plan, &given)
+            .ok()
+            .filter(|it| plan.can_give_balances() || has_assertions(it))
     };
     let before = landed.added.then(without).flatten();
     if before.is_none() && landed.asked.is_none() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let what = if landed.asked.is_some() {
         "its balance was not recorded"
@@ -317,37 +437,54 @@ pub fn land(state: &dyn ImportHost, plan: &Plan, landed: &Landed) -> Result<(), 
         ))));
     }
     let mut guard = state.lock_editor().map_err(applied)?;
-    let editor = bound(&mut guard).map_err(applied)?;
-    let imported = imported(editor.journal(), plan, landed.before);
-    if let Some(before) = before {
-        match set_rows_aside(editor, &before, &imported, books(state)) {
-            Err(error) if landed.unattended => {
-                eprintln!("ledgeline: a balance in the journal is off after an import: {error}");
-            }
-            done => done.map_err(applied)?,
+    let put = put_right(state, plan, landed, before.as_ref(), &mut guard);
+    let (corrected, found) = put.map_err(|error| {
+        // What was done by then isn't saved, and the next save would write it.
+        if let Err(unread) = state.resync_from_disk(&mut guard) {
+            eprintln!("ledgeline: the journal could not be re-read after an import: {unread}");
         }
+        applied(error)
+    })?;
+    match found {
+        Some(found) if !found.matches => Err(applied(ImportError::Conflict(format!(
+            "the statement balance does not match the journal. {}",
+            found.said()
+        )))),
+        _ => Ok(corrected),
+    }
+}
+
+/// [`land`], in the editor `guard` holds, which it saves.
+fn put_right(
+    state: &dyn ImportHost,
+    plan: &Plan,
+    landed: &Landed,
+    before: Option<&Arc<Journal>>,
+    guard: &mut EditorGuard<'_>,
+) -> Result<(Vec<WireCorrected>, Option<WireBalance>), ImportError> {
+    let editor = bound(guard)?;
+    let imported = imported(editor.journal(), plan, landed.before);
+    let aside = before
+        .map(|it| set_rows_aside(editor, it, &imported, books(state), landed.unattended))
+        .transpose()?
+        .unwrap_or_default();
+    if let Some(wrong) = &aside.wrong {
+        eprintln!("ledgeline: a balance in the journal is off after an import: {wrong}");
     }
     let set_aside = !editor.dirty_files().is_empty();
     let found = landed
         .asked
         .map(|asked| settle(editor, asked, &imported, books(state)))
-        .transpose()
-        .map_err(applied)?;
+        .transpose()?;
     if !editor.dirty_files().is_empty()
-        && let Some(save) = state.save_and_publish(&mut guard).map_err(applied)?
+        && let Some(save) = state.save_and_publish(guard)?
         && set_aside
     {
         // Undone with the new entries still there, it would make a balance
         // wrong.
         state.forget_save(save);
     }
-    match found {
-        Some(found) if !found.matches => Err(applied(ImportError::Conflict(format!(
-            "the statement balance does not match the journal. {}",
-            found.said()
-        )))),
-        _ => Ok(()),
-    }
+    Ok((said(&aside.corrected, plan), found))
 }
 
 fn books(state: &dyn ImportHost) -> reconcile::Books {
@@ -594,6 +731,7 @@ fn seen_after_all(journal: &Journal, rows: &[&Row]) -> Option<String> {
 fn cannot_record(error: &ReconcileError) -> String {
     let why = match error {
         ReconcileError::Refused(why) => why.clone(),
+        ReconcileError::Balance(failure) => no_longer_right(failure),
         error => error.to_string(),
     };
     format!("The balance can't be recorded: {why}.")
@@ -714,7 +852,9 @@ fn unknown(asked: &Asked, computed: String, note: String) -> WireBalance {
 }
 
 fn refused(error: &ReconcileError) -> ImportError {
-    ImportError::BadRequest(error.to_string())
+    let said = error.to_string();
+    let end = if said.ends_with('.') { "" } else { "." };
+    ImportError::BadRequest(format!("{said}{end}"))
 }
 
 /// Which of the account's commodities `typed` is an amount of. A number with

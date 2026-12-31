@@ -45,7 +45,8 @@ pub mod session;
 pub mod words;
 
 pub use absorb::{
-    Affected, Touched, affected, affected_by_import, breaks, into_reconciled, set_aside, settle,
+    Affected, Restated, Touched, affected, affected_by_import, into_reconciled, set_aside, settle,
+    settle_added,
 };
 pub use adjust::{Adjust, adjust, usual_account};
 pub use checkpoint::{Checkpoint, CheckpointSpec, Checkpoints, checkpoint_entry};
@@ -54,8 +55,8 @@ pub use entries::Reconciled;
 pub use explain::{Explained, Fix, Idea, explain};
 pub use finish::{Books, Finish, Finished, finish, open, remove};
 pub use flags::{
-    AccountFlags, Corrected, FlagPlan, FlaggedEntry, HeldLines, LineTag, NoCheckpoint, Place,
-    plan_flags, plan_flags_with, set_tag,
+    AccountFlags, Checks, Corrected, Effect, FlagPlan, FlaggedEntry, HeldLines, LineTag,
+    NoCheckpoint, Place, plan_flags, plan_flags_with, set_tag,
 };
 pub use keep::KeepError;
 

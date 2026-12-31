@@ -192,7 +192,7 @@ pub(super) fn ledgeline_context<T>(
         ledger: LedgerSlot::beside(Arc::clone(location.vault()), &location.root_dir()),
         // The main journal's key in its vault (its absolute path): the table
         // Ledgeline keeps these books' per-device lists under.
-        ledger_id: Some(location.key(location.main()).to_string_lossy().into_owned()),
+        ledger_id: Some(prefs::ledger_key(&location.key(location.main()))),
     })
 }
 

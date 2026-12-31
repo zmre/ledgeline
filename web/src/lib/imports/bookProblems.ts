@@ -87,6 +87,11 @@ export function fixWords({date, amount}: BookFix): string {
     return amount === undefined ? `Dated ${date}` : `Dated ${date}, amount ${groupDigits(amount)}`;
 }
 
+/** Why an import wasn't made. A refusal of the engine's says itself that nothing was written. */
+export function notImportedWords(why: string): string {
+    return `${/nothing was (imported|written)/i.test(why) ? "" : "Nothing was imported. "}${why} Your answers are still here.`;
+}
+
 /** The records as text, to keep or to mail: what is wrong with each, then its own lines. */
 export function problemsAsText(problems: readonly QbProblem[]): string {
     return problems.map(({line, account, reason, text}) => `Line ${line}${account === null ? "" : `, ${account}`}: ${reason}\n${text}\n`).join("\n");

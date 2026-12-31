@@ -11,6 +11,7 @@
 
 import {goto} from "$app/navigation";
 import {resolve} from "$app/paths";
+import {page} from "$app/state";
 import {endOfMonth} from "#lib/accrual/model.js";
 import {journalSearch, targetToFilter, type JournalTarget} from "#lib/filters/journalTarget.js";
 import {expandKeyOf, recognitionExpand} from "#lib/journal/recognitionExpand.svelte.js";
@@ -23,9 +24,16 @@ export async function openJournal(target: JournalTarget): Promise<void> {
     await goto(`${resolve("/")}?${journalSearch(target)}`);
 }
 
-/** The journal from a report's figure: inside the reports' filter, so it lists what the figure counted. */
+/**
+ * The journal from a report's figure: inside the reports' filter, so it lists
+ * what the figure counted. Nothing opens for someone who has gone to another
+ * page, or changed the filter, before the engine has said what it finds.
+ */
 export async function openFromReport(target: JournalTarget): Promise<void> {
+    const from = page.url.pathname;
+    const {applied} = reportFilter;
     await reportFilter.read();
+    if (page.url.pathname !== from || reportFilter.applied !== applied) return;
     return openJournal(withinReport(target));
 }
 

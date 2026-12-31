@@ -6414,7 +6414,7 @@ fn is_digit_group_char(c: char) -> bool {
 /// digits and decimal/group marks, and a scientific exponent (`e`/`E`, optional
 /// sign, one or more digits). A trailing `e`/`E` with no exponent digits is left
 /// for the commodity (hledger parses `1.00005e` as `1.00005` in commodity `e`).
-fn numeric_prefix_len(token: &str) -> usize {
+pub(crate) fn numeric_prefix_len(token: &str) -> usize {
     let bytes = token.as_bytes();
     let mut i = 0;
     if i < bytes.len() && matches!(bytes[i], b'-' | b'+') {

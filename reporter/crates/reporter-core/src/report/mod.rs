@@ -289,6 +289,24 @@ fn split(sections: &mut Vec<Section>, line: Range<usize>, attrs: Option<String>,
     });
 }
 
+impl Block {
+    /// The id written in the block, or [`text_id`](Self::text_id) without one:
+    /// its [`id`](Self::id) before a repeat is numbered.
+    #[must_use]
+    pub fn own_id(&self) -> String {
+        self.body
+            .explicit_id
+            .clone()
+            .unwrap_or_else(|| self.text_id())
+    }
+
+    /// The id made from the block's text, whether or not one is written in it.
+    #[must_use]
+    pub fn text_id(&self) -> String {
+        hashed_id(&normalise(&self.body_text))
+    }
+}
+
 /// Give each block its id: an explicit `id=`, or the hash of its normalised
 /// body; a repeat gets `-2`, `-3`… (and a warning when it was explicit).
 fn assign_ids(text: &str, raw: Vec<RawBlock>, warnings: &mut Vec<Warning>) -> Vec<Block> {

@@ -413,6 +413,9 @@ fn print_csv_report(report: &ledgeline::CliImportReport) {
             }
         }
     }
+    for line in &report.corrected {
+        println!("{line}");
+    }
     if let Some(balance) = &report.balance {
         println!("statement balance: {balance}");
     }

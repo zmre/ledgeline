@@ -39,8 +39,9 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Query, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
-use ledgeline_core::vault::{Vault, VaultPath};
+use ledgeline_core::vault::{Vault, VaultPath, plain_path_text};
 use reporter_core::engine::{Engine as _, EngineError};
+use reporter_core::report::Block;
 use reporter_core::root::find_root;
 use reporter_core::show::{self, BlockResult, Export, ExportError, Selector, Show, Sizes};
 use reporter_core::workbook;
@@ -190,7 +191,7 @@ fn home_relative(file: &Path) -> String {
         });
     match below {
         Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
-        None => file.display().to_string(),
+        None => plain_path_text(&file.to_string_lossy()).into_owned(),
     }
 }
 
@@ -443,36 +444,46 @@ fn wire_block(block: BlockResult, needs_reporter: bool, hints: &[String]) -> Wir
 /// from the others. It is never one of the blocks that were others when it was
 /// chosen: a title and a place pass to the next block once one is deleted.
 ///
-/// - Its id is there: that one.
+/// - Its id is there, in one block: that one. An id in several, then or now,
+///   is no one's: the one with its text, or else with its title written in it.
 /// - Its text was edited, and one new block has the title written in it.
 /// - Its text was edited and nothing else was: the only new block, by its
 ///   title or its place.
 fn find_block(report: &Report, titles: &[String], choice: &Choice) -> Option<usize> {
-    let position = |id: &str| report.blocks.iter().position(|b| b.id == id);
-    let titled = |at: usize| titles.get(at) == Some(&choice.title);
-    // An id written in two blocks is the first one's: the other's once that
-    // one is gone.
-    let shared = choice.others.iter().any(|other| {
-        other
-            .strip_prefix(&choice.block)
-            .is_some_and(|rest| rest.starts_with('-'))
-    });
-    if let Some(at) = position(&choice.block).filter(|&at| !shared || titled(at)) {
-        return Some(at);
-    }
-    let new: Vec<usize> = (0..report.blocks.len())
-        .filter(|&at| !choice.others.contains(&report.blocks[at].id))
+    let blocks = &report.blocks;
+    let ids: Vec<String> = blocks.iter().map(Block::own_id).collect();
+    let titled = |at: &usize| {
+        choice.own_title.is_some() && choice::own_title(&blocks[*at]) == choice.own_title
+    };
+    let same_id: Vec<usize> = (0..blocks.len())
+        .filter(|&at| ids[at] == choice.block)
         .collect();
-    let mut same_title = new.iter().copied().filter(|&at| {
-        choice.own_title && choice::own_title(&report.blocks[at]).is_some() && titled(at)
-    });
-    if let Some(at) = same_title.next() {
-        return same_title.next().is_none().then_some(at);
+    if let [first, ..] = same_id[..] {
+        if same_id.len() == 1 && !choice.others.contains(&choice.block) {
+            return Some(first);
+        }
+        let same_text = |at: &usize| blocks[*at].text_id() == choice.text;
+        return Some(choice.index)
+            .filter(|at| same_id.contains(at) && same_text(at))
+            .or_else(|| same_id.iter().copied().find(same_text))
+            .or_else(|| only(same_id.iter().copied().filter(titled)));
     }
-    let [only] = new[..] else { return None };
-    let others_stay = choice.others.iter().all(|id| position(id).is_some());
-    let in_place = only == choice.index && report.blocks.len() == choice.others.len() + 1;
-    (others_stay && (titled(only) || in_place)).then_some(only)
+    let new: Vec<usize> = (0..blocks.len())
+        .filter(|&at| !choice.others.contains(&ids[at]))
+        .collect();
+    if new.iter().any(titled) {
+        return only(new.into_iter().filter(titled));
+    }
+    let at = only(new.into_iter())?;
+    let others_stay = choice.others.iter().all(|id| ids.contains(id));
+    let in_place = at == choice.index && blocks.len() == choice.others.len() + 1;
+    let same_title = titles.get(at) == Some(&choice.title);
+    (others_stay && (same_title || in_place)).then_some(at)
+}
+
+/// The one item of `items`, or `None` for none or several.
+fn only<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
+    items.next().filter(|_| items.next().is_none())
 }
 
 /// The journals `report` reads when the open books aren't what it reads: its
@@ -952,5 +963,75 @@ mod tests {
             "bal rent\n\nBar id=x title=\"B\"",
         );
         assert_eq!(followed(&[first, second], 0, &[second]), None);
+    }
+
+    /// Titles are numbered from the top, so a new block of the same title
+    /// takes the chosen one's when it is put above it.
+    #[test]
+    fn a_new_block_of_the_same_title_never_stands_in() {
+        let newer = "bal fun -M\n\nLine title=\"Food\"";
+        let edited = "bal food -W\n\nLine title=\"Food\"";
+        assert_eq!(followed(&[RENT, FOOD], 1, &[newer, RENT, edited]), None);
+        assert_eq!(followed(&[RENT, FOOD], 1, &[edited, RENT, newer]), None);
+        // The one there is, whatever is above it.
+        let newer = "bal fun -M\n\nLine title=\"Fun\"";
+        assert_eq!(followed(&[RENT, FOOD], 1, &[newer, RENT, edited]), Some(2));
+    }
+
+    /// An id written in several blocks says nothing of which is which: the
+    /// block's own text or title does.
+    #[test]
+    fn an_id_written_twice_never_shows_the_other_block() {
+        let block = |id: &str, query: &str, title: &str| {
+            let title = if title.is_empty() {
+                String::new()
+            } else {
+                format!(" title=\"{title}\"")
+            };
+            format!("bal {query} -M\n\nLine id={id}{title}")
+        };
+        let follow = |before: &[&String], index: usize, now: &[&String]| {
+            let before: Vec<&str> = before.iter().map(|text| text.as_str()).collect();
+            let now: Vec<&str> = now.iter().map(|text| text.as_str()).collect();
+            followed(&before, index, &now)
+        };
+        let [rent, food, fun] = ["rent", "food", "fun"].map(|query| block("x", query, ""));
+        // As it was, each is the one chosen.
+        for index in 0..3 {
+            assert_eq!(
+                follow(&[&rent, &food, &fun], index, &[&rent, &food, &fun]),
+                Some(index)
+            );
+        }
+        // Moved, or another taken out: still that one.
+        assert_eq!(follow(&[&rent, &food, &fun], 1, &[&food, &rent]), Some(0));
+        assert_eq!(follow(&[&rent, &food, &fun], 2, &[&food, &fun]), Some(1));
+        // Itself taken out: none of the rest, whatever number each now has.
+        assert_eq!(follow(&[&rent, &food, &fun], 0, &[&food, &fun]), None);
+        assert_eq!(follow(&[&rent, &food, &fun], 1, &[&rent, &fun]), None);
+        // One of the same id put above it afterwards.
+        assert_eq!(follow(&[&rent], 0, &[&food, &rent]), Some(1));
+        // Edited, only a title of its own says which it is.
+        let [bills, meals] =
+            [("rent", "Bills"), ("food", "Meals")].map(|(query, title)| block("x", query, title));
+        let edited = block("x", "rent bills", "Bills");
+        assert_eq!(follow(&[&meals, &bills], 1, &[&edited, &meals]), Some(0));
+        let edited = block("x", "food out", "");
+        assert_eq!(follow(&[&rent, &food], 1, &[&rent, &edited]), None);
+    }
+
+    /// `rent-monthly` and `rent-2` are ids of their own beside `rent`.
+    #[test]
+    fn an_id_that_starts_with_another_is_no_repeat() {
+        for other in ["rent-monthly", "rent-2"] {
+            let block = |id: &str, query: &str| format!("bal {query} -M\n\nLine id={id}");
+            let (rent, monthly) = (block("rent", "rent"), block(other, "rent:home"));
+            let edited = block("rent", "rent:flat");
+            assert_eq!(
+                followed(&[&rent, &monthly], 0, &[&monthly, &edited]),
+                Some(1),
+                "{other}"
+            );
+        }
     }
 }

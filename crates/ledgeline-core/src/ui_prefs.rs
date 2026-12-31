@@ -110,7 +110,7 @@ use toml_edit::{DocumentMut, InlineTable, Item, Table, TableLike};
 
 use crate::accrual::settle;
 use crate::ledger_file::{self, LedgerEditError, LedgerFile};
-use crate::vault::{Vault, VaultError, VaultPath};
+use crate::vault::{Vault, VaultError, VaultPath, plain_path_text};
 
 pub mod ledgeline;
 
@@ -1433,17 +1433,28 @@ fn read_layer(schema: &Schema, table: &dyn TableLike, file: &'static str, prefix
     layer
 }
 
-/// The `[ledgers."<ledger>"]` sub-table of a global document, if there is one.
-fn ledger_table<'a>(document: &'a DocumentMut, ledger: &str) -> Option<&'a dyn TableLike> {
-    document
-        .get(LEDGERS_TABLE)?
-        .as_table_like()?
-        .get(ledger)?
-        .as_table_like()
+/// The `[ledgers."<ledger>"]` sub-tables of a global document, the one to
+/// believe first: `ledger`'s own, then any an earlier version kept under
+/// another spelling ([`is_ledger_key`]). Those are read and never written, so
+/// an older app beside this one still finds its settings.
+pub fn ledger_tables<'a>(
+    document: &'a DocumentMut,
+    ledger: &'a str,
+) -> impl Iterator<Item = &'a dyn TableLike> {
+    let ledgers = document.get(LEDGERS_TABLE).and_then(Item::as_table_like);
+    let own = ledgers.and_then(|all| all.get(ledger));
+    let earlier = ledgers
+        .into_iter()
+        .flat_map(|all| all.iter())
+        .filter(move |(key, _)| *key != ledger && is_ledger_key(key, ledger))
+        .map(|(_, item)| item);
+    own.into_iter()
+        .chain(earlier)
+        .filter_map(Item::as_table_like)
 }
 
 /// A parsed [`GLOBAL_FILE`]'s values for `ledger`: the shared keys from the
-/// top level, and the [`Schema::per_ledger`] keys from that ledger's sub-table
+/// top level, and the [`Schema::per_ledger`] keys from that ledger's sub-tables
 /// only. With no ledger open, no per-ledger key has a value.
 fn global_values(schema: &Schema, document: &DocumentMut, ledger: Option<&str>) -> Layer {
     let per_ledger = |key: &str| schema.is_per_ledger(key);
@@ -1452,13 +1463,16 @@ fn global_values(schema: &Schema, document: &DocumentMut, ledger: Option<&str>) 
     layer
         .issues
         .retain(|issue| issue.key.as_deref().is_none_or(|key| !per_ledger(key)));
-    if let Some(table) = ledger.and_then(|ledger| ledger_table(document, ledger)) {
+    for table in ledger
+        .into_iter()
+        .flat_map(|ledger| ledger_tables(document, ledger))
+    {
         // Only the per-ledger keys count here; anything else a person wrote
         // in the sub-table is ignored quietly, like any unknown key.
         let mine = read_layer(schema, table, GLOBAL_FILE, LEDGER_KEY_PREFIX);
-        layer
-            .values
-            .extend(mine.values.into_iter().filter(|(key, _)| per_ledger(key)));
+        for (key, value) in mine.values.into_iter().filter(|(key, _)| per_ledger(key)) {
+            layer.values.entry(key).or_insert(value);
+        }
         layer.issues.extend(mine.issues.into_iter().filter(|issue| {
             issue
                 .key
@@ -2138,9 +2152,25 @@ pub struct Context<'a> {
     /// The open ledger's [`LEDGER_FILE`].
     pub ledger: LedgerSlot,
     /// What [`GLOBAL_FILE`] keys the open ledger's [`Schema::per_ledger`]
-    /// values by — the main journal's key in its vault (its absolute path on
-    /// the desktop) — or `None` with no ledger open. Never sent to a client.
+    /// values by — [`ledger_key`] of the main journal's key in its vault (its
+    /// absolute path on the desktop) — or `None` with no ledger open. Never
+    /// sent to a client.
     pub ledger_id: Option<String>,
+}
+
+/// What [`GLOBAL_FILE`] keys the books at `path` by ([`Context::ledger_id`]):
+/// the path as a person would write it. Every app that keeps something for a
+/// set of books makes its key here, so they all find each other's.
+#[must_use]
+pub fn ledger_key(path: &Path) -> String {
+    plain_path_text(&path.to_string_lossy()).into_owned()
+}
+
+/// Whether `written`, a key in a file, stands for the books keyed `ledger`
+/// ([`ledger_key`]). Earlier versions wrote the `\\?\C:\…` spelling on Windows.
+#[must_use]
+pub fn is_ledger_key(written: &str, ledger: &str) -> bool {
+    written == ledger || plain_path_text(written) == ledger
 }
 
 /// Families with both a light and a dark variant, as `(family, light, dark)`.
@@ -3913,6 +3943,60 @@ unknownKey = { deep = [1, 2] }
                 "the top-level spelling is never read"
             );
         }
+    }
+
+    /// Windows' `canonicalize` answers `\\?\C:\…`, which no person writes and
+    /// no other program shows.
+    #[test]
+    fn books_are_keyed_by_the_path_a_person_would_write() {
+        for (path, key) in [
+            (r"\\?\C:\Books\main.journal", r"C:\Books\main.journal"),
+            (r"C:\Books\main.journal", r"C:\Books\main.journal"),
+            (
+                r"\\?\UNC\server\share\main.journal",
+                r"\\server\share\main.journal",
+            ),
+            // Nothing plainer names these.
+            (r"\\?\Volume{1234}\a.journal", r"\\?\Volume{1234}\a.journal"),
+            ("/books/a/main.journal", "/books/a/main.journal"),
+        ] {
+            assert_eq!(ledger_key(Path::new(path)), key);
+        }
+    }
+
+    /// Earlier versions keyed books on Windows by the `\\?\` spelling.
+    #[test]
+    fn settings_kept_under_the_verbatim_spelling_are_still_found() {
+        let books = ledger_key(Path::new(r"\\?\C:\Books\main.journal"));
+        let before = concat!(
+            "[ledgers.'\\\\?\\C:\\Books\\main.journal']\n",
+            "lastProjectionId = \"old.journal\"\n",
+            "exchangeRates = [\"€\"]\n",
+            "[ledgers.'\\\\?\\C:\\Other\\main.journal']\n",
+            "lastProjectionId = \"other.journal\"\n",
+        );
+        let mut document = parse(before);
+        let last = |document: &DocumentMut| {
+            let layer = global_values(S, document, Some(&books));
+            assert!(layer.issues.is_empty(), "{:?}", layer.issues);
+            layer.values["lastProjectionId"].clone()
+        };
+        let id = |id: &str| PrefValue::FileId(Some(id.to_string()));
+        assert_eq!(last(&document), id("old.journal"));
+
+        // A save goes under the plain spelling, which wins from then on. The
+        // rest is still found, and an older app beside this one keeps its own.
+        let patch = Patch::from_json(S, &json!({"lastProjectionId": "new.journal"})).unwrap();
+        patch_global(S, &mut document, Some(&books), &patch).unwrap();
+        assert_eq!(last(&document), id("new.journal"));
+        let text = document.to_string();
+        assert!(text.starts_with(before), "{text}");
+        let ledgers = document["ledgers"].as_table_like().unwrap();
+        assert!(ledgers.contains_key(r"C:\Books\main.journal"), "{text}");
+        assert_eq!(
+            global_values(S, &document, Some(&books)).values["exchangeRates"],
+            PrefValue::Filters(vec!["€".to_string()])
+        );
     }
 
     #[test]

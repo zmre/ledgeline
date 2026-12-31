@@ -1449,25 +1449,114 @@ impl Tree {
 #[tokio::test]
 async fn a_late_row_before_a_balance_written_by_hand_still_goes_in() {
     require_hledger!();
+    // One with no amount no longer adds up.
+    for (balance, wrong) in [
+        ("$0.00  = $31,668.23\n", "assertion"),
+        ("  = $31,668.23\n", "unbalanced"),
+    ] {
+        let tree = Tree::new();
+        let id = tree.connect().await;
+        tree.first_sync_at_now(&id).await;
+        let mut journal = tree.read("sample.journal");
+        journal.push_str("\n2026-07-15 Payday\n    assets:bank:checking  ");
+        journal.push_str(balance);
+        std::fs::write(tree.path("sample.journal"), journal).expect("write");
+        tree.a_late_bakery_row();
+        let run = tree.state.run_sync_now(NOW + DAY).await;
+        let journal = tree.read("sample.journal");
+        assert!(journal.contains("Corner Bakery"), "{run}");
+        assert!(journal.contains(balance), "{journal}");
+        let (_, after) = tree
+            .call("GET", "/api/diagnostics?today=2026-07-17", None)
+            .await;
+        let found = after["diagnostics"].as_array().expect("a list");
+        assert!(
+            found.iter().any(|finding| finding["rule"] == wrong),
+            "{after}"
+        );
+    }
+}
+
+/// What else is wrong doesn't keep a statement from being put right.
+#[tokio::test]
+async fn a_late_row_is_marked_though_a_balance_written_by_hand_is_wrong_too() {
+    require_hledger!();
     let tree = Tree::new();
     let id = tree.connect().await;
     tree.first_sync_at_now(&id).await;
     let mut journal = tree.read("sample.journal");
-    journal.push_str("\n2026-07-15 Payday\n    assets:bank:checking  $0.00  = $31,668.23\n");
+    journal.push_str(
+        "\n2026-07-14 Payday\n    assets:bank:checking  $0.00  = $31,668.23\n\n\
+         2026-07-15 * Statement balance  ; assert:, reconciled:2026-07-15, statement:31668.23\n    \
+         assets:bank:checking  $0.00  = $31,668.23\n",
+    );
     std::fs::write(tree.path("sample.journal"), journal).expect("write");
     tree.a_late_bakery_row();
     let run = tree.state.run_sync_now(NOW + DAY).await;
     let journal = tree.read("sample.journal");
     assert!(journal.contains("Corner Bakery"), "{run}");
+    assert!(journal.contains("outstanding:2026-07-15"), "{journal}");
+    assert!(journal.contains("$0.00  = $31,660.98\n"), "{journal}");
     assert!(journal.contains("$0.00  = $31,668.23\n"), "{journal}");
-    let (_, after) = tree
-        .call("GET", "/api/diagnostics?today=2026-07-17", None)
-        .await;
-    let found = after["diagnostics"].as_array().expect("a list");
+}
+
+/// A statement Ledgeline can't correct keeps the rows out: in the journal, they
+/// would make its balance check fail with nobody told why.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_late_row_stays_out_when_its_statement_can_not_be_corrected() {
+    require_hledger!();
+    let tree = Tree::new();
+    let id = tree.connect().await;
+    tree.first_sync_at_now(&id).await;
+    let outside = tempfile::Builder::new()
+        .prefix("shared-books")
+        .tempdir()
+        .expect("temp dir");
+    let linked = outside.path().join("shared.journal");
+    let statement = "2026-07-15 * Statement balance  ; assert:, reconciled:2026-07-15, \
+                     statement:31668.23\n    assets:bank:checking  $0.00  = $31,668.23\n";
+    std::fs::write(&linked, statement).expect("write");
+    std::os::unix::fs::symlink(&linked, tree.path("shared.journal")).expect("link");
+    let mut journal = tree.read("sample.journal");
+    journal.push_str("\ninclude shared.journal\n");
+    std::fs::write(tree.path("sample.journal"), &journal).expect("write");
+    tree.a_late_bakery_row();
+    let run = tree.state.run_sync_now(NOW + DAY).await;
+    assert_eq!(tree.read("sample.journal"), journal, "{run}");
     assert!(
-        found.iter().any(|finding| finding["rule"] == "assertion"),
-        "{after}"
+        run.to_string().contains("Statement balance"),
+        "it says which entry: {run}"
     );
+}
+
+/// The same when the row would change an entry that a balance with no amount
+/// gives its amount to, and that is on the statement. It says which to change.
+#[tokio::test]
+async fn a_late_row_that_would_change_an_entry_on_a_statement_says_which() {
+    require_hledger!();
+    let tree = Tree::new();
+    let id = tree.connect().await;
+    tree.first_sync_at_now(&id).await;
+    let mut journal = tree.read("sample.journal");
+    journal.push_str(
+        "\n2026-07-14 Adjust\n    assets:bank:checking    = $31,600.00\n    expenses:adjust\n\n\
+         2026-07-15 * Statement balance  ; assert:, reconciled:2026-07-15, statement:31600.00\n    \
+         assets:bank:checking  $0.00  = $31,600.00\n",
+    );
+    std::fs::write(tree.path("sample.journal"), &journal).expect("write");
+    tree.a_late_bakery_row();
+    let run = tree.state.run_sync_now(NOW + DAY).await;
+    assert_eq!(tree.read("sample.journal"), journal, "{run}");
+    let line = journal.lines().position(|line| line.contains("    = $31,"));
+    let said = run.to_string();
+    for part in [
+        "“Corner Bakery” on Jul 13, 2026 would change “Adjust” on Jul 14, 2026".to_string(),
+        format!("sample.journal, line {}", line.expect("there") + 1),
+        "Write the amount there, $-68.23, in place of the balance".to_string(),
+    ] {
+        assert!(said.contains(&part), "{part}: {said}");
+    }
 }
 
 /// A sync runs with nobody to ask. An entry it adds to a reconciled month wasn't
@@ -1519,7 +1608,7 @@ async fn a_late_row_in_a_reconciled_month_waits_for_the_next_statement() {
         "{journal}"
     );
     assert!(
-        journal.contains("statement:31668.23\n    assets:bank:checking  $0.00  = $31660.98"),
+        journal.contains("statement:31668.23\n    assets:bank:checking  $0.00  = $31,660.98"),
         "{journal}"
     );
     // Later syncs still work on the books it left.

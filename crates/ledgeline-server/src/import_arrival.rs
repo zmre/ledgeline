@@ -2,19 +2,20 @@
 //! [`ledgeline_core::import::audit`] finds, asked before an import of the text
 //! it would write and again afterwards of the files as they were saved.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ledgeline_core::import::audit::{self, Check, Entries, Known};
 use ledgeline_core::model::Journal;
 use ledgeline_core::qb_journal::{QbJournal, SourceRole};
-use ledgeline_core::reimport::{IdIndex, RowClassification};
+use ledgeline_core::reimport::IdIndex;
 use ledgeline_core::{Dec, JournalEditor};
 use serde::Serialize;
 
 use crate::AppState;
 use crate::edit_api::lock_editor;
 use crate::error::AppError;
-use crate::import_marks::money;
+use crate::import_marks::{money, place_of, position_of, told};
+use crate::import_transfers::Join;
 use crate::qb_journal_api::{Classified, commodity_for, reported, staged_text};
 use crate::redact::Redactor;
 
@@ -31,40 +32,80 @@ pub(crate) fn wire(mut check: Check, redactor: &Redactor) -> Check {
     check
 }
 
-/// The comparison with what an import of `built` would write, and with the
-/// journal's own copy of each entry it would leave alone. `filled` says which of
-/// those get everything the export says about them.
+/// The comparison with what an import of `built` would write, and with
+/// `journal`'s own copy of each entry it would leave alone. `filled` says which of
+/// those get everything the export says about them, and `resolve` which account
+/// of the journal each of the export's is.
 ///
 /// # Errors
 /// `500` when an entry can't be read back from its own text.
 pub(crate) fn before(
     parsed: &QbJournal,
+    journal: &Journal,
     index: &IdIndex<'_>,
     built: &[Classified],
     writes: impl Fn(&Classified) -> bool,
     filled: impl Fn(&Classified) -> bool,
+    resolve: impl Fn(&str) -> Option<String>,
 ) -> Result<Option<Check>, AppError> {
     if parsed.raw.is_none() {
         return Ok(None);
     }
-    let (new, held): (Vec<&Classified>, Vec<&Classified>) = built
-        .iter()
-        .partition(|row| writes(row) || row.classification == RowClassification::New);
+    let (matched, others): (Vec<&Classified>, Vec<&Classified>) =
+        built.iter().partition(|row| row.same.is_some());
+    let (new, held): (Vec<&Classified>, Vec<&Classified>) = others
+        .into_iter()
+        .partition(|row| writes(row) || row.is_added());
     let filled = held.iter().copied().filter(|row| filled(row));
     let text = staged_text(new.into_iter().chain(filled))?;
     let earlier: HashSet<&str> = held.iter().map(|row| row.id.as_str()).collect();
-    let in_books = held.iter().filter_map(|row| Some(index.get(&row.id)?.0));
-    let entries = Entries::new(text.current().transactions.iter().chain(in_books));
+    let places = held.iter();
+    let places: Vec<(usize, &Classified)> = places
+        .filter_map(|row| Some((place_of(journal, index, row)?, *row)))
+        .collect();
+    let told = told(journal, &places);
+    let entry_at = |position: usize| {
+        let entry = &journal.transactions[position];
+        told.get(&position).unwrap_or(entry)
+    };
+    let in_books = held.iter().filter_map(|row| {
+        let (entry, _) = index.get(&row.id)?;
+        Some(entry_at(position_of(journal, entry.index)?))
+    });
+    let mut entries = Entries::new(text.current().transactions.iter().chain(in_books));
+    for row in &matched {
+        if let Some(same) = &row.same {
+            entries.know_as(&row.id, &journal.transactions[same.position_in(journal)?]);
+        }
+    }
+    for &(position, row) in &places {
+        if row.join == Some(Join::Into) {
+            entries.know_as(&row.id, entry_at(position));
+        }
+    }
     let known = Known {
         earlier,
+        matched: matched.iter().map(|row| row.id.as_str()).collect(),
+        accounts: accounts(parsed, resolve),
         ..Known::default()
     };
     Ok(audit::check(parsed, &entries, &known))
 }
 
+/// The journal's account for each that the export has records of.
+fn accounts(parsed: &QbJournal, resolve: impl Fn(&str) -> Option<String>) -> HashMap<&str, String> {
+    let names = parsed.places.iter().map(|place| place.account.as_str());
+    let names: HashSet<&str> = names.collect();
+    let known = names.into_iter();
+    known
+        .filter_map(|name| Some((name, resolve(name)?)))
+        .collect()
+}
+
 /// The comparison with the journal's files, read again from where they are
-/// kept. `written` are the ids of the entries the import wrote, and `edited`
-/// those the user changed as they reviewed them.
+/// kept. `written` are the ids of the entries the import wrote, `edited` those the
+/// user changed as they reviewed them, and `matched` those it left out because
+/// the journal had an entry of its own.
 ///
 /// # Errors
 /// When the files can't be read again. What was written is in them all the
@@ -74,6 +115,8 @@ pub(crate) fn after(
     parsed: &QbJournal,
     written: &HashSet<&str>,
     edited: &HashSet<&str>,
+    matched: &HashSet<&str>,
+    resolve: impl Fn(&str) -> Option<String>,
 ) -> Result<Option<Check>, AppError> {
     if parsed.raw.is_none() {
         return Ok(None);
@@ -92,6 +135,8 @@ pub(crate) fn after(
     let known = Known {
         earlier,
         edited: edited.clone(),
+        matched: matched.clone(),
+        accounts: accounts(parsed, resolve),
     };
     Ok(audit::check(parsed, &entries, &known))
 }

@@ -531,6 +531,8 @@ proptest! {
         lines in prop::collection::vec((1u32..=31, -900i32..900, any::<bool>(), any::<bool>()), 1..14),
         off in -900i32..900,
     ) {
+        // An account that never held anything has no statement.
+        prop_assume!(lines.iter().any(|(_, dollars, ..)| *dollars != 0));
         let text: String = lines
             .iter()
             .enumerate()

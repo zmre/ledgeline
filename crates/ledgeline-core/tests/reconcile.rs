@@ -12,8 +12,9 @@ use ledgeline_core::model::{Journal, Status, Transaction};
 use ledgeline_core::parse_journal;
 use ledgeline_core::reconcile::keep::Standing;
 use ledgeline_core::reconcile::{
-    AccountFlags, CheckpointSpec, Checkpoints, Corrected, FlaggedEntry, HeldLines, NoCheckpoint,
-    Place, affected_by_import, into_reconciled, plan_flags_with,
+    AccountFlags, Ask, CheckpointSpec, Checkpoints, Checks, Corrected, Effect, FlaggedEntry,
+    HeldLines, NoCheckpoint, Place, Restated, affected_by_import, finish, into_reconciled, open,
+    plan_flags_with, remove,
 };
 use ledgeline_core::{Dec, model::AccountName, model::Commodity};
 use proptest::prelude::*;
@@ -258,6 +259,7 @@ fn try_import(
                     place: Place::Held {
                         position,
                         editable: true,
+                        joined: false,
                     },
                 },
             })
@@ -297,12 +299,11 @@ fn assert_checks_pass(journal: &Journal) {
     let failures = check_balance_assertions(journal).expect("adds up");
     assert!(failures.is_empty(), "{failures:?}");
     let checkpoints = Checkpoints::find(journal);
-    for checkpoint in checkpoints.all() {
-        assert_eq!(
-            checkpoints.statement_total(journal, checkpoint).ok(),
-            checkpoint.statement,
-            "{checkpoint:?}"
-        );
+    let totals = checkpoints.statement_totals(journal);
+    for (checkpoint, total) in checkpoints.all().iter().zip(totals) {
+        let alone = checkpoints.statement_total(journal, checkpoint).ok();
+        assert_eq!(alone, checkpoint.statement, "{checkpoint:?}");
+        assert_eq!(alone, total, "{checkpoint:?}");
     }
 }
 
@@ -410,7 +411,7 @@ fn a_line_that_cleared_later_moves_to_the_next_statement() {
     );
     assert_eq!(
         (accounts[0].recorded, accounts[0].corrects.clone()),
-        (1, None)
+        (1, Vec::new())
     );
     let text = quiet.text();
     assert!(
@@ -444,17 +445,19 @@ fn lines_added_to_a_period_an_import_closed_are_counted_in_it() {
         .concat(),
     );
     assert_eq!(accounts[0].through.as_deref(), Some("2025-06-01"));
-    let corrected = |date: &str, computed| {
-        Some(Corrected {
-            date: date.to_string(),
-            computed,
-        })
-    };
-    assert_eq!(accounts[0].corrects, corrected("2026-02-28", true));
+    assert_eq!(
+        accounts[0].corrects,
+        vec![Corrected {
+            date: "2026-02-28".to_string(),
+            computed: true,
+            effect: Effect::Counted,
+            checks: Checks::Own,
+        }]
+    );
     let text = books.text();
     assert!(text.contains("$30.00  ; reconciled:2025-06-01\n"), "{text}");
     assert!(
-        text.contains("$-5.00  ; outstanding:2025-06-01\n"),
+        text.contains("$-5.00  ; outstanding:2026-02-28\n"),
         "{text}"
     );
     assert_eq!(text.matches("Statement balance").count(), 1, "{text}");
@@ -485,6 +488,15 @@ fn lines_added_to_a_period_an_import_closed_are_counted_in_it() {
     assert!(text.contains("statement:1039.00, from-import:"), "{text}");
     assert!(text.contains("= $1032.00\n"), "{text}");
     assert_checks_pass(books.journal());
+}
+
+/// A line that moves nothing can still be marked, or not.
+#[test]
+fn a_line_of_zero_added_to_a_closed_period_is_not_on_its_statement() {
+    let mut books = editor("");
+    import(&mut books, &entry("2026-02-28", "pay", "* ", "1000.00"));
+    import(&mut books, &entry("2026-01-24", "nothing", "", "0.00"));
+    assert_eq!(reconciled(books.journal(), CHECKING), ["pay"]);
 }
 
 #[test]
@@ -521,10 +533,12 @@ fn lines_added_to_a_period_a_person_closed_are_not_on_its_statement() {
     );
     assert_eq!(
         accounts[0].corrects,
-        Some(Corrected {
+        vec![Corrected {
             date: "2026-02-28".to_string(),
             computed: false,
-        })
+            effect: Effect::Waiting,
+            checks: Checks::Own,
+        }]
     );
     assert_eq!(accounts[0].balance, Some(dollars("30")));
     let text = books.text();
@@ -566,7 +580,8 @@ fn lines_added_to_a_period_a_person_closed_are_not_on_its_statement() {
     let text = changed.text();
     assert!(text.contains("statement:1000.00\n"), "{text}");
     assert!(text.contains("= $925.00\n"), "{text}");
-    let affected = affected_by_import(books.journal(), changed.journal()).expect("adds up");
+    let affected =
+        affected_by_import(books.journal(), changed.journal(), &Restated::new()).expect("adds up");
     assert_eq!(
         into_reconciled(&affected).as_deref(),
         Some(
@@ -574,6 +589,64 @@ fn lines_added_to_a_period_a_person_closed_are_not_on_its_statement() {
              28, 2026, and it won't match its statement until you have put it right."
         )
     );
+}
+
+/// The statement a late line was not on is the first one after it, so the
+/// newest can still be taken back.
+#[test]
+fn a_late_line_waits_from_the_statement_that_covers_it() {
+    let closed = |books: &mut JournalEditor| {
+        for date in ["2026-01-31", "2026-02-28"] {
+            books
+                .add_checkpoint(&closing(CHECKING, date, "1000"))
+                .expect("reconciled");
+        }
+    };
+    let mut books = editor(&entry("2026-01-10", "pay", "", "1000.00"));
+    closed(&mut books);
+    import(&mut books, &entry("2026-01-20", "late", "", "-5.00"));
+    assert!(
+        books.text().contains("$-5.00  ; outstanding:2026-01-31\n"),
+        "{}",
+        books.text()
+    );
+    // And as it was written before that was right.
+    let tagged_february = editor(&books.text().replace(
+        "$-5.00  ; outstanding:2026-01-31",
+        "$-5.00  ; outstanding:2026-02-28",
+    ));
+    for books in [books, tagged_february] {
+        let ask = Ask {
+            account: CHECKING.to_string(),
+            commodity: usd(),
+            date: "2026-02-28".to_string(),
+            inclusive: None,
+        };
+        let again = open(&books, &ask, Some("2026-02-28")).expect("reopens");
+        let ticked = again.rows.iter().filter(|row| row.ticked);
+        let ticked = ticked.map(|row| row.id.clone()).collect();
+        assert_eq!(
+            again.difference(dollars("1000"), &ticked).expect("adds up"),
+            Dec::zero()
+        );
+        let mut removed = books.clone();
+        remove(
+            &mut removed,
+            CHECKING,
+            &usd(),
+            "2026-02-28",
+            finish::Books::default(),
+        )
+        .expect("removed");
+        assert!(
+            removed
+                .text()
+                .contains("$-5.00  ; outstanding:2026-01-31\n"),
+            "{}",
+            removed.text()
+        );
+        assert_checks_pass(removed.journal());
+    }
 }
 
 #[test]
@@ -591,7 +664,7 @@ fn a_balance_a_person_wrote_is_never_corrected() {
         refused.to_string(),
         "Your journal says assets:bank:checking holds $0.00 on Jan 31, 2026, and with these \
          entries it would hold $-5.00, so nothing was imported. Correct or remove that balance \
-         (the amount after = in main.journal, line 6), or leave out the entries before it."
+         (the amount after = in main.journal, line 2), or leave out the entries before it."
     );
 }
 
