@@ -497,8 +497,8 @@ version-set version:
 # in step. `ledgeline-repo-journal` is a nix-only CLI, not on crates.io.
 # This rehearses exactly what release.yml publishes: ledgeline-core,
 # ledgeline-shell, ledgeline-assistant, ledgeline-apple-email-import,
-# ledgeline-sync, ledgeline, ledgeline-invoicer-core, ledgeline-invoicer,
-# ledgeline-reporter-core, ledgeline-reporter.
+# ledgeline-sync, ledgeline-reporter-core, ledgeline, ledgeline-invoicer-core,
+# ledgeline-invoicer, ledgeline-reporter.
 # Rehearse the crates.io package locally
 package-crates:
     cd web && bun run build

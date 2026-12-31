@@ -3081,6 +3081,7 @@ dependencies = [
  "ledgeline-apple-email-import",
  "ledgeline-assistant",
  "ledgeline-core",
+ "ledgeline-reporter-core",
  "ledgeline-shell",
  "ledgeline-sync",
  "mimalloc",

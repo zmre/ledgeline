@@ -398,7 +398,7 @@ cargo install ledgeline-sync
 | `ledgeline`               | `crates/ledgeline-server/`         | Ledgeline (the binary)                       |
 | `ledgeline-invoicer-core` | `invoicer/crates/invoicer-core/`   | The invoicer's documents and booking engine  |
 | `ledgeline-invoicer`      | `invoicer/crates/ledgeline-invoicer/` | Ledgeline Invoicer (the binary)           |
-| `ledgeline-reporter-core` | `reporter/crates/reporter-core/`   | Reporter's report model, grammar and engines |
+| `ledgeline-reporter-core` | `reporter/crates/reporter-core/`   | Reporter's report model, grammar, engines and charts, which `ledgeline` uses too |
 | `ledgeline-reporter`      | `reporter/crates/ledgeline-reporter/` | Ledgeline Reporter (the binary)           |
 | `ledgeline-apple-email-import` | `crates/ledgeline-apple-email-import/` | Apple receipt emails to CSV, and the CLI of that name |
 | `ledgeline-sync`          | `crates/ledgeline-sync/`           | Bank sync and imports engine, and the `ledgeline-fetcher` CLI |
@@ -409,6 +409,8 @@ together, and the package name is what a user types. `invoicer-core` is
 every name starts with `ledgeline`, which is what the CI token is scoped to.
 The libraries have to be published even though nobody installs them directly,
 because `cargo publish` rejects a package whose dependency is not on the registry.
+`ledgeline-reporter-core` therefore goes up before `ledgeline` as well as before
+`ledgeline-reporter`. It depends on `ledgeline-core` alone, so there is no cycle.
 
 `scripts/publish-crates.sh` stages the three real SPAs (`.#spaBuild`,
 `.#invoicerSpaBuild`, `.#reporterSpaBuild`) into their crates, refuses
