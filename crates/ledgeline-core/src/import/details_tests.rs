@@ -1,0 +1,183 @@
+use super::*;
+use crate::JournalEditor;
+use crate::model::Tindex;
+use crate::parse_journal;
+
+fn entry(text: &str) -> Transaction {
+    let journal = parse_journal(text, "a.journal").expect("parses");
+    journal.transactions.into_iter().next().expect("an entry")
+}
+
+/// `held` with what it is missing of `file`, and what was found.
+fn filled(held: &str, file: &str, noted: Option<usize>) -> (String, Missing) {
+    let found = missing(&entry(held), &entry(file), noted);
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("a.journal");
+    std::fs::write(&path, held).expect("write");
+    let mut editor = JournalEditor::open(&path).expect("opens");
+    if !found.ops.is_empty() {
+        let fingerprint = editor.transaction_fingerprints(&[Tindex(1)])[0]
+            .clone()
+            .expect("the entry");
+        editor
+            .apply_batch(&[(Tindex(1), fingerprint, found.ops.clone())])
+            .expect("the edits fit");
+    }
+    let text = editor.text();
+    // The second time there is nothing to do.
+    let again = missing(&entry(&text), &entry(file), noted);
+    assert!(
+        again.is_empty() && again.ops.is_empty(),
+        "{again:?}\n{text}"
+    );
+    (text, found)
+}
+
+fn parts(details: &[Detail]) -> Vec<(DetailKind, &str, Option<usize>)> {
+    details
+        .iter()
+        .map(|d| (d.kind, d.text.as_str(), d.posting))
+        .collect()
+}
+
+const FILE: &str = "2024-03-05 * (1041) Garden Shop  ; For the fence, id: q-1\n\
+    \x20   assets:checking  $-30.00\n\
+    \x20   expenses:garden   $20.00  ; Posts, class: Lake\n\
+    \x20   expenses:tools    $10.00\n";
+
+#[test]
+fn an_entry_with_nothing_gains_all_of_it() {
+    let held = "2024-03-05 * Garden Shop  ; id: q-1\n\
+        \x20   assets:checking  $-30.00\n\
+        \x20   expenses:garden   $20.00\n\
+        \x20   expenses:tools\n";
+    let (text, found) = filled(held, FILE, Some(0));
+    assert_eq!(
+        text,
+        FILE.replace("expenses:tools    $10.00", "expenses:tools")
+    );
+    assert_eq!(
+        parts(&found.added),
+        [
+            (DetailKind::CheckNumber, "1041", None),
+            (DetailKind::Note, "For the fence", None),
+            (DetailKind::Note, "Posts", Some(1)),
+            (DetailKind::Class, "Lake", Some(1)),
+        ]
+    );
+    assert_eq!(found.kept, []);
+}
+
+#[test]
+fn what_a_person_changed_stays_and_only_empty_places_are_filled() {
+    // Another payee, category and note, a class of their own, and tags.
+    let held = "2024-03-06 ! The garden shop  ; gift for Ann, id: q-1, trip: spring\n\
+        \x20   assets:checking  $-30.00  ; reconciled:2024-03-31\n\
+        \x20   expenses:presents   $20.00  ; class: Home\n\
+        \x20   ; a line below\n\
+        \x20   expenses:tools    $10.00\n";
+    let (text, found) = filled(held, FILE, Some(0));
+    assert_eq!(text, held.replace("! The", "! (1041) The"));
+    assert_eq!(
+        parts(&found.kept),
+        [
+            (DetailKind::Note, "For the fence", None),
+            (DetailKind::Note, "Posts", Some(1)),
+            (DetailKind::Class, "Lake", Some(1)),
+        ]
+    );
+}
+
+#[test]
+fn a_number_someone_typed_stays() {
+    let held = FILE.replace("(1041)", "(77)");
+    let (text, found) = filled(&held, FILE, Some(0));
+    assert_eq!(text, held);
+    assert_eq!(
+        parts(&found.kept),
+        [(DetailKind::CheckNumber, "1041", None)]
+    );
+}
+
+#[test]
+fn a_note_is_found_and_finished_where_earlier_versions_wrote_it() {
+    let earlier = |note: &str| {
+        format!(
+            "2024-03-05 * (1041) Garden Shop  ; id: q-1\n\
+             \x20   assets:checking  $-30.00  ; {note}\n\
+             \x20   expenses:garden   $20.00  ; Posts, class: Lake\n\
+             \x20   expenses:tools    $10.00\n"
+        )
+    };
+    let (text, found) = filled(&earlier("For the fence"), FILE, Some(0));
+    assert_eq!(text, earlier("For the fence"));
+    assert_eq!((found.added, found.kept), (vec![], vec![]));
+
+    let file = FILE.replace("For the fence", "For the fence / and the gate");
+    let (text, found) = filled(
+        &earlier("For the fence, reconciled:2024-03-31"),
+        &file,
+        Some(0),
+    );
+    assert_eq!(
+        text,
+        earlier("For the fence / and the gate, reconciled:2024-03-31")
+    );
+    assert_eq!(
+        parts(&found.added),
+        [(DetailKind::Note, "and the gate", Some(0))]
+    );
+
+    // Put right by hand: theirs is not added a second time beside it.
+    let (text, found) = filled(&earlier("For the new fence"), FILE, Some(0));
+    assert_eq!(text, earlier("For the new fence"));
+    assert_eq!(
+        parts(&found.kept),
+        [(DetailKind::Note, "For the fence", Some(0))]
+    );
+}
+
+#[test]
+fn a_note_that_is_the_payee_already_is_not_missing() {
+    let held = "2024-03-05 Rent share  ; id: q-1\n    a  $1\n    b\n";
+    let file = "2024-03-05 Rent share  ; Rent share, id: q-1\n    a  $1\n    b  $-1\n";
+    assert_eq!(filled(held, file, Some(0)).0, held);
+}
+
+#[test]
+fn a_line_that_is_gone_is_reported() {
+    let held = "2024-03-05 (1041) Garden Shop  ; For the fence, id: q-1\n\
+        \x20   assets:checking  $-30.00\n\
+        \x20   expenses:garden   $30.00\n";
+    let (text, found) = filled(held, FILE, Some(0));
+    assert_eq!(text, held);
+    assert_eq!(
+        parts(&found.kept),
+        [
+            (DetailKind::Note, "Posts", Some(1)),
+            (DetailKind::Class, "Lake", Some(1))
+        ]
+    );
+}
+
+#[test]
+fn text_with_commas_addresses_and_two_classes_is_filled_whole() {
+    let held = "2024-03-05 Garden Shop\n    ; id: q-1\n    a  $1  ; class: Ann:Lake\n    b\n";
+    let file = "2024-03-05 Garden Shop  ; Nails, screws, https://example.com/x?a=1 , id: q-1\n\
+        \x20   a  $1  ; class: Ann, class: Lake\n    b  $-1  ; class: Ann, class: Lake\n";
+    let (text, _) = filled(held, file, None);
+    assert_eq!(
+        text,
+        "2024-03-05 Garden Shop  ; Nails, screws, https://example.com/x?a=1\n    ; id: q-1\n\
+         \x20   a  $1  ; class: Ann:Lake\n    b  ; class: Ann, class: Lake\n"
+    );
+}
+
+#[test]
+fn postings_pair_by_account_and_amount_first() {
+    let of = |text: &str| entry(text).postings;
+    let from = of("2024-01-01 x\n    a  $1\n    b  $1\n    c  $-2\n");
+    let to = of("2024-01-01 x\n    b  $1\n    moved  $1\n    c  $-2\n");
+    assert_eq!(pair_postings(&from, &to, true), [Some(1), Some(0), Some(2)]);
+    assert_eq!(pair_postings(&from, &to, false), [None, Some(0), Some(2)]);
+}

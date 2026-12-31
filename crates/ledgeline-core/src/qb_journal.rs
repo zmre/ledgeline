@@ -247,6 +247,10 @@ pub struct QbPosting {
     /// read must not look changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub more_notes: Vec<String>,
+    /// [`QbPosting::memo`] and [`QbPosting::more_notes`] are about the whole
+    /// entry rather than this line, so they are written on its first line.
+    #[serde(default)]
+    pub notes_on_entry: bool,
     /// Classes besides [`QbPosting::class`], for a source that lets a line
     /// have several.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -281,11 +285,17 @@ impl QbPosting {
             name: None,
             units: None,
             more_notes: Vec::new(),
+            notes_on_entry: false,
             more_classes: Vec::new(),
             status: None,
             reconciled: false,
             misread_as: None,
         }
+    }
+
+    /// Every note it has, in order.
+    pub fn notes(&self) -> impl Iterator<Item = &str> {
+        self.memo.iter().chain(&self.more_notes).map(String::as_str)
     }
 
     /// Every class it has.

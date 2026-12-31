@@ -397,6 +397,10 @@ pub enum EditOp {
         /// The value to add.
         value: String,
     },
+    /// The header's same-line comment, whole and tags included, as `text`. The
+    /// `;` lines under it stay. For a writer that has read the comment and
+    /// adds to it; a person's edit is [`Self::SetTxnComment`].
+    SetHeaderComment(String),
     /// The primary date, ISO `YYYY-MM-DD`. Only the date token
     /// changes, written in the separator the header already uses (`/`, `.`
     /// or `-`); the secondary date, the rest of the header and every posting
@@ -5456,6 +5460,9 @@ struct Expected {
     /// The free-text lines asked of the transaction comment, if an op set it
     /// ([`comment_free_text`]'s form).
     comment: Option<Vec<String>>,
+    /// An [`EditOp::SetHeaderComment`] wrote the model's comment and tags,
+    /// which must read back as they are there.
+    header_comment: bool,
     /// The postings a posting-tag op touched, with the tag names it touched.
     /// Their comment is held to the model's with those tags taken out
     /// ([`comment_without_tags`]), and their tags to the model's as a
@@ -5509,6 +5516,12 @@ impl Expected {
             // original wherever no op touched it.
             mismatch(
                 header_difference(&self.model, parsed)
+                    .or_else(|| {
+                        let set = self.header_comment.then_some(());
+                        set.and_then(|()| {
+                            comment_difference(None, &self.model.comment, &parsed.comment)
+                        })
+                    })
                     .or_else(|| posting_count_difference(&self.model, parsed))
                     .or_else(|| self.postings_difference(parsed))
                     .or_else(|| self.tags_difference(original, parsed)),
@@ -5676,7 +5689,11 @@ impl Expected {
                 .cloned()
                 .collect()
         };
-        let mut want = untouched(original);
+        let mut want = untouched(if self.header_comment {
+            &self.model
+        } else {
+            original
+        });
         want.extend(self.added_tags.iter().cloned());
         let got = untouched(parsed);
         if self.added_tags.is_empty() {
@@ -5818,6 +5835,7 @@ fn rewrite_transaction(
         tags: Vec::new(),
         added_tags: Vec::new(),
         comment: None,
+        header_comment: false,
         tagged_postings: HashMap::new(),
         rendered: Vec::new(),
         restored: false,
@@ -6031,6 +6049,18 @@ fn rewrite_transaction(
                     text = append_txn_tag(&text, name, value)?;
                     expected.added_tags.push((name.clone(), value.clone()));
                 }
+            }
+            EditOp::SetHeaderComment(comment) => {
+                refuse_line_breaks("a comment", comment)?;
+                let comment = comment.trim();
+                text = rewrite_header_comment(&text, comment)?;
+                let below = expected.model.comment.split_once('\n');
+                let below = below.map_or("", |(_, below)| below);
+                expected.model.comment = format!("{comment}\n{below}");
+                expected.model.tags = comment_lines(&expected.model.comment)
+                    .flat_map(parse_tags)
+                    .collect();
+                expected.header_comment = true;
             }
             EditOp::SetTxnComment(comment) => {
                 let lines = free_text_lines(comment)?;
@@ -6415,6 +6445,24 @@ fn append_txn_tag(text: &str, name: &str, value: &str) -> Result<String, EditErr
             appended_tag(&content[semi + 1..], name, value)
         ),
         None => format!("{}  ; {name}:{value}", content.trim_end()),
+    };
+    Ok(spliced(&rope, start, end, &header))
+}
+
+/// `text` with `comment` as its header line's comment.
+fn rewrite_header_comment(text: &str, comment: &str) -> Result<String, EditError> {
+    let rope = Rope::from_str(text);
+    let lines = Lines::new(&rope);
+    let (start, end) = lines.content_range(0)?;
+    let content = rope.slice(start..end).to_string();
+    let header = match comment_start(&content, true) {
+        Some(semi) => {
+            let was = &content[semi + 1..];
+            let gap = &was[..was.len() - was.trim_start().len()];
+            let gap = if was.trim().is_empty() { " " } else { gap };
+            format!("{}{gap}{comment}", &content[..=semi])
+        }
+        None => format!("{}  ; {comment}", content.trim_end()),
     };
     Ok(spliced(&rope, start, end, &header))
 }

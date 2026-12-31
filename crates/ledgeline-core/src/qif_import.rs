@@ -881,20 +881,17 @@ impl Built {
     /// `copy`'s own account, at `leg`.
     fn absorb(&mut self, leg: usize, copy: &Built) {
         self.copied.push((leg, copy.mark));
-        let theirs = copy.postings.iter().flat_map(|posting| {
-            let more = posting.more_notes.iter();
-            posting.memo.iter().chain(more).cloned()
-        });
+        let theirs = copy.postings.iter().flat_map(QbPosting::notes);
+        let theirs = theirs.map(str::to_string);
         let number = copy
             .number
             .as_ref()
             .filter(|number| self.number.as_ref() != Some(number))
             .map(|number| format!("No. {number}"));
         for note in theirs.chain(number) {
-            let known = [0, leg].into_iter().any(|at| {
-                let posting = &self.postings[at];
-                posting.memo.as_ref() == Some(&note) || posting.more_notes.contains(&note)
-            });
+            let known = [0, leg]
+                .into_iter()
+                .any(|at| self.postings[at].notes().any(|known| known == note));
             if !known {
                 self.postings[leg].more_notes.push(note);
             }
@@ -1000,13 +997,16 @@ fn build(
     } else {
         banking(names, register, record, base)?
     };
-    // Beside the memo: a sale's is on its shares, which come last.
+    // A sale's memo is on its shares, which come last. Anywhere else it is on
+    // the first line, with what the record moved.
     let noted = row
         .postings
         .iter()
         .position(|posting| posting.memo.is_some() && posting.memo == record.memo);
     if let Some(posting) = row.postings.get_mut(noted.unwrap_or(0)) {
         posting.more_notes.clone_from(&record.more_notes);
+        let noted = posting.notes().next().is_some();
+        posting.notes_on_entry = noted;
     }
     let splits = record.splits.iter().map(|split| &split.category);
     for raw in std::iter::once(&record.category).chain(splits).flatten() {

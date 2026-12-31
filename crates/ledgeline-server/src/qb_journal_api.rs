@@ -64,6 +64,7 @@ use axum::extract::{Path as AxumPath, Query, State};
 use axum::response::Response;
 use ledgeline_core::edit::InsertPosition;
 use ledgeline_core::import::audit::Check;
+use ledgeline_core::import::details;
 use ledgeline_core::import::sources;
 use ledgeline_core::journal_text;
 use ledgeline_core::model::{
@@ -1446,6 +1447,7 @@ fn as_earlier_versions_read(qb_txn: &QbTransaction) -> Option<QbTransaction> {
     let read_more = |posting: &QbPosting| {
         posting.status.is_some()
             || posting.reconciled
+            || posting.notes_on_entry
             || !posting.more_notes.is_empty()
             || !posting.more_classes.is_empty()
     };
@@ -1461,6 +1463,7 @@ fn as_earlier_versions_read(qb_txn: &QbTransaction) -> Option<QbTransaction> {
                         class: (!classes.is_empty()).then(|| classes.join(":")),
                         more_classes: Vec::new(),
                         more_notes: Vec::new(),
+                        notes_on_entry: false,
                         status: None,
                         reconciled: false,
                         ..posting
@@ -1678,8 +1681,7 @@ fn build_transaction(
         status: journal_status(qb_txn.status),
         code: code_for(qb_txn, source),
         description: qb_import::description_for(qb_txn),
-        // The re-import tag convention `reimport::ID_TAG` already reads.
-        comment: format!("id: {}\n", qb_txn.id),
+        comment: header_comment(qb_txn, source),
         preceding_comment: String::new(),
         tags: Vec::new(),
         postings,
@@ -1690,6 +1692,37 @@ fn build_transaction(
         source_file: PathBuf::new(),
     };
     Ok((transaction, reconciled))
+}
+
+/// The entry's own notes, then its id: the tag [`reimport::ID_TAG`] names, by
+/// which importing again knows it. A note that is the entry's description
+/// already isn't written twice.
+fn header_comment(qb_txn: &QbTransaction, source: ImportSource) -> String {
+    let own = qb_txn.postings.iter().filter(|p| p.notes_on_entry);
+    let notes = notes_text(own.flat_map(QbPosting::notes), source);
+    let said = notes == journal_text::comment(&qb_import::description_for(qb_txn));
+    let id = format!("{}: {}", reimport::ID_TAG, qb_txn.id);
+    if notes.is_empty() || said {
+        format!("{id}\n")
+    } else {
+        format!("{notes}, {id}\n")
+    }
+}
+
+/// Someone's notes as one comment, with a slash between them: `Roof repair /
+/// second half`. Made safe by [`journal_text::comment`], except for hledger's
+/// own CSV, whose memo column is a journal comment already: its tags and dates
+/// are meant.
+fn notes_text<'a>(notes: impl Iterator<Item = &'a str>, source: ImportSource) -> String {
+    let notes: Vec<&str> = notes
+        .map(str::trim)
+        .filter(|note| !note.is_empty())
+        .collect();
+    let notes = notes.join(" / ");
+    match source {
+        ImportSource::HledgerCsv => journal_text::single_line(&notes).trim().to_string(),
+        _ => journal_text::comment(&notes),
+    }
 }
 
 /// The transaction's hledger code: a QIF check number (`N`), or nothing.
@@ -1895,35 +1928,23 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
 /// part of the total. With the memo in the comment, rows with different memos
 /// can never merge.
 ///
-/// The memo is someone's prose, so it is written as [`journal_text::comment`]
-/// makes it: a memo of `8841: Harbor` or `due [12/31]` must not become a tag or
-/// a posting date. The exception is hledger's own CSV, whose memo column is a
-/// journal comment already: its tags and dates are meant. Each tag's value goes
-/// through [`journal_text::tag_value`], since hledger ends one at a comma
-/// (`customer: Acme, Inc.` reads as `Acme`).
+/// The memo is someone's prose, so it is written as [`notes_text`] makes it: a
+/// memo of `8841: Harbor` or `due [12/31]` must not become a tag or a posting
+/// date. Each tag's value goes through [`journal_text::tag_value`], since
+/// hledger ends one at a comma (`customer: Acme, Inc.` reads as `Acme`).
 ///
-/// Any further notes ([`QbPosting::more_notes`]) follow the memo, after a
-/// slash: `Roof repair / second half`. A line with several classes gets a
-/// `class:` tag for each.
+/// Notes about the whole entry ([`QbPosting::notes_on_entry`]) are not here:
+/// see [`header_comment`]. A line with several classes gets a `class:` tag for
+/// each.
 ///
 /// `name_is_customer` (see [`CustomerLines`]): the line posts to a revenue,
 /// deferred-revenue or receivable account, so when it has no Customer column
 /// value its own `Name` cell is written as `customer:` instead. A Customer
 /// column value always wins.
 fn posting_comment(posting: &QbPosting, source: ImportSource, name_is_customer: bool) -> String {
-    let notes: Vec<&str> = posting
-        .memo
-        .iter()
-        .chain(&posting.more_notes)
-        .map(|note| note.trim())
-        .filter(|note| !note.is_empty())
-        .collect();
-    let notes = notes.join(" / ");
-    let memo = Some(match source {
-        ImportSource::HledgerCsv => journal_text::single_line(&notes).trim().to_string(),
-        _ => journal_text::comment(&notes),
-    })
-    .filter(|memo| !memo.is_empty());
+    let memo = (!posting.notes_on_entry)
+        .then(|| notes_text(posting.notes(), source))
+        .filter(|memo| !memo.is_empty());
     let customer = posting
         .customer
         .as_deref()
@@ -2178,7 +2199,8 @@ fn commit_scoped(
 /// updating cannot wipe it: the status (`*`/`!`, on the entry and on each of
 /// its lines), each line's `reconciled:` and `outstanding:` tags, the code, the
 /// secondary date, and the header comment (which carries the `id:` tag and any
-/// note written beside it).
+/// note written beside it). A code or a note the journal's copy hasn't got is
+/// taken from the export.
 pub(crate) fn replacement_for(
     index: &reimport::IdIndex<'_>,
     id: &str,
@@ -2187,15 +2209,20 @@ pub(crate) fn replacement_for(
     let (existing, 1) = index.get(id)? else {
         return None;
     };
-    let transaction = Transaction {
+    let mut transaction = Transaction {
         index: existing.index,
         status: existing.status,
-        code: existing.code.clone(),
+        code: if existing.code.is_empty() {
+            incoming.code.clone()
+        } else {
+            existing.code.clone()
+        },
         date2: existing.date2.clone(),
         comment: existing.comment.clone(),
         postings: with_marks_of(&existing.postings, &incoming.postings),
         ..incoming.clone()
     };
+    transaction.comment = details::with_note(&transaction, incoming);
     matches!(
         reimport::classify(index, id, &transaction, false),
         RowClassification::Conflicting { .. }

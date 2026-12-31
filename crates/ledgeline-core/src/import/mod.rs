@@ -13,6 +13,7 @@
 
 pub mod audit;
 pub mod audit_rows;
+pub mod details;
 pub mod engine;
 pub mod error;
 pub mod handles;

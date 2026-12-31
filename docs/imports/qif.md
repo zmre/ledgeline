@@ -117,7 +117,8 @@ Each QIF transaction becomes one hledger transaction:
 
 - the payee as its description, or the memo when there is no payee;
 - the check number (`N`) as its code, `(1041)`;
-- a posting to the account it was in, carrying the transaction's memo;
+- the transaction's memo as a comment on its first line, unless it is the description already;
+- a posting to the account it was in;
 - one posting per split line, each with its own memo, or one posting to the category or transfer account;
 - the class (`LFood/Household`) as a `class:` tag on that posting. When the file has a tag list with both `Ann` and `Lake` in it, `LFood/Ann:Lake` is two tags, and the posting gets a `class:` for each. A class that only a split transaction's own category line has goes on the split in that category;
 - an `id:` tag, described under [Importing again](#importing-again);
@@ -126,8 +127,8 @@ Each QIF transaction becomes one hledger transaction:
 Text that would mean something to hledger is changed just enough to stay text. A payee that starts with `(`, `*` or `!` gets an empty code in front, `() (K.17)HARBOR MARKET`. In a memo, `8841: HARBOR` is written `8841 : HARBOR` so it isn't a tag, and `[12/31]` is written `[ 12/31]` so it doesn't change the posting's date. A `;` becomes a comma. An account name loses empty parts and double spaces: `Food:` is `Food`. The same goes for every import on this panel.
 
 ```journal
-2026-01-05 * (1041) Harbor Market  ; id: qif-3f1c0a9d2b7e4410
-    assets:bank:checking          $-142.37  ; Weekly shop and a hardware run
+2026-01-05 * (1041) Harbor Market  ; Weekly shop and a hardware run, id: qif-3f1c0a9d2b7e4410
+    assets:bank:checking          $-142.37
     expenses:food:Groceries         $96.12  ; Produce and pantry
     expenses:household:Supplies     $31.25  ; Light bulbs
     expenses:food:Snacks            $15.00
@@ -146,8 +147,8 @@ A transaction can have more notes than its memo: a second memo line, a memo that
 The two sides of a transfer clear on two statements. When both have the same mark, it goes on the transaction. When they differ, each goes on its own posting:
 
 ```journal
-2026-01-20 (12) To savings  ; id: qif-42d7a0da2a5cea0f
-    * assets:bank:checking    $-50.00  ; Roof
+2026-01-20 (12) To savings  ; Roof, id: qif-42d7a0da2a5cea0f
+    * assets:bank:checking    $-50.00
     assets:bank:savings        $50.00  ; Roof fund / No. 88
 ```
 

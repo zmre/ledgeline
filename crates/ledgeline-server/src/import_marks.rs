@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use ledgeline_core::edit::{EditOp, render_amount};
 use ledgeline_core::edit_wire::infer_style;
+use ledgeline_core::import::details::pair_postings;
 use ledgeline_core::model::{Amount, Commodity, Journal, Posting, Tindex, Transaction};
 use ledgeline_core::qb_journal::{ImportSource, QbJournal, SourceRole};
 use ledgeline_core::reconcile::{
@@ -375,34 +376,12 @@ pub(crate) fn carried_flags(
     to: &[Posting],
     moved: bool,
 ) -> Vec<Option<bool>> {
-    let same_amounts = |a: &Posting, b: &Posting| {
-        a.amounts.len() == b.amounts.len()
-            && a.amounts
-                .iter()
-                .zip(&b.amounts)
-                .all(|(a, b)| a.commodity == b.commodity && a.quantity == b.quantity)
-    };
-    let mut left: Vec<Option<&Posting>> = from.iter().map(Some).collect();
     let mut carried: Vec<Option<bool>> = vec![None; to.len()];
-    let mut open = vec![true; to.len()];
-    let mut pair = |matches: &dyn Fn(&Posting, &Posting) -> bool| {
-        for (at, posting) in to.iter().enumerate() {
-            if !open[at] {
-                continue;
-            }
-            let was = left
-                .iter()
-                .position(|was| was.is_some_and(|was| matches(was, posting)));
-            if let Some(was) = was {
-                left[was] = None;
-                open[at] = false;
-                carried[at] = flags.get(was).copied().flatten();
-            }
+    let pairs = pair_postings(from, to, moved);
+    for (was, now) in pairs.into_iter().enumerate() {
+        if let Some(now) = now {
+            carried[now] = flags.get(was).copied().flatten();
         }
-    };
-    pair(&|was, now| was.account == now.account && same_amounts(was, now));
-    if moved {
-        pair(&same_amounts);
     }
     carried
 }

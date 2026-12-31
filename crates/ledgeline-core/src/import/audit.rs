@@ -617,7 +617,7 @@ impl Squeezed {
 }
 
 /// What the entries of one id say, ready to be searched.
-struct Written {
+pub(super) struct Written {
     comments: Squeezed,
     descriptions: Vec<String>,
     codes: Vec<String>,
@@ -626,7 +626,7 @@ struct Written {
 }
 
 impl Written {
-    fn of(entries: &[&Transaction]) -> Self {
+    pub(super) fn of(entries: &[&Transaction]) -> Self {
         let mut comments = Squeezed::default();
         let mut classes = HashSet::new();
         for txn in entries {
@@ -654,7 +654,7 @@ impl Written {
         }
     }
 
-    fn says(&self, text: &str) -> bool {
+    pub(super) fn says(&self, text: &str) -> bool {
         let text = squeeze(text);
         text.is_empty() || self.comments.has(&text) || self.descriptions.contains(&text)
     }
@@ -672,12 +672,16 @@ impl Written {
     }
 
     fn has_number(&self, text: &RawText) -> bool {
+        self.has_code(&text.text) || self.is_in_a_note(text)
+    }
+
+    /// Whether `number` is a code, or a transfer's other number.
+    pub(super) fn has_code(&self, number: &str) -> bool {
         // The code is written without brackets, which would end it.
-        let code = squeeze(&text.text).replace(['(', ')'], "");
+        let code = squeeze(number).replace(['(', ')'], "");
         code.is_empty()
             || self.codes.contains(&code)
-            || self.comments.has(&squeeze(&format!("No. {}", text.text)))
-            || self.is_in_a_note(text)
+            || self.comments.has(&squeeze(&format!("No. {number}")))
     }
 
     fn has_class(&self, text: &RawText) -> bool {

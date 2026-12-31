@@ -476,11 +476,15 @@ async fn text_that_means_something_in_a_journal_is_only_text() {
             for posting in &txn.postings {
                 assert_eq!((&posting.date, posting.tags.len()), (&None, 0), "{text}");
             }
-            let comments: String = txn.postings.iter().map(|p| p.comment.as_str()).collect();
+            let [(name, _)] = &txn.tags[..] else {
+                panic!("one tag: {:?}\n{text}", txn.tags);
+            };
+            assert_eq!(name, "id", "{text}");
+            let note = txn.comment.split(", id: ").next().unwrap_or_default();
             (
                 txn.description.as_str(),
                 category.account.0.as_str(),
-                comments.trim_end().to_string(),
+                note.to_string(),
             )
         })
         .collect();
@@ -794,21 +798,21 @@ async fn each_line_is_written_with_its_own_mark_and_every_note() {
         "2026-01-01 * Opening Balance  ; id: qif-1e30fb4bfdffb358\n\
          \x20   assets:bank:checking  $1000  ; reconciled:2026-01-20\n\
          \x20   equity:opening        $-1000\n",
-        "2026-01-13 * Harbor Cafe  ; id: qif-e8493871fc7c78bf\n\
-         \x20   assets:bank:checking  $-5  ; Lunch / with Ann, reconciled:2026-01-20\n\
+        "2026-01-13 * Harbor Cafe  ; Lunch / with Ann, id: qif-e8493871fc7c78bf\n\
+         \x20   assets:bank:checking  $-5  ; reconciled:2026-01-20\n\
          \x20   expenses:food         $5  ; class: Ann, class: Lake\n",
         "2026-01-14 Corner Shop  ; id: qif-72d92ecd680a7e67\n\
          \x20   assets:bank:checking    $-6\n\
          \x20   expenses:uncategorized  $6\n",
-        "2026-01-15 Rent share  ; id: qif-9b28475f27611c2d\n\
-         \x20   assets:bank:checking  $-20  ; Half\n\
+        "2026-01-15 Rent share  ; Half, id: qif-9b28475f27611c2d\n\
+         \x20   assets:bank:checking  $-20\n\
          \x20   assets:old            $20\n",
         "2026-01-16 Adjustment  ; id: qif-e7e199d0357de6be\n\
          \x20   assets:bank:checking  $-7\n\
          \x20   equity:adjustments    $7\n",
         // Only one side is, so the mark is on its line.
-        "2026-01-20 (12) To savings  ; id: qif-42d7a0da2a5cea0f\n\
-         \x20   * assets:bank:checking  $-50  ; Roof, reconciled:2026-01-20\n\
+        "2026-01-20 (12) To savings  ; Roof, id: qif-42d7a0da2a5cea0f\n\
+         \x20   * assets:bank:checking  $-50  ; reconciled:2026-01-20\n\
          \x20   assets:bank:savings     $50  ; Roof fund / No. 88\n",
         // Two lines to savings: one is reconciled there, the other is unknown.
         "2026-01-21 * Monthly  ; id: qif-fc9e12428a099514\n\
@@ -907,8 +911,28 @@ async fn marks_made_since_the_import_are_no_conflict_and_survive_an_update() {
     assert_eq!(result["updated"], 2, "{result}");
     let text = tree.journal_text();
     assert!(text.contains("! assets:old"), "{text}");
-    assert!(text.contains("$-20  ; Half"), "{text}");
+    assert!(text.contains("Rent share  ; Half, id:"), "{text}");
     assert!(text.contains("2026-01-14 * Corner"), "{text}");
+}
+
+#[tokio::test]
+async fn an_update_adds_the_note_and_the_number_the_entry_never_had() {
+    let changed = IMPORTED_BY_0_5_1
+        .replace("$-20  ; Half", "$-21")
+        .replace("$20\n", "$21\n")
+        .replace("(12) To savings  ; id:", "To savings  ; mine, id:")
+        .replace("$-50  ; Roof", "$-51")
+        .replace("$50\n", "$51\n");
+    let tree = Tree::with_journal(&changed);
+    let stage_id = stage_text(&tree, BOOKS).await;
+    let commit = json!({"stageId": stage_id, "updateChanged": true});
+    let (status, result) = with_json(&tree, "POST", "/api/import/qb-journal/commit", commit).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["updated"], 2, "{result}");
+    let text = tree.journal_text();
+    assert!(text.contains("Rent share  ; Half, id: qif-"), "{text}");
+    // A note of the user's own stays.
+    assert!(text.contains("(12) To savings  ; mine, id: qif-"), "{text}");
 }
 
 /// Two accounts, one with a `/` in its name.
