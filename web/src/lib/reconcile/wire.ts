@@ -168,7 +168,7 @@ export async function fetchSession(api: LedgelineApi, ask: SessionAsk): Promise<
 
 // --- Draft, explain, finish, remove ----------------------------------------
 
-const ticking = (from: Ticking) => ({...from, statement: from.statement === null ? null : wireDec(from.statement)});
+export const ticking = (from: Ticking) => ({...from, statement: from.statement === null ? null : wireDec(from.statement)});
 
 export async function saveDraft(api: LedgelineApi, from: Ticking): Promise<void> {
     await api.reconcileWrite("PUT", "draft", ticking(from));

@@ -39,7 +39,7 @@
         const again = reopenable(asked.affected);
         if (asked.canSetAside) {
             const next = asked.change === "delete" ? "Delete it, and keep the statement as it is." : "Save it, and keep it for the next statement.";
-            choices.push({answer: "setAside", key: "n", label: "No, it wasn’t on that statement", note: next});
+            choices.push({answer: "setAside", key: "n", label: "No, it wasn't on that statement", note: next});
         }
         if (again !== null) {
             const save = asked.change === "delete" ? "Delete it" : "Save it";
@@ -80,7 +80,7 @@
         priority: PRIORITY.overlay + 2,
         modal: true,
         bindings: [
-            {keys: "n", label: "It wasn’t on that statement", group: "Reconcile", enabled: () => has("setAside"), run: () => answer("setAside")},
+            {keys: "n", label: "It wasn't on that statement", group: "Reconcile", enabled: () => has("setAside"), run: () => answer("setAside")},
             {keys: "y", label: "Check the statement again", group: "Reconcile", enabled: () => has("reopen"), run: () => answer("reopen")},
             {
                 keys: choices.find((choice) => choice.answer === "save")?.key ?? "s",
@@ -89,7 +89,7 @@
                 enabled: () => has("save"),
                 run: () => answer("save"),
             },
-            {keys: "Escape", label: "Don’t save", group: "Reconcile", run: () => answer("cancel")},
+            {keys: "Escape", label: "Don't save", group: "Reconcile", run: () => answer("cancel")},
         ],
     });
 
@@ -162,10 +162,10 @@
         </div>
         <div class="flex justify-end">
             <button type="button" class="btn btn-ghost btn-sm" data-testid="guard-cancel" onclick={() => answer("cancel")}>
-                {question.kind === "status" ? "Leave it" : question.kind === "import" ? "Don’t import" : "Don’t save"}
+                {question.kind === "status" ? "Leave it" : question.kind === "import" ? "Don't import" : "Don't save"}
                 <kbd class="font-sans text-xs opacity-60" aria-hidden="true">esc</kbd>
             </button>
         </div>
     </div>
-    <button type="button" class="modal-backdrop" onclick={() => answer("cancel")} aria-label="Don’t save" tabindex="-1"></button>
+    <button type="button" class="modal-backdrop" onclick={() => answer("cancel")} aria-label="Don't save" tabindex="-1"></button>
 </div>

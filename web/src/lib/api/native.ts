@@ -2891,8 +2891,17 @@ export class LedgelineApi {
      * fire-and-forget, because nothing is left to read the answer.
      */
     patchUiPrefsOnUnload(patch: UiPrefsPatch): void {
+        this.sendOnUnload("PATCH", "/api/ui-prefs", patch);
+    }
+
+    /** `PUT /api/reconcile/draft` for a page that is going away, as {@link patchUiPrefsOnUnload}. */
+    reconcileDraftOnUnload(draft: unknown): void {
+        this.sendOnUnload("PUT", "/api/reconcile/draft", draft);
+    }
+
+    private sendOnUnload(method: string, route: string, body: unknown): void {
         const headers = authHeaders({Accept: "application/json", "Content-Type": "application/json"});
-        void fetch(`${this.baseUrl}/api/ui-prefs`, {method: "PATCH", headers, body: JSON.stringify(patch), cache: "no-store", keepalive: true}).catch(() => {
+        void fetch(`${this.baseUrl}${route}`, {method, headers, body: JSON.stringify(body), cache: "no-store", keepalive: true}).catch(() => {
             // The page is gone; there is no one to tell.
         });
     }

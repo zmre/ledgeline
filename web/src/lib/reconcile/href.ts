@@ -25,7 +25,7 @@ export function reconcileHref(target: ReconcileTarget = {}): string {
     return resolve("/reconcile") + (search === "" ? "" : `?${search}`);
 }
 
-export function readTarget(search: URLSearchParams): ReconcileTarget {
+export function readTarget(search: Pick<URLSearchParams, "get">): ReconcileTarget {
     return {
         account: search.get("account") ?? undefined,
         commodity: search.get("commodity") ?? undefined,

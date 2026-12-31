@@ -64,6 +64,7 @@
     let headerHeight = $state(0);
     $effect(() => {
         document.documentElement.style.scrollPaddingTop = `calc(${headerHeight}px + env(safe-area-inset-top, 0px))`;
+        document.documentElement.style.setProperty("--ll-header-height", `${headerHeight}px`);
     });
 
     // Inside the iOS/iPadOS app. Set before any script runs and never
