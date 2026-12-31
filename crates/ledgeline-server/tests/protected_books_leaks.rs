@@ -17,7 +17,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt as _;
 use ledgeline::{AppDirs, AppState, MemoryStore, router_with_state};
 use ledgeline_shell::locked_books::testing::{FakeWorld, PASSWORD};
@@ -39,6 +39,33 @@ const STATEMENT: &str = "date,id,amount,description\n2026-03-20,a1,-12.40,Marlow
 const RULES: &str = "skip 1\nfields date, id, amount, description\n\
                      date-format %Y-%m-%d\naccount1 assets:bank\n\
                      account2 expenses:cakes\ncurrency $\n";
+/// A report of the user's own, for Reports > Custom.
+const REPORT: &str = "\
+---
+type: report
+title: Marlowe Tea Rooms
+journal: ../main.journal
+---
+
+```ledgeline-report
+bal expenses -M -b 2026-01-01 -e 2027-01-01
+
+Bar title=\"Marlowe Tea Rooms\"
+```
+";
+/// Another program's books.
+const QIF: &str = "\
+!Account
+NChecking
+TBank
+^
+!Type:Bank
+D3/21/2026
+T-9.80
+PMarlowe Tea Rooms
+LCakes
+^
+";
 /// What the made-up bank answers: a list, and more about each thing on it.
 const LIST: &str = r#"{"items": [{"id": "a1", "date": "2026-03-20", "amount": "-12.40"}]}"#;
 const DETAIL: &str = r#"{"id": "a1", "description": "Marlowe Tea Rooms"}"#;
@@ -130,7 +157,7 @@ fn the_search_finds_what_ordinary_books_leave() {
         left.iter()
             .any(|path| path.to_string_lossy().contains(part))
     };
-    assert!(has("ai-changesets"), "{left:?}");
+    assert!(has("ai-changesets") && has("ui-prefs.toml"), "{left:?}");
     if has_hledger() {
         assert!(
             has("ai-recipes.toml") && has("sync/fetched") && has("fetcher"),
@@ -155,11 +182,16 @@ impl App {
 
     async fn answer(&self, request: Request<Body>) -> Value {
         let asked = format!("{} {}", request.method(), request.uri());
+        let protected = self.0.protected_books().can_lock();
         let answer = router_with_state(self.0.clone())
             .oneshot(request)
             .await
             .expect("an answer");
         let status = answer.status();
+        if protected {
+            let kept = &answer.headers()[header::CACHE_CONTROL];
+            assert_eq!(kept, "no-store", "{asked}");
+        }
         let bytes = answer.into_body().collect().await.expect("a body");
         let text = String::from_utf8_lossy(&bytes.to_bytes()).into_owned();
         assert_eq!(status, StatusCode::OK, "{asked}: {text}");
@@ -190,6 +222,79 @@ impl App {
         chat["id"].as_str().expect("an id").to_string()
     }
 
+    async fn filter(&self) {
+        let payee = PAYEE.replace(' ', "%20");
+        for asked in [
+            format!("preview?q=payee:%22{payee}%22"),
+            "suggest?before=payee:Marl&after=".to_string(),
+            format!("instead?text={payee}"),
+            format!("narrow?text=&by=payee&name={payee}"),
+            "examples".to_string(),
+        ] {
+            self.send("GET", &format!("/api/filter/{asked}"), None)
+                .await;
+        }
+        let filtered = format!("/api/reports/accounts?q=payee:%22{payee}%22");
+        self.send("GET", &filtered, None).await;
+    }
+
+    /// Reports > Custom, and its Excel file.
+    async fn show_a_report(&self) {
+        let found = self.send("GET", "/api/custom-report/reports", None).await;
+        let block = json!({"report": found["reports"][0]["id"], "index": 0});
+        for route in ["preview", "choose"] {
+            let path = format!("/api/custom-report/{route}");
+            self.send("POST", &path, Some(block.clone())).await;
+        }
+        let include = Some(json!({"include": true}));
+        let chosen = self
+            .send("POST", "/api/custom-report/include-chart", include)
+            .await;
+        assert_eq!(chosen["kept"], Value::Null, "{chosen}");
+        let shown = self.send("GET", "/api/custom-report", None).await;
+        assert_eq!(shown["shown"]["title"], PAYEE, "{shown}");
+        assert_eq!(shown["shown"]["includeChart"], true, "{shown}");
+        self.send("GET", "/api/custom-report/workbook?chart=true", None)
+            .await;
+    }
+
+    /// Half a statement ticked, and left.
+    async fn reconcile(&self) {
+        self.send("GET", "/api/reconcile/accounts", None).await;
+        let asked = "/api/reconcile/session?account=assets:bank&commodity=$&date=2026-03-31";
+        let session = self.send("GET", asked, None).await;
+        let rows = session["rows"].as_array().expect("rows");
+        let row = rows.iter().find(|row| row["description"] == PAYEE);
+        let draft = json!({"account": "assets:bank", "commodity": "$", "date": "2026-03-31",
+            "inclusive": false, "reopen": null, "ticked": [row.expect("a row")["id"]],
+            "statement": {"mantissa": "46979", "places": 2}});
+        self.send("PUT", "/api/reconcile/draft", Some(draft.clone()))
+            .await;
+        self.send("POST", "/api/reconcile/explain", Some(draft))
+            .await;
+        self.send("GET", "/api/reconcile/changed", None).await;
+    }
+
+    async fn look_at_another_programs_books(&self) {
+        let upload = Request::post("/api/import/stage")
+            .header("x-ledgeline-filename", "home.qif")
+            .body(Body::from(QIF))
+            .expect("a request");
+        let staged = self.answer(upload).await;
+        let stage = staged["stageId"].as_str().expect("an id");
+        let path = |rest: &str| format!("/api/import/qb-journal/{stage}{rest}");
+        self.send("GET", &path(""), None).await;
+        self.send("GET", &path("/problems"), None).await;
+        self.send("GET", &path("/examples?name=Checking"), None)
+            .await;
+        let mapping = json!({"mapping": {"Checking": {"account": "assets:bank"},
+            "Cakes": {"account": "expenses:cakes"}}});
+        for list in ["/preview", "/entries", "/details", "/similar"] {
+            self.send("POST", &path(list), Some(mapping.clone())).await;
+        }
+        self.send("GET", "/api/import/original-names", None).await;
+    }
+
     /// Everything that writes about the books outside of them.
     async fn use_everything(&self) {
         for page in ["/transactions", "/accountnames", "/api/edit/undo"] {
@@ -202,6 +307,10 @@ impl App {
             .body(Body::from(STATEMENT))
             .expect("a request");
         self.answer(upload).await;
+        self.filter().await;
+        self.show_a_report().await;
+        self.reconcile().await;
+        self.look_at_another_programs_books().await;
 
         let profile = json!({"profile": {
             "name": "Local", "kind": "openai-compatible",
@@ -295,6 +404,7 @@ async fn a_session() {
         ("Books/main.journal", JOURNAL),
         ("Books/imports/a.csv.rules", RULES),
         ("Books/bank.largs", &recipe),
+        ("Books/reports/cakes.md", REPORT),
     ];
 
     if std::env::var_os(ORDINARY).is_some() {
@@ -334,9 +444,12 @@ async fn a_session() {
             .any(|path| path.to_string_lossy().contains(part))
     };
     assert!(
-        has("ai-changesets") && has("ledgeline-stage-"),
+        has("ai-changesets") && has("ledgeline-stage-") && has("ui-prefs.toml"),
         "{inside:?}"
     );
+    let beside = files_that_tell(&world.volumes().join("Books"));
+    let ticks = |path: &PathBuf| path.to_string_lossy().contains(".ledgeline-reconcile-");
+    assert!(beside.iter().any(ticks), "{beside:?}");
     if has_hledger() {
         assert!(
             has("ai-recipes.toml") && has("sync/fetched") && has("fetcher"),

@@ -213,11 +213,11 @@ Nobody can reset it, and there is no other way in.
 
 ## What stays outside the protected file
 
-While protected books are open on a Mac, the three apps keep what they write about them inside the protected file, in a hidden folder called `.ledgeline-private`. That covers the assistant's undo history and saved reports, what bank sync remembers and downloads, statements waiting to be imported, and PDFs of draft invoices. They are locked with your books.
+While protected books are open on a Mac, the three apps keep what they write about them inside the protected file, in a hidden folder called `.ledgeline-private`. That covers the assistant's undo history and saved reports, the report you chose for the Custom tab, what bank sync remembers and downloads, statements waiting to be imported, and PDFs of draft invoices. A reconciliation you haven't finished is saved next to your journal, so it is inside too. They are locked with your books.
 
 These stay outside, where someone using your Mac could see them:
 
-- **Names, but no transactions or amounts.** The apps remember which files you opened, which file is the main one, and the last report you looked at in Reporter. The Invoicer remembers who last stopped a timer, and when. Your settings can name currencies you use and accounts you pinned in Reporter's quick log.
+- **Names, but no transactions or amounts.** The apps remember which files you opened, which file is the main one, and the last report you looked at in Reporter. The Invoicer remembers who last stopped a timer, and when. Your settings can name currencies you use and some accounts, such as ones you pinned in Reporter's quick log.
 - **Files you save or export** to Downloads, the Desktop or anywhere else outside the *My Books* disk, and copies other programs make when you open your files in them.
 - **Keys for bank sync and the assistant.** They are in your Mac's keychain, as for any other books. They don't open your books.
 

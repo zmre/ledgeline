@@ -25,8 +25,9 @@ impl AppState {
     }
 
     /// Stage imports in [`Self::book_dirs`], with nothing staged yet, and put
-    /// them away when the books are left. The changes that can be undone hold what
-    /// was in the books, so they go once those are locked.
+    /// them away when the books are left. The changes that can be undone and the
+    /// reports the Custom tab offered hold what was in the books, so they go once
+    /// those are locked.
     pub(crate) fn stage_with_the_books(&mut self) {
         let (protected, app_dirs) = (self.protected.clone(), Arc::clone(&self.app_dirs));
         self.stages = Arc::new(StageArea::following(move || {
@@ -40,7 +41,11 @@ impl AppState {
             }
             qb_stages.clear();
         });
-        self.protected.on_left(move || undo.clear());
+        let custom_report = Arc::clone(&self.custom_report);
+        self.protected.on_left(move || {
+            undo.clear();
+            custom_report.clear();
+        });
     }
 
     /// See the field's docs.

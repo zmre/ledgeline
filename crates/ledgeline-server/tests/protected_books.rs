@@ -1,6 +1,7 @@
 //! Books in a file with a password, over the made-up files of
 //! `ledgeline_shell::locked_books::testing`.
 
+use std::path::PathBuf;
 use std::process::Command;
 
 use axum::body::Body;
@@ -12,7 +13,7 @@ use ledgeline_shell::locked_books::testing::editor_that_notes_its_folder;
 use ledgeline_shell::locked_books::testing::{
     FakeWorld, PASSWORD, assert_no_password, log_of_an_unlock,
 };
-use ledgeline_shell::locked_books::{Launch, Page};
+use ledgeline_shell::locked_books::{Launch, PRIVATE_DIR, Page};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt as _;
@@ -77,10 +78,23 @@ impl App {
         answer
     }
 
+    async fn change_an_entry(&self) {
+        let entry = self.get("/api/review/item/1").await;
+        let fingerprint = entry["item"]["fingerprint"].as_str().expect("a fingerprint");
+        let path = format!("/api/transactions/1?fingerprint={fingerprint}");
+        let patch = json!({ "description": "Rent for January" });
+        let (status, answer) = self.send("PATCH", &path, Some(patch)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    }
+
     /// Start on the made-up books, and unlock them.
     async fn unlocked() -> Self {
+        Self::unlocked_with(|world| world.our_books(JOURNAL)).await
+    }
+
+    async fn unlocked_with(books: impl FnOnce(&FakeWorld) -> PathBuf) -> Self {
         let app = Self::new();
-        let file = app.world.our_books(JOURNAL);
+        let file = books(&app.world);
         let page = app
             .state
             .protected_books()
@@ -189,9 +203,7 @@ async fn locking_forgets_what_could_be_undone() {
         let undo = app.get("/api/edit/undo").await;
         undo["changes"].as_array().map(Vec::len)
     };
-    let patch = json!({ "description": "Rent for January" });
-    let (status, answer) = app.send("PATCH", "/api/transactions/1", Some(patch)).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
+    app.change_an_entry().await;
     assert_eq!(changes().await, Some(1));
     app.post("lock", json!({})).await;
     app.post("unlock", json!({ "password": PASSWORD })).await;
@@ -202,9 +214,7 @@ async fn locking_forgets_what_could_be_undone() {
 #[tokio::test]
 async fn a_change_can_still_be_undone_when_locking_fails() {
     let app = App::unlocked().await;
-    let patch = json!({ "description": "Rent for January" });
-    let (status, answer) = app.send("PATCH", "/api/transactions/1", Some(patch)).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
+    app.change_an_entry().await;
     let broken = app.world.root().join(".broken");
     std::fs::write(&broken, "").expect("broken");
     let answer = app.post("lock", json!({})).await;
@@ -219,6 +229,42 @@ async fn a_change_can_still_be_undone_when_locking_fails() {
     assert_eq!(status, StatusCode::OK, "{answer} {undo}");
     let main = app.world.volumes().join("Books/main.journal");
     assert_eq!(std::fs::read_to_string(main).expect("read"), JOURNAL);
+}
+
+/// What can't be kept inside them is kept nowhere else, and not after a lock.
+#[tokio::test]
+async fn locking_forgets_a_report_that_could_not_be_kept() {
+    let report = "---\ntype: report\ntitle: Rent\njournal: ../main.journal\n---\n\n\
+                  ```ledgeline-report\nbal expenses\n\nPie title=\"Rent\"\n```\n";
+    let app = App::unlocked_with(|world| {
+        world.file(
+            "Our Books",
+            &format!("password = {PASSWORD}\nid = one"),
+            &[
+                ("Books/main.journal", JOURNAL),
+                ("Books/reports/rent.md", report),
+                (&format!("Books/{PRIVATE_DIR}"), "not a folder"),
+            ],
+        )
+    })
+    .await;
+    let found = app.get("/api/custom-report/reports").await;
+    let id = found["reports"][0]["id"].clone();
+    let block = json!({ "report": id, "index": 0 });
+    let (status, chosen) = app
+        .send("POST", "/api/custom-report/choose", Some(block.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{chosen}");
+    assert_eq!(chosen["kept"], "nothing can be saved in these books.");
+    assert_eq!(app.get("/api/custom-report").await["shown"]["title"], "Rent");
+
+    app.post("lock", json!({})).await;
+    app.post("unlock", json!({ "password": PASSWORD })).await;
+    assert_eq!(app.get("/api/custom-report").await["shown"], Value::Null);
+    let (status, _) = app
+        .send("POST", "/api/custom-report/preview", Some(block))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 /// A program keeps a disk from being ejected by its working folder alone, long
