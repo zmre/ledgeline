@@ -16,7 +16,7 @@ use crate::AppState;
 use crate::edit_api::lock_editor;
 use crate::error::AppError;
 use crate::import_marks::{money, place_of, position_of, told};
-use crate::import_transfers::Join;
+use crate::import_transfers::{Join, source_accounts};
 use crate::qb_journal_api::{Classified, commodity_for, reported, staged_text};
 use crate::redact::Redactor;
 
@@ -92,7 +92,13 @@ pub(crate) fn before(
     let (new, held): (Vec<&Classified>, Vec<&Classified>) = others
         .into_iter()
         .partition(|row| writes(row) || row.is_added());
-    let filled = held.iter().copied().filter(|row| filled(row));
+    let filled: Vec<&Classified> = held.iter().copied().filter(|row| filled(row)).collect();
+    // What is about to be written again is in the text, and not as it was.
+    let updated = new.iter().filter(|row| !row.is_added());
+    let rewritten = updated.chain(&filled);
+    let rewritten: HashSet<usize> = rewritten
+        .filter_map(|row| place_of(journal, index, row))
+        .collect();
     let text = staged_text(new.into_iter().chain(filled))?;
     let earlier: HashSet<&str> = held.iter().map(|row| row.id.as_str()).collect();
     let places = held.iter();
@@ -106,7 +112,8 @@ pub(crate) fn before(
     };
     let in_books = held.iter().filter_map(|row| {
         let (entry, _) = index.get(&row.id)?;
-        Some(entry_at(position_of(journal, entry.index)?))
+        let position = position_of(journal, entry.index)?;
+        (!rewritten.contains(&position)).then(|| entry_at(position))
     });
     // A split goes over the transfers in it.
     let sides = built.iter().filter(|row| row.is_added());
@@ -117,7 +124,7 @@ pub(crate) fn before(
     let gone: HashSet<Tindex> = sides.flatten().map(|side| side.entry.index).collect();
     let stays = (0..journal.transactions.len()).filter(|at| {
         let entry = &journal.transactions[*at];
-        !gone.contains(&entry.index)
+        !gone.contains(&entry.index) && !rewritten.contains(at)
     });
     let mut entries =
         Entries::new(text.current().transactions.iter().chain(in_books)).among(stays.map(entry_at));
@@ -135,6 +142,7 @@ pub(crate) fn before(
         earlier,
         matched: matched.iter().map(|row| row.id.as_str()).collect(),
         names: names(parsed, &resolve),
+        parts: parts(parsed, journal, &resolve),
         accounts: accounts(parsed, &resolve),
         ..Known::default()
     };
@@ -157,6 +165,26 @@ fn accounts(parsed: &QbJournal, resolve: impl Fn(&str) -> Option<String>) -> Has
     known
         .filter_map(|name| Some((name, resolve(name)?)))
         .collect()
+}
+
+/// The accounts of `journal` that are a part of one that the export has records of,
+/// and no account that the source has a name for.
+fn parts<'a>(
+    parsed: &QbJournal,
+    journal: &'a Journal,
+    resolve: impl Fn(&str) -> Option<String>,
+) -> HashMap<&'a str, String> {
+    let wholes: HashSet<String> = accounts(parsed, &resolve).into_values().collect();
+    let sources = source_accounts(parsed, journal, &resolve);
+    let lines = journal.transactions.iter().flat_map(|txn| &txn.postings);
+    let used: HashSet<&str> = lines.map(|line| line.account.0.as_str()).collect();
+    let part = |account: &'a str| {
+        let above = |name: &&'a str| name.rsplit_once(':').map(|(above, _)| above);
+        let mut names = std::iter::successors(Some(account), above);
+        let source = names.find(|name| sources.contains(*name))?;
+        (source != account && wholes.contains(source)).then(|| (account, source.to_string()))
+    };
+    used.into_iter().filter_map(part).collect()
 }
 
 /// The comparison with the journal's files, read again from where they are
@@ -195,6 +223,7 @@ pub(crate) fn after(
         edited: edited.clone(),
         matched: matched.clone(),
         names: names(parsed, &resolve),
+        parts: parts(parsed, journal, &resolve),
         accounts: accounts(parsed, &resolve),
     };
     checked(parsed, &entries, &known, true, journal)
