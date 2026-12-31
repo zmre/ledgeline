@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 642c549b4730909e3b530008379cc6cc1b46aa07c4a47aa8590930d27468b7fb # shrinks to sources = [Source { status: Unmarked, payee: "", number: "", memo: ";://:", class: "", category: "" }]
+cc f421f6fa682a2d8b223d6a62ae4a9077d601c65720834d307c40ca81daca58bb # shrinks to sources = [Source { status: Unmarked, payee: "", number: "", memo: "", class: "", category: "{:}" }]
+cc bd0fd607e2799d06ea8ae963578354ac95ed374fb6bcca200d5c7e8ed914371d # shrinks to sources = [Source { status: Unmarked, payee: "", number: "", memo: "date://", class: "", category: "" }]
