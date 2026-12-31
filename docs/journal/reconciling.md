@@ -85,6 +85,8 @@ Reconciling writes plain hledger. The ticked entries are marked cleared (`*`), a
 
 If you use the cleared mark for something else, turn off **When I finish reconciling, mark entries cleared** in Settings → Journal. The statement is recorded either way.
 
+An import that [checks the statement balance](../imports/new-transactions.md#check-the-statement-balance) can record the statement too. It writes the same entry and the same tags, but marks nothing cleared.
+
 A statement you haven't finished is kept in a small file beside your journal, `.ledgeline-reconcile-` and the device's name, with the extension `.toml`. Ledgeline deletes it when you finish.
 
 ## Changing something already reconciled

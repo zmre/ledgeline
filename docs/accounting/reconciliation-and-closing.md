@@ -49,6 +49,8 @@ hledger records step 5 as a **balance assertion**. An `=` after a posting amount
 
 The last line says "after this fee, checking holds $5,360.55, as on the March statement". Any later edit that changes March's checking total breaks the assertion, so hledger flags any change to a month you have reconciled.
 
+The Reconcile page, and an import that [checks a statement balance](../imports/new-transactions.md#check-the-statement-balance), write the assertion as an entry of its own named `Statement balance`. It also keeps the statement's own figure, because a check nobody has cashed is in your books and not on the statement. See [What Ledgeline writes](../journal/reconciling.md#what-ledgeline-writes).
+
 In Ledgeline, [running balances](../journal/running-balances.md) show each assertion as passing or failing next to the balance, and [narrow to the gap](../journal/running-balances.md#narrow-to-the-gap) jumps to the date range where a failing assertion went wrong.
 
 When you import books from Quicken, Banktivity, YNAB or GnuCash, Ledgeline records what they say is reconciled this way, with a tag on the entries that weren't. See [Reconciled entries](../imports/qif.md#reconciled-entries).
