@@ -115,6 +115,16 @@ export function dateFormatNotice(dateFormat: QbDateFormat): string | null {
 }
 
 // ---------------------------------------------------------------------------
+// Records that can't be read
+// ---------------------------------------------------------------------------
+
+/** What an import leaves out, or has left out. */
+export function problemsHeading(count: number, imported: boolean): string {
+    if (imported) return `${count} ${count === 1 ? "record was" : "records were"} left out, because ${count === 1 ? "it" : "they"} can't be read.`;
+    return `${count} ${count === 1 ? "record" : "records"} can't be read, and will be left out.`;
+}
+
+// ---------------------------------------------------------------------------
 // Resolving unmapped accounts
 // ---------------------------------------------------------------------------
 
