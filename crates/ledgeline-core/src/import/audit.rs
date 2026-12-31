@@ -387,7 +387,8 @@ impl LeftOut {
 /// What to know about some entries, by their ids.
 #[derive(Debug, Default)]
 pub struct Known<'a> {
-    /// They were in the books before, and stay as they are.
+    /// They were in the books before, and stay as they are. Their dates and
+    /// amounts may be ones the user has corrected since.
     pub earlier: HashSet<&'a str>,
     /// The user changed them while reviewing the import. What isn't in one is
     /// what they chose to leave out.
@@ -516,7 +517,8 @@ pub fn check(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) -> Op
         }
 
         let is_edited = place.is_some_and(|(id, _)| known.edited.contains(id));
-        if !is_edited && !is_matched {
+        let is_earlier = place.is_some_and(|(id, _)| known.earlier.contains(id));
+        if !is_edited && !is_matched && !is_earlier {
             let dates = record.dates.iter().filter(|date| !said.is_dated(date));
             let added_up = || {
                 let read = place.and_then(|(id, _)| as_read(id));

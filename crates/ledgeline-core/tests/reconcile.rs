@@ -296,12 +296,11 @@ fn assert_checks_pass(journal: &Journal) {
     let failures = check_balance_assertions(journal).expect("adds up");
     assert!(failures.is_empty(), "{failures:?}");
     let checkpoints = Checkpoints::find(journal);
-    for checkpoint in checkpoints.all() {
-        assert_eq!(
-            checkpoints.statement_total(journal, checkpoint).ok(),
-            checkpoint.statement,
-            "{checkpoint:?}"
-        );
+    let totals = checkpoints.statement_totals(journal);
+    for (checkpoint, total) in checkpoints.all().iter().zip(totals) {
+        let alone = checkpoints.statement_total(journal, checkpoint).ok();
+        assert_eq!(alone, checkpoint.statement, "{checkpoint:?}");
+        assert_eq!(alone, total, "{checkpoint:?}");
     }
 }
 
@@ -592,7 +591,7 @@ fn a_balance_a_person_wrote_is_never_corrected() {
         refused.to_string(),
         "Your journal says assets:bank:checking holds $0.00 on Jan 31, 2026, and with these \
          entries it would hold $-5.00, so nothing was imported. Correct or remove that balance \
-         (the amount after = in main.journal, line 6), or leave out the entries before it."
+         (the amount after = in main.journal, line 2), or leave out the entries before it."
     );
 }
 
