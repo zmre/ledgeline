@@ -34,7 +34,7 @@ Ledgeline converts whatever you drop into one CSV, then reads that CSV with the 
 | Format | Extensions | Notes |
 | --- | --- | --- |
 | Delimited text | `.csv`, `.tsv`, `.ssv` | Ledgeline guesses the delimiter and the text encoding and tells you when it guessed. |
-| OFX family | `.ofx`, `.qfx`, `.qbo` | Each transaction's `FITID` becomes a `fitid` column, which makes re-downloads safe. See [re-downloads](new-transactions.md#re-downloading-a-statement). |
+| OFX family | `.ofx`, `.qfx`, `.qbo` | Each transaction's `FITID` becomes a `fitid` column, which makes re-downloads safe. The check number, name and memo are [columns too](create-rules.md#which-column-is-which). See [re-downloads](new-transactions.md#re-downloading-a-statement). |
 | Spreadsheets | `.xls`, `.xlsx`, `.xlsm`, `.xlsb`, `.ods` | Ledgeline reads one sheet and says which. |
 | QuickBooks Online Journal report | `.xlsx` | Detected from the file's contents and handled by its own panel. See [Importing from QuickBooks](quickbooks.md). |
 | QIF and QMTF | `.qif`, `.qmtf` | A whole set of books from Banktivity, Quicken, Moneydance or GnuCash, handled by the same panel as QuickBooks. See [Importing a QIF file](qif.md). |

@@ -198,6 +198,7 @@ A line that hledger 1.x read without complaint, but that hledger 2.0 refuses. hl
 
 - a number that contradicts the journal's `decimal-mark` directive: with `decimal-mark .`, `1.000,50` or `1.2.34`;
 - an account name with an empty part, such as `assets::bank` or `expenses:`;
+- a transaction code that is never closed: `2026-01-05 (K.17 HARBOR`. hledger 1.x refused this too. Ledgeline reads the `(` as part of the description. Close the code, or put `()` in front;
 - a commodity symbol in parentheses with no quotes, such as `(A) 10`. hledger 2 reads `(` as the start of an amount expression. Quote the symbol: `"(A)" 10`;
 - an `end apply year` or `end apply account` with no matching `apply`;
 - a lot written as a subaccount (`assets:broker:{2026-01-15, $50}`) that isn't a valid lot;

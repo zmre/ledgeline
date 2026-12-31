@@ -39,6 +39,10 @@ The mapping table lists every column with its header, an example value, and the 
 
 Every import needs a `date` and an amount. That is either `amount`, or `amount-in` and `amount-out` for banks that use two money columns. Any other name labels the column for later rules. A column named `cat` can be used as `comment category:%cat`.
 
+A check number column (`Check Number`, `Check or Slip #`, or `checknum` in an OFX or QFX file) becomes the `code`, which hledger writes in brackets: `2026-01-05 (1041) CHECK 1041`. Ledgeline picks the column only when it is blank or holds numbers. If your bank writes `0` for "no check", the draft adds a rule that leaves those out.
+
+When a file has both a description and a memo, the memo goes in the comment, so neither is lost. OFX and QFX files call them `name` and `memo`, and cut the name off at 32 characters. The draft adds rules that use the memo as the description when there is no name, or when the name is exactly 32 characters and the memo is longer. A rule can't compare two columns, so a bank that repeats the name in the memo gives you both. Delete the `if %comment .` rule if you don't want that.
+
 Columns Ledgeline can't identify keep their own header as the name. When the data has a `fitid` column, as every OFX, QFX and QBO file does, the draft also writes `comment id:%fitid`, which makes [re-downloads safe](new-transactions.md#re-downloading-a-statement).
 
 ## Warnings
