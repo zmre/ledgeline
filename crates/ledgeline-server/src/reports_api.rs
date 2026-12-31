@@ -67,7 +67,9 @@ use ledgeline_core::reports::{
     DIMENSION_KEYS_DEFAULT, HiddenReason, RunwayBasis, SaasAvailability, SaasMonth, SaasOpts,
     SaasPeriodMetrics, SaasReport, SegmentBreakdown, TOP_N_DEFAULT, saas_metrics_of,
 };
-use ledgeline_core::reports::{cash_flow_statement_converted, net_worth_converted};
+use ledgeline_core::reports::{
+    account_matches, cash_flow_statement_converted, net_worth_converted,
+};
 use ledgeline_core::scope::{Entries, Scope};
 use serde::{Deserialize, Serialize};
 
@@ -3237,13 +3239,22 @@ pub(crate) struct ConversionQuery<'a> {
 pub(crate) fn parse_conversion(
     query: ConversionQuery<'_>,
 ) -> Result<(Conversion, &'static str), AppError> {
+    parse_expecting(query, "market|cost|none")
+}
+
+/// [`parse_conversion`], whose `400` for any other `value` says it `expected`
+/// one of these.
+fn parse_expecting(
+    query: ConversionQuery<'_>,
+    expected: &str,
+) -> Result<(Conversion, &'static str), AppError> {
     let (market, cost) = match query.value {
         None | Some("none") => (false, false),
         Some("market") => (true, false),
         Some("cost") => (false, true),
         Some(other) => {
             return Err(AppError::BadRequest(format!(
-                "unknown value '{other}' (expected market|cost|none)"
+                "unknown value '{other}' (expected {expected})"
             )));
         }
     };
@@ -3292,10 +3303,11 @@ pub(crate) fn parse_conversion(
 /// nothing. A `valueIn` beside it wins, as over every `value`.
 pub(crate) fn parse_asked(query: ConversionQuery<'_>) -> Result<Asked, AppError> {
     let main = query.value == Some("main");
-    let (conversion, _) = parse_conversion(ConversionQuery {
+    let query_without_main = ConversionQuery {
         value: query.value.filter(|_| !main),
         ..query
-    })?;
+    };
+    let (conversion, _) = parse_expecting(query_without_main, "market|main|cost|none")?;
     Ok(if main && query.value_in.is_none() {
         Asked::MainMoney(conversion)
     } else {
@@ -3626,13 +3638,13 @@ fn within_filter(scope: HoldingsScope, kept: &FilterHoldings) -> HoldingsScope {
 }
 
 /// The accounts a page offers to choose from, of those the filter leaves
-/// something of.
+/// something of: in the account, or in one below it, which it can be a row for.
 fn offered_accounts(offered: Vec<String>, kept: &FilterHoldings) -> Vec<String> {
     match kept {
         None => offered,
         Some(kept) => offered
             .into_iter()
-            .filter(|account| kept.contains_key(account))
+            .filter(|account| kept.keys().any(|held| account_matches(account, held)))
             .collect(),
     }
 }
@@ -5177,6 +5189,9 @@ pub(crate) async fn networth(
                     declared: &declared,
                 },
             )?;
+            if converted.report.rows.is_empty() {
+                reading.shows_nothing();
+            }
             Ok(WirePeriodReport::converted(&converted))
         },
     )

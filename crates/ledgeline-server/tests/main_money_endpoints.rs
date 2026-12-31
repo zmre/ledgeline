@@ -243,8 +243,18 @@ async fn only_the_reports_that_open_in_it_take_it() {
     let net_worth = "/api/reports/networth?end=2026-12-31&interval=yearly&count=2&depth=1";
     let (status, _) = get(&journal, &format!("{net_worth}&value=main")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    // A commodity named beside it is the plainer wish.
+    // An unknown one is told what there is, on either kind.
     let sheet = "/api/reports/balancesheet/grouped?asOf=2026-12-31";
+    for (route, expected) in [
+        (net_worth, "market|cost|none"),
+        (sheet, "market|main|cost|none"),
+    ] {
+        let (status, body) = get(&journal, &format!("{route}&value=mian")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let said = format!("unknown value 'mian' (expected {expected})");
+        assert!(body.to_string().contains(&said), "{body}");
+    }
+    // A commodity named beside it is the plainer wish.
     let both = ok(&journal, &format!("{sheet}&value=main&valueIn=%E2%82%AC")).await;
     assert_eq!(both["base"], "€");
     assert!(both.get("mainMoney").is_none());

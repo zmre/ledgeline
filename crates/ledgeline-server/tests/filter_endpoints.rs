@@ -393,6 +393,24 @@ async fn holdings_under_a_filter_are_those_of_its_stocks() {
     assert_eq!(answer["holdings"].as_array().map(Vec::len), Some(1));
 }
 
+/// A row that stands for the accounts below it is offered to choose while the
+/// filter leaves something of one of them.
+#[tokio::test]
+async fn a_row_of_several_accounts_is_offered_under_a_filter() {
+    let house = "2024-01-01 Bought\n    assets:house:cost  $300000.00\n    equity:opening\n\n\
+                 2024-06-30 Valued\n    assets:house:unrealized  $20000.00\n    equity:marks\n\n\
+                 2024-02-01 Bought\n    assets:boat  $9000.00\n    equity:opening\n";
+    let router = app(&parse_journal(house, "house.journal").expect("parses"));
+    let uri = "/api/holdings/other?asOf=2024-12-30";
+    let whole = ok(&router, uri).await;
+    assert_eq!(whole["accounts"], json!(["assets:boat", "assets:house"]));
+    for text in ["house", "unrealized"] {
+        let answer = ok(&router, &asking(uri, text)).await;
+        assert_eq!(answer["holdings"][0]["account"], "assets:house", "{text}");
+        assert_eq!(answer["accounts"], json!(["assets:house"]), "{text}");
+    }
+}
+
 /// A bare word on Holdings is a stock's symbol or name as well, on every route
 /// the page asks, and an account's name alone everywhere else.
 #[tokio::test]
@@ -675,11 +693,18 @@ async fn money_that_can_t_be_converted_is_shown_as_recorded() {
         ok(&router, &in_euros).await;
         let mut answer = ok(&router, &asking(&in_euros, "points")).await;
         assert_eq!(notes(&answer), ["as-recorded"], "{uri}");
-        assert_eq!(
-            answer["filter"]["notes"][0]["message"],
-            "Nothing in this filter can be shown in EUR, so amounts are shown in the money \
-             they were recorded in.",
-        );
+        let message = &answer["filter"]["notes"][0]["message"];
+        if uri.contains("networth") {
+            // Always at market value, so what has no price isn't shown at all.
+            assert_eq!(answer["rows"], json!([]));
+            assert_eq!(message, "Nothing in this filter can be shown in EUR.");
+        } else {
+            assert_eq!(
+                message,
+                "Nothing in this filter can be shown in EUR, so amounts are shown in the money \
+                 they were recorded in.",
+            );
+        }
         let mut recorded = ok(&router, &asking(uri, "points")).await;
         for answer in [&mut answer, &mut recorded] {
             answer.as_object_mut().expect("an object").remove("filter");

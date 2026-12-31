@@ -118,10 +118,14 @@ impl FilterNote {
     }
 
     /// Nothing picked converts to `target`.
-    fn as_recorded(target: &str) -> Self {
+    fn as_recorded(target: &str, anything_shown: bool) -> Self {
         Self {
             kind: "as-recorded",
-            message: as_recorded(target),
+            message: if anything_shown {
+                as_recorded(target)
+            } else {
+                format!("Nothing in this filter can be shown in {target}.")
+            },
         }
     }
 }
@@ -225,6 +229,8 @@ pub(crate) struct Reading {
     applied: Cell<bool>,
     goals: RefCell<Option<BTreeSet<String>>>,
     notes: RefCell<Vec<FilterNote>>,
+    /// Whether the report has a figure at all, as far as it says.
+    anything_shown: Cell<bool>,
 }
 
 impl Reading {
@@ -241,6 +247,7 @@ impl Reading {
             applied: Cell::new(true),
             goals: RefCell::default(),
             notes: RefCell::default(),
+            anything_shown: Cell::new(true),
         }
     }
 
@@ -312,6 +319,11 @@ impl Reading {
         self.applied.get()
     }
 
+    /// Say that the report has no figure: it leaves out what has no price.
+    pub(crate) fn shows_nothing(&self) {
+        self.anything_shown.set(false);
+    }
+
     /// Have the page say `note` of a filtered answer.
     pub(crate) fn note(&self, note: FilterNote) {
         self.notes.borrow_mut().push(note);
@@ -379,12 +391,14 @@ where
                 if by_default || reading.filter().is_some() =>
             {
                 reading.notes.take();
-                reading.note(FilterNote::as_recorded(&target.0));
                 let recorded = Conversion {
                     show_in: ShowIn::AsRecorded,
                     ..conversion.clone()
                 };
-                (job(&reading, &recorded)?, None)
+                let report = job(&reading, &recorded)?;
+                let note = FilterNote::as_recorded(&target.0, reading.anything_shown.get());
+                reading.notes.borrow_mut().insert(0, note);
+                (report, None)
             }
             (report, _) => (report?, conversion.target().map(|target| target.0.clone())),
         };
