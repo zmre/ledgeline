@@ -44,6 +44,9 @@
     import {settings} from "#lib/stores/settings.svelte.js";
     import {updateCheckReachable, updates} from "#lib/update/store.svelte.js";
     import {editor} from "#lib/externalEditor/store.svelte.js";
+    import {lockedBooks, UNLOCK_PAGE} from "#lib/lockedBooks.js";
+    import LockButton from "#ui/lockedBooks/LockButton.svelte";
+    import LockedBooksLayer from "#ui/lockedBooks/LockedBooksLayer.svelte";
     import ReloadErrorNotice from "#lib/journal/ReloadErrorNotice.svelte";
     import EditorNotice from "#lib/externalEditor/EditorNotice.svelte";
     import UpdatePrompts from "#ui/update/UpdatePrompts.svelte";
@@ -275,7 +278,11 @@
         if (settings.serverUrl === null || !settings.uiPrefsReady || !updateCheckReachable()) return;
         return updates.start();
     });
-    const ledgerOpen = $derived(journal.generation !== null && !page.url.pathname.startsWith("/new"));
+    // A protected file's unlock page covers everything but the wizard, which
+    // needs no books.
+    const onUnlockPage = $derived(page.url.pathname === UNLOCK_PAGE);
+    const onWizard = $derived(page.url.pathname.startsWith("/new"));
+    const ledgerOpen = $derived(journal.generation !== null && !onWizard && !lockedBooks.covers(onUnlockPage));
     // The external editor's status, which gates `E` on every tab: asked once a
     // ledger is open (and again on a reconnect). Settings → General asks again
     // after each change to its two settings.
@@ -496,6 +503,7 @@
                             <span class="hidden max-w-64 truncate text-muted sm:inline">{connLabel}</span>
                         {/if}
                     </span>
+                    <LockButton store={lockedBooks} />
                     {#if conn === "error"}
                         <button type="button" class="btn btn-outline btn-error btn-xs" onclick={() => (reconnectOpen = true)}>Reconnect</button>
                     {/if}
@@ -530,6 +538,7 @@
 
 <KeyHelp />
 <ChordIndicator />
+<LockedBooksLayer store={lockedBooks} {onUnlockPage} apart={onWizard} />
 
 <!-- Corrupt localStorage used to drop the saved server URL and every column
      preference in silence, so the app just reappeared at first-run setup. -->

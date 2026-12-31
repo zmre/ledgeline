@@ -41,6 +41,7 @@
     import {imeComposing} from "#ui/keys/ime.js";
     import {hint} from "#ui/keys/hint.svelte.js";
     import {dismissible} from "#ui/keys/dismissible.js";
+    import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
     import {keymap, registerKeys} from "#ui/keys/keymap.svelte.js";
     import {isTypingTarget, type TargetLike} from "#ui/keys/target.js";
     import {PRIORITY} from "#ui/keys/types.js";
@@ -133,6 +134,7 @@
     /** The halves whose descriptions the card edits: both of a pair, a combination's single. */
     const editable = $derived(choice === null ? [] : combination ? [choice.a] : [choice.a, choice.b]);
     const dirty = $derived(editable.some((half) => describe(half).trim() !== half.txn.description));
+    $effect(() => holdUnsaved({what: "the descriptions", dirty: () => dirty}));
     const sides = $derived<readonly string[]>(editable.map((half) => `${shortDate(half.txn.date, today)} · ${describe(half)}`));
 
     // The completion list for the descriptions (D15's payees), as review loads it.

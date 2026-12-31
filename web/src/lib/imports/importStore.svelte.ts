@@ -21,6 +21,7 @@
 // is no injected-transport seam because there does not need to be one, and a
 // second implementation of these calls would be a second thing to keep true.
 
+import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
 import {classify, type EditFailure, type EditResult} from "#lib/api/editFailure.js";
 import {LedgelineApi, type ImportRunBody} from "#lib/api/native.js";
 import {decodeRulePreview} from "#lib/api/importReviewDecode.js";
@@ -1150,3 +1151,6 @@ export const importStore = {
         }
     },
 };
+
+// A statement that was only dropped here can be dropped again.
+holdUnsaved({what: "the import you're reviewing", dirty: () => importStore.creating || importStore.overrideCount > 0});
