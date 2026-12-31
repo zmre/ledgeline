@@ -185,7 +185,16 @@ fn located_includes_are_read_and_written_where_they_are() {
     }
 
     // tindex 1 is the first transaction read: the located file's.
-    let deleted = send(&app, "DELETE", "/api/transactions/1", None, true);
+    let item: serde_json::Value =
+        serde_json::from_slice(&get(&app, "/api/review/item/1").body).unwrap();
+    let fingerprint = item["item"]["fingerprint"].as_str().unwrap();
+    let deleted = send(
+        &app,
+        "DELETE",
+        &format!("/api/transactions/1?fingerprint={fingerprint}"),
+        None,
+        true,
+    );
     assert_eq!(
         deleted.status,
         200,

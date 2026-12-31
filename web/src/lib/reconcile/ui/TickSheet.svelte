@@ -255,24 +255,26 @@
     }
 
     async function redate(row: SessionRow | undefined): Promise<void> {
-        if (row === undefined || row.group !== "after" || row.fingerprint === null || !canEdit(row)) return;
+        if (row === undefined || row.group !== "after" || row.fingerprint === null || !canEdit(row) || editing.busy) return;
         sheet.expect({tickNew: true});
         const result = await editing.batch([{index: row.index, fingerprint: row.fingerprint, ops: [{op: "setDate", date: session.date}]}]);
         if (!result.ok) editing.reportFailure(result.failure);
     }
 
-    async function removeEntry(index: number): Promise<void> {
-        const mine = session.rows.filter((row) => row.index === index && sheet.ticked.has(row.id)).map((row) => row.id);
+    async function removeEntry(entry: {index: number; fingerprint: string | null}): Promise<void> {
+        // The first press is still at it.
+        if (editing.busy) return;
+        const mine = session.rows.filter((row) => row.index === entry.index && sheet.ticked.has(row.id)).map((row) => row.id);
         // Not lost: deleted on purpose.
         sheet.set(mine, false);
-        const result = await editing.remove(index);
+        const result = await editing.remove(entry);
         if (result.ok) return;
         sheet.set(mine, true);
         editing.reportFailure(result.failure);
     }
 
     /** The session a difference was written off in: once it has been read again, all that is left is Finish. */
-    let wroteOff = $state.raw<Session | null>(null);
+    let wroteOff: Session | null = null;
 
     async function writeOff(against: string): Promise<string | null> {
         wroteOff = session;
@@ -285,7 +287,8 @@
     }
 
     $effect(() => {
-        if (wroteOff === null || session === wroteOff) return;
+        const now = session;
+        if (wroteOff === null || now === wroteOff) return;
         wroteOff = null;
         if (sheet.matches) finishButton?.focus({preventScroll: true});
     });
@@ -322,7 +325,7 @@
                 break;
             }
             case "delete":
-                void removeEntry(fix.index);
+                void removeEntry(fix);
                 break;
             case "statement":
                 void sheet.begin(session.date, fix.statement);
@@ -422,6 +425,7 @@
                 group: "Reconcile" as const,
                 help: position === 0,
                 enabled: () => ideaAt(position) !== undefined,
+                once: true,
                 run: () => {
                     const idea = ideaAt(position);
                     if (idea !== undefined) apply(idea);

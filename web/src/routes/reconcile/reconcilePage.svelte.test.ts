@@ -314,6 +314,36 @@ describe("COMPONENT when it is off", () => {
         expect(screen.queryByTestId("reconcile-help")).toBeNull();
     });
 
+    it("deletes one entry however often its key is pressed, and says which text it means", async () => {
+        const twice = {
+            kind: "duplicate",
+            fact: false,
+            message: "Is “Card payment” in your books twice?",
+            entries: [],
+            fix: {type: "delete", index: 11, fingerprint: "fp-11"},
+        };
+        let land: () => void = () => {};
+        await open(CHECKING, {
+            explain: () => fifty([twice]),
+            remove: () => new Promise((resolve) => (land = () => resolve({deletedIndex: 11, remaining: 3}))),
+        });
+        await begin();
+        await press("f");
+        await screen.findByText("Is “Card payment” in your books twice?");
+        // The one that is left reads the same, and moves up into its place.
+        const left = [MARCH[0], {...MARCH[1], id: "twin", index: 11}, MARCH[2], MARCH[3]];
+        engine.session = () => sessionWire(left, {revision: "r2"});
+        await press("1");
+        await press("1", {repeat: true});
+        await press("1");
+        await waitFor(() => expect(engine.to("/api/transactions/11")).toHaveLength(1));
+        land();
+        await waitFor(() => expect(rowNames()).toContain("twin"));
+        // It isn't offered again until it has been looked for again.
+        await press("1");
+        expect(engine.to("/api/transactions/11").map((request) => request.query)).toEqual(["?fingerprint=fp-11"]);
+    });
+
     it("answers Finish with the help while it doesn't match", async () => {
         await open(CHECKING, {explain: () => fifty([UNTICKED])});
         await begin();
@@ -601,6 +631,20 @@ describe("COMPONENT old entries, read-only books, and what changed", () => {
         await waitFor(() => expect(engine.to("/api/reconcile/absorb")[0].body).toEqual({entries: [{index: 21, fingerprint: "fp-21"}]}));
         await press("r");
         expect(fakePage.url.searchParams.get("reopen")).toBe("1");
+    });
+
+    it("deletes one entry for two presses, even before the list is read again", async () => {
+        await open(`${CHECKING}&changed=1`, {changed: [{...PERIOD, likely: [CAUSE]}]});
+        await screen.findByTestId("changed-period");
+        // The list is slow to come back, and until then it still has the entry.
+        const answering = globalThis.fetch;
+        vi.stubGlobal("fetch", (...args: Parameters<typeof fetch>) => (String(args[0]).includes("/changed") ? new Promise(() => {}) : answering(...args)));
+        await press("x");
+        await press("x");
+        await waitFor(() => expect(editing.busy).toBe(false));
+        expect(journal.generation).toBe("fake-1+");
+        await press("x");
+        expect(engine.to("/api/transactions/21").map((request) => request.query)).toEqual(["?fingerprint=fp-21"]);
     });
 
     it("shows every account's changed statements when the address names none", async () => {

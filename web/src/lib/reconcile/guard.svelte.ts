@@ -21,8 +21,18 @@
 // caller. A second question waits for the first.
 
 import {ChangeCancelled} from "#lib/api/editFailure.js";
-import {IntoReconciledError, NativeApiUnavailableError, NotFoundError, type LedgelineApi, type WireBatchEdit, type WireEditOp} from "#lib/api/native.js";
+import {
+    ConflictError,
+    IntoReconciledError,
+    NativeApiUnavailableError,
+    NotFoundError,
+    type LedgelineApi,
+    type WireBatchEdit,
+    type WireEditOp,
+} from "#lib/api/native.js";
 import {decodeBatchResult, decodeReviewItem} from "#lib/api/reviewDecode.js";
+import type {Transaction} from "#lib/domain/types.js";
+import {ENTRY_MOVED, sameButMark} from "#lib/journal/sameEntry.js";
 import type {BatchResult} from "#lib/review/types.js";
 import {localToday} from "#lib/stores/filters.svelte.js";
 import {journal} from "#lib/stores/journal.svelte.js";
@@ -176,8 +186,23 @@ export async function importAsking<T>(commit: (answer: {intoReconciled?: true}) 
     }
 }
 
-/** The text transaction `index` is at now, for the question about it: null when it can't be edited, or when there is nothing to ask. */
-export async function fingerprintOf(api: LedgelineApi, index: number): Promise<string | null> {
-    if (!journal.reconciled) return null;
-    return decodeReviewItem(await api.reviewItem(index, localToday())).item.fingerprint;
+/** An entry a write is for, as the person saw it: with the fingerprint it was read with, or as its row shows it. */
+export type SeenEntry = Transaction | {index: number; fingerprint: string | null};
+
+/**
+ * The fingerprint a write to `seen` carries, so the engine refuses it if the
+ * books change before it lands, however long a question stands open. A row has
+ * none, so it is asked for, and refused here when another entry is at that
+ * index by now.
+ */
+export async function fingerprintOf(api: LedgelineApi, seen: SeenEntry): Promise<string> {
+    let fingerprint: string | null;
+    if ("fingerprint" in seen) fingerprint = seen.fingerprint;
+    else {
+        const {item} = decodeReviewItem(await api.reviewItem(seen.index, localToday()));
+        if (!sameButMark(seen, item.txn)) throw new ConflictError(ENTRY_MOVED);
+        fingerprint = item.fingerprint;
+    }
+    if (fingerprint === null) throw new Error(`Transaction #${seen.index} cannot be edited.`);
+    return fingerprint;
 }

@@ -349,6 +349,12 @@ export const sheet = {
             session = next;
             ticked = carried.ticked;
             if (carried.lost.length > 0) lost = [...lost, ...carried.lost];
+            if (next.revision !== before.revision) {
+                // What it could be was worked out from entries as they were.
+                asking += 1;
+                explaining = false;
+                explained = null;
+            }
             if (stage === "tick") changed();
         });
         if (stage === "tick" && !helpOpen) void explain();

@@ -196,6 +196,10 @@ export const quickEdit = {
         entry = null;
         waiting = null;
     },
+    /** The save under way, if any, has landed: until then the entry may still have its old text. */
+    async saved(): Promise<void> {
+        await writing;
+    },
     /** Run `next` once the last save has landed: at once with none under way. */
     afterSave(next: () => void): void {
         if (writing === null) next();

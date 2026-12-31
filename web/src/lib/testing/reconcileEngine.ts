@@ -10,6 +10,7 @@ import {accountsWire, cents, explainedWire} from "./reconcileFixture";
 export interface Sent {
     method: string;
     path: string;
+    query: string;
     body: Record<string, unknown>;
 }
 
@@ -25,6 +26,8 @@ export interface ReconcileEngine {
     finish: (body: Record<string, unknown>) => Answer;
     changed: Record<string, unknown>[];
     draft: () => Answer;
+    /** What a delete by number answers; the books have moved on once it has. */
+    remove: () => Answer | Promise<Answer>;
     sent: Sent[];
     /** The writes to one route. */
     to(path: string): Sent[];
@@ -55,6 +58,7 @@ export async function connectReconcileEngine(overrides: Partial<ReconcileEngine>
         }),
         changed: [],
         draft: () => ({}),
+        remove: () => ({deletedIndex: 1, remaining: 1}),
         sent: [],
         to: (path) => engine.sent.filter((request) => request.path === path),
         moveOn: async (generation) => {
@@ -74,7 +78,12 @@ export async function connectReconcileEngine(overrides: Partial<ReconcileEngine>
                     ? new Response(answer.message, {status: answer.status})
                     : new Response(JSON.stringify(answer), {status: 200})
             );
-        if (method !== "GET") engine.sent.push({method, path: url.pathname, body});
+        if (method !== "GET") engine.sent.push({method, path: url.pathname, query: url.search, body});
+        if (method === "DELETE" && url.pathname.startsWith("/api/transactions/"))
+            return Promise.resolve(engine.remove()).then((answer) => {
+                engine.generation = `${engine.generation}+`;
+                return reply(answer);
+            });
         switch (url.pathname) {
             case "/api/journal":
                 return reply(journalInfoBody({generation: engine.generation, accounts: {}}));

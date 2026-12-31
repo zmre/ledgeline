@@ -678,7 +678,9 @@
     async function cycleStatus(): Promise<void> {
         const txn = cursor.item;
         if (txn === null || !editing.canEdit || showsReadOnly()) return;
-        const result = await editing.setStatus(txn.index, txn.status, nextStatus(txn.status), slotFor(cursor.index).shows?.reconciled === true);
+        const reconciled = slotFor(cursor.index).shows?.reconciled === true;
+        await quickEdit.saved();
+        const result = await editing.setStatus(quickEdit.shown(txn), txn.status, nextStatus(txn.status), reconciled);
         // The engine reassigns tindex on write, so re-anchor by position.
         cursor.reanchor();
         if (!result.ok && result.failure.kind !== "conflict") editing.reportFailure(result.failure);
@@ -697,7 +699,7 @@
         const txn = armedDelete;
         if (txn === null) return;
         armedDelete = null;
-        const result = await editing.remove(txn.index);
+        const result = await editing.remove(txn);
         cursor.reanchor();
         if (!result.ok && result.failure.kind !== "conflict") editing.reportFailure(result.failure);
     }
@@ -715,7 +717,7 @@
     }
 
     async function reviewRow(txn: Transaction): Promise<void> {
-        const result = await markReviewed(txn.index, today);
+        const result = await markReviewed(txn, today);
         if (!result.ok && result.failure.kind !== "conflict") editing.reportFailure(result.failure);
     }
 

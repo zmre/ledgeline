@@ -23,6 +23,7 @@ const TXN = {...txnFixture(5, "Pier 9", "expenses:food", "2026-03-10"), status: 
 interface Sent {
     method: string;
     path: string;
+    query: string;
     body: unknown;
 }
 let sent: Sent[] = [];
@@ -36,7 +37,7 @@ async function connect(checked: Record<string, unknown> | number, everReconciled
         const method = init?.method ?? "GET";
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
         const json = (answer: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(answer), {status}));
-        if (method !== "GET") sent.push({method, path: url.pathname, body});
+        if (method !== "GET") sent.push({method, path: url.pathname, query: url.search, body});
         if (url.pathname === "/api/journal") return json(journalInfoBody({generation: `g-${everReconciled}`, reconciled: everReconciled}));
         if (url.pathname === "/api/diagnostics") return json({count: 0, maxSeverity: null, diagnostics: []});
         if (url.pathname === "/api/review/item/5") return json({generation: "fake-1", item: {...queueItemWire(TXN), reconciled: true}});
@@ -101,7 +102,7 @@ describe("COMPONENT the guard on a reconciled period", () => {
     it("asks the engine nothing in a journal nobody has reconciled", async () => {
         await connect(reaches(), false);
         expect((await batch({op: "setDate", date: "2026-03-20"})).ok).toBe(true);
-        expect((await editing.remove(5)).ok).toBe(true);
+        expect((await editing.remove(TXN)).ok).toBe(true);
         expect(sent.map((request) => request.path)).toEqual(["/api/transactions/batch", "/api/transactions/5"]);
     });
 
@@ -133,7 +134,7 @@ describe("COMPONENT the guard on a reconciled period", () => {
 
     it("writes nothing and reports nothing when the user backs out", async () => {
         await connect(reaches());
-        const deleting = editing.remove(5);
+        const deleting = editing.remove(TXN);
         const box = await dialog();
         expect(box.textContent).toContain("Deleting this");
         await press("Escape");
@@ -146,7 +147,7 @@ describe("COMPONENT the guard on a reconciled period", () => {
 
     it("says what goes wrong, not the engine's refusal, when the statement can be checked again", async () => {
         await connect(reaches({canSetAside: false, why: "nothing was written: it would have changed what is on the checking statement of Mar 31, 2026"}));
-        const deleting = editing.remove(5);
+        const deleting = editing.remove(TXN);
         const box = await dialog();
         expect(box.textContent).toContain("Without this, the entries you ticked no longer add up to the statement.");
         expect(box.textContent).not.toContain("nothing was written");
@@ -158,13 +159,42 @@ describe("COMPONENT the guard on a reconciled period", () => {
 
     it("says why when neither can be done, and still lets the user save", async () => {
         await connect(reaches({canSetAside: false, why: "This entry closed the statement."}, {newest: false}));
-        const deleting = editing.remove(5);
+        const deleting = editing.remove(TXN);
         const box = await dialog();
         expect(box.textContent).toContain("This entry closed the statement.");
         expect([...box.querySelectorAll("[data-choice]")].map((choice) => choice.getAttribute("data-choice"))).toEqual(["save"]);
         await press("s");
         expect((await deleting).ok).toBe(true);
         expect(written()).toEqual(["DELETE /api/transactions/5"]);
+    });
+
+    it("deletes the text it asked about, however long the question stood open", async () => {
+        await connect(reaches({canSetAside: false}));
+        const deleting = editing.remove({index: 5, fingerprint: "fp-seen"});
+        await dialog();
+        await press("y");
+        expect((await deleting).ok).toBe(true);
+        expect(sent.map((request) => [request.path, request.query])).toEqual([
+            ["/api/reconcile/check", ""],
+            ["/api/transactions/5", "?fingerprint=fp-seen"],
+        ]);
+        expect(sent[0].body).toEqual({change: {delete: {index: 5, fingerprint: "fp-seen"}}});
+    });
+
+    it("writes nothing when another entry has the row's number by now", async () => {
+        await connect(clear);
+        const row = {...TXN, description: "Opening balance"};
+        expect(await editing.remove(row)).toMatchObject({ok: false, failure: {kind: "conflict"}});
+        expect(await editing.setStatus(row, "cleared", "pending", false)).toMatchObject({ok: false, failure: {kind: "conflict"}});
+        expect(sent).toEqual([]);
+        editing.clearConflict();
+    });
+
+    it("sends the row's text with a new mark, once for two presses", async () => {
+        await connect(clear);
+        const both = await Promise.all([editing.setStatus(TXN, "cleared", "pending", false), editing.setStatus(TXN, "cleared", "pending", false)]);
+        expect(both.map((result) => result.ok)).toEqual([true, true]);
+        expect(sent.map((request) => `${request.method} ${request.path}${request.query}`)).toEqual(["PATCH /api/transactions/5?fingerprint=fp-5-0"]);
     });
 
     it("stops when it can't find out, rather than saving unasked", async () => {
@@ -184,13 +214,13 @@ describe("COMPONENT the guard on a reconciled period", () => {
 describe("COMPONENT the mark of a reconciled entry", () => {
     it("asks before taking it off, and not when putting it back", async () => {
         await connect(clear);
-        const taking = editing.setStatus(5, "cleared", "unmarked", true);
+        const taking = editing.setStatus(TXN, "cleared", "unmarked", true);
         expect((await dialog()).textContent).toContain("This entry is reconciled");
         await press("Escape");
         expect(await taking).toMatchObject({ok: false, failure: {kind: "cancelled"}});
         expect(written()).toEqual([]);
-        expect((await editing.setStatus(5, "pending", "cleared", true)).ok).toBe(true);
-        expect((await editing.setStatus(5, "cleared", "unmarked", false)).ok).toBe(true);
+        expect((await editing.setStatus(TXN, "pending", "cleared", true)).ok).toBe(true);
+        expect((await editing.setStatus(TXN, "cleared", "unmarked", false)).ok).toBe(true);
         expect(guard.question).toBeNull();
     });
 

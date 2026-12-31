@@ -10,6 +10,7 @@
 
     import type {Transaction} from "#lib/domain/types.js";
     import {editing} from "#lib/stores/editing.svelte.js";
+    import {quickEdit} from "./quickEdit.svelte";
     import StatusBadge from "./StatusBadge.svelte";
     // Shared with the table's `s` keybinding, so the click and the keystroke
     // cannot drift into cycling in different orders.
@@ -24,7 +25,8 @@
     async function cycle(): Promise<void> {
         if (!canEdit || busy) return;
         busy = true;
-        const result = await editing.setStatus(txn.index, txn.status, nextStatus(txn.status), reconciled);
+        await quickEdit.saved();
+        const result = await editing.setStatus(quickEdit.shown(txn), txn.status, nextStatus(txn.status), reconciled);
         busy = false;
         if (!result.ok && result.failure.kind !== "conflict") editing.reportFailure(result.failure);
     }

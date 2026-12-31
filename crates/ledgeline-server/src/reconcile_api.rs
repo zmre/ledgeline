@@ -345,8 +345,8 @@
 //! alone is exactly `off`.
 
 use crate::edit_api::{
-    bound, describe, find_transaction, insertion_index, json_body, keep_sorted, lock_editor,
-    redacted, save_change, settled,
+    bound, current, describe, find_transaction, insertion_index, json_body, keep_sorted,
+    lock_editor, redacted, save_change, settled,
 };
 use crate::error::AppError;
 use crate::reports_api::{compute, parse_date, today_utc};
@@ -359,7 +359,7 @@ use axum::extract::{Query, State};
 use ledgeline_core::assertions::effective_date;
 use ledgeline_core::edit_wire::{
     AddRequest, BatchEditIn, EditOpIn, WireDec, WireDecIn, apply_edits, build_transaction,
-    check_edits, dec_from_wire, refuse_generated, stale,
+    check_edits, dec_from_wire, refuse_generated,
 };
 use ledgeline_core::model::{Commodity, Journal, Tindex, Transaction};
 use ledgeline_core::reconcile::draft::{self, Draft, Drafts, Tick};
@@ -372,7 +372,7 @@ use ledgeline_core::reconcile::{
 };
 use ledgeline_core::reimport::status_word;
 use ledgeline_core::reports::periods::add_days;
-use ledgeline_core::{Dec, DecError, EditError, Fingerprint, JournalEditor};
+use ledgeline_core::{Dec, DecError, Fingerprint, JournalEditor};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -1365,21 +1365,6 @@ impl AbsorbIn {
                 "send one change, or the entries to set aside".to_string(),
             )),
         }
-    }
-}
-
-/// `index` in `editor`, when it is still what the client read.
-fn current(editor: &JournalEditor, index: u32, fingerprint: &str) -> Result<Tindex, AppError> {
-    let tindex = Tindex(index);
-    match editor
-        .transaction_fingerprints(&[tindex])
-        .first()
-        .and_then(Option::as_ref)
-        .map(Fingerprint::token)
-    {
-        None => Err(EditError::TransactionNotFound(index).into()),
-        Some(token) if token != fingerprint => Err(stale(index).into()),
-        Some(_) => Ok(tindex),
     }
 }
 

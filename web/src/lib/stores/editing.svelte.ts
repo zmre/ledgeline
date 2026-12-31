@@ -7,7 +7,7 @@
 // inline-edit failures.
 
 import {LedgelineApi, type AddTransactionBody, type ReplaceTransactionBody, type UndoableChange, type WireBatchEdit} from "#lib/api/native.js";
-import {confirmStatus, fingerprintOf, guarded, saveBatch} from "#lib/reconcile/guard.svelte.js";
+import {confirmStatus, fingerprintOf, guarded, saveBatch, type SeenEntry} from "#lib/reconcile/guard.svelte.js";
 import type {BatchResult} from "#lib/review/types.js";
 import {ChangeCancelled, classify, type EditFailure, type EditResult} from "#lib/api/editFailure.js";
 import {statusPatch} from "#lib/api/editMapping.js";
@@ -34,6 +34,8 @@ let busy = $state(false);
 let conflict = $state(false);
 /** Transient failure from an INLINE edit (no modal to host the message) → a toast. */
 let notice = $state<EditFailure | null>(null);
+/** The entries whose mark is being changed. */
+const marking = new Set<number>();
 
 function client(onUndoable?: (change: UndoableChange) => void): LedgelineApi | null {
     const url = settings.serverUrl;
@@ -174,15 +176,15 @@ export const editing = {
         return runFor(action);
     },
     /** REPLACE a whole transaction. */
-    replace(index: number, body: ReplaceTransactionBody): Promise<EditResult> {
+    replace(seen: SeenEntry, body: ReplaceTransactionBody): Promise<EditResult> {
         return run(async (api) => {
-            const fingerprint = await fingerprintOf(api, index);
-            const asked = fingerprint === null ? null : {change: {replace: {index, fingerprint, transaction: body}}};
+            const {index} = seen;
+            const fingerprint = await fingerprintOf(api, seen);
             return guarded<unknown>(
                 api,
                 "edit",
-                asked,
-                () => api.replaceTransaction(index, body),
+                {change: {replace: {index, fingerprint, transaction: body}}},
+                () => api.replaceTransaction(index, fingerprint, body),
                 () => null
             );
         });
@@ -191,21 +193,32 @@ export const editing = {
      * Change the mark of a transaction (the row's status button and `s`).
      * `reconciled`: it is on a statement, so taking its mark away asks first.
      */
-    setStatus(index: number, from: TxnStatus, to: TxnStatus, reconciled: boolean): Promise<EditResult> {
-        return run(async (api) => {
-            if (reconciled && from === "cleared" && !(await confirmStatus())) throw new ChangeCancelled();
-            return api.patchTransaction(index, statusPatch(to));
-        });
+    async setStatus(seen: SeenEntry, from: TxnStatus, to: TxnStatus, reconciled: boolean): Promise<EditResult> {
+        const {index} = seen;
+        // A second press before the first has landed: its row still shows the
+        // old mark, so it asks for the same new one.
+        if (marking.has(index)) return OK;
+        marking.add(index);
+        try {
+            return await run(async (api) => {
+                const fingerprint = await fingerprintOf(api, seen);
+                if (reconciled && from === "cleared" && !(await confirmStatus())) throw new ChangeCancelled();
+                return api.patchTransaction(index, fingerprint, statusPatch(to));
+            });
+        } finally {
+            marking.delete(index);
+        }
     },
     /** DELETE a transaction (the table's `x`, the card's delete). */
-    remove(index: number): Promise<EditResult> {
+    remove(seen: SeenEntry): Promise<EditResult> {
         return run(async (api) => {
-            const fingerprint = await fingerprintOf(api, index);
+            const {index} = seen;
+            const fingerprint = await fingerprintOf(api, seen);
             return guarded<unknown>(
                 api,
                 "delete",
-                fingerprint === null ? null : {change: {delete: {index, fingerprint}}},
-                () => api.deleteTransaction(index),
+                {change: {delete: {index, fingerprint}}},
+                () => api.deleteTransaction(index, fingerprint),
                 () => null
             );
         });

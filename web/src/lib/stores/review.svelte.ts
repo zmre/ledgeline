@@ -758,7 +758,7 @@ export const review = {
         const card = cards[cursor];
         if (card === undefined || run?.single !== "edit") return Promise.resolve(notSaved("There is no transaction to delete."));
         return settleSingle(card, async () => {
-            const result = await editing.remove(indexOf(card));
+            const result = await editing.remove({index: indexOf(card), fingerprint: card.item.fingerprint});
             return result.ok ? {ok: true, index: null} : result;
         });
     },

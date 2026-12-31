@@ -75,6 +75,7 @@ impl Books {
     }
 
     async fn send(&self, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let uri = common::as_read(&self.state, method, uri).await;
         let request = Request::builder()
             .method(method)
             .uri(uri)

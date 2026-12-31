@@ -15,6 +15,12 @@
 //!   `{ "description"?, "status"?, "postings"?: [{ "index", "account" }] }`, each
 //!   touching only its own field on disk.
 //!
+//! The last three take `?fingerprint=<token>`: the text the client last read at
+//! that index (`GET /api/review/item/{index}` answers it). An index is only a
+//! place, and an entry added above moves another one into it, so a token that
+//! no longer fits is a `409` and nothing is written, and a request without one
+//! is a `400`. It is compared under the same lock the write is made under.
+//!
 //! # JSON contract (native, camelCase, mirroring the SPA)
 //! An amount's exact quantity uses the same `Dec` shape as the report endpoints:
 //! `{ "mantissa": "<base-10 string>", "places": <number> }` (string mantissa so a
@@ -87,9 +93,9 @@ use std::sync::MutexGuard;
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use ledgeline_core::edit::{EditOp, InsertPosition, SavedChange};
+use ledgeline_core::edit::{EditOp, Fingerprint, InsertPosition, SavedChange};
 use ledgeline_core::model::{
     Amount, CostKind, Journal, Posting, PostingType, Status, Tindex, Transaction,
 };
@@ -111,11 +117,17 @@ pub(crate) use ledgeline_core::edit_wire::{
     AddRequest, MAX_DESCRIPTION_BYTES, NONE, StatusIn, TAB, WireDecIn, build_transaction,
     check_text, dec_from_wire, infer_style, refuse_generated,
 };
-use ledgeline_core::edit_wire::{generated_conflict, lots_generated_conflict};
+use ledgeline_core::edit_wire::{generated_conflict, lots_generated_conflict, stale};
 
 // ===========================================================================
 // Request body
 // ===========================================================================
+
+/// Which text of the entry a change is for: the one the client read.
+#[derive(Deserialize)]
+pub(crate) struct AsRead {
+    fingerprint: Option<String>,
+}
 
 /// The `PATCH /api/transactions/{index}` request body: a surgical partial edit
 /// applying an optional new `description` and/or any number of per-posting
@@ -267,8 +279,9 @@ pub(crate) async fn add_transaction(
 pub(crate) async fn delete_transaction(
     State(state): State<AppState>,
     Path(index): Path<u32>,
+    Query(read): Query<AsRead>,
 ) -> Result<Json<DeleteResponse>, AppError> {
-    let response = redacted(&state, delete_transaction_locked(&state, index))?;
+    let response = redacted(&state, delete_transaction_locked(&state, index, &read))?;
     Ok(Json(response))
 }
 
@@ -281,10 +294,14 @@ pub(crate) async fn delete_transaction(
 pub(crate) async fn replace_transaction(
     State(state): State<AppState>,
     Path(index): Path<u32>,
+    Query(read): Query<AsRead>,
     payload: Result<Json<AddRequest>, JsonRejection>,
 ) -> Result<Json<AddResponse>, AppError> {
     let request = json_body(payload)?;
-    let response = redacted(&state, replace_transaction_locked(&state, index, &request))?;
+    let response = redacted(
+        &state,
+        replace_transaction_locked(&state, index, &read, &request),
+    )?;
     Ok(Json(response))
 }
 
@@ -297,10 +314,14 @@ pub(crate) async fn replace_transaction(
 pub(crate) async fn patch_transaction(
     State(state): State<AppState>,
     Path(index): Path<u32>,
+    Query(read): Query<AsRead>,
     payload: Result<Json<PatchRequest>, JsonRejection>,
 ) -> Result<Json<AddResponse>, AppError> {
     let request = json_body(payload)?;
-    let response = redacted(&state, patch_transaction_locked(&state, index, &request))?;
+    let response = redacted(
+        &state,
+        patch_transaction_locked(&state, index, &read, &request),
+    )?;
     Ok(Json(response))
 }
 
@@ -318,6 +339,39 @@ pub(crate) async fn patch_transaction(
 /// already use.
 pub(crate) fn bound(slot: &mut Option<JournalEditor>) -> Result<&mut JournalEditor, AppError> {
     slot.as_mut().ok_or_else(editing_disabled)
+}
+
+/// `index` in `editor`, when its text is still what the client read.
+pub(crate) fn current(
+    editor: &JournalEditor,
+    index: u32,
+    fingerprint: &str,
+) -> Result<Tindex, AppError> {
+    match text_at(editor, index)? {
+        token if token != fingerprint => Err(stale(index).into()),
+        _ => Ok(Tindex(index)),
+    }
+}
+
+/// The fingerprint token of the entry at `index`, a `404` when there is none.
+fn text_at(editor: &JournalEditor, index: u32) -> Result<String, AppError> {
+    editor
+        .transaction_fingerprint(Tindex(index))
+        .as_ref()
+        .map(Fingerprint::token)
+        .ok_or_else(|| EditError::TransactionNotFound(index).into())
+}
+
+/// [`current`] for the routes that take the token as a query.
+fn as_read(editor: &JournalEditor, index: u32, read: &AsRead) -> Result<Tindex, AppError> {
+    let Some(fingerprint) = &read.fingerprint else {
+        text_at(editor, index)?;
+        return Err(AppError::BadRequest(format!(
+            "say which text of transaction #{index} this is for: ?fingerprint=, from \
+             /api/review/item/{index}"
+        )));
+    };
+    current(editor, index, fingerprint)
 }
 
 // ===========================================================================
@@ -394,11 +448,16 @@ fn add_transaction_locked(state: &AppState, request: &AddRequest) -> Result<AddR
     })
 }
 
-fn delete_transaction_locked(state: &AppState, index: u32) -> Result<DeleteResponse, AppError> {
+fn delete_transaction_locked(
+    state: &AppState,
+    index: u32,
+    read: &AsRead,
+) -> Result<DeleteResponse, AppError> {
     let mut guard = lock_editor(state)?;
     let editor = bound(&mut guard)?;
+    let tindex = as_read(editor, index, read)?;
     let what = find_transaction(editor, index).map(|txn| named("Deleted", txn));
-    editor.delete_transaction(Tindex(index))?;
+    editor.delete_transaction(tindex)?;
     let undo = save_change(state, &mut guard, what.unwrap_or_default())?;
 
     Ok(DeleteResponse {
@@ -411,11 +470,13 @@ fn delete_transaction_locked(state: &AppState, index: u32) -> Result<DeleteRespo
 fn replace_transaction_locked(
     state: &AppState,
     index: u32,
+    read: &AsRead,
     request: &AddRequest,
 ) -> Result<AddResponse, AppError> {
     refuse_generated(request)?;
     let mut guard = lock_editor(state)?;
     let editor = bound(&mut guard)?;
+    as_read(editor, index, read)?;
 
     let transaction = build_transaction(editor.journal(), request)?;
     let before = find_transaction(editor, index).cloned();
@@ -452,10 +513,12 @@ fn replace_transaction_locked(
 fn patch_transaction_locked(
     state: &AppState,
     index: u32,
+    read: &AsRead,
     request: &PatchRequest,
 ) -> Result<AddResponse, AppError> {
     let mut guard = lock_editor(state)?;
     let editor = bound(&mut guard)?;
+    as_read(editor, index, read)?;
     if let Some(description) = &request.description {
         check_text("a description", description, MAX_DESCRIPTION_BYTES, TAB)?;
     }

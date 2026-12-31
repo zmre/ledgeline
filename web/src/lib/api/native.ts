@@ -2438,19 +2438,22 @@ export class LedgelineApi {
         return this.mutate<MutationResult>("POST", "/api/transactions", 201, body);
     }
 
+    // These three change whatever is at `index`, so each says which text it is
+    // for: a 409 (`ConflictError`) once the entry there reads otherwise.
+
     /** REPLACE the whole transaction at `index`. → 200 `{index, transaction}`. */
-    replaceTransaction(index: number, body: ReplaceTransactionBody): Promise<MutationResult> {
-        return this.mutate<MutationResult>("PUT", `/api/transactions/${index}`, 200, body);
+    replaceTransaction(index: number, fingerprint: string, body: ReplaceTransactionBody): Promise<MutationResult> {
+        return this.mutate<MutationResult>("PUT", `/api/transactions/${index}${queryString({fingerprint})}`, 200, body);
     }
 
     /** SURGICAL partial edit of `index` (send only changed fields). → 200 `{index, transaction}`. */
-    patchTransaction(index: number, patch: PatchTransactionBody): Promise<MutationResult> {
-        return this.mutate<MutationResult>("PATCH", `/api/transactions/${index}`, 200, patch);
+    patchTransaction(index: number, fingerprint: string, patch: PatchTransactionBody): Promise<MutationResult> {
+        return this.mutate<MutationResult>("PATCH", `/api/transactions/${index}${queryString({fingerprint})}`, 200, patch);
     }
 
     /** DELETE the transaction at `index`. → 200 `{deletedIndex, remaining}`. */
-    deleteTransaction(index: number): Promise<DeleteResult> {
-        return this.mutate<DeleteResult>("DELETE", `/api/transactions/${index}`, 200);
+    deleteTransaction(index: number, fingerprint: string): Promise<DeleteResult> {
+        return this.mutate<DeleteResult>("DELETE", `/api/transactions/${index}${queryString({fingerprint})}`, 200);
     }
 
     /**

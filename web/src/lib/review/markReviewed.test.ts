@@ -14,8 +14,8 @@ describe("markReviewedWith", () => {
         const calls: string[] = [];
         let sent: BatchTransactionsBody | null = null;
         const api = {
-            reviewItem: async (index: number, today: string) => {
-                calls.push(`item ${index} ${today}`);
+            reviewItem: async (index: number) => {
+                calls.push(`item ${index}`);
                 return {generation: "g1", item: queueItemWire(txnFixture(index, "Coffee"), {fingerprint: "fp-7"})};
             },
             batchTransactions: async (body: BatchTransactionsBody) => {
@@ -24,8 +24,8 @@ describe("markReviewedWith", () => {
                 return {generation: "g2", edited: [reviewTxnWire(txnFixture(7, "Coffee"), {reviewed: true})]};
             },
         } as unknown as LedgelineApi;
-        await markReviewedWith(api, 7, "2026-11-13");
-        expect(calls).toEqual(["item 7 2026-11-13", "batch"]);
+        await markReviewedWith(api, txnFixture(7, "Coffee"), "2026-11-13");
+        expect(calls).toEqual(["item 7", "batch"]);
         expect(sent).toEqual({edits: [{index: 7, fingerprint: "fp-7", ops: [{op: "setTxnTag", name: "reviewed", value: "2026-11-13"}]}]});
     });
 });

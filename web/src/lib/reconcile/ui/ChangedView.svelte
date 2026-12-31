@@ -31,6 +31,8 @@
     const money = (period: ChangedPeriod, quantity: Dec): string => moneyOf(period.commodity, journal.reportStyles)(quantity);
 
     let periods = $state.raw<ChangedPeriod[] | null>(null);
+    /** The generation of the books `periods` was read from. */
+    let readAt = $state<string | null>(null);
     let error = $state<string | null>(null);
     let busy = $state(false);
     let root = $state<HTMLElement | null>(null);
@@ -45,6 +47,7 @@
             (answer) => {
                 if (stale) return;
                 periods = answer;
+                readAt = generation;
                 error = null;
             },
             (cause: unknown) => {
@@ -75,14 +78,16 @@
     }
 
     async function act(run: () => Promise<{ok: boolean} | {ok: false; failure: Parameters<typeof editing.reportFailure>[0]}>): Promise<void> {
-        if (busy) return;
+        // Until the list is read again it shows entries as they were: one just
+        // deleted is still on it, and its double may have its place.
+        if (busy || editing.busy || readAt !== journal.generation) return;
         busy = true;
         const result = await run();
         busy = false;
         if (!result.ok && "failure" in result) editing.reportFailure(result.failure);
     }
 
-    const remove = ({cause}: Suspect): Promise<void> => act(() => editing.remove(cause.index));
+    const remove = ({cause}: Suspect): Promise<void> => act(() => editing.remove(cause));
 
     const setAside = ({cause}: Suspect): Promise<void> => {
         const {index, fingerprint} = cause;

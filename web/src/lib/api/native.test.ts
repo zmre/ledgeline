@@ -393,16 +393,16 @@ describe("UNIT LedgelineApi — write requests", () => {
     it("PUTs the replace body to /api/transactions/{index}", async () => {
         const fetchMock = vi.fn().mockResolvedValue(mutationResponse(3));
         vi.stubGlobal("fetch", fetchMock);
-        await new LedgelineApi("http://127.0.0.1:5000").replaceTransaction(3, ADD_BODY);
-        expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/transactions/3");
+        await new LedgelineApi("http://127.0.0.1:5000").replaceTransaction(3, "fp", ADD_BODY);
+        expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/transactions/3?fingerprint=fp");
         expect(lastInit(fetchMock).method).toBe("PUT");
     });
 
     it("PATCHes only the changed fields to /api/transactions/{index}", async () => {
         const fetchMock = vi.fn().mockResolvedValue(mutationResponse(3));
         vi.stubGlobal("fetch", fetchMock);
-        await new LedgelineApi("http://127.0.0.1:5000").patchTransaction(3, {postings: [{index: 0, account: "expenses:dining"}]});
-        expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/transactions/3");
+        await new LedgelineApi("http://127.0.0.1:5000").patchTransaction(3, "fp", {postings: [{index: 0, account: "expenses:dining"}]});
+        expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/transactions/3?fingerprint=fp");
         const init = lastInit(fetchMock);
         expect(init.method).toBe("PATCH");
         expect(JSON.parse(init.body as string)).toEqual({postings: [{index: 0, account: "expenses:dining"}]});
@@ -411,7 +411,7 @@ describe("UNIT LedgelineApi — write requests", () => {
     it("PATCHes a status-only body to /api/transactions/{index}", async () => {
         const fetchMock = vi.fn().mockResolvedValue(mutationResponse(3));
         vi.stubGlobal("fetch", fetchMock);
-        await new LedgelineApi("http://127.0.0.1:5000").patchTransaction(3, {status: "cleared"});
+        await new LedgelineApi("http://127.0.0.1:5000").patchTransaction(3, "fp", {status: "cleared"});
         const init = lastInit(fetchMock);
         expect(init.method).toBe("PATCH");
         expect(JSON.parse(init.body as string)).toEqual({status: "cleared"});
@@ -429,15 +429,15 @@ describe("UNIT LedgelineApi — write requests", () => {
                 {account: "assets:cash"},
             ],
         };
-        await new LedgelineApi("http://127.0.0.1:5000").replaceTransaction(3, body);
+        await new LedgelineApi("http://127.0.0.1:5000").replaceTransaction(3, "fp", body);
         expect(JSON.parse(lastInit(fetchMock).body as string)).toEqual(body);
     });
 
     it("DELETEs /api/transactions/{index} (no body) and returns the parsed result", async () => {
         const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({deletedIndex: 2, remaining: 5}), {status: 200}));
         vi.stubGlobal("fetch", fetchMock);
-        const result = await new LedgelineApi("http://127.0.0.1:5000").deleteTransaction(2);
-        expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/transactions/2");
+        const result = await new LedgelineApi("http://127.0.0.1:5000").deleteTransaction(2, "fp");
+        expect(lastUrl(fetchMock)).toBe("http://127.0.0.1:5000/api/transactions/2?fingerprint=fp");
         const init = lastInit(fetchMock);
         expect(init.method).toBe("DELETE");
         expect(init.body).toBeUndefined();
@@ -457,12 +457,12 @@ describe("UNIT LedgelineApi — write error taxonomy", () => {
 
     it("maps 409 to ConflictError", async () => {
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue(textResponse("the journal changed on disk", 409)));
-        await expect(new LedgelineApi("http://127.0.0.1:5000").deleteTransaction(2)).rejects.toBeInstanceOf(ConflictError);
+        await expect(new LedgelineApi("http://127.0.0.1:5000").deleteTransaction(2, "fp")).rejects.toBeInstanceOf(ConflictError);
     });
 
     it("maps 404 to NotFoundError", async () => {
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue(textResponse("transaction 99 not found", 404)));
-        await expect(new LedgelineApi("http://127.0.0.1:5000").patchTransaction(99, {description: "x"})).rejects.toBeInstanceOf(NotFoundError);
+        await expect(new LedgelineApi("http://127.0.0.1:5000").patchTransaction(99, "fp", {description: "x"})).rejects.toBeInstanceOf(NotFoundError);
     });
 
     it("maps 501 (editing disabled) to NativeApiUnavailableError", async () => {
@@ -472,7 +472,7 @@ describe("UNIT LedgelineApi — write error taxonomy", () => {
 
     it("maps a network failure to ApiUnreachableError", async () => {
         vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
-        await expect(new LedgelineApi("http://127.0.0.1:5000").deleteTransaction(1)).rejects.toBeInstanceOf(ApiUnreachableError);
+        await expect(new LedgelineApi("http://127.0.0.1:5000").deleteTransaction(1, "fp")).rejects.toBeInstanceOf(ApiUnreachableError);
     });
 
     it("uses the fallback message when the error body is empty", async () => {
@@ -498,7 +498,7 @@ describe("UNIT LedgelineApi — write error taxonomy", () => {
             "fetch",
             vi.fn().mockResolvedValue(new Response(`nothing was written: ${"x".repeat(5000)}`, {status: 500, statusText: "Internal Server Error"}))
         );
-        const promise = new LedgelineApi("http://127.0.0.1:5000").deleteTransaction(1);
+        const promise = new LedgelineApi("http://127.0.0.1:5000").deleteTransaction(1, "fp");
 
         await expect(promise).rejects.toBeInstanceOf(EngineError);
         await expect(promise).rejects.toThrow(/^nothing was written: x+…$/);
@@ -506,7 +506,7 @@ describe("UNIT LedgelineApi — write error taxonomy", () => {
 
     it("still reports a bodyless 500 as the status line", async () => {
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", {status: 500, statusText: "Internal Server Error"})));
-        const promise = new LedgelineApi("http://127.0.0.1:5000").deleteTransaction(1);
+        const promise = new LedgelineApi("http://127.0.0.1:5000").deleteTransaction(1, "fp");
 
         await expect(promise).rejects.toBeInstanceOf(ApiUnreachableError);
         await expect(promise).rejects.toThrow(/responded 500 Internal Server Error/);
