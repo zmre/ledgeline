@@ -146,6 +146,19 @@ describe("UNIT rowModel", () => {
             expect(txnComments(commented)).toEqual(["quarterly true-up", "expenses:misc: see receipt"]);
             expect(txnComments(groceries)).toEqual([]);
         });
+
+        it("leaves ids out, and a comment that is only an id altogether", () => {
+            const imported = txn(
+                17,
+                "2026-07-05",
+                [
+                    {account: "expenses:misc", amounts: [usd(100)], comment: "id: a1, receipt kept"},
+                    {account: "assets:bank", amounts: [usd(-100)], comment: "id: a2"},
+                ],
+                {comment: "Weekly shop, id: qif-3f1c0a9d2b7e4410"}
+            );
+            expect(txnComments(imported)).toEqual(["Weekly shop", "expenses:misc: receipt kept"]);
+        });
     });
 
     describe("formatTotals", () => {
