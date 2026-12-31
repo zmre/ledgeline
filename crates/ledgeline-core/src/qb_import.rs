@@ -219,7 +219,7 @@ pub fn classify_remaining_by_sign(parsed: &mut QbJournal) {
     parsed.sources.extend(sources);
 }
 
-/// `parsed` with each entry `journal` already holds under the names it was
+/// `parsed` with each entry the journal already holds under the names it was
 /// imported with.
 ///
 /// A name can be told apart from another in one version that an earlier one
@@ -228,42 +228,38 @@ pub fn classify_remaining_by_sign(parsed: &mut QbJournal) {
 /// about, or move, what that answer already covers. So an entry whose id
 /// `index` knows, and which posts to the earlier name's account and not to the
 /// new one's, keeps the earlier name.
+///
+/// A name that was misread ([`crate::qb_journal::QbPosting::misread_as`]) was only ever this one
+/// account's, so its alias also answers for new entries, until the right name
+/// has one of its own.
 #[must_use]
 pub fn under_earlier_names<'a>(
     parsed: &'a QbJournal,
     aliases: &[&AliasDirective],
     index: &IdIndex<'_>,
 ) -> Cow<'a, QbJournal> {
-    let targets: Vec<(&str, &str, Option<String>, String)> = parsed
-        .earlier_names
-        .iter()
-        .filter_map(|(name, earlier)| {
-            let kept = resolve_account(earlier, aliases)?;
-            Some((
-                name.as_str(),
-                earlier.as_str(),
-                resolve_account(name, aliases),
-                kept,
-            ))
-        })
-        .collect();
-    if targets.is_empty() || index.is_empty() {
-        return Cow::Borrowed(parsed);
-    }
     let mut renamed = Cow::Borrowed(parsed);
     for (at, txn) in parsed.transactions.iter().enumerate() {
         for (leg, posting) in txn.postings.iter().enumerate() {
-            let target = targets.iter().find(|(name, ..)| *name == posting.account);
-            let Some((_, earlier, now, kept)) = target else {
+            let named = parsed.earlier_names.get(&posting.account);
+            let Some(earlier) = posting.misread_as.as_ref().or(named) else {
                 continue;
             };
+            let Some(kept) = resolve_account(earlier, aliases) else {
+                continue;
+            };
+            let now = resolve_account(&posting.account, aliases);
             let held = |account: &str| {
                 index
                     .get(&txn.id)
                     .is_some_and(|(txn, _)| txn.postings.iter().any(|p| p.account.0 == account))
             };
-            if held(kept) && !now.as_deref().is_some_and(held) {
-                renamed.to_mut().transactions[at].postings[leg].account = (*earlier).to_string();
+            if (posting.misread_as.is_some() && now.is_none())
+                || (held(&kept) && !now.as_deref().is_some_and(held))
+            {
+                renamed.to_mut().transactions[at].postings[leg]
+                    .account
+                    .clone_from(earlier);
             }
         }
     }

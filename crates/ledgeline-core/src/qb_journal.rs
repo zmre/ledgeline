@@ -260,6 +260,10 @@ pub struct QbPosting {
     /// category line never carries it.
     #[serde(default)]
     pub reconciled: bool,
+    /// What an earlier version wrongly read this line's account as, when it
+    /// did. See [`crate::qb_import::under_earlier_names`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub misread_as: Option<String>,
 }
 
 impl QbPosting {
@@ -279,6 +283,7 @@ impl QbPosting {
             more_classes: Vec::new(),
             status: None,
             reconciled: false,
+            misread_as: None,
         }
     }
 }

@@ -721,15 +721,32 @@ fn opened_account(record: &QifRecord) -> Option<String> {
     if !payee.eq_ignore_ascii_case(OPENING_BALANCE) {
         return None;
     }
-    let name = record
-        .category
-        .as_deref()?
-        .split('/')
-        .next()?
-        .trim()
-        .strip_prefix('[')?
-        .strip_suffix(']')?;
-    non_empty(name.trim())
+    let (category, _) = category_and_class(record.category.as_deref()?);
+    non_empty(bracketed(category)?)
+}
+
+/// `Food:Groceries/Class` as its category and its class. In `[Joint A/B]/Class`
+/// the first `/` is part of the account's name.
+pub(crate) fn category_and_class(raw: &str) -> (&str, &str) {
+    let raw = raw.trim();
+    let after_account = raw.match_indices(']').find_map(|(at, _)| {
+        let (account, rest) = raw.split_at(at + 1);
+        match rest.trim_start() {
+            "" => Some((account, "")),
+            rest => rest.strip_prefix('/').map(|class| (account, class)),
+        }
+    });
+    let (category, class) = after_account
+        .filter(|_| raw.starts_with('['))
+        .or_else(|| raw.split_once('/'))
+        .unwrap_or((raw, ""));
+    (category.trim(), class.trim())
+}
+
+/// `[Savings]` as `Savings`.
+pub(crate) fn bracketed(category: &str) -> Option<&str> {
+    let inside = category.strip_prefix('[')?.strip_suffix(']')?;
+    Some(inside.trim())
 }
 
 /// The payee Quicken gives the record that opens an account.

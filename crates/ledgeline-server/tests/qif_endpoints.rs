@@ -861,3 +861,64 @@ async fn marks_made_since_the_import_are_no_conflict_and_survive_an_update() {
     assert!(text.contains("$-20  ; Half"), "{text}");
     assert!(text.contains("2026-01-14 * Corner"), "{text}");
 }
+
+/// Two accounts, one with a `/` in its name.
+const JOINT: &str = "!Account\nNChecking\nTBank\n^\n!Type:Bank\n\
+    D1/5/26\nT-20\nPTo joint\nL[Joint A/B]/Lake\n^\n\
+    D1/6/26\nT-30\nPMonthly\nSFood\n$-10\nS[Joint A/B]\n$-20\n^\n\
+    !Account\nNJoint A/B\nTBank\n^\n!Type:Bank\n\
+    D1/1/26\nT100\nPOpening Balance\nL[Joint A/B]\n^\n\
+    D1/6/26\nT20\nPMonthly\nL[Checking]\n^\n";
+
+/// What version 0.5.1 wrote for [`JOINT`], which it took for a transfer to
+/// `[Joint A` with the class `B]`.
+const JOINT_BY_0_5_1: &str = r#"alias Checking = assets:bank:checking
+alias [Joint A = assets:bank:other
+alias Food = expenses:food
+alias Joint A/B = assets:bank:joint
+
+2026-01-01 Opening Balance  ; id: qif-0f283d6c7523bfd6
+    assets:bank:joint  $100
+    assets:bank:other  $-100
+
+2026-01-05 To joint  ; id: qif-f5a0f9ea6a549a61
+    assets:bank:checking  $-20
+    assets:bank:other     $20  ; class: B]/Lake
+
+2026-01-06 Monthly  ; id: qif-495ad98606130a51
+    assets:bank:checking  $-30
+    expenses:food         $10
+    assets:bank:other     $20  ; class: B]
+
+2026-01-06 Monthly  ; id: qif-88dce9e867ff4215
+    assets:bank:joint     $20
+    assets:bank:checking  $-20
+"#;
+
+#[tokio::test]
+async fn books_with_an_account_name_an_earlier_version_cut_at_its_slash() {
+    let tree = Tree::with_journal(JOINT_BY_0_5_1);
+    let stage_id = stage_text(&tree, JOINT).await;
+    let body = preview(&tree, &stage_id).await;
+    assert_eq!(body["unmappedAccounts"], json!([]), "{body}");
+    assert_eq!(body["idMatches"]["unchanged"], 3, "{body}");
+    commit(&tree, &stage_id).await;
+    assert_eq!(tree.journal_text(), JOINT_BY_0_5_1);
+
+    // Only one account exported, and only the name as it was once read has an
+    // alias: new entries go where it says too.
+    let alias = JOINT_BY_0_5_1.replace("alias Joint A/B = assets:bank:joint\n", "");
+    let tree = Tree::with_journal(&alias);
+    let checking = JOINT.split("!Account\nNJoint").next().expect("a register");
+    let later = format!("{checking}D2/5/26\nT-40\nPTo joint\nL[Joint A/B]\n^\n");
+    let stage_id = stage_text(&tree, &later).await;
+    let body = preview(&tree, &stage_id).await;
+    assert_eq!(body["unmappedAccounts"], json!([]), "{body}");
+    assert_eq!(body["idMatches"]["new"], 1, "{body}");
+    commit(&tree, &stage_id).await;
+    assert!(
+        tree.journal_text().contains("assets:bank:other     $40\n"),
+        "{}",
+        tree.journal_text()
+    );
+}

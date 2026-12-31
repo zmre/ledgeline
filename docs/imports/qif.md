@@ -44,7 +44,7 @@ The names you will see:
 | In the file | Name in the table |
 | --- | --- |
 | An account (`!Account`, or the register a transaction is in) | Its name, such as `Checking` |
-| A transfer, `L[Savings]` | The other account's name, `Savings`, so one mapping covers the account and every transfer into it |
+| A transfer, `L[Savings]` | The other account's name, `Savings`, so one mapping covers the account and every transfer into it. A `/` inside the brackets, as in `L[Joint A/B]`, is part of the name |
 | A category, `LFood:Groceries` | The category path, `Food:Groceries` |
 | A category spelled exactly like an account, or like one that a transfer names | The name with ` (category)` added, so the two can be mapped apart |
 | No category | `Uncategorized`, or the file's own `?` or `(null)`. All of them are suggested as `expenses:Uncategorized` |
