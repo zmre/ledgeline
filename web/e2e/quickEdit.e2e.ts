@@ -158,6 +158,8 @@ test("undo leaves a file that something else has changed since, and says so", as
     await expect(bar(page)).toContainText("Not undone");
     expect(onDisk()).toBe(outside);
     writeFileSync(JOURNAL, before);
+    // Until the engine has read it back, the next test's save would be refused.
+    await expect(rowOf(page, "AMEX STORE")).toBeVisible();
 });
 
 test("a bank's id is nowhere in the list, is in the editor, and outlives the list's edits", async ({page}) => {
