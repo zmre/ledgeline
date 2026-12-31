@@ -41,7 +41,7 @@
     import {journal, startPolling} from "#lib/stores/journal.svelte.js";
     import {problems} from "#lib/stores/problems.svelte.js";
     import {refreshEverything} from "#lib/stores/refreshAll.js";
-    import {followBooks, hasFilterField, reportFilter} from "#lib/stores/reportFilter.svelte.js";
+    import {filterPlaceOf, followBooks, hasFilterField, reportFilter} from "#lib/stores/reportFilter.svelte.js";
     import {onServerReady} from "#lib/stores/serverWatch.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
     import {updateCheckReachable, updates} from "#lib/update/store.svelte.js";
@@ -74,7 +74,8 @@
     // can ask for figures, and those pages wait until the engine has read it.
     const filtersHere = $derived(hasFilterField(page.url.pathname));
     if (untrack(() => filtersHere)) reportFilter.restore(window.location.search);
-    followBooks();
+    const filterPlace = $derived(filterPlaceOf(page.url.pathname));
+    followBooks(() => filterPlace);
     let filterBar = $state<ReturnType<typeof ReportFilterBar> | null>(null);
     /** Half a filter, or one that can't be read: the figures are the last good ones, and look it. */
     const outdated = $derived(filtersHere && reportFilter.problem !== null);
@@ -549,11 +550,7 @@
                     <!-- A page that throws while rendering shows its message here,
                          under a working header, instead of taking the app down. -->
                     {#if filtersHere}
-                        <ReportFilterBar
-                            bind:this={filterBar}
-                            bind:height={filterHeight}
-                            place={page.url.pathname.startsWith(resolve("/holdings")) ? "holdings" : "reports"}
-                        />
+                        <ReportFilterBar bind:this={filterBar} bind:height={filterHeight} place={filterPlace} />
                     {:else if reportFilter.applied !== "" && page.url.pathname.startsWith(resolve("projections"))}
                         <p class="mb-3 text-sm text-muted" data-testid="projections-unfiltered">
                             Projections use all your books, not just <code>{reportFilter.applied}</code>.

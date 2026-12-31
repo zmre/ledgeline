@@ -40,7 +40,7 @@ The reports take a filter as `q=`, an hledger query that picks postings, as `hle
 
 Without `within` nothing changes. A filter that can't be read is a `400` with `x-ledgeline-error: filter`. `crates/ledgeline-core/tests/scope_journal.rs` holds the rows, totals, charts and balances to hledger's `register`. The balance line (`running/series`) takes neither `q` nor `within`: it is always the account's own balance.
 
-`GET /api/filter/preview?q&today` counts what a filter picks, and says what is wrong with one that can't be read. A report with a filter carries a `filter` object: `applied` is `false` when the report can't follow the filter and so has no figures, and `notes` holds the sentences the page should show.
+`GET /api/filter/preview?q&in&today` counts what a filter picks, and says what is wrong with one that can't be read. With `in=holdings` it reads the filter as the Holdings routes do, where a bare word is also part of a stock's symbol or name (`Vocabulary::holdings_filter`). `found` then names the stocks, and holds the same filter written with `acct:` and `cur:` alone, for the journal to be opened with. A report with a filter carries a `filter` object: `applied` is `false` when the report can't follow the filter and so has no figures, and `notes` holds the sentences the page should show.
 
 Three more routes help with writing a filter, in the reports' field (`in=reports`, where a bare word is part of an account's name) and in the journal's search (`in=journal`, where it is text). `core/src/suggest/` answers all of them from the names in the books, read once per snapshot:
 

@@ -12,11 +12,11 @@
 //! is spelled). Where there is none, the count beside it is of what the text
 //! really picks.
 //!
-//! Two pages read a bare word differently. On a report it is part of an
-//! account's name, as in hledger; in the journal's own search it is text
-//! ([`Place`]). Holdings reads it as the other reports do, but someone typing
-//! there most likely means a stock, by its symbol or its name, so those are
-//! named first.
+//! Pages read a bare word differently ([`Place`]). On a report it is part of an
+//! account's name, as in hledger; in the journal's own search it is text. On
+//! Holdings it is part of an account's name or of a stock's symbol or name
+//! ([`Vocabulary::holdings_filter`]), and someone typing there most likely
+//! means a stock, so those are named first.
 
 mod term;
 #[cfg(test)]
@@ -33,7 +33,7 @@ use crate::model::Journal;
 use crate::query::{pattern, words};
 use crate::reports::insights::payee_key;
 use crate::review::similarity_key;
-use crate::scope::Filter;
+use crate::scope::{Filter, FilterError};
 use crate::view::filter::is_query;
 use crate::wire::{inherited_tag_maps, posting_tags};
 use term::{Term, any_of, escaped, loose, split_tag, strict};
@@ -112,7 +112,7 @@ const TYPES: [(char, &str, AcctType); 7] = [
 pub enum Place {
     /// The filter the reports share, always an hledger query.
     Reports,
-    /// The same filter on Holdings, where it is likeliest to name a holding.
+    /// The same filter on Holdings, where a bare word also names stocks.
     Holdings,
     /// The journal's search: text, unless it has a query's prefix.
     Journal,
@@ -228,6 +228,11 @@ impl Commodity {
             Some(name) => format!("{name} · {}", self.symbol),
             None => self.symbol.clone(),
         }
+    }
+
+    /// Whether `word` is in its symbol or its name.
+    fn is_named(&self, word: &Regex) -> bool {
+        word.is_match(&self.symbol) || self.name.as_ref().is_some_and(|name| word.is_match(name))
     }
 
     /// How well it answers `text`, by its symbol or its name: its symbol, to
@@ -616,16 +621,150 @@ impl Vocabulary {
 }
 
 // ---------------------------------------------------------------------------
+// The filter on Holdings
+// ---------------------------------------------------------------------------
+
+/// What the bare words of a filter found on Holdings, where they found stocks
+/// ([`Vocabulary::found_on_holdings`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// The stocks, as suggestions name them; most used first.
+    pub stocks: Vec<String>,
+    /// The same words are in an account's name too.
+    pub accounts: bool,
+    /// The same filter with nothing left to how a page reads a bare word, for
+    /// a page that reads it otherwise. `None` where it can't be written.
+    pub spelled_out: Option<String>,
+}
+
+impl Vocabulary {
+    /// `text` as Holdings reads it: as [`Filter::parse`] does, but that a bare
+    /// word also picks the stocks with it in their symbol or their name. It
+    /// finds them as it finds accounts (a pattern, in any letter case), so what
+    /// it picks is what `acct:` and `cur:` pick between them.
+    ///
+    /// # Errors
+    /// As [`Filter::parse`].
+    pub fn holdings_filter(&self, text: &str, today: &str) -> Result<Option<Filter>, FilterError> {
+        Filter::parse_naming(text, today, &|word| {
+            self.commodities
+                .iter()
+                .filter(|commodity| commodity.held && commodity.is_named(word))
+                .map(|commodity| commodity.symbol.clone())
+                .collect()
+        })
+    }
+
+    /// What the bare words of `filter`, one of [`Self::holdings_filter`]'s,
+    /// found by stock; `None` when that is nothing.
+    #[must_use]
+    pub fn found_on_holdings(&self, filter: &Filter) -> Option<Found> {
+        let named = filter.query().named();
+        if named.is_empty() {
+            return None;
+        }
+        Some(Found {
+            stocks: self
+                .commodities
+                .iter()
+                .filter(|commodity| {
+                    named
+                        .iter()
+                        .any(|(_, symbols)| symbols.contains(&commodity.symbol))
+                })
+                .map(Commodity::label)
+                .collect(),
+            accounts: named.iter().any(|(word, _)| self.names_an_account(word)),
+            spelled_out: self.spelled_out(filter.text()),
+        })
+    }
+
+    fn names_an_account(&self, word: &Regex) -> bool {
+        self.accounts
+            .iter()
+            .any(|account| account.posted && word.is_match(&account.name))
+    }
+
+    /// `text`, a filter on Holdings, with its bare words as the `acct:` and
+    /// `cur:` terms they are read as there. Several accounts side by side are
+    /// any of them, and so is a stock among them, which takes an `expr:`.
+    fn spelled_out(&self, text: &str) -> Option<String> {
+        let mut any: Vec<Term> = Vec::new();
+        let mut rest: Vec<Term> = Vec::new();
+        for word in words(text).0 {
+            let term = Term::read(&word.read);
+            let is_account = matches!(term.prefix.as_str(), "" | "acct");
+            let expression = matches!(term.prefix.as_str(), "expr" | "any" | "all");
+            // Bare words in there are read as these are, and `not:not:` isn't
+            // one word more.
+            if (expression && self.expression_names_stocks(&term.value))
+                || term.value.starts_with("not:")
+            {
+                return None;
+            }
+            let terms = if term.prefix.is_empty() {
+                self.accounts_and_stocks(&term.value)?
+            } else {
+                vec![term.clone()]
+            };
+            if is_account && !term.negated {
+                any.extend(terms);
+            } else {
+                rest.extend(terms.into_iter().map(|found| Term {
+                    negated: term.negated,
+                    ..found
+                }));
+            }
+        }
+        let mut out: Vec<String> = Vec::new();
+        match any.as_slice() {
+            [] => {}
+            [only] => out.push(only.write()?),
+            several => {
+                let written: Option<Vec<String>> = several.iter().map(Term::write).collect();
+                out.push(any_of(&written?)?);
+            }
+        }
+        for term in &rest {
+            out.push(term.write()?);
+        }
+        Some(out.join(" "))
+    }
+
+    /// Whether a bare word inside `expression` names a stock.
+    fn expression_names_stocks(&self, expression: &str) -> bool {
+        any_of(&[expression.to_string()])
+            .and_then(|text| self.holdings_filter(&text, "2000-01-01").ok().flatten())
+            .is_none_or(|filter| !filter.query().named().is_empty())
+    }
+
+    /// The bare word `word` as terms with a prefix: its account term, but where
+    /// only stocks have that name, and one for the stocks it names.
+    fn accounts_and_stocks(&self, word: &str) -> Option<Vec<Term>> {
+        let named = pattern(word).ok()?;
+        let stocks = self
+            .commodities
+            .iter()
+            .filter(|commodity| commodity.held && commodity.is_named(&named))
+            .map(|commodity| Term::new("cur", self.symbol_pattern(&commodity.symbol)))
+            .reduce(|held, next| held.either(&next).unwrap_or(held));
+        let account =
+            (stocks.is_none() || self.names_an_account(&named)).then(|| Term::new("acct", word));
+        Some(account.into_iter().chain(stocks).collect())
+    }
+}
+
+// ---------------------------------------------------------------------------
 // The word being typed
 // ---------------------------------------------------------------------------
 
 /// A name for the typed text, not yet written into the field.
-struct Found {
+struct Named {
     kind: Kind,
     label: String,
     count: Option<usize>,
     term: Term,
-    spellings: Vec<Found>,
+    spellings: Vec<Named>,
 }
 
 /// How well `name` answers `typed` (both lowercase): it starts with it, a word
@@ -746,7 +885,7 @@ impl Vocabulary {
     }
 
     /// The names that hold what `typed` says, of the kind its prefix asks for.
-    fn find(&self, typed: &Term, place: Place) -> Vec<Found> {
+    fn find(&self, typed: &Term, place: Place) -> Vec<Named> {
         let text = typed.value.trim().to_lowercase();
         let mut found = Vec::new();
         match typed.prefix.as_str() {
@@ -762,7 +901,7 @@ impl Vocabulary {
                     found.extend(self.find_holdings(&text));
                 }
                 if place != Place::Journal && text.chars().count() > 1 {
-                    found.push(Found {
+                    found.push(Named {
                         kind: Kind::Text,
                         label: typed.value.trim().to_string(),
                         count: None,
@@ -781,7 +920,7 @@ impl Vocabulary {
                         text.eq_ignore_ascii_case(&letter.to_string())
                             || name.to_lowercase().starts_with(&text)
                     })
-                    .map(|(letter, name)| Found {
+                    .map(|(letter, name)| Named {
                         kind: Kind::Type,
                         label: (*name).to_string(),
                         count: None,
@@ -798,7 +937,7 @@ impl Vocabulary {
             ),
             "status" => found.extend(
                 [("Cleared", "*"), ("Pending", "!"), ("Not marked", "")].map(|(name, mark)| {
-                    Found {
+                    Named {
                         kind: Kind::Status,
                         label: name.to_string(),
                         count: None,
@@ -820,7 +959,7 @@ impl Vocabulary {
 
     /// The holdings whose symbol or name holds `text`: what the Holdings page's
     /// own list of them finds.
-    fn find_holdings(&self, text: &str) -> Vec<Found> {
+    fn find_holdings(&self, text: &str) -> Vec<Named> {
         let ranked = self
             .commodities
             .iter()
@@ -833,22 +972,8 @@ impl Vocabulary {
             .collect()
     }
 
-    /// All of `words` as holdings, where each names one.
-    fn holding_each(&self, words: &[&str]) -> Option<Found> {
-        words
-            .iter()
-            .map(|word| self.find_holdings(&word.to_lowercase()).into_iter().next())
-            .collect::<Option<Vec<Found>>>()?
-            .into_iter()
-            .reduce(|held, next| Found {
-                label: format!("{} and {}", held.label, next.label),
-                term: held.term.either(&next.term).unwrap_or(held.term),
-                ..held
-            })
-    }
-
-    fn commodity(&self, commodity: &Commodity) -> Found {
-        Found {
+    fn commodity(&self, commodity: &Commodity) -> Named {
+        Named {
             kind: if commodity.held {
                 Kind::Holding
             } else {
@@ -861,7 +986,7 @@ impl Vocabulary {
         }
     }
 
-    fn find_accounts(&self, text: &str) -> Vec<Found> {
+    fn find_accounts(&self, text: &str) -> Vec<Named> {
         // The account the text names, not each one under it.
         let mut roots: Vec<(u8, &Account)> = self
             .accounts
@@ -881,7 +1006,7 @@ impl Vocabulary {
                 .then_with(|| a.name.cmp(&b.name))
         });
         let named = self.accounts_in(&loose(text)).len();
-        let all = (roots.len() > 1 && named > 1).then(|| Found {
+        let all = (roots.len() > 1 && named > 1).then(|| Named {
             kind: Kind::Accounts,
             label: text.to_string(),
             count: Some(named),
@@ -889,7 +1014,7 @@ impl Vocabulary {
             spellings: Vec::new(),
         });
         all.into_iter()
-            .chain(best(roots, NAMES).into_iter().map(|account| Found {
+            .chain(best(roots, NAMES).into_iter().map(|account| Named {
                 kind: Kind::Account,
                 label: account.name.clone(),
                 count: Some(account.transactions),
@@ -899,7 +1024,7 @@ impl Vocabulary {
             .collect()
     }
 
-    fn find_payees(&self, text: &str) -> Vec<Found> {
+    fn find_payees(&self, text: &str) -> Vec<Named> {
         let ranked = self
             .payees
             .iter()
@@ -918,7 +1043,7 @@ impl Vocabulary {
             .collect()
     }
 
-    fn payee(&self, payee: &Payee) -> Found {
+    fn payee(&self, payee: &Payee) -> Named {
         let names: Vec<&str> = payee
             .spellings
             .iter()
@@ -926,7 +1051,7 @@ impl Vocabulary {
             .collect();
         let named = |label: &str, key: Option<&str>, names: &[&str]| {
             let (text, count) = self.payee_pattern(key, names);
-            Found {
+            Named {
                 kind: Kind::Payee,
                 label: label.to_string(),
                 count: Some(count),
@@ -943,15 +1068,15 @@ impl Vocabulary {
         } else {
             Vec::new()
         };
-        Found {
+        Named {
             spellings,
             ..named(&payee.label, payee.key.as_deref(), &names)
         }
     }
 
-    fn find_tags(&self, text: &str) -> Vec<Found> {
+    fn find_tags(&self, text: &str) -> Vec<Named> {
         let (name_text, value_text) = split_tag(text);
-        let found = |tag: &Tag, value: Option<&(String, usize)>| Found {
+        let found = |tag: &Tag, value: Option<&(String, usize)>| Named {
             kind: Kind::Tag,
             label: value.map_or_else(
                 || tag.name.clone(),
@@ -1005,7 +1130,7 @@ impl Vocabulary {
     /// One that would leave the field as it is says nothing.
     fn written(
         &self,
-        found: Vec<Found>,
+        found: Vec<Named>,
         whole: &str,
         words: &[Typed],
         from: usize,
@@ -1206,7 +1331,11 @@ impl Vocabulary {
             if offers.iter().any(|offer| offer.text == new) {
                 return;
             }
-            let transactions = Filter::parse(&new, today)
+            let read = match place {
+                Place::Holdings => self.holdings_filter(&new, today),
+                Place::Reports | Place::Journal => Filter::parse(&new, today),
+            };
+            let transactions = read
                 .ok()
                 .flatten()
                 .map_or(0, |filter| filter.apply(journal).transactions());
@@ -1381,11 +1510,8 @@ impl Vocabulary {
     }
 
     /// For plain words that name no account, what else they are: why another is
-    /// needed, what to offer, and the whole filter with it in their place.
-    ///
-    /// On Holdings a holding they name is offered even where they name an
-    /// account too, one with nothing in it to show, and then nothing else is:
-    /// a payee has no holdings.
+    /// needed, what to offer, and the whole filter with it in their place. On
+    /// Holdings, where they name stocks too, those are what they already are.
     fn other_names(&self, text: &str, place: Place) -> Vec<(Option<String>, String, String)> {
         let words = typed_words(text);
         let Some(from) = words.iter().position(|word| !word.marked) else {
@@ -1400,27 +1526,23 @@ impl Vocabulary {
         let no_account = run.iter().all(|word| self.accounts_in(word).is_empty());
         let phrase = run.join(" ");
         let lower = phrase.to_lowercase();
-        let mut found = Vec::new();
-        if place == Place::Holdings {
-            found = self.find_holdings(&lower);
-            if found.is_empty() {
-                found.extend(self.holding_each(&run));
-            }
+        let holdings = self.find_holdings(&lower);
+        if !no_account || (place == Place::Holdings && !holdings.is_empty()) {
+            return Vec::new();
         }
-        if found.is_empty() {
-            if !no_account {
-                return Vec::new();
-            }
-            found.extend(self.find_payees(&lower).into_iter().take(2));
-            found.extend(self.find_tags(&lower).into_iter().take(1));
-            found.extend(self.find_holdings(&lower).into_iter().take(1));
-            found.extend(
-                self.find(&Term::new("", phrase.clone()), place)
-                    .into_iter()
-                    .filter(|found| found.kind == Kind::Text),
-            );
-        }
-        let reason = no_account.then(|| format!("No account is named “{phrase}”."));
+        let mut found = self.find_payees(&lower);
+        found.truncate(2);
+        found.extend(self.find_tags(&lower).into_iter().take(1));
+        found.extend(holdings.into_iter().take(1));
+        found.extend(
+            self.find(&Term::new("", phrase.clone()), place)
+                .into_iter()
+                .filter(|found| found.kind == Kind::Text),
+        );
+        let reason = match place {
+            Place::Holdings => format!("No account or stock is named “{phrase}”."),
+            _ => format!("No account is named “{phrase}”."),
+        };
         found
             .into_iter()
             .filter_map(|found| {
@@ -1432,7 +1554,7 @@ impl Vocabulary {
                     _ => format!("Look for “{}” anywhere", found.label),
                 };
                 let whole = format!("{}{}", new.before, new.after);
-                Some((reason.clone(), label, whole.trim().to_string()))
+                Some((Some(reason.clone()), label, whole.trim().to_string()))
             })
             .collect()
     }

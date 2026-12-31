@@ -157,14 +157,21 @@ test("Holdings finds a stock by its name or its symbol, and shows its own figure
     expect(await apple.innerText()).toBe(unfiltered);
     await expect(page.getByTestId("filter-not-applied")).toHaveCount(0);
 
-    // A plain word is an account's name, so the stock is offered instead.
+    // A plain word is enough, and the line says what it found.
     await page.keyboard.press("/");
     await field(page).fill("vanguard");
     await page.keyboard.press("Enter");
-    await page.getByRole("button", {name: "Show Vanguard Total Market · VTI instead"}).click();
-    await expect(field(page)).toHaveValue("cur:VTI");
     await expect(rows.filter({hasText: "Vanguard"})).toHaveCount(1);
     await expect(apple).toHaveCount(0);
+    await expect(field(page)).toHaveValue("vanguard");
+    await expect(page.getByTestId("report-filter-found")).toHaveText("Found by stock: Vanguard Total Market · VTI");
+
+    // On Reports the same word is an account's name, and no account has it.
+    await go(page, "r");
+    await expect(page).toHaveURL(/\/reports.*q=vanguard/);
+    await expect(field(page)).toHaveValue("vanguard");
+    await expect(page.getByRole("button", {name: "Show Vanguard Total Market · VTI instead"})).toBeVisible();
+    await expect(page.getByTestId("report-filter-found")).toHaveCount(0);
 });
 
 test("Projections ignores the filter, and says so", async ({page}) => {

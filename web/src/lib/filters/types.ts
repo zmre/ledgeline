@@ -4,7 +4,7 @@
 
 /**
  * Which field is being written in: bare words mean accounts on the reports, and any text in the Journal.
- * Holdings has the reports' field, but what is typed there is likeliest a stock.
+ * Holdings has the reports' field, but there a bare word also finds a stock by its symbol or its name.
  */
 export type FilterPlace = "reports" | "holdings" | "journal";
 
@@ -32,6 +32,16 @@ export interface FilterOutcome {
 /** An answer to a filtered request: what it always was, and what the filter did. Absent without a filter. */
 export type Filtered<T> = T & {readonly filter?: FilterOutcome};
 
+/** What a filter's bare words found by stock, on Holdings. */
+export interface FoundByStock {
+    /** Each stock, by name and symbol. */
+    readonly stocks: readonly string[];
+    /** The same words are in an account's name too. */
+    readonly accounts: boolean;
+    /** The same filter for a page where a bare word is only an account; null when it can't be written. */
+    readonly spelledOut: string | null;
+}
+
 /** How much a filter picks, or why it can't be read. */
 export interface FilterPreview {
     /** Null with an `error`. */
@@ -39,6 +49,8 @@ export interface FilterPreview {
     readonly totalTransactions: number;
     /** Why it can't be used, in a sentence. */
     readonly error: string | null;
+    /** Null unless a bare word found a stock, which only one on Holdings can. */
+    readonly found: FoundByStock | null;
 }
 
 export const SUGGESTION_KINDS = ["accounts", "account", "payee", "tag", "type", "commodity", "holding", "status", "text"] as const;

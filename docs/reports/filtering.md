@@ -30,7 +30,7 @@ If you'd rather write it yourself, the field reads [hledger queries](https://hle
 | `expenses not:tax` | Expense accounts other than taxes |
 | `cur:AAPL` | One stock, or one currency: the whole symbol, in any letter case |
 
-A bare word is an account name here, as it is in `hledger balance`. In the journal's search it is text anywhere in the transaction. If a word isn't in any account's name, the field offers what it may have meant: a payee, a tag or a stock with that name, or the text anywhere.
+A bare word is an account name here, as it is in `hledger balance`. On Holdings it is also [a stock's symbol or name](#stocks-on-holdings), and in the journal's search it is text anywhere in the transaction. If a word isn't in any account's name, the field offers what it may have meant: a payee, a tag or a stock with that name, or the text anywhere.
 
 A filter can't hold a `date:` term, because each report has date controls of its own. When a filter can't be read, the field says why, and the figures already on the page stay, greyed. Ledgeline waits until you press <kbd>Enter</kbd>, leave the field or stop typing before it says so.
 
@@ -41,7 +41,7 @@ A filter can't hold a `date:` term, because each report has date controls of its
 | P&L, Net Worth, Accounts, Insights, Subscriptions, Startup metrics | Count only what the filter picks. Insights leaves investments out and says so. |
 | Balance Sheet | Shows what those postings add up to. The balance sheet of a payee or a tag is only part of your books, so two extra lines make it balance (below). |
 | Cash Flow | Counts what the filter picks, with the same two lines when there is something to put on them. |
-| [Holdings](../holdings/index.md) | Follows a filter on accounts and stocks, such as `retirement` or `cur:AAPL` ([below](#stocks-on-holdings)). A filter on payees, amounts or transaction tags picks single transactions, and a holding needs all of its own, so the page shows no figures then, and says why. |
+| [Holdings](../holdings/index.md) | Follows a filter on accounts and stocks, such as `retirement` or `apple` ([below](#stocks-on-holdings)). A filter on payees, amounts or transaction tags picks single transactions, and a holding needs all of its own, so the page shows no figures then, and says why. |
 | [Budget](../budget.md) | Follows a filter on accounts. A goal is for a whole account, so for any other filter the page shows no figures, and says why. |
 | [Projections](../projections/index.md) | Ignores the filter and says so. A projection is made from all your books. |
 
@@ -52,15 +52,27 @@ The two extra lines are:
 
 ## Stocks on Holdings
 
-On Holdings the list puts stocks first. Type `apple` or `aapl`, pick **Apple Inc. · AAPL**, and the page is about that stock: `cur:AAPL`. Pick another and you have both. With an account beside it, `retirement cur:AAPL` is that stock in those accounts, and `not:cur:AAPL` is everything else.
+On Holdings a plain word finds stocks too. Type `apple` or `aapl`, press <kbd>Enter</kbd>, and the page is about Apple. The word can be anywhere in the stock's symbol, its name or an account's name, in any letter case, and the line beside the field says what it found when that wasn't an account: "Found by stock: Apple Inc. · AAPL".
+
+| Filter | Shows |
+| --- | --- |
+| `apple` | Stocks with "apple" in their symbol or name, and everything in accounts with "apple" in theirs |
+| `apple nordlys` | Both. Several words are any of them, as several accounts are on a report |
+| `'vanguard total'` | The two words together, in that order |
+| `not:apple` | Everything else |
+| `cur:AAPL` | That symbol only, the whole of it |
+| `acct:apple` | Accounts only |
+| `retirement cur:AAPL` | That stock in those accounts |
+
+The list puts stocks first. Picking one writes its `cur:` term, which narrows whatever else you typed, where a second plain word would add to it.
 
 A filter keeps each stock in each account whole or leaves it out, so a stock's cost, gains and dividends are the same as without the filter, even though a sale's cash and a dividend are in other accounts. The table, totals, charts, lots and export all count the same holdings. On the Other tab, an account shows what it holds of the commodities the filter keeps.
 
-A plain word is still an account's name, as everywhere else. If you type `aapl` and press <kbd>Enter</kbd> without picking, and no account that holds stocks has that name, the page offers the stock and one press shows it.
+The text stays as you typed it when you move on to Reports or Budget, where a plain word is an account's name again. If no account has it, the page offers the stock and one press shows it.
 
 ## From a figure to the journal
 
-Opening an account from a filtered report lists exactly the entries the figure counted, and the journal's total is the same number. The journal shows a chip, **From the report: payee:acme**. Its ✕, or <kbd>\</kbd>, removes it and leaves the account and the dates as they are. A search you type in the journal applies on top of the chip.
+Opening an account from a filtered report lists exactly the entries the figure counted, and the journal's total is the same number. The journal shows a chip, **From the report: payee:acme**. Its ✕, or <kbd>\</kbd>, removes it and leaves the account and the dates as they are. A search you type in the journal applies on top of the chip. From Holdings, a word that found a stock arrives as the stock itself: `apple` becomes `cur:AAPL`.
 
 ## Exports
 

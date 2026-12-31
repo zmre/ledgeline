@@ -2047,8 +2047,8 @@ export class LedgelineApi {
     }
 
     /** How much a filter picks, or why it can't be read: an answer, not a failure (decode with `decodeFilterPreview`). */
-    filterPreview(q: string): Promise<unknown> {
-        return this.getJson(`/api/filter/preview${queryString({q, today: localToday()})}`);
+    filterPreview(place: FilterPlace, q: string): Promise<unknown> {
+        return this.getJson(`/api/filter/preview${queryString({in: place, today: localToday(), q})}`);
     }
 
     /** What the word at the cursor could be, given the field's text on each side of it (decode with `decodeFilterSuggestions`). */

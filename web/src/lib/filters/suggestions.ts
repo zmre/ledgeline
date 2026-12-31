@@ -2,7 +2,7 @@
 // payee's spellings under it, or the examples of the syntax help.
 // Pure; `QueryField.svelte` draws them and owns the keyboard.
 
-import type {FilterExample, FilterSuggestion, SuggestionKind} from "./types";
+import type {FilterExample, FilterSuggestion, FoundByStock, SuggestionKind} from "./types";
 
 const KIND_NAMES: Record<SuggestionKind, string> = {
     accounts: "Accounts",
@@ -37,6 +37,16 @@ export interface FieldRow {
 
 /** "1,204 transactions", "1 transaction". */
 export const counted = (n: number, noun: string): string => `${n.toLocaleString("en-US")} ${noun}${n === 1 ? "" : "s"}`;
+
+/** Stocks named one by one in a line; the rest are counted. */
+const NAMED_STOCKS = 2;
+
+/** "Found by stock: Nordlys Shipping · NORD": what the words of a filter on Holdings found that isn't an account. */
+export function foundByStock({stocks, accounts}: FoundByStock): string {
+    const more = stocks.length - NAMED_STOCKS;
+    const listed = more > 0 ? `${stocks.slice(0, NAMED_STOCKS).join(", ")} and ${more} more` : stocks.join(" and ");
+    return `Found by ${accounts ? "account name and by " : ""}stock: ${listed}`;
+}
 
 function suggestionRow(suggestion: FilterSuggestion, key: string, nested: boolean, open: boolean): FieldRow {
     return {

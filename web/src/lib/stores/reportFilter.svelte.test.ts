@@ -136,6 +136,66 @@ describe("STORE reportFilter — meant", () => {
     });
 });
 
+describe("STORE reportFilter — on Holdings", () => {
+    const NORD = {stocks: ["Nordlys Shipping · NORD"], accounts: false, spelledOut: "cur:NORD" as string | null};
+    /** Holdings finds a stock by the word; the other pages find no account. */
+    function books(found = NORD): void {
+        vi.stubGlobal("fetch", (url: string) => {
+            const at = new URL(url).searchParams.get("in") ?? "";
+            asked.push(at);
+            return Promise.resolve(
+                Response.json({transactions: at === "holdings" ? 2 : 0, totalTransactions: 403, error: null, ...(at === "holdings" && {found})})
+            );
+        });
+    }
+    afterEach(() => reportFilter.moveTo("reports"));
+
+    it("keeps the text and asks again what it means when the page changes", async () => {
+        books();
+        reportFilter.moveTo("holdings");
+        await reportFilter.apply("nord");
+        expect(reportFilter.picked).toEqual({transactions: 2, totalTransactions: 403, error: null, found: NORD});
+
+        reportFilter.moveTo("reports");
+        // Never what the other page made of it, not even while asking.
+        expect(reportFilter.picked).toBeNull();
+        await pause(0);
+        expect({text: reportFilter.text, applied: reportFilter.applied, picked: reportFilter.picked?.transactions}).toEqual({
+            text: "nord",
+            applied: "nord",
+            picked: 0,
+        });
+        expect(asked).toEqual(["holdings", "reports"]);
+    });
+
+    it("reads what was typed as the page it lands on does", async () => {
+        books();
+        reportFilter.moveTo("holdings");
+        const typed = reportFilter.apply("nord");
+        reportFilter.moveTo("reports");
+        await typed;
+        expect(reportFilter.picked?.found).toBeNull();
+        expect(asked).toEqual(["holdings", "reports"]);
+    });
+
+    it("goes to the journal, where the word is an account, spelled out", async () => {
+        books();
+        reportFilter.moveTo("holdings");
+        await reportFilter.apply("nord");
+        expect(reportFilter.within).toBe("cur:NORD");
+        reportFilter.moveTo("reports");
+        await pause(0);
+        expect(reportFilter.within).toBe("nord");
+    });
+
+    it("leaves out of the journal's address what can't be spelled out", async () => {
+        books({...NORD, spelledOut: null});
+        reportFilter.moveTo("holdings");
+        await reportFilter.apply("nord");
+        expect(reportFilter.within).toBeUndefined();
+    });
+});
+
 describe("STORE reportFilter — the books", () => {
     let stop = (): void => undefined;
     afterEach(() => stop());

@@ -57,7 +57,7 @@ use crate::decimal::DecError;
 use crate::holdings::AccountCommodities;
 use crate::lots::config::canonical_styles;
 use crate::model::{AccountName, Journal, Posting, PostingType, Transaction};
-use crate::query::{Query, ReportTerm, Sight};
+use crate::query::{Names, Query, ReportTerm, Sight};
 use crate::reports::aggregate::effective_date;
 use crate::reports::cash_flow_statement::is_closing_entry;
 use crate::reports::mixed_amount::MixedAmount;
@@ -125,12 +125,16 @@ pub struct Filter {
     /// The day a `find:` was read against. Two queries are equal when their
     /// text is, and `find:lastmonth` is another filter next month.
     day: Option<String>,
+    /// Its bare words also name stocks ([`Self::parse_naming`]), so it is
+    /// another filter than the same text read as an hledger query.
+    names_stocks: bool,
 }
 
 impl std::hash::Hash for Filter {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.text.hash(state);
         self.day.hash(state);
+        self.names_stocks.hash(state);
     }
 }
 
@@ -143,6 +147,25 @@ impl Filter {
     /// [`FilterError`] when `text` can't be read, or has a term that would
     /// fight a report's own controls.
     pub fn parse(text: &str, today: &str) -> Result<Option<Self>, FilterError> {
+        Self::read(text, today, None)
+    }
+
+    /// [`Self::parse`] where a bare word also picks the commodities `names`
+    /// says it is the name of, as Holdings reads one
+    /// ([`Vocabulary::holdings_filter`](crate::suggest::Vocabulary::holdings_filter)).
+    pub(crate) fn parse_naming(
+        text: &str,
+        today: &str,
+        names: Names<'_>,
+    ) -> Result<Option<Self>, FilterError> {
+        Self::read(text, today, Some(names))
+    }
+
+    fn read(
+        text: &str,
+        today: &str,
+        names: Option<Names<'_>>,
+    ) -> Result<Option<Self>, FilterError> {
         let text = text.trim();
         if text.is_empty() {
             return Ok(None);
@@ -156,7 +179,11 @@ impl Filter {
                 rest: rest.to_string(),
             });
         }
-        let query = Query::from_terms_on(&crate::query::tokens(text), today);
+        let terms = crate::query::tokens(text);
+        let query = match names {
+            None => Query::from_terms_on(&terms, today),
+            Some(names) => Query::from_terms_naming(&terms, today, names),
+        };
         if let Some(reason) = query.unsupported() {
             return Err(FilterError::Unreadable {
                 reason: reason.to_string(),
@@ -165,8 +192,14 @@ impl Filter {
         Ok(Some(Self {
             text: text.to_string(),
             day: query.finds().then(|| today.to_string()),
+            names_stocks: !query.named().is_empty(),
             query,
         }))
+    }
+
+    /// The query it reads as.
+    pub(crate) fn query(&self) -> &Query {
+        &self.query
     }
 
     /// The filter as typed, without the spaces around it.

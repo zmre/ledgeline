@@ -13,7 +13,7 @@
     import {PRIORITY} from "#ui/keys/types.js";
     import FilterOffers from "./FilterOffers.svelte";
     import QueryField from "./QueryField.svelte";
-    import {counted} from "./suggestions";
+    import {counted, foundByStock} from "./suggestions";
     import type {FilterPlace} from "./types";
 
     let {
@@ -37,6 +37,8 @@
     const problem = $derived(reportFilter.problem);
     const folds = $derived(reportFilter.text === "" && !on && !unfolded);
     const nothing = $derived(on && reportFilter.picked?.transactions === 0);
+    /** Stocks a bare word found, on Holdings: elsewhere it would be an account. */
+    const found = $derived(nothing ? null : (reportFilter.picked?.found ?? null));
     /** Not when it finds nothing: there is little to scroll, and what to use instead takes room. */
     const sticks = $derived(on && !nothing);
 
@@ -123,6 +125,9 @@
                         Filtered by <code class="font-semibold [overflow-wrap:anywhere]">{reportFilter.applied}</code>
                     {/if}
                 </span>
+                {#if found !== null}
+                    <span class="text-muted" title={found.stocks.join("\n")} data-testid="report-filter-found">{foundByStock(found)}</span>
+                {/if}
                 {#if reportFilter.picked !== null && !nothing}
                     <span class="text-muted tabular-nums">
                         {(reportFilter.picked.transactions ?? 0).toLocaleString("en-US")} of {counted(reportFilter.picked.totalTransactions, "transaction")}

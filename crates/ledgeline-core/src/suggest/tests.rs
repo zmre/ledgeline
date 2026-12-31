@@ -480,10 +480,10 @@ fn a_symbol_s_text_picks_only_that_symbol() {
     assert_eq!(vocabulary.symbol_pattern("^GSPC"), "\\^GSPC");
 }
 
-/// Plain words are accounts, so a stock typed as one finds nothing, or an
-/// account with nothing in it. The stock is one press away.
+/// On a report plain words are accounts, so a stock typed as one finds nothing,
+/// and is one press away. On Holdings it is already what the words mean.
 #[test]
-fn a_stock_typed_as_a_plain_word_is_offered() {
+fn a_stock_typed_as_a_plain_word_is_offered_on_a_report() {
     let (journal, vocabulary) = holdings();
     let offered = |text: &str, place| -> Vec<String> {
         vocabulary
@@ -495,29 +495,20 @@ fn a_stock_typed_as_a_plain_word_is_offered() {
             })
             .collect()
     };
-    assert_eq!(
-        offered("aapl", Place::Holdings),
-        ["No account is named “aapl”. [Show Apple Inc. · AAPL instead] cur:AAPL"]
-    );
-    // An account's name too, and that one holds nothing.
-    assert_eq!(
-        offered("apple", Place::Holdings),
-        [" [Show Apple Inc. · AAPL instead] cur:AAPL"]
-    );
     assert_eq!(offered("apple", Place::Reports), [""; 0]);
     assert_eq!(
         offered("aapl", Place::Reports)[0],
         "No account is named “aapl”. [Show Apple Inc. · AAPL instead] cur:AAPL"
     );
-    assert_eq!(
-        offered("aapl birch", Place::Holdings),
-        [
-            "No account is named “aapl birch”. [Show Apple Inc. · AAPL and Birch & Rook · BRK.B \
-             instead] cur:'(AAPL|BRK[.]B)'"
-        ]
-    );
+    for text in ["aapl", "apple", "aapl birch"] {
+        assert_eq!(offered(text, Place::Holdings), [""; 0], "{text}");
+    }
     assert_eq!(
         offered("aapl or birch", Place::Holdings)[0],
         " [Match either] cur:'(AAPL|BRK[.]B)'"
+    );
+    assert_eq!(
+        offered("orchard", Place::Holdings)[0],
+        "No account or stock is named “orchard”. [Show the payee Orchard instead] payee:orchard"
     );
 }

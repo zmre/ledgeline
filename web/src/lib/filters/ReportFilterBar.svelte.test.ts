@@ -111,6 +111,16 @@ describe("COMPONENT ReportFilterBar", () => {
         await waitFor(() => expect(asked.some((url) => url.includes("/api/filter/instead?in=holdings"))).toBe(true));
     });
 
+    it("says which stocks a plain word found on Holdings", async () => {
+        const found = {stocks: ["Nordlys Shipping · NORD"], accounts: false, spelledOut: "cur:NORD"};
+        await connect({transactions: 2, found});
+        render(ReportFilterBar, {place: "holdings"});
+        await fireEvent.input(field(), {target: {value: "nord"}});
+        await fireEvent.keyDown(field(), {key: "Enter"});
+        await waitFor(() => expect(status()).toContain("Filtered by nord Found by stock: Nordlys Shipping · NORD 2 of 1,403 transactions"));
+        expect(field().value).toBe("nord");
+    });
+
     it("says why a filter can't be read, and what is still shown", async () => {
         render(ReportFilterBar);
         await connect({transactions: null, error: "`date:` can't be used in this filter."});

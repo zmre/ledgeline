@@ -4,7 +4,7 @@
 //! hledger one it follows, in `Hledger.Query` (hledger 2.0.99).
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use regex::Regex;
 
@@ -36,6 +36,10 @@ pub(super) enum Node {
 #[derive(Debug, Clone)]
 pub(super) enum Term {
     Acct(Regex),
+    /// A bare word that names commodities too, where it is read as doing so
+    /// ([`super::Query::from_terms_naming`]; not hledger's): an account it is
+    /// in the name of, or any of them.
+    Named(Regex, BTreeSet<String>),
     Desc(Regex),
     Payee(Regex),
     Note(Regex),
@@ -89,6 +93,7 @@ impl PartialEq for Term {
             | (Self::Note(a), Self::Note(b))
             | (Self::Code(a), Self::Code(b))
             | (Self::Cur(a), Self::Cur(b)) => same(a, b),
+            (Self::Named(a, x), Self::Named(b, y)) => same(a, b) && x == y,
             (Self::Tag(a, x), Self::Tag(b, y)) => {
                 same(a, b)
                     && match (x, y) {
@@ -203,7 +208,7 @@ pub(super) fn combine_by_type(nodes: Vec<Node>) -> Node {
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for node in nodes {
         match node {
-            Node::Term(Term::Acct(_)) => accounts.push(node),
+            Node::Term(Term::Acct(_) | Term::Named(..)) => accounts.push(node),
             Node::Term(Term::Desc(_)) => descriptions.push(node),
             Node::Term(Term::Status(_)) => statuses.push(node),
             other => others.push(other),
@@ -462,6 +467,13 @@ fn term_matches(term: &Term, txn: &Transaction, seen: &Seen<'_>, sight: &Sight<'
     let posting = seen.posting;
     match term {
         Term::Acct(pattern) => seen.names.iter().any(|name| pattern.is_match(name)),
+        Term::Named(pattern, commodities) => {
+            seen.names.iter().any(|name| pattern.is_match(name))
+                || posting
+                    .amounts
+                    .iter()
+                    .any(|amount| commodities.contains(&amount.commodity.0))
+        }
         Term::Desc(pattern) => pattern.is_match(&txn.description),
         Term::Payee(pattern) => pattern.is_match(payee(&txn.description)),
         Term::Note(pattern) => pattern.is_match(note(&txn.description)),
@@ -681,9 +693,12 @@ pub(super) fn transaction_matches(node: &Node, txn: &Transaction, sight: &Sight<
                         )
                     })
             }
-            Term::Depth(_) | Term::Acct(_) | Term::Amt(_) | Term::Cur(_) | Term::Type(_) => {
-                any_posting(&|seen| term_matches(term, txn, seen, sight))
-            }
+            Term::Depth(_)
+            | Term::Acct(_)
+            | Term::Named(..)
+            | Term::Amt(_)
+            | Term::Cur(_)
+            | Term::Type(_) => any_posting(&|seen| term_matches(term, txn, seen, sight)),
         },
     }
 }
@@ -708,7 +723,7 @@ pub(super) fn account_matches(
         Node::Term(Term::Tag(tag_name, value)) => tags.iter().any(|(tag, tag_value)| {
             tag_name.is_match(tag) && value.as_ref().is_none_or(|v| v.is_match(tag_value))
         }),
-        Node::Term(Term::Acct(pattern)) => pattern.is_match(name),
+        Node::Term(Term::Acct(pattern) | Term::Named(pattern, _)) => pattern.is_match(name),
         Node::Term(Term::Depth(depth)) => name.split(':').count() <= *depth,
         Node::Term(Term::Find(pattern, _)) => pattern.is_match(name),
         Node::Term(_) => false,

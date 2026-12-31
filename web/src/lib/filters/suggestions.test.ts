@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {counted, exampleRows, suggestionRows} from "./suggestions";
+import {counted, exampleRows, foundByStock, suggestionRows} from "./suggestions";
 import type {FilterSuggestion} from "./types";
 
 const suggestion = (over: Partial<FilterSuggestion>): FilterSuggestion => ({
@@ -13,6 +13,16 @@ const suggestion = (over: Partial<FilterSuggestion>): FilterSuggestion => ({
 });
 
 const PAYEE = suggestion({count: 87, spellings: [suggestion({label: "CORNER MKT #12", count: 80}), suggestion({label: "Corner Market", count: 7})]});
+
+describe("UNIT foundByStock", () => {
+    it.each([
+        [["Apple Inc. · AAPL"], false, "Found by stock: Apple Inc. · AAPL"],
+        [["Apple Inc. · AAPL", "VTI"], true, "Found by account name and by stock: Apple Inc. · AAPL and VTI"],
+        [["A", "B", "C", "D"], false, "Found by stock: A, B and 2 more"],
+    ])("names a few and counts the rest: %j", (stocks, accounts, line) => {
+        expect(foundByStock({stocks, accounts, spelledOut: null})).toBe(line);
+    });
+});
 
 describe("UNIT suggestion rows", () => {
     it("tells a holding from a currency", () => {

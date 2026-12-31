@@ -5478,10 +5478,10 @@ pub(crate) async fn holdings(
     Query(query): Query<HoldingsQuery>,
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireHoldingsReport>>, AppError> {
-    let filter = filter.parse()?;
     let conversion = query.conversion()?;
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
+    let filter = filter.on_holdings(&snapshot).await?;
     let quotes = state.quotes_arc();
     // Quotes already cached (by a refresh before the box was cleared, or a
     // close fetch) are shown only while "Intraday values" is checked.
@@ -5609,10 +5609,10 @@ pub(crate) async fn holdings_lots(
     Query(query): Query<HoldingsQuery>,
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireHoldingsLots>>, AppError> {
-    let filter = filter.parse()?;
     let conversion = query.conversion()?;
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
+    let filter = filter.on_holdings(&snapshot).await?;
     filtered(snapshot, filter, conversion, move |reading, conversion| {
         let journal = reading.journal();
         let view = holdings_view(conversion);
@@ -5728,10 +5728,10 @@ pub(crate) async fn holdings_series_report(
     Query(query): Query<HoldingsSeriesQuery>,
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireHoldingsSeries>>, AppError> {
-    let filter = filter.parse()?;
     let conversion = query.conversion()?;
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
+    let filter = filter.on_holdings(&snapshot).await?;
     let quotes = state.quotes_arc();
     // Quotes already cached (by a refresh before the box was cleared, or a
     // close fetch) are shown only while "Intraday values" is checked.
@@ -5922,10 +5922,10 @@ pub(crate) async fn other_holdings_report(
     Query(query): Query<HoldingsQuery>,
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireOtherHoldingsReport>>, AppError> {
-    let filter = filter.parse()?;
     let conversion = query.conversion()?;
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
+    let filter = filter.on_holdings(&snapshot).await?;
     let quotes = state.quotes_arc();
     // Quotes already cached (by a refresh before the box was cleared, or a
     // close fetch) are shown only while "Intraday values" is checked.
@@ -5988,10 +5988,10 @@ pub(crate) async fn other_holdings_series_report(
     Query(query): Query<HoldingsSeriesQuery>,
     Query(filter): Query<FilterQuery>,
 ) -> Result<Json<Answer<WireHoldingsSeries>>, AppError> {
-    let filter = filter.parse()?;
     let conversion = query.conversion()?;
     let return_income = crate::ui_prefs::return_income(&state);
     let snapshot = state.snapshot();
+    let filter = filter.on_holdings(&snapshot).await?;
     let quotes = state.quotes_arc();
     // Quotes already cached (by a refresh before the box was cleared, or a
     // close fetch) are shown only while "Intraday values" is checked.

@@ -437,7 +437,7 @@ pub(crate) async fn benchmarks(
     let return_income = crate::ui_prefs::return_income(&state);
     let Json(answer) = filtered(
         Arc::clone(&books),
-        filter.parse()?,
+        filter.on_holdings(&books).await?,
         series_query.conversion()?,
         move |reading, conversion| {
             prepare(

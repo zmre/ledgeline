@@ -30,7 +30,10 @@ describe("UNIT filter decoders", () => {
             transactions: 2,
             totalTransactions: 9,
             error: null,
+            found: null,
         });
+        const found = {stocks: ["Nordlys Shipping · NORD"], accounts: false, spelledOut: null};
+        expect(decodeFilterPreview({transactions: 2, postings: 3, totalTransactions: 9, accountsOnly: false, error: null, found}).found).toEqual(found);
         expect(decodeFilterPreview({transactions: null, postings: null, totalTransactions: 9, accountsOnly: false, error: "No."}).error).toBe("No.");
     });
 

@@ -393,6 +393,64 @@ async fn holdings_under_a_filter_are_those_of_its_stocks() {
     assert_eq!(answer["holdings"].as_array().map(Vec::len), Some(1));
 }
 
+/// A bare word on Holdings is a stock's symbol or name as well, on every route
+/// the page asks, and an account's name alone everywhere else.
+#[tokio::test]
+async fn a_bare_word_finds_a_stock_on_holdings_only() {
+    let named = INVESTED.replace(
+        "commodity FUND 1.0000  ; lots:",
+        "commodity FUND 1.0000  ; name: Northern Lights, lots:",
+    );
+    let router = app(&parse_journal(&named, "invested.journal").expect("parses"));
+    let without_filter = |mut answer: Value| {
+        let filter = answer.as_object_mut().expect("an object").remove("filter");
+        (answer, filter.expect("a filter"))
+    };
+    for uri in WHOLE_ACCOUNTS {
+        let on_holdings = uri.starts_with("/api/holdings");
+        for text in ["northern", "fund", "NORTHERN LIGHTS"] {
+            let (answer, filter) =
+                without_filter(ok(&router, &asking(uri, &format!("'{text}'"))).await);
+            let (stock, by_symbol) = without_filter(ok(&router, &asking(uri, "cur:FUND")).await);
+            assert_eq!(filter["applied"], true, "{uri} {text}");
+            if on_holdings {
+                assert_eq!(answer, stock, "{uri} {text}");
+                assert_eq!(
+                    filter["transactions"], by_symbol["transactions"],
+                    "{uri} {text}"
+                );
+            } else {
+                assert_eq!(filter["transactions"], 0, "{uri} {text}");
+            }
+        }
+    }
+    for uri in FILTERED {
+        let filter = ok(&router, &asking(uri, "northern")).await["filter"].clone();
+        assert_eq!(filter["transactions"], 0, "{uri}");
+    }
+
+    let preview = asking("/api/filter/preview?in=holdings", "northern");
+    let answer = ok(&router, &preview).await;
+    assert_eq!(answer["transactions"], 2);
+    assert_eq!(
+        answer["found"],
+        json!({"stocks": ["Northern Lights · FUND"], "accounts": false, "spelledOut": "cur:FUND"})
+    );
+    for uri in ["/api/filter/preview", "/api/filter/preview?in=reports"] {
+        let answer = ok(&router, &asking(uri, "northern")).await;
+        assert_eq!(answer["transactions"], 0, "{uri}");
+        assert_eq!(answer.get("found"), None, "{uri}");
+    }
+    let answer = ok(
+        &router,
+        &asking("/api/filter/preview?in=holdings", "broker"),
+    )
+    .await;
+    assert_eq!(answer.get("found"), None, "found by account alone");
+    let refused = get(&router, &asking(WHOLE_ACCOUNTS[2], "northern date:2024")).await;
+    assert_eq!(refused.kind.as_deref(), Some("filter"));
+}
+
 /// A goal is for an account, whatever it spends.
 #[tokio::test]
 async fn a_budget_has_no_figures_for_a_commodity() {

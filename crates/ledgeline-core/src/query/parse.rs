@@ -4,6 +4,7 @@
 
 use regex::Regex;
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 
 use super::REGEX_SIZE_LIMIT;
 use super::tree::{
@@ -92,7 +93,7 @@ const QUOTE_HINT_REACH: usize = 16;
 pub(super) fn with_quote_hint(why: String, failed: &[String]) -> String {
     let joined = (2..=failed.len().min(QUOTE_HINT_REACH))
         .map(|count| failed[..count].join(" "))
-        .find(|joined| term(joined, None).is_ok());
+        .find(|joined| term(joined, Reader::default()).is_ok());
     match joined {
         Some(joined) => format!(
             "{why} (a pattern with spaces in it needs quotes: `{}`)",
@@ -122,13 +123,38 @@ fn quoted(term: &str) -> String {
     }
 }
 
+/// The commodities a bare word names, by its pattern.
+pub(crate) type Names<'a> = &'a dyn Fn(&Regex) -> BTreeSet<String>;
+
+/// What a query is read against, beyond its own text.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Reader<'a> {
+    /// The day that places a `find:` period relative to it; without one, such
+    /// a period is refused.
+    pub(super) today: Option<&'a str>,
+    /// What a bare word names besides accounts: nothing, unless it is given.
+    pub(super) names: Option<Names<'a>>,
+}
+
+impl Reader<'_> {
+    /// A bare word: an account pattern, and any commodities it names.
+    fn bare(self, word: &str) -> Result<Term, String> {
+        let account = pattern(word)?;
+        let commodities = self.names.map(|names| names(&account)).unwrap_or_default();
+        Ok(if commodities.is_empty() {
+            Term::Acct(account)
+        } else {
+            Term::Named(account, commodities)
+        })
+    }
+}
+
 /// One query term (hledger's `parseQueryTerm`): its `not:` prefixes, then
-/// its prefix and value, a bare word being an account pattern. `today`
-/// places a `find:` period relative to it; without one, such a period is
-/// refused.
-pub(super) fn term(token: &str, today: Option<&str>) -> Result<Node, String> {
+/// its prefix and value, or a bare word ([`Reader::bare`]).
+pub(super) fn term(token: &str, reader: Reader<'_>) -> Result<Node, String> {
+    let today = reader.today;
     if let Some(rest) = token.strip_prefix("not:") {
-        return term(rest, today).map(|node| Node::Not(Box::new(node)));
+        return term(rest, reader).map(|node| Node::Not(Box::new(node)));
     }
     if let Some(value) = token.strip_prefix("::") {
         // hledger 2's short form of `find:`, not an account name.
@@ -184,9 +210,9 @@ pub(super) fn term(token: &str, today: Option<&str>) -> Result<Node, String> {
         "type" => Term::Type(TypeMask::parse(value).ok_or_else(|| {
             format!("`type:{value}` is not a set of account type letters (ALERXCVGUM)")
         })?),
-        "expr" => return boolean(value, today),
-        "any" => return Ok(Node::AnyPosting(vec![boolean(value, today)?])),
-        "all" => return Ok(Node::AllPostings(vec![boolean(value, today)?])),
+        "expr" => return boolean(value, reader),
+        "any" => return Ok(Node::AnyPosting(vec![boolean(value, reader)?])),
+        "all" => return Ok(Node::AllPostings(vec![boolean(value, reader)?])),
         "find" => find(value, today)?,
         // hledger reads these as options for its web and terminal UIs'
         // account register, not as filters: they match everything, and
@@ -196,7 +222,7 @@ pub(super) fn term(token: &str, today: Option<&str>) -> Result<Node, String> {
         }
         // Not a query prefix: an account name with colons in it, which is the
         // common case (`expenses:people-costs`).
-        _ => Term::Acct(pattern(token)?),
+        _ => reader.bare(token)?,
     };
     Ok(Node::Term(term))
 }
@@ -264,11 +290,11 @@ pub(crate) const PREFIXES: [&str; 23] = [
 /// `and`, then `or`), grouped by parentheses; terms side by side are joined
 /// as a query's words are ([`combine_by_type`]). A period inside one isn't
 /// read yet: hledger also reads it as the report's dates.
-fn boolean(value: &str, today: Option<&str>) -> Result<Node, String> {
+fn boolean(value: &str, reader: Reader<'_>) -> Result<Node, String> {
     let mut parser = Boolean {
         text: value,
         at: 0,
-        today,
+        reader,
     };
     let node = parser
         .spaced()
@@ -291,7 +317,7 @@ fn boolean(value: &str, today: Option<&str>) -> Result<Node, String> {
 struct Boolean<'a> {
     text: &'a str,
     at: usize,
-    today: Option<&'a str>,
+    reader: Reader<'a>,
 }
 
 /// hledger's `isNonNewlineSpace`.
@@ -445,7 +471,7 @@ impl<'a> Boolean<'a> {
     /// the words `not`, `and`, `or` then a space).
     fn query_term(&mut self) -> Result<Option<Node>, String> {
         match self.query_word()? {
-            Some(word) => term(&word, self.today).map(Some),
+            Some(word) => term(&word, self.reader).map(Some),
             None => Ok(None),
         }
     }
@@ -569,7 +595,7 @@ fn boolean_words(value: &str) -> impl Iterator<Item = String> + '_ {
     let mut parser = Boolean {
         text: value,
         at: 0,
-        today: None,
+        reader: Reader::default(),
     };
     std::iter::from_fn(move || {
         loop {

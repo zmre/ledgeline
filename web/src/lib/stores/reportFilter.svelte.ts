@@ -16,15 +16,21 @@ import {decodeFilterPreview} from "#lib/api/filterDecode.js";
 import {LedgelineApi, type ReportFilterQuery} from "#lib/api/native.js";
 import type {JournalTarget} from "#lib/filters/journalTarget.js";
 import {filterInSearch, searchWithFilter} from "#lib/filters/reportFilterUrl.js";
-import type {FilterPreview} from "#lib/filters/types.js";
+import type {FilterPlace, FilterPreview} from "#lib/filters/types.js";
 import {journal} from "./journal.svelte";
 import {settings} from "./settings.svelte";
+
+/** Where the field can be: a bare word on Holdings also finds stocks. */
+type ReportPlace = Exclude<FilterPlace, "journal">;
 
 /** The pages with the filter's field, by route. */
 export const FILTERED_PAGES = ["/reports", "/holdings", "/budget"] as const;
 
 /** Whether `pathname` is one of them. */
 export const hasFilterField = (pathname: string): boolean => FILTERED_PAGES.some((route) => pathname.startsWith(resolve(route)));
+
+/** How the field's words are read on `pathname`. */
+export const filterPlaceOf = (pathname: string): ReportPlace => (pathname.startsWith(resolve("/holdings")) ? "holdings" : "reports");
 
 /** A pause that means a word is finished, as in the journal's search. */
 export const SETTLE_MS = 300;
@@ -37,6 +43,9 @@ let picked = $state.raw<FilterPreview | null>(null);
 let problem = $state<string | null>(null);
 /** A filter from the URL is waiting for the engine's word, and no figures should be asked for yet. */
 let waiting = $state(false);
+
+/** The page the filter is read for. Not state: `moveTo` says what changes with it. */
+let place: ReportPlace = "reports";
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 /** Bumped by every question, so an answer to an older one is dropped. */
@@ -61,7 +70,7 @@ function use(query: string, preview: FilterPreview | null): void {
 async function previewOf(query: string): Promise<FilterPreview | null> {
     if (settings.serverUrl === null) return null;
     try {
-        return decodeFilterPreview(await new LedgelineApi(settings.serverUrl).filterPreview(query));
+        return decodeFilterPreview(await new LedgelineApi(settings.serverUrl).filterPreview(place, query));
     } catch {
         return null;
     }
@@ -75,8 +84,11 @@ async function settle(meant: boolean): Promise<void> {
     const query = text.trim();
     if (query === "") return use("", null);
     if (query === applied && problem === null && picked !== null) return;
+    const askedOn = place;
     const preview = await previewOf(query);
     if (mine !== asked) return;
+    // The page changed while the engine answered, and with it what a word means.
+    if (askedOn !== place) return settle(meant);
     const land = (): void => {
         if (preview === null || preview.error === null) use(query, preview);
         else {
@@ -113,9 +125,23 @@ export const reportFilter = {
     get param(): ReportFilterQuery {
         return applied === "" ? {} : {q: applied};
     },
-    /** What the journal opened from a figure is held to; undefined for the whole books. */
+    /**
+     * What the journal opened from a figure is held to; undefined for the whole
+     * books. The journal reads a bare word as an account, so one that found a
+     * stock on Holdings goes there spelled out.
+     */
     get within(): string | undefined {
-        return applied === "" ? undefined : applied;
+        if (applied === "") return undefined;
+        const found = picked?.found ?? null;
+        return found === null ? applied : (found.spelledOut ?? undefined);
+    },
+    /** Read the filter as `next` does. The text stays as typed; what it picks can be something else there. */
+    moveTo(next: ReportPlace): void {
+        if (next === place) return;
+        place = next;
+        if (applied === "") return;
+        picked = null;
+        void this.recount();
     },
     /** Every keystroke. */
     write(next: string): void {
@@ -155,8 +181,9 @@ export const reportFilter = {
     async recount(): Promise<void> {
         const query = applied;
         if (query === "") return;
+        const askedOn = place;
         const preview = await previewOf(query);
-        if (query === applied && preview !== null && preview.error === null) picked = preview;
+        if (query === applied && askedOn === place && preview !== null && preview.error === null) picked = preview;
     },
 };
 
@@ -166,9 +193,15 @@ export const withinReport = (target: JournalTarget): JournalTarget => ({...targe
 /**
  * Keep the filter true to the books: ask about a restored one as soon as there
  * is an engine, count again when the journal changes, and drop it when other
- * books are opened. Call once, while the root layout initializes.
+ * books are opened. `on` is the page it is read for. Call once, while the root
+ * layout initializes.
  */
-export function followBooks(): void {
+export function followBooks(on: () => ReportPlace = () => "reports"): void {
+    // First: every question below is asked for the page on screen.
+    $effect(() => {
+        const next = on();
+        untrack(() => reportFilter.moveTo(next));
+    });
     $effect(() => {
         if (waiting && settings.serverUrl !== null) untrack(() => void settle(true));
     });

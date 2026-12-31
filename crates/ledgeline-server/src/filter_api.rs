@@ -32,7 +32,7 @@ use ledgeline_core::Journal;
 use ledgeline_core::holdings::AccountCommodities;
 use ledgeline_core::reports::{Conversion, ShowIn};
 use ledgeline_core::scope::{Entries, Filter, Scope};
-use ledgeline_core::suggest::{Bar, Kind, Place, Suggestion};
+use ledgeline_core::suggest::{Bar, Found, Kind, Place, Suggestion};
 use ledgeline_core::view::series::GroupBy;
 use serde::{Deserialize, Serialize};
 
@@ -57,6 +57,30 @@ impl FilterQuery {
         };
         let today = parse_date("today", self.today.clone(), today_utc)?;
         Filter::parse(text, &today).map_err(|error| AppError::Filter(error.to_string()))
+    }
+
+    /// The same as Holdings reads it, where a bare word also names stocks
+    /// ([`Vocabulary::holdings_filter`](ledgeline_core::suggest::Vocabulary::holdings_filter)):
+    /// those of `snapshot`, which the figures must be of too.
+    pub(crate) async fn on_holdings(
+        &self,
+        snapshot: &Arc<Snapshot>,
+    ) -> Result<Option<Filter>, AppError> {
+        let Some(text) = self.q.clone() else {
+            return Ok(None);
+        };
+        let today = parse_date("today", self.today.clone(), today_utc)?;
+        let snapshot = Arc::clone(snapshot);
+        // Reads every posting once, to know the stocks.
+        let Json(filter) = compute(move || {
+            snapshot
+                .view
+                .vocabulary(&snapshot.journal)
+                .holdings_filter(&text, &today)
+                .map_err(|error| AppError::Filter(error.to_string()))
+        })
+        .await?;
+        Ok(filter)
     }
 }
 
@@ -326,23 +350,64 @@ struct FilterPreview {
     accounts_only: bool,
     /// Why the filter can't be used, in a sentence; `null` when it can.
     error: Option<String>,
+    /// What its bare words found by stock, on Holdings only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    found: Option<WireFound>,
 }
 
-/// `GET /api/filter/preview?q=&today=` — what a filter picks, for the line
+/// What bare words found on Holdings: `{stocks, accounts, spelledOut}`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireFound {
+    /// The stocks, each `Name · SYMBOL`.
+    stocks: Vec<String>,
+    /// Whether the same words are in an account's name too.
+    accounts: bool,
+    /// The same filter for a page where a bare word is only an account; `null`
+    /// when it can't be written.
+    spelled_out: Option<String>,
+}
+
+impl From<Found> for WireFound {
+    fn from(found: Found) -> Self {
+        Self {
+            stocks: found.stocks,
+            accounts: found.accounts,
+            spelled_out: found.spelled_out,
+        }
+    }
+}
+
+/// `?in=reports|holdings`: the page the field is on.
+#[derive(Debug, Deserialize)]
+pub(crate) struct PreviewQuery {
+    #[serde(rename = "in")]
+    place: Option<String>,
+}
+
+/// `GET /api/filter/preview?q=&in=&today=` — what a filter picks, for the line
 /// under the field. A filter that can't be used is an answer here, not a
 /// failure: `error` holds the sentence to show, and the counts are `null`.
-/// Without `q`, or with an empty one, it counts the whole books.
+/// Without `q`, or with an empty one, it counts the whole books. `in=holdings`
+/// reads it as Holdings does, and adds `found` where a bare word found a stock.
 pub(crate) async fn preview(
     State(state): State<AppState>,
     Query(query): Query<FilterQuery>,
+    Query(asked): Query<PreviewQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    let place = place(asked.place.as_deref())?;
     let today = parse_date("today", query.today.clone(), today_utc)?;
     let snapshot = state.snapshot();
     let etag = dated_etag(&snapshot, &today);
-    let parsed = Filter::parse(query.q.as_deref().unwrap_or_default(), &today);
+    let text = query.q.unwrap_or_default();
     conditional_tagged(snapshot, etag, &headers, move |snapshot| {
         let journal = &snapshot.journal;
+        let vocabulary = (place == Place::Holdings).then(|| snapshot.view.vocabulary(journal));
+        let parsed = match &vocabulary {
+            Some(vocabulary) => vocabulary.holdings_filter(&text, &today),
+            None => Filter::parse(&text, &today),
+        };
         let total_transactions = journal.transactions.len();
         to_bytes(&match parsed {
             Err(error) => FilterPreview {
@@ -351,6 +416,7 @@ pub(crate) async fn preview(
                 total_transactions,
                 accounts_only: false,
                 error: Some(error.to_string()),
+                found: None,
             },
             Ok(None) => FilterPreview {
                 transactions: Some(total_transactions),
@@ -358,6 +424,7 @@ pub(crate) async fn preview(
                 total_transactions,
                 accounts_only: true,
                 error: None,
+                found: None,
             },
             Ok(Some(filter)) => {
                 let scope = snapshot.view.scope(journal, &filter);
@@ -367,6 +434,9 @@ pub(crate) async fn preview(
                     total_transactions,
                     accounts_only: filter.accounts_only(),
                     error: None,
+                    found: vocabulary
+                        .and_then(|vocabulary| vocabulary.found_on_holdings(&filter))
+                        .map(WireFound::from),
                 }
             }
         })
@@ -391,16 +461,15 @@ pub(crate) struct WritingQuery {
     today: Option<String>,
 }
 
-impl WritingQuery {
-    fn place(&self) -> Result<Place, AppError> {
-        match self.place.as_deref() {
-            None | Some("reports") => Ok(Place::Reports),
-            Some("holdings") => Ok(Place::Holdings),
-            Some("journal") => Ok(Place::Journal),
-            Some(other) => Err(AppError::BadRequest(format!(
-                "in={other:?} is none of reports, holdings and journal"
-            ))),
-        }
+/// The field `in=` names.
+fn place(named: Option<&str>) -> Result<Place, AppError> {
+    match named {
+        None | Some("reports") => Ok(Place::Reports),
+        Some("holdings") => Ok(Place::Holdings),
+        Some("journal") => Ok(Place::Journal),
+        Some(other) => Err(AppError::BadRequest(format!(
+            "in={other:?} is none of reports, holdings and journal"
+        ))),
     }
 }
 
@@ -453,7 +522,7 @@ pub(crate) async fn suggest(
     struct Body {
         suggestions: Vec<WireSuggestion>,
     }
-    let place = query.place()?;
+    let place = place(query.place.as_deref())?;
     conditional(state.snapshot(), &headers, move |snapshot| {
         let suggestions = snapshot.view.vocabulary(&snapshot.journal).suggest(
             query.before.as_deref().unwrap_or_default(),
@@ -488,7 +557,7 @@ pub(crate) async fn instead(
     struct Body {
         offers: Vec<WireOffer>,
     }
-    let place = query.place()?;
+    let place = place(query.place.as_deref())?;
     let today = parse_date("today", query.today.clone(), today_utc)?;
     let snapshot = state.snapshot();
     let etag = dated_etag(&snapshot, &today);

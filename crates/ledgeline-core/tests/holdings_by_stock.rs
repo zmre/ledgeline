@@ -23,6 +23,7 @@ use ledgeline_core::holdings::{
 use ledgeline_core::report_options::{Command, interpret};
 use ledgeline_core::reports::Interval;
 use ledgeline_core::scope::Filter;
+use ledgeline_core::suggest::{Found, Vocabulary};
 use ledgeline_core::{Dec, Journal, commands, parse_journal};
 
 const FIXTURE: &str = "scope/brokerage.journal";
@@ -60,6 +61,27 @@ fn kept(journal: &Journal, filter: &str) -> Option<AccountCommodities> {
     filter
         .whole_holdings(journal, &picked)
         .map(|whole| whole.holdings)
+}
+
+/// `filter` as the Holdings page reads it, and what its bare words found there.
+fn on_holdings(journal: &Journal, filter: &str) -> (Filter, Option<Found>) {
+    let vocabulary = Vocabulary::of(journal);
+    let filter = vocabulary
+        .holdings_filter(filter, TODAY)
+        .expect("a filter the engine reads")
+        .expect("something typed");
+    let found = vocabulary.found_on_holdings(&filter);
+    (filter, found)
+}
+
+/// The holdings bare words typed on the page keep.
+fn kept_on_holdings(journal: &Journal, filter: &str) -> AccountCommodities {
+    let (read, _) = on_holdings(journal, filter);
+    let whole = read
+        .whole_holdings(journal, &read.apply(journal))
+        .unwrap_or_else(|| panic!("{filter}"));
+    assert!(!whole.differs, "{filter}");
+    whole.holdings
 }
 
 /// The page with `filter` typed and nothing chosen.
@@ -275,6 +297,156 @@ fn a_filter_of_single_entries_picks_no_holdings() {
     ] {
         assert_eq!(kept(&journal, filter), None, "{filter}");
     }
+}
+
+/// Bare words on Holdings, and the query of accounts and stocks each is.
+const WORDS: [(&str, &str); 18] = [
+    // By symbol, by name, in any letter case, and by part of either.
+    ("nord", "cur:NORD"),
+    ("NORDLYS", "cur:NORD"),
+    ("shipping", "cur:NORD"),
+    ("'oakhurst timber'", "cur:OAK"),
+    ("4.5%", "cur:'HARBOR 4[.]5% 2031'"),
+    ("fern.b", "cur:FERN[.]B"),
+    // A pattern, as an account's name is.
+    ("^oak", "cur:OAKS?"),
+    ("oak$", "cur:OAK"),
+    ("'nord|bond'", "cur:'NORD|HARBOR.*'"),
+    // Several are any of them, as several accounts are.
+    ("nord bond", "cur:(NORD|HARBOR.*)"),
+    ("nord retirement", "expr:'cur:NORD or acct:retirement'"),
+    ("nord acct:retirement", "expr:'cur:NORD or acct:retirement'"),
+    // Everything else still narrows.
+    ("oakhurst cur:OAK.* tag:side=work", "cur:OAK acct::biz"),
+    ("oakhurst not:joint", "cur:OAK not:acct:joint"),
+    ("broker not:oakhurst", "acct:broker not:cur:OAK"),
+    ("not:nord not:broker", "not:cur:NORD not:acct:broker"),
+    (
+        "expr:'(nord or fern) and not trust'",
+        "expr:'(cur:NORD or cur:FERN.B) and not acct:trust'",
+    ),
+    // Money and things of value that aren't stocks are found by their account.
+    ("drawer", "acct:drawer"),
+];
+
+#[test]
+fn a_bare_word_on_holdings_finds_a_stock_by_symbol_or_name() {
+    let journal = brokerage();
+    for (typed_there, query) in WORDS {
+        let holdings = kept_on_holdings(&journal, typed_there);
+        assert_eq!(
+            Some(&holdings),
+            kept(&journal, query).as_ref(),
+            "{typed_there}"
+        );
+        assert!(!holdings.is_empty(), "{typed_there}");
+        assert_eq!(
+            page(&journal, &chosen(&[], &[]).narrowed(&holdings)),
+            page(&journal, &typed(&journal, query)),
+            "{typed_there}"
+        );
+    }
+}
+
+/// A word with a prefix says which it means, and words elsewhere are accounts.
+#[test]
+fn only_bare_words_on_holdings_name_stocks() {
+    let journal = brokerage();
+    for filter in [
+        "acct:nord",
+        "acct:oak",
+        "tag:nord",
+        "cur:nordlys",
+        "'acct:oak'",
+    ] {
+        let (read, found) = on_holdings(&journal, filter);
+        assert_eq!(found, None, "{filter}");
+        assert_eq!(read.apply(&journal).postings(), 0, "{filter}");
+    }
+    for filter in ["nord", "oakhurst"] {
+        let elsewhere = Filter::parse(filter, TODAY).expect("reads").expect("typed");
+        assert_eq!(elsewhere.apply(&journal).postings(), 0, "{filter}");
+        assert_ne!(elsewhere, on_holdings(&journal, filter).0, "{filter}");
+    }
+    // Not a filter Holdings can follow, whatever its words find.
+    let (read, _) = on_holdings(&journal, "nord payee:oakhurst");
+    assert_eq!(read.whole_holdings(&journal, &read.apply(&journal)), None);
+}
+
+/// The line beside the field: the stocks found, and whether an account was too.
+#[test]
+fn holdings_says_which_stocks_the_words_found() {
+    let mut journal = brokerage();
+    let found = |journal: &Journal, filter: &str| {
+        on_holdings(journal, filter)
+            .1
+            .map(|found| (found.stocks, found.accounts))
+    };
+    let nord = "Nordlys Shipping · NORD".to_string();
+    assert_eq!(found(&journal, "nord"), Some((vec![nord.clone()], false)));
+    assert_eq!(found(&journal, "broker"), None);
+    assert_eq!(
+        found(&journal, "nord broker"),
+        Some((vec![nord.clone()], false)),
+        "the other word is an account's own"
+    );
+    // The most used first.
+    assert_eq!(
+        found(&journal, "^oak").map(|(stocks, _)| stocks),
+        Some(vec![
+            "Oakhurst Timber · OAK".to_string(),
+            "Oaks Senior Living · OAKS".to_string()
+        ])
+    );
+    journal
+        .transactions
+        .last_mut()
+        .and_then(|txn| txn.postings.last_mut())
+        .expect("a posting")
+        .account
+        .0 = "assets:nordic".to_string();
+    assert_eq!(found(&journal, "nord"), Some((vec![nord], true)));
+}
+
+/// The same filter for a page that reads a bare word as an account.
+#[test]
+fn what_words_find_on_holdings_can_be_spelled_out() {
+    let journal = brokerage();
+    let mut spelled = 0;
+    for (filter, _) in WORDS {
+        let (read, found) = on_holdings(&journal, filter);
+        let Some(found) = found else { continue };
+        let Some(text) = found.spelled_out else {
+            assert!(filter.starts_with("expr:"), "{filter}");
+            continue;
+        };
+        let elsewhere = Filter::parse(&text, TODAY).expect("reads").expect("typed");
+        let picked = |filter: &Filter| -> Vec<(u32, Vec<String>)> {
+            let scope = filter.apply(&journal);
+            scope
+                .entries(&journal)
+                .into_iter()
+                .map(|entry| {
+                    let names = entry.postings().map(|posting| format!("{posting:?}"));
+                    (entry.txn.index.0, names.collect())
+                })
+                .collect()
+        };
+        assert_eq!(picked(&elsewhere), picked(&read), "{filter} as {text}");
+        spelled += 1;
+    }
+    assert_eq!(spelled, 16);
+    let text = |filter: &str| {
+        on_holdings(&journal, filter)
+            .1
+            .and_then(|found| found.spelled_out)
+    };
+    assert_eq!(text("nord").as_deref(), Some("cur:NORD"));
+    assert_eq!(
+        text("nord joint type:A").as_deref(),
+        Some("expr:\"cur:NORD or acct:joint\" type:A")
+    );
+    assert_eq!(text("not:nord").as_deref(), Some("not:cur:NORD"));
 }
 
 /// Every filter compared with hledger: the text typed, and hledger's words.

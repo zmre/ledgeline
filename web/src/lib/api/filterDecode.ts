@@ -2,7 +2,17 @@
 // carries. Strict, like every decoder here: a renamed field throws rather than
 // reading as "nothing to say".
 
-import type {FilterExample, FilterNote, FilterOffer, FilterOutcome, FilterPreview, FilterSuggestion, Filtered, SuggestionKind} from "#lib/filters/types.js";
+import type {
+    FilterExample,
+    FilterNote,
+    FilterOffer,
+    FilterOutcome,
+    FilterPreview,
+    FilterSuggestion,
+    Filtered,
+    FoundByStock,
+    SuggestionKind,
+} from "#lib/filters/types.js";
 import {SUGGESTION_KINDS} from "#lib/filters/types.js";
 import {ApiShapeError} from "./client";
 import {arr, bool, num, obj, str, strings} from "./journalViewDecode";
@@ -33,6 +43,16 @@ export function withFilter<T extends object>(raw: unknown, report: T): Filtered<
     return filter === undefined ? report : Object.freeze({...report, filter: decodeOutcome(filter)});
 }
 
+function decodeFound(raw: unknown): FoundByStock {
+    const context = "filter preview.found";
+    const found = obj(raw, context);
+    return Object.freeze({
+        stocks: strings(found.stocks, `${context}.stocks`),
+        accounts: bool(found.accounts, `${context}.accounts`),
+        spelledOut: nullable(found.spelledOut, (text) => str(text, `${context}.spelledOut`)),
+    });
+}
+
 /** `GET /api/filter/preview`. */
 export function decodeFilterPreview(raw: unknown): FilterPreview {
     const preview = obj(raw, "filter preview");
@@ -40,6 +60,7 @@ export function decodeFilterPreview(raw: unknown): FilterPreview {
         transactions: nullable(preview.transactions, (count) => num(count, "filter preview.transactions")),
         totalTransactions: num(preview.totalTransactions, "filter preview.totalTransactions"),
         error: nullable(preview.error, (error) => str(error, "filter preview.error")),
+        found: nullable(preview.found, decodeFound),
     });
 }
 

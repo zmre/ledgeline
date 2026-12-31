@@ -40,7 +40,6 @@
     import {styleOf} from "#lib/format/amounts.js";
     import {filteredNames} from "#lib/export/filtered.js";
     import FilterNotes from "#lib/filters/FilterNotes.svelte";
-    import FilterOffers from "#lib/filters/FilterOffers.svelte";
     import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
     import GainersLosers from "#lib/holdings/ui/GainersLosers.svelte";
     import HoldingsPie from "#lib/holdings/ui/HoldingsPie.svelte";
@@ -538,10 +537,6 @@
                                     <p class="text-muted">
                                         <code class="[overflow-wrap:anywhere]">{report.filter.query}</code> picks no stock held as of {report.asOf}.
                                     </p>
-                                    <!-- A stock typed as a plain word that names some account. The bar offers it where nothing at all matches. -->
-                                    {#if report.filter.transactions > 0}
-                                        <FilterOffers text={report.filter.query} place="holdings" onUse={(text) => void reportFilter.apply(text)} />
-                                    {/if}
                                 {/if}
                             </div>
                         </div>
