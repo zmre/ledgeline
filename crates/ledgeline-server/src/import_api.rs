@@ -2193,7 +2193,7 @@ pub struct CliImportWritten {
 /// decides everything else about rendering.
 #[derive(Debug, Clone)]
 pub enum CliRunReport {
-    Csv(CliImportReport),
+    Csv(Box<CliImportReport>),
     QbJournal(Box<CliQbReport>),
 }
 
@@ -2426,7 +2426,7 @@ fn cli_import(state: &AppState, args: &CliImport) -> Result<CliRunReport, AppErr
             .map(|report| CliRunReport::QbJournal(Box::new(report)));
     }
     cli_import_csv(state, args, &location, &journal_id, &root_id, &name, &bytes)
-        .map(CliRunReport::Csv)
+        .map(|report| CliRunReport::Csv(Box::new(report)))
 }
 
 /// The CSV/OFX/spreadsheet branch of [`cli_import`] — everything
