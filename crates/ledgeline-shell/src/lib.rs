@@ -34,6 +34,10 @@
 //! Nothing here knows which app it is serving: an app describes itself once
 //! with an [`AppIdentity`] and hands it to the pieces that need a name.
 
+// Not std's, which panics once nobody reads stderr.
+#[macro_use(eprintln)]
+extern crate ledgeline_core;
+
 pub mod app_dirs;
 pub mod child;
 pub mod client_log;

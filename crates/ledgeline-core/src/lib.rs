@@ -63,6 +63,10 @@
 //!   sync rules file reads, possible-duplicate holding, and the `[sync]` tables
 //!   of `ledgeline.toml`
 
+// First: the modules after it print with its `eprintln!`.
+#[macro_use]
+mod stderr;
+
 pub mod accounts;
 pub mod accrual;
 pub mod aliases;

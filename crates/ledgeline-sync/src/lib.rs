@@ -98,6 +98,10 @@
 //! # }
 //! ```
 
+// Not std's, which panics once nobody reads stderr.
+#[macro_use(eprintln)]
+extern crate ledgeline_core;
+
 pub mod args;
 pub mod auth;
 pub mod cache;

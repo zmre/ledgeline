@@ -25,6 +25,10 @@
 //! file, no hledger). `embed` also answers 3 when every report was embedded
 //! but a block failed, and 4 when a report changed on disk while it ran.
 
+// Not std's, which panics once nobody reads stderr.
+#[macro_use(eprintln)]
+extern crate ledgeline_core;
+
 // The assistant's host.
 #[cfg(feature = "ai")]
 mod ai;

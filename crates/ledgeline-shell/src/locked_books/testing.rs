@@ -133,12 +133,10 @@ pub fn book_dirs_in(folder: &Path, largest: impl FnOnce(u64) -> u64) -> BookDirs
     BookDirs::in_books(folder, largest(left))
 }
 
-/// Everything `server` prints while its unlock page is given a wrong password, the
-/// right one, and one in a request it can't read. `server` is an app's own
-/// command for `--server` with the most talkative log it has; its token is
-/// read from `token_env`. It opens `world`'s [`FakeWorld::our_books`].
-#[must_use]
-pub fn log_of_an_unlock(mut server: Command, token_env: &str, world: &FakeWorld) -> String {
+/// `server`, started on `world`'s [`FakeWorld::our_books`] with the most talkative
+/// log it has. It is an app's own command for `--server`, and reads its token from
+/// `token_env`.
+fn start(mut server: Command, token_env: &str, world: &FakeWorld) -> Server {
     let file = world.our_books("2026-01-01 Opening\n");
     let folder = |name: &str| {
         let folder = world.root.join(name);
@@ -161,7 +159,55 @@ pub fn log_of_an_unlock(mut server: Command, token_env: &str, world: &FakeWorld)
         .stderr(Stdio::piped())
         .spawn()
         .expect("the server starts");
-    let mut server = Server(child);
+    Server(child)
+}
+
+/// The port `server` says it is on, and what it said until then.
+fn port_of(lines: &mpsc::Receiver<String>) -> (u16, Vec<String>) {
+    let mut log = Vec::new();
+    loop {
+        let line: String = lines.recv_timeout(PATIENCE).expect("the server comes up");
+        let port = line
+            .split_once("listening on http://127.0.0.1:")
+            .and_then(|(_, rest)| rest.split('/').next()?.parse::<u16>().ok());
+        log.push(line);
+        if let Some(port) = port {
+            return (port, log);
+        }
+    }
+}
+
+fn with_password(password: &str) -> String {
+    format!(r#"{{"password":"{password}"}}"#)
+}
+
+/// Unlock the books of `server` (see [`start`]) once nobody reads what it logs any
+/// more, as when the terminal it was started from is closed. Panics unless it
+/// answers, and goes on.
+pub fn unlock_with_nobody_reading(server: Command, token_env: &str, world: &FakeWorld) {
+    let mut server = start(server, token_env, world);
+    let (said, lines) = mpsc::channel();
+    let stdout = server.0.stdout.take().expect("piped");
+    let reader = read_lines(stdout, said);
+    let (port, _) = port_of(&lines);
+    drop(server.0.stderr.take());
+    for (route, body) in [("unlock", with_password(PASSWORD)), ("lock", "{}".into())] {
+        let answer = post(port, route, &body);
+        let ended = server.0.try_wait();
+        assert!(
+            answer.contains(r#""result":"ok""#) && matches!(ended, Ok(None)),
+            "{route}: {answer}\nthe server: {ended:?}"
+        );
+    }
+    drop(server);
+    reader.join().expect("read");
+}
+
+/// Everything `server` (see [`start`]) prints while its unlock page is given a wrong
+/// password, the right one, and one in a request it can't read.
+#[must_use]
+pub fn log_of_an_unlock(server: Command, token_env: &str, world: &FakeWorld) -> String {
+    let mut server = start(server, token_env, world);
     let (said, lines) = mpsc::channel();
     let readers = [
         server
@@ -171,30 +217,24 @@ pub fn log_of_an_unlock(mut server: Command, token_env: &str, world: &FakeWorld)
             .map(|from| read_lines(from, said.clone())),
         server.0.stderr.take().map(|from| read_lines(from, said)),
     ];
+    let (port, mut log) = port_of(&lines);
 
-    let mut log = Vec::new();
-    let port = loop {
-        let line: String = lines.recv_timeout(PATIENCE).expect("the server comes up");
-        let port = line
-            .split_once("listening on http://127.0.0.1:")
-            .and_then(|(_, rest)| rest.split('/').next()?.parse::<u16>().ok());
-        log.push(line);
-        if let Some(port) = port {
-            break port;
-        }
-    };
-
-    let body = |password: &str| format!(r#"{{"password":"{password}"}}"#);
-    let wrong = post(port, "unlock", &body(WRONG_PASSWORD));
+    let wrong = post(port, "unlock", &with_password(WRONG_PASSWORD));
     assert!(wrong.contains(r#""result":"wrongPassword""#), "{wrong}");
     let unreadable = post(port, "unlock", &format!(r#"{{"password":["{PASSWORD}"]}}"#));
     assert!(unreadable.starts_with("HTTP/1.1 400"), "{unreadable}");
     let cut_short = post(port, "unlock", &format!(r#"{{"password":"{PASSWORD}"#));
     assert!(cut_short.starts_with("HTTP/1.1 400"), "{cut_short}");
-    let too_long = post(port, "unlock", &body(&PASSWORD.repeat(2000)));
+    let too_long = post(port, "unlock", &with_password(&PASSWORD.repeat(2000)));
     assert!(too_long.starts_with("HTTP/1.1 413"), "{too_long}");
-    let right = post(port, "unlock", &body(PASSWORD));
-    assert!(right.contains(r#""result":"ok""#), "{right}");
+    let right = post(port, "unlock", &with_password(PASSWORD));
+    if !right.contains(r#""result":"ok""#) {
+        // Time for it to end, if that is why.
+        std::thread::sleep(Duration::from_millis(500));
+        let ended = server.0.try_wait();
+        log.extend(lines.try_iter());
+        panic!("{right}\nthe server: {ended:?}\n{}", log.join("\n"));
+    }
     let answers = [wrong, unreadable, cut_short, too_long, right];
 
     drop(server);
@@ -224,21 +264,23 @@ impl Drop for Server {
     }
 }
 
+/// Send `to` each line there is, until the end. One that isn't text goes too: a
+/// reader that stopped would close the pipe on the server.
 fn read_lines(
     from: impl std::io::Read + Send + 'static,
     to: mpsc::Sender<String>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         BufReader::new(from)
-            .lines()
+            .split(b'\n')
             .map_while(Result::ok)
             .for_each(|line| {
-                let _ = to.send(line);
+                let _ = to.send(String::from_utf8_lossy(&line).into_owned());
             });
     })
 }
 
-/// The whole answer to `POST /api/locked-books/{route}`.
+/// The whole answer to `POST /api/locked-books/{route}`, or why there is none.
 fn post(port: u16, route: &str, body: &str) -> String {
     let mut server = TcpStream::connect(("127.0.0.1", port)).expect("connected");
     server.set_read_timeout(Some(PATIENCE)).expect("set");
@@ -248,9 +290,11 @@ fn post(port: u16, route: &str, body: &str) -> String {
          Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    // A body that is refused for its length may be cut off half-way.
-    let _ = server.write_all(request.as_bytes());
+    let sent = server.write_all(request.as_bytes());
     let mut answer = Vec::new();
-    let _ = server.read_to_end(&mut answer);
+    let read = server.read_to_end(&mut answer);
+    if answer.is_empty() {
+        return format!("no answer: sent {sent:?}, read {read:?}");
+    }
     String::from_utf8_lossy(&answer).into_owned()
 }

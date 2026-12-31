@@ -11,7 +11,7 @@ use ledgeline::{AppDirs, AppState, router_with_state};
 #[cfg(unix)]
 use ledgeline_shell::locked_books::testing::editor_that_notes_its_folder;
 use ledgeline_shell::locked_books::testing::{
-    FakeWorld, PASSWORD, assert_no_password, log_of_an_unlock,
+    FakeWorld, PASSWORD, assert_no_password, log_of_an_unlock, unlock_with_nobody_reading,
 };
 use ledgeline_shell::locked_books::{Launch, PRIVATE_DIR, Page};
 use serde_json::{Value, json};
@@ -377,4 +377,18 @@ fn no_log_holds_the_password() {
         "it says a lot:\n{log}"
     );
     assert_no_password(&log);
+}
+
+/// The terminal it was started from is closed, say: the app goes on, and says
+/// what it has to into nothing.
+#[test]
+fn books_open_when_nobody_reads_the_log() {
+    let scratch = tempfile::tempdir().expect("a scratch folder");
+    let mut server = Command::new(env!("CARGO_BIN_EXE_ledgeline"));
+    server.args(["--server", "--debug", "--port", "0"]);
+    unlock_with_nobody_reading(
+        server,
+        ledgeline::TOKEN_ENV,
+        &FakeWorld::new(scratch.path()),
+    );
 }

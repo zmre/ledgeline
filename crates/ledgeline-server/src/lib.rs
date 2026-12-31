@@ -46,6 +46,10 @@
 //! every app built on it, and re-exported here under the paths this crate has
 //! always had. Ledgeline describes itself to them once, in [`APP`].
 
+// Not std's, which panics once nobody reads stderr.
+#[macro_use(eprintln)]
+extern crate ledgeline_core;
+
 mod account_api;
 mod accrual_api;
 #[cfg(feature = "ai")]

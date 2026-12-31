@@ -21,6 +21,10 @@
 // Headless builds (no `gui`) stay console programs.
 #![cfg_attr(all(windows, feature = "gui"), windows_subsystem = "windows")]
 
+// Not std's, which panics once nobody reads stderr.
+#[macro_use(eprintln)]
+extern crate ledgeline_core;
+
 #[cfg(feature = "gui")]
 mod gui;
 

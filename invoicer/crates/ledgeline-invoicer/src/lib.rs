@@ -33,6 +33,10 @@
 //! Exit codes: 0 done; 1 `check` or `reconcile` found errors; 2 the command
 //! couldn't run (a usage error, books that don't open, a refused write).
 
+// Not std's, which panics once nobody reads stderr.
+#[macro_use(eprintln)]
+extern crate ledgeline_core;
+
 #[cfg(feature = "server-core")]
 mod app;
 mod customers;
