@@ -41,7 +41,7 @@
     import {journal, startPolling} from "#lib/stores/journal.svelte.js";
     import {problems} from "#lib/stores/problems.svelte.js";
     import {refreshEverything} from "#lib/stores/refreshAll.js";
-    import {followBooks, reportFilter} from "#lib/stores/reportFilter.svelte.js";
+    import {followBooks, hasFilterField, reportFilter} from "#lib/stores/reportFilter.svelte.js";
     import {onServerReady} from "#lib/stores/serverWatch.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
     import {updateCheckReachable, updates} from "#lib/update/store.svelte.js";
@@ -72,18 +72,12 @@
     // The filter the Reports tabs, Holdings and Budget share. A filter in the
     // URL the app was opened with (a reload, a link) is taken before any page
     // can ask for figures, and those pages wait until the engine has read it.
-    const FILTERED_PAGES = [resolve("/reports"), resolve("/holdings"), resolve("/budget")];
-    const filtersHere = $derived(FILTERED_PAGES.some((route) => page.url.pathname.startsWith(route)));
+    const filtersHere = $derived(hasFilterField(page.url.pathname));
     if (untrack(() => filtersHere)) reportFilter.restore(window.location.search);
     followBooks();
     let filterBar = $state<ReturnType<typeof ReportFilterBar> | null>(null);
     /** Half a filter, or one that can't be read: the figures are the last good ones, and look it. */
     const outdated = $derived(filtersHere && reportFilter.problem !== null);
-    /** `href` of one of its pages, with the filter: opened in a new tab it is still filtered. */
-    const withFilter = (href: string): string => {
-        const search = reportFilter.inSearch("");
-        return search === "" ? href : `${href}?${search}`;
-    };
 
     // Inside the iOS/iPadOS app. Set before any script runs and never
     // changes for the life of the document, so a constant.
@@ -178,10 +172,10 @@
         const path = page.url.pathname;
         const all = [
             {id: "journal", href: resolve("/"), label: "Journal", active: path === "/"},
-            {id: "holdings", href: withFilter(resolve("holdings")), label: "Holdings", active: path.startsWith("/holdings")},
-            {id: "budget", href: withFilter(resolve("budget")), label: "Budget", active: path.startsWith("/budget")},
+            {id: "holdings", href: reportFilter.linkTo(resolve("holdings")), label: "Holdings", active: path.startsWith("/holdings")},
+            {id: "budget", href: reportFilter.linkTo(resolve("budget")), label: "Budget", active: path.startsWith("/budget")},
             {id: "projections", href: resolve("projections"), label: "Projections", active: path.startsWith("/projections")},
-            {id: "reports", href: withFilter(resolve("reports")), label: "Reports", active: path.startsWith("/reports")},
+            {id: "reports", href: reportFilter.linkTo(resolve("reports")), label: "Reports", active: path.startsWith("/reports")},
             {id: "imports", href: resolve("imports"), label: "Imports", active: path.startsWith("/imports")},
             // Invoice matching: only when the ledger has accrual accounts.
             {id: "invoices", href: resolve("settlements"), label: "Invoices", active: path.startsWith("/settlements")},
@@ -322,7 +316,7 @@
             sections: SECTION_IDS,
             navigate: (id) => {
                 // eslint-disable-next-line svelte/no-navigation-without-resolve -- every value in sectionHrefs IS a resolve() of its route
-                if (page.url.pathname !== sectionHrefs[id]) void goto(sectionHrefs[id]);
+                if (page.url.pathname !== sectionHrefs[id]) void goto(reportFilter.linkTo(sectionHrefs[id]));
             },
             // The app's one Refresh re-reads the files itself, then asks for this.
             refresh: () => void refreshEverything(),

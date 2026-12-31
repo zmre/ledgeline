@@ -11,6 +11,7 @@
 // Until then, and for as long as it can't be read, the last good figures stay.
 
 import {untrack} from "svelte";
+import {resolve} from "$app/paths";
 import {decodeFilterPreview} from "#lib/api/filterDecode.js";
 import {LedgelineApi, type ReportFilterQuery} from "#lib/api/native.js";
 import type {JournalTarget} from "#lib/filters/journalTarget.js";
@@ -18,6 +19,12 @@ import {filterInSearch, searchWithFilter} from "#lib/filters/reportFilterUrl.js"
 import type {FilterPreview} from "#lib/filters/types.js";
 import {journal} from "./journal.svelte";
 import {settings} from "./settings.svelte";
+
+/** The pages with the filter's field, by route. */
+export const FILTERED_PAGES = ["/reports", "/holdings", "/budget"] as const;
+
+/** Whether `pathname` is one of them. */
+export const hasFilterField = (pathname: string): boolean => FILTERED_PAGES.some((route) => pathname.startsWith(resolve(route)));
 
 /** A pause that means a word is finished, as in the journal's search. */
 export const SETTLE_MS = 300;
@@ -134,6 +141,15 @@ export const reportFilter = {
     /** A page's query string, with the filter in it. */
     inSearch(search: string): string {
         return searchWithFilter(search, applied);
+    },
+    /**
+     * `pathname` as every way to it should spell it: with the filter, where the
+     * page has the field. The page writes it into its address too, but after a
+     * pause, and a reload before then, or a new tab, would start unfiltered.
+     */
+    linkTo(pathname: string): string {
+        const search = hasFilterField(pathname) ? this.inSearch("") : "";
+        return search === "" ? pathname : `${pathname}?${search}`;
     },
     /** Count again: the books have changed. */
     async recount(): Promise<void> {
