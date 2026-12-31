@@ -229,13 +229,11 @@ impl ReporterHost {
         let (ledger, ledger_id) = match (&folder, books_of(&self.0)) {
             (Some(folder), books) => (
                 LedgerSlot::beside(folder.storage().settings(), &VaultPath::root()),
-                Some(
-                    books
+                Some(prefs::ledger_key(
+                    &books
                         .map(|(vault, main)| vault.key(&main))
-                        .unwrap_or_else(|| folder.root().to_path_buf())
-                        .display()
-                        .to_string(),
-                ),
+                        .unwrap_or_else(|| folder.root().to_path_buf()),
+                )),
             ),
             (None, _) => (LedgerSlot::NoLedger, None),
         };

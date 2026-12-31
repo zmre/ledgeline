@@ -14,6 +14,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
+use ledgeline_core::ui_prefs::ledger_tables;
 use reporter_core::Report;
 use reporter_core::report::Block;
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, TableLike, Value};
@@ -142,9 +143,8 @@ pub(super) fn own_title(block: &Block) -> Option<String> {
 /// be read.
 fn read(text: &str, ledger: &str) -> Option<Choice> {
     let document = text.parse::<DocumentMut>().ok()?;
-    let ledgers = document.get(LEDGERS)?.as_table_like()?;
-    let mine = ledgers.get(ledger)?.as_table_like()?;
-    Choice::from_toml(mine.get(KEY)?.as_table_like()?)
+    let chosen = ledger_tables(&document, ledger).find_map(|mine| mine.get(KEY))?;
+    Choice::from_toml(chosen.as_table_like()?)
 }
 
 /// `text` with `ledger`'s choice set, everything else kept as written.
@@ -216,6 +216,10 @@ pub(super) fn save(state: &AppState, choice: &Choice) -> Result<Option<String>, 
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use ledgeline_core::ui_prefs::ledger_key;
+
     use super::*;
 
     const BOOKS: &str = "/Users/me/books/main.journal";
@@ -255,6 +259,25 @@ mod tests {
             fresh.starts_with(&format!("[ledgers.\"{BOOKS}\"]\ncustomReport = {{ file = ")),
             "{fresh}"
         );
+    }
+
+    /// Windows' `canonicalize` answers `\\?\C:\…`: the settings file never
+    /// says it, and what an earlier version wrote under it is still found.
+    #[test]
+    fn on_windows_a_choice_is_kept_under_the_plain_path() {
+        let books = ledger_key(Path::new(r"\\?\C:\Books\main.journal"));
+        let text = write("", &books, &choice()).expect("writes");
+        assert!(!text.contains(r"\\?\"), "{text}");
+        assert_eq!(read(&text, r"C:\Books\main.journal"), Some(choice()));
+
+        let before = write("", r"\\?\C:\Books\main.journal", &choice()).expect("writes");
+        assert_eq!(read(&before, &books), Some(choice()));
+        let next = Choice {
+            index: 0,
+            ..choice()
+        };
+        let after = write(&before, &books, &next).expect("writes");
+        assert_eq!(read(&after, &books), Some(next));
     }
 
     #[test]

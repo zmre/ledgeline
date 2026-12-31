@@ -39,7 +39,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Query, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
-use ledgeline_core::vault::{Vault, VaultPath};
+use ledgeline_core::vault::{Vault, VaultPath, plain_path_text};
 use reporter_core::engine::{Engine as _, EngineError};
 use reporter_core::report::Block;
 use reporter_core::root::find_root;
@@ -182,7 +182,7 @@ fn home_relative(file: &Path) -> String {
         });
     match below {
         Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
-        None => file.display().to_string(),
+        None => plain_path_text(&file.to_string_lossy()).into_owned(),
     }
 }
 

@@ -108,6 +108,7 @@ mod mem;
 mod path;
 mod stamp;
 
+use std::borrow::Cow;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -768,6 +769,20 @@ fn strip_verbatim_disk(path: &str) -> &str {
         && bytes[1] == b':'
         && (bytes.len() == 2 || matches!(bytes[2], b'\\' | b'/'));
     if disk { rest } else { path }
+}
+
+/// `path` as a person would write it: without the `\\?\` that Windows'
+/// `canonicalize` puts first, on a drive or a network share.
+///
+/// For text that names a file: a settings key, a message. It never asks
+/// whether the plain form would open, so a path to open is
+/// `dunce::simplified` instead.
+#[must_use]
+pub fn plain_path_text(path: &str) -> Cow<'_, str> {
+    match path.strip_prefix(r"\\?\UNC\") {
+        Some(share) => Cow::Owned(format!(r"\\{share}")),
+        None => Cow::Borrowed(strip_verbatim_disk(path)),
+    }
 }
 
 /// Every path a symlink on the way to `path` turns it into, in order: each
