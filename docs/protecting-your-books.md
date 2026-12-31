@@ -47,28 +47,32 @@ These steps are for macOS 26 or later. To see which macOS you have, choose **App
 1. Quit Ledgeline. If you use Ledgeline Invoicer or Ledgeline Reporter, quit those too.
 2. Press <kbd>Cmd</kbd>+<kbd>Space</kbd>, type *Disk Utility* and press <kbd>Return</kbd>. Disk Utility opens.
 3. In the menu bar at the top of the screen, choose **File → New Image → Blank Image**. Don't choose **Image from Folder**. It leaves little room for new transactions. A window opens with a form to fill in.
-4. In **Save As**, type *Our Books*. This is the name of the file.
+4. In **Save As**, type *My Books*, or anything you want. This is the name of the file.
 5. In **Where**, choose **Documents**, or any folder you like.
-6. In **Name**, type *Our Books* again. This is the name you'll see in Finder while your books are unlocked.
+6. In **Name**, type the same name again. This is the name you'll see in Finder while your books are unlocked.
 7. In **Image Format**, near the bottom, choose **Apple Sparse Image (ASIF)**. Do this before you set the size, because changing it can put the size back to 100 MB.
-8. In **Size**, type *1 GB*. This is the most the file can ever hold. It takes up only the space your books need, so there's no harm in a generous size. If your books folder is bigger than 300 MB, type three times its size.
+8. In **Size**, type *1 GB*. This is the most the file can ever hold. It takes up only the space your books need, so there's no harm in a generous size. If your books folder is bigger than 300 MB, make the size five to ten times larger than you need so you have room to grow.
 9. In **Format**, choose **APFS**.
 10. In **Encryption**, choose **256-bit AES encryption**. This is what adds the password.
-11. Type your password twice when Disk Utility asks for it, and click the button to confirm. It may ask now, or after you click **Save**. Four unrelated words make a good password: hard to guess, and easy to type.
-12. If you see **Remember password in my keychain**, make sure it is *not* ticked. If it's ticked, anyone using your Mac while you're logged in can open the file without the password.
-13. Leave **Partitions** as it is.
-14. Look over the form once more. **Size** should say 1 GB, **Encryption** should say 256-bit, and **Image Format** should say Apple Sparse Image.
-15. Click **Save**. When it has finished, click **Done**.
+11. Leave **Partitions** as it is.
+12. Look over the form once more. **Size** should say 1 GB or the size you typed, **Encryption** should say 256-bit, and **Image Format** should say Apple Sparse Image.
+13. Click **Save**. Disk Utility asks for a password.
+14. Type your password twice. Four unrelated words make a good password: hard to guess, and easy to type. If you see **Remember password in my keychain**, make sure it is *not* ticked. If it's ticked, anyone using your Mac while you're logged in can open the file without the password.
+15. Click the button to confirm. When Disk Utility has finished, click **Done**.
 16. Quit Disk Utility.
 
-You now have two things called *Our Books*:
+You now have two things called *My Books*, or whatever you named the image:
 
-- **The file** is in your Documents folder. Its full name is `Our Books.asif`. It stays there, locked or unlocked.
-- **The disk** is in the list at the left of a Finder window, under **Locations**. It is what's inside the file, and it's there only while the file is unlocked.
+- **The disk** is where your books go. Look for it in the list at the left of a Finder window, under **Locations**. It's there only while the file is unlocked.
+- **The file** is in the folder you chose. It's what you open in Ledgeline, and what you back up.
+
+The rest of this page calls them *My Books*.
 
 ## Copy your books in
 
-First find the folder that holds your books. If you made them with Ledgeline's **New** wizard, it's the folder you chose there. If you don't remember:
+If you don't have any books yet, go to [If you're starting new books](#if-youre-starting-new-books).
+
+If you already have books, first find the folder they're in. If you made them with Ledgeline's **New** wizard, it's the folder you chose there. If you don't remember:
 
 1. Open Ledgeline and hold the pointer still over the name of your books, at the top right. A small label appears. It starts with the name of the file, such as `main.journal`. Ignore the rest of it.
 2. Quit Ledgeline.
@@ -77,29 +81,41 @@ First find the folder that holds your books. If you made them with Ledgeline's *
 
 Then copy the folder:
 
-1. Drag the whole folder onto the *Our Books* disk in Finder's list. Drag the folder itself, not the files inside it, because some of the files are hidden and would be left behind.
+1. Drag the whole folder onto the *My Books* disk in Finder's list. Drag the folder itself, not the files inside it, because some of the files are hidden and would be left behind.
 2. Wait for the copy to finish.
-3. Click the *Our Books* disk and check that your folder is there.
+3. Click the *My Books* disk and check that your folder is there.
 
 This makes a copy. Your original folder hasn't changed.
 
 > [!NOTE]
 > Some books read files that are kept outside their own folder. If yours do, **Settings → Journal** in Ledgeline says so, with "outside this folder" and the names. Those files don't come along when you copy the folder. If a name starts with `../`, copy the folder one level up, the one that holds both. Otherwise the files stay where they are, with no password.
 
+### If you're starting new books
+
+You can make them inside the protected file from the start, so there's nothing to copy or clean up later:
+
+1. Open Ledgeline and choose **File → New…**.
+2. When you reach **Choose folder…**, click the *My Books* disk in the list at the left. Click **New Folder**, name it *Books*, and choose it.
+3. Finish the wizard. A small open padlock beside the name of your books, at the top right, means they are in the protected file.
+4. Quit Ledgeline. In Finder's list, click the eject button (⏏) beside *My Books*.
+5. Open Ledgeline again. It asks for the password. Read it from your piece of paper and type it, so you know that what you wrote down is right.
+
+That's all. Go to [Every day](#every-day).
+
 ## Check the copy
 
 Do this before you touch the original.
 
-1. In Finder's list, click the eject button (⏏) beside *Our Books*. The disk disappears. Your books are now locked. Don't skip this step, or Ledgeline finds the file already unlocked and doesn't ask for the password.
+1. In Finder's list, click the eject button (⏏) beside *My Books*. The disk disappears. Your books are now locked. Don't skip this step, or Ledgeline finds the file already unlocked and doesn't ask for the password.
 2. Open Ledgeline. It opens your old books, the ones without a password.
 3. Go to **Reports**, choose **Balance Sheet** and write down **Total Assets**, near the bottom.
 4. Go to **Journal** and write down the newest two or three transactions.
-5. Choose **File → Open journal…**, go to Documents, choose *Our Books* and click **Open**.
-6. Ledgeline says "**Our Books** is locked". Type your password and click **Unlock**.
+5. Choose **File → Open journal…**, go to the folder where you saved the *My Books* file, choose it and click **Open**.
+6. Ledgeline says "**My Books** is locked". Type your password and click **Unlock**.
 7. If Ledgeline asks "Which file is the main one?", choose the main file of your books, usually `main.journal`, and click **Open**. It remembers your answer.
 8. Look for a small open padlock beside the name of your books, at the top right. It means you are looking at the protected books.
 9. Compare **Total Assets** and the newest transactions with what you wrote down. They should be the same.
-10. Quit Ledgeline. In a few seconds, the *Our Books* disk disappears from Finder.
+10. Quit Ledgeline. In a few seconds, the *My Books* disk disappears from Finder.
 11. Open Ledgeline once more. It asks for the password straight away. Read the password from your piece of paper and type it. Now you know that what you wrote down is right.
 
 If something doesn't match, stop and keep using your old books. Nothing in them has changed. You can delete the protected file and start again.
@@ -129,13 +145,13 @@ When you're sure, clear out the old copies:
 
 **Your books stay unlocked while Ledgeline is open,** even when the Mac sleeps or you walk away. Quit or lock when you're done.
 
-**If your books can't be locked,** another program is still using a file in them. Ledgeline names it, for example "Microsoft Excel still has march.xlsx open." Close that file and click **Try again**. **Leave unlocked** goes back to your books. If you quit Ledgeline while the file is still open, look in Finder. If the *Our Books* disk is still there after half a minute, close the file and click the eject button.
+**If your books can't be locked,** another program is still using a file in them. Ledgeline names it, for example "Microsoft Excel still has march.xlsx open." Close that file and click **Try again**. **Leave unlocked** goes back to your books. If you quit Ledgeline while the file is still open, look in Finder. If the *My Books* disk is still there after half a minute, close the file and click the eject button.
 
 **Always open the file from Ledgeline,** not by double-clicking it in Finder. If you unlock it in Finder, Ledgeline uses it without asking for the password, and leaves it unlocked when you quit. To lock it then, choose **File → Lock Books** or click the eject button in Finder.
 
 ### With Invoicer and Reporter
 
-All three apps open protected books. Choose the same *Our Books* file, in Reporter too, even though its menu says "Folder":
+All three apps open protected books. Choose the same *My Books* file, in Reporter too, even though its menu says "Folder":
 
 | App                | Menu                      |
 | ------------------ | ------------------------- |
@@ -156,7 +172,7 @@ You can keep the protected file in iCloud Drive or Dropbox. The copy there is lo
 - **Use one Mac at a time.** Quit Ledgeline on the first Mac and wait for the upload to finish before you open your books on the second. If both change them, you end up with two versions, and Ledgeline can't combine them.
 - **Each Mac needs macOS 26 or later** to open an `.asif` file. We haven't tried older ones. If one of your Macs is older, make the kind of file described in [On an older Mac](#on-an-older-mac).
 - **iCloud Drive uploads the whole file again after a change,** not only the part that changed. An `.asif` file takes only the space your books need, so for most people that's quick.
-- **Keep a second copy.** Now and then, quit Ledgeline and copy the file `Our Books.asif` to a USB stick. The copy opens with the same password.
+- **Keep a second copy.** Now and then, quit Ledgeline and copy the *My Books* file to a USB stick. The copy opens with the same password.
 
 ## If the file is nearly full
 
@@ -164,10 +180,10 @@ Ledgeline tells you when little room is left. If there's no room to save somethi
 
 Move your books to a bigger file:
 
-1. Make a new protected file, following [Make the protected file](#make-the-protected-file). Call it *Our Books 2* and give it a bigger size.
+1. Make a new protected file, following [Make the protected file](#make-the-protected-file). Call it *My Books 2* and give it a bigger size.
 2. Unlock the old file by double-clicking it in Finder. Type the password, and leave **Remember password in my keychain** unticked.
-3. Drag your books folder from the *Our Books* disk to the *Our Books 2* disk.
-4. If you use the assistant, bring its saved reports and undo history too. Open the *Our Books* disk and press <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>.</kbd> to show hidden files. Drag the folder called `.ledgeline-private` to the *Our Books 2* disk. Press the same keys to hide such files again.
+3. Drag your books folder from the *My Books* disk to the *My Books 2* disk.
+4. If you use the assistant, bring its saved reports and undo history too. Open the *My Books* disk and press <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>.</kbd> to show hidden files. Drag the folder called `.ledgeline-private` to the *My Books 2* disk. Press the same keys to hide such files again.
 5. Eject both disks.
 6. Check the new file as in [Check the copy](#check-the-copy), then delete the old one.
 
@@ -187,7 +203,7 @@ Nobody can reset it, and there is no other way in.
 
 **To change it,** make a new protected file with the new password and move your books to it, with the steps in [If the file is nearly full](#if-the-file-is-nearly-full). Copies of the old file still open with the old password, so delete those too.
 
-**To stop using a password,** unlock the file, drag your books folder from the *Our Books* disk back to Documents, eject the disk, and open the folder's main file with **File → Open journal…**.
+**To stop using a password,** unlock the file, drag your books folder from the *My Books* disk back to Documents, eject the disk, and open the folder's main file with **File → Open journal…**.
 
 ## What stays outside the protected file
 
@@ -196,7 +212,7 @@ While protected books are open on a Mac, the three apps keep what they write abo
 These stay outside, where someone using your Mac could see them:
 
 - **Names, but no transactions or amounts.** The apps remember which files you opened, which file is the main one, and the last report you looked at in Reporter. The Invoicer remembers who last stopped a timer, and when. Your settings can name currencies you use and accounts you pinned in Reporter's quick log.
-- **Files you save or export** to Downloads, the Desktop or anywhere else outside the *Our Books* disk, and copies other programs make when you open your files in them.
+- **Files you save or export** to Downloads, the Desktop or anywhere else outside the *My Books* disk, and copies other programs make when you open your files in them.
 - **Keys for bank sync and the assistant.** They are in your Mac's keychain, as for any other books. They don't open your books.
 
 ## On an older Mac
@@ -206,7 +222,7 @@ macOS 14 and 15 can't make an `.asif` file. Make a `.dmg` file instead. Ledgelin
 - **In step 7,** choose **read/write disk image**. Don't choose **sparse disk image**, which makes a `.sparseimage` file. That kind is slow with a password, and newer versions of Disk Utility no longer make it.
 - **In step 8,** type *200 MB*, or three times the size of your books folder if that's more. This kind of file can take up its full size, on your Mac and in iCloud Drive, so don't make it much bigger than you need.
 
-Everything else on this page is the same, except that the file is called `Our Books.dmg`.
+Everything else on this page is the same, except that the file's name ends in `.dmg`.
 
 If you already have a protected `.dmg`, `.sparsebundle` or `.sparseimage` file, on any Mac, you can keep using it. Ledgeline opens all three.
 
