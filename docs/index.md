@@ -68,6 +68,8 @@ Pass the journal on the command line, as in the `nix run` example above. Ledgeli
 
 With no argument, Ledgeline reopens the last journal you used. The first time, with nothing to reopen, the desktop app opens the [New ledger](new-ledger.md) wizard instead, which can also open sample data to try. In the desktop app, **File → Open** (<kbd>Cmd</kbd>+<kbd>O</kbd> on macOS, <kbd>Ctrl</kbd>+<kbd>O</kbd> on Linux) picks another one, and **File → Open Recent** lists the ones you've had open. On macOS, double-clicking a `.journal` or `.hledger` file opens it in Ledgeline. Ledgeline is also offered under **Open With** for `.ledger` and `.j` files. If another app (a text editor, say) keeps opening your journals, choose **Ledgeline ▸ Make Ledgeline the Default for Journal Files**.
 
+On a Mac, your books can be in a file that needs a password. Ledgeline asks for it when it opens them and locks them when you quit. See [Put a password on your books](protecting-your-books.md).
+
 On Linux the window has no title bar or menu bar until you press <kbd>F10</kbd>.
 
 Ledgeline watches the journal for changes. If you edit it in another editor, the app reloads. If it can't read the changed file, a banner names the file, the line and what is wrong. You keep seeing the books from before the change, and can't edit them in Ledgeline, until you fix it.
@@ -115,6 +117,7 @@ The top bar has a tab for each part of the app. You can do most things from the 
 ## Map of the manual
 
 - [Starting a new ledger](new-ledger.md): File → New, from a personal, business or empty chart of accounts, or from another app's export.
+- [Put a password on your books](protecting-your-books.md): keep them in a Mac file that needs a password, step by step, with notes for Windows and Linux.
 - [Running without a window](headless.md): `ledgeline --server`, for using Ledgeline from a browser, with its access token, options and limits.
 - [hledger 2](hledger-2.md): what changed in 0.5.0, including lot tracking, the new problems Ledgeline reports and using hledger 1.x.
 - [Journal](journal/index.md): the transaction list, [filtering](journal/filtering.md), editing, [transfer matching](journal/transfer-matching.md), [revenue and expense recognition](journal/accrual-recognition.md), [invoice matching](journal/invoice-matching.md), [problems](journal/problems.md) the background checks find, [keyboard shortcuts](journal/keyboard.md), and [exporting the journal to XLSX](journal/export.md).
