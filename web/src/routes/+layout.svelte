@@ -549,7 +549,11 @@
                     <!-- A page that throws while rendering shows its message here,
                          under a working header, instead of taking the app down. -->
                     {#if filtersHere}
-                        <ReportFilterBar bind:this={filterBar} bind:height={filterHeight} />
+                        <ReportFilterBar
+                            bind:this={filterBar}
+                            bind:height={filterHeight}
+                            place={page.url.pathname.startsWith(resolve("/holdings")) ? "holdings" : "reports"}
+                        />
                     {:else if reportFilter.applied !== "" && page.url.pathname.startsWith(resolve("projections"))}
                         <p class="mb-3 text-sm text-muted" data-testid="projections-unfiltered">
                             Projections use all your books, not just <code>{reportFilter.applied}</code>.

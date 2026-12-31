@@ -1,0 +1,121 @@
+; Invented books of someone with three brokerage accounts, for filters that pick
+; stocks. Between them: symbols that begin alike (OAK, OAKS), hold a dot, a
+; space or digits, stocks held in two accounts, one quoted in euros, sales,
+; dividends paid and reinvested, a return of capital, a position closed, shares
+; moved between accounts, and things of value that aren't stocks.
+
+commodity OAK
+  ; name: Oakhurst Timber, sector: wood
+commodity OAKS
+  ; name: Oaks Senior Living, sector: health
+commodity "FERN.B"
+  ; name: Fern & Moss Class B, sector: wood
+commodity "HARBOR 4.5% 2031"
+  ; name: Harborview Bond, sector: bonds
+commodity NORD
+  ; name: Nordlys Shipping, sector: health
+
+account assets:bank               ; type: C
+account assets:wallet             ; type: C
+account assets:broker:joint       ; type: A
+account assets:broker:retirement  ; type: A, plan: retirement
+account assets:biz:broker         ; type: A, side: work
+account assets:broker:trust       ; type: A
+account assets:cabin              ; type: A
+account assets:drawer             ; type: A
+account income:dividends          ; type: R
+account income:gains              ; type: G
+account equity:opening            ; type: E
+account expenses:fees             ; type: X
+
+P 2025-01-31 OAK $11.00
+P 2025-01-31 OAKS $52.00
+P 2025-01-31 "FERN.B" $31.00
+P 2025-01-31 "HARBOR 4.5% 2031" $98.00
+P 2025-01-31 NORD €20.00
+P 2025-01-31 € $1.10
+P 2025-03-31 OAK $14.00
+P 2025-03-31 OAKS $47.00
+P 2025-03-31 "FERN.B" $30.00
+P 2025-03-31 "HARBOR 4.5% 2031" $101.00
+P 2025-03-31 NORD €24.00
+P 2025-03-31 € $1.20
+P 2025-05-31 OAK $16.00
+P 2025-05-31 OAKS $49.00
+P 2025-05-31 "FERN.B" $36.00
+P 2025-05-31 NORD €23.00
+
+2025-01-02 * Opening balances
+    assets:bank                    $90,000.00
+    assets:wallet                   €8,000.00
+    assets:cabin                  $120,000.00
+    assets:drawer                     €300.00
+    assets:drawer                     $150.00
+    equity:opening
+
+2025-01-06 * Buy timber
+    assets:broker:joint          100 OAK @ $10.00
+    expenses:fees                      $5.00
+    assets:bank
+
+2025-01-07 * Buy timber in the retirement account
+    assets:broker:retirement      40 OAK @ $10.50
+    assets:bank
+
+2025-01-08 * Buy senior living
+    assets:broker:joint           20 OAKS @ $50.00
+    assets:bank
+
+2025-01-09 * Buy for the business
+    assets:biz:broker             30 "FERN.B" @ $30.00
+    assets:biz:broker             10 OAK @ $10.80
+    assets:bank
+
+2025-01-10 * Buy a bond
+    assets:broker:retirement       5 "HARBOR 4.5% 2031" @ $97.00
+    assets:bank
+
+2025-01-13 * Buy shipping
+    assets:broker:joint           50 NORD @ €19.00
+    assets:wallet
+
+2025-01-14 * Buy fern for the trust
+    assets:broker:trust           25 "FERN.B" @ $30.50
+    assets:bank
+
+2025-02-10 * Oakhurst dividend
+    assets:bank                       $25.00
+    income:dividends                 $-25.00
+
+2025-02-11 * Oakhurst dividend reinvested
+    assets:broker:retirement       1 OAK @ $12.00
+    income:dividends                 $-12.00
+
+2025-02-20 * Fern & Moss returns capital
+    assets:broker:trust              $-20.00
+    assets:bank                       $20.00
+
+2025-03-03 * Sell some timber
+    assets:broker:joint          -40 OAK @ $13.00
+    assets:bank                      $520.00
+
+2025-03-04 * Sell all of the senior living
+    assets:broker:joint          -20 OAKS @ $46.00
+    assets:bank                      $920.00
+
+2025-03-05 * Swap fern for timber
+    assets:biz:broker            -10 "FERN.B" @ $30.00
+    assets:biz:broker             20 OAK @ $13.00
+    assets:bank                       $40.00
+
+2025-04-02 * Move timber to the trust
+    assets:broker:joint          -10 OAK
+    assets:broker:trust           10 OAK
+
+2025-04-10 * Sell some shipping
+    assets:broker:joint          -20 NORD @ €25.00
+    assets:wallet                    €500.00
+
+2025-05-05 * Exchange some money
+    assets:drawer                   €-100.00 @ $1.15
+    assets:drawer                    $115.00

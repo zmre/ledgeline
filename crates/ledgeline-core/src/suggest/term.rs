@@ -166,6 +166,27 @@ pub(super) fn strict(text: &str) -> String {
     out
 }
 
+/// [`strict`], with a backslash before what brackets can't hold instead of any
+/// one character. Harder to read, so for a name `strict` can't tell from
+/// another. `None` where a shell would read it as something else.
+pub(super) fn escaped(text: &str) -> Option<String> {
+    // In double quotes, which a quote in the text asks for, a shell reads more.
+    if text.contains(['\'', '"']) || text.contains(char::is_control) {
+        return None;
+    }
+    let mut out = String::new();
+    for c in text.chars() {
+        if "^\\[]".contains(c) {
+            out.extend(['\\', c]);
+        } else if special(c) {
+            out.extend(['[', c, ']']);
+        } else {
+            out.push(c);
+        }
+    }
+    Some(out)
+}
+
 /// `text`, its first letter any one character if it would be quotes around the
 /// rest: hledger drops those even inside others.
 fn unwrapped(text: &str) -> String {

@@ -14,8 +14,17 @@
     import FilterOffers from "./FilterOffers.svelte";
     import QueryField from "./QueryField.svelte";
     import {counted} from "./suggestions";
+    import type {FilterPlace} from "./types";
 
-    let {height = $bindable(0)}: {/** How much of the window's top it covers while it sticks; 0 when it doesn't. */ height?: number} = $props();
+    let {
+        height = $bindable(0),
+        place = "reports",
+    }: {
+        /** How much of the window's top it covers while it sticks; 0 when it doesn't. */
+        height?: number;
+        /** The page below, where what is typed can mean something else. */
+        place?: Exclude<FilterPlace, "journal">;
+    } = $props();
 
     const uid = $props.id();
     const statusId = `report-filter-status-${uid}`;
@@ -83,9 +92,9 @@
             <QueryField
                 bind:this={field}
                 value={reportFilter.text}
-                place="reports"
+                {place}
                 label="Filter reports"
-                placeholder="Filter: account, payee, tag…"
+                placeholder={place === "holdings" ? "Filter: account, stock, tag…" : "Filter: account, payee, tag…"}
                 clearLabel="Clear filter"
                 keyId="report-filter-field"
                 active={on}
@@ -127,7 +136,7 @@
     </div>
     {#if problem !== null || nothing}
         <div class="mt-2 text-sm">
-            <FilterOffers text={problem === null ? reportFilter.applied : reportFilter.text} place="reports" onUse={(text) => void reportFilter.apply(text)} />
+            <FilterOffers text={problem === null ? reportFilter.applied : reportFilter.text} {place} onUse={(text) => void reportFilter.apply(text)} />
         </div>
     {/if}
 </div>

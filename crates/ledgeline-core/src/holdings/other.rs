@@ -455,15 +455,20 @@ struct CostSide {
 }
 
 impl CostSide {
-    /// Add `posting`'s amounts at cost, paid on `date`.
+    /// Add those of `posting`'s amounts `scope` counts, at cost, paid on
+    /// `date`.
     fn add(
         &mut self,
         posting: &crate::model::Posting,
         date: &str,
         base: &Commodity,
         currencies: &Currencies,
+        scope: &HoldingsScope,
     ) -> Result<(), ReportError> {
-        for amount in posting.amounts_at_cost() {
+        for amount in posting
+            .amounts_at_cost()
+            .filter(|amount| scope.counts(&posting.account.0, &amount.commodity.0))
+        {
             let (commodity, quantity) = amount.at_cost_basis()?;
             let costed = *commodity != amount.commodity;
             if *commodity != *base && (costed || currencies.is_currency(&commodity.0)) {
@@ -583,7 +588,7 @@ fn candidate_accounts(inputs: &OtherInputs<'_>) -> Result<Vec<String>, ReportErr
     // Row ROOTS, deduped — the chooser must offer the same thing the table shows
     // it, or a holding the reader can see is one they cannot deselect. `BTreeSet`
     // both dedupes the siblings that share a root and keeps the list sorted.
-    Ok(ever_held(inputs, |_| true)?
+    Ok(ever_held(inputs, None)?
         .into_iter()
         .map(|account| {
             inputs
@@ -597,13 +602,23 @@ fn candidate_accounts(inputs: &OtherInputs<'_>) -> Result<Vec<String>, ReportErr
         .collect())
 }
 
-/// The accounts passing `keep` that ever held an other holding: each posting's
-/// ABSOLUTE amount is summed, so an account that nets to zero over the journal
-/// still carries every commodity it ever held into [`is_other_holding`].
+/// The accounts, of those with a part in a report over `scope` when there is
+/// one, that ever held an other holding: each posting's ABSOLUTE amount is
+/// summed, so an account that nets to zero over the journal still carries
+/// every commodity it ever held into [`is_other_holding`].
 fn ever_held<'s>(
     inputs: &'s OtherInputs<'_>,
-    keep: impl Fn(&str) -> bool,
+    scope: Option<&HoldingsScope>,
 ) -> Result<BTreeSet<&'s str>, ReportError> {
+    let keep = |account: &str, commodities: &MixedAmount| {
+        scope.is_none_or(|scope| {
+            scope.includes(account)
+                && scope.selects(inputs.row_root(account))
+                && commodities
+                    .iter()
+                    .any(|(commodity, _)| scope.counts(account, &commodity.0))
+        })
+    };
     let mut gross: BTreeMap<&str, MixedAmount> = BTreeMap::new();
     for posting in inputs.txns.iter().flat_map(|txn| txn.postings.iter()) {
         let entry = gross.entry(posting.account.0.as_str()).or_default();
@@ -616,7 +631,7 @@ fn ever_held<'s>(
         .filter_map(|(account, mut commodities)| {
             commodities.drop_zeros();
             (!commodities.is_zero()
-                && keep(account)
+                && keep(account, &commodities)
                 && is_other_holding(inputs, account, &commodities))
             .then_some(account)
         })
@@ -648,22 +663,38 @@ impl OtherInputs<'_> {
     /// # Errors
     /// Returns [`ReportError`] on decimal overflow.
     pub fn first_holding_date(&self, scope: &HoldingsScope) -> Result<Option<String>, ReportError> {
-        let in_scope = scope_accounts(scope);
-        let qualifies = ever_held(self, |account| {
-            in_scope(account) && scope.selects(self.row_root(account))
-        })?;
+        let qualifies = ever_held(self, Some(scope))?;
         Ok(self
             .txns
             .iter()
             .filter(|txn| txn.date.as_str() <= scope.as_of.as_str())
             .filter(|txn| {
-                txn.postings
-                    .iter()
-                    .any(|posting| qualifies.contains(posting.account.0.as_str()))
+                txn.postings.iter().any(|posting| {
+                    qualifies.contains(posting.account.0.as_str())
+                        && (posting.amounts.is_empty()
+                            || posting.amounts.iter().any(|amount| {
+                                scope.counts(&posting.account.0, &amount.commodity.0)
+                            }))
+                })
             })
             .map(|txn| txn.date.clone())
             .min())
     }
+}
+
+/// What `scope` counts of `held`, a balance of `account`.
+fn kept_of(
+    scope: &HoldingsScope,
+    account: &str,
+    held: &MixedAmount,
+) -> Result<MixedAmount, ReportError> {
+    let mut kept = MixedAmount::new();
+    for (commodity, quantity) in held.iter() {
+        if scope.counts(account, &commodity.0) {
+            kept.accumulate(commodity, *quantity)?;
+        }
+    }
+    Ok(kept)
 }
 
 /// Every in-scope other holding at `as_of`, unsorted: the accounts passing
@@ -702,6 +733,12 @@ fn rows_at(
         {
             continue;
         }
+        // Whether it is a holding is a question about all of the account; what
+        // is counted is what the scope keeps of it.
+        let commodities = kept_of(scope, account, &commodities)?;
+        if commodities.is_zero() {
+            continue;
+        }
         let root = inputs.row_root(account);
         // The holdings filter (`HoldingsScope::selection`) is keyed by the ROW,
         // so it applies after the roll-up: selecting a house selects both its
@@ -729,7 +766,7 @@ fn rows_at(
             if let Some(root) = cost_rows.get(posting.account.0.as_str())
                 && let Some(side) = basis.get_mut(root)
             {
-                side.add(posting, date, base, &inputs.currencies)?;
+                side.add(posting, date, base, &inputs.currencies, scope)?;
             }
         }
     }
@@ -1097,10 +1134,7 @@ impl OtherInputs<'_> {
         let (Some(first), Some(last)) = (points.first(), points.last()) else {
             return Ok(flows);
         };
-        let in_scope = scope_accounts(scope);
-        let members = ever_held(self, |account| {
-            in_scope(account) && scope.selects(self.row_root(account))
-        })?;
+        let members = ever_held(self, Some(scope))?;
         let balance_sheet = |account: &str| {
             matches!(
                 self.types.resolve(account),
@@ -1120,12 +1154,19 @@ impl OtherInputs<'_> {
                 continue;
             }
             let mut outside = MixedAmount::default();
-            for posting in txn.postings.iter().filter(|posting| {
+            for posting in txn
+                .postings
+                .iter()
+                .filter(|posting| balance_sheet(&posting.account.0))
+            {
+                // What the scope leaves out of an account in the report is
+                // outside it too: dollars swapped for the euros it counts.
                 let account = posting.account.0.as_str();
-                !members.contains(account) && balance_sheet(account)
-            }) {
+                let member = members.contains(account);
                 for amount in &posting.amounts {
-                    outside.accumulate(&amount.commodity, amount.quantity)?;
+                    if !member || !scope.counts(account, &amount.commodity.0) {
+                        outside.accumulate(&amount.commodity, amount.quantity)?;
+                    }
                 }
             }
             outside.drop_zeros();

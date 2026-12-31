@@ -187,9 +187,17 @@ Both tabs share one scope bar: the account filter, the as-of date, and the
 period all apply to whichever tab is open. <kbd>a</kbd> opens the account filter.
 
 The field above them is the [filter](../reports/filtering.md) Holdings shares with
-Reports and Budget. It narrows holdings to the accounts it picks. A filter on
+Reports and Budget. Type a stock's name or symbol and pick it from the list, or
+name accounts; the two combine. A filter keeps each stock in each account whole
+or leaves it out, so a stock's figures are the same as without it
+([how that works](../reports/filtering.md#stocks-on-holdings)). A filter on
 payees or transaction tags picks single transactions, and a holding needs all of
 them, so the page then shows no figures and says why.
+
+The filter narrows everything on the page. The **Holdings** dropdown beside the
+accounts narrows only the chart and the totals, and chooses from the rows the
+filter leaves. If the filter leaves none of what you had chosen there, the choice
+is dropped.
 
 ### The period
 

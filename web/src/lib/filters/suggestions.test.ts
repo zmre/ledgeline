@@ -15,6 +15,11 @@ const suggestion = (over: Partial<FilterSuggestion>): FilterSuggestion => ({
 const PAYEE = suggestion({count: 87, spellings: [suggestion({label: "CORNER MKT #12", count: 80}), suggestion({label: "Corner Market", count: 7})]});
 
 describe("UNIT suggestion rows", () => {
+    it("tells a holding from a currency", () => {
+        const rows = suggestionRows([suggestion({kind: "holding", label: "Apple Inc. · AAPL"}), suggestion({kind: "commodity", label: "EUR"})], null);
+        expect(rows.map((row) => row.kind)).toEqual(["Holding", "Currency"]);
+    });
+
     it("says what each row is once per kind, and counts accounts as accounts", () => {
         const rows = suggestionRows(
             [

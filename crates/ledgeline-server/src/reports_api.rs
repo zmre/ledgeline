@@ -24,8 +24,8 @@ use axum::Json;
 use axum::extract::{Query, State};
 use ledgeline_core::Dec;
 use ledgeline_core::holdings::{
-    AnchorHorizon, ClosedPosition, Holding, HoldingPrice, HoldingsPoint, HoldingsReport,
-    HoldingsScope, HoldingsSeries, HoldingsTotals, HoldingsWarning, OtherHolding,
+    AccountCommodities, AnchorHorizon, ClosedPosition, Holding, HoldingPrice, HoldingsPoint,
+    HoldingsReport, HoldingsScope, HoldingsSeries, HoldingsTotals, HoldingsWarning, OtherHolding,
     OtherHoldingsReport, OtherHoldingsTotals, OtherHoldingsWarning, OtherInputs, OtherWarningKind,
     PriceSource, ReturnIncome, ReturnRange, ScopeMode, SeriesWindow, ValueRange, WarningKind,
     anchor_range, anchor_window, auto_interval, first_holding_date_with, last_held_dates_with,
@@ -77,13 +77,13 @@ use crate::filter_api::{Answer, FilterNote, FilterQuery, Reading, WholeOnly, fil
 
 /// What Holdings says of a filter it can't follow, or can only in part.
 const HOLDINGS_WHOLE: WholeOnly = WholeOnly {
-    no_accounts: "This filter picks single transactions, and a holding needs all of them.",
+    single_transactions: "This filter picks single transactions, and a holding needs all of them.",
     tagged_entries: "Some single transactions carry this tag too. A holding needs all of its \
-                     transactions, so only the accounts with the tag are counted here.",
+                     transactions, so only the accounts and stocks with the tag are counted here.",
 };
 /// The same for Budget.
 const BUDGET_WHOLE: WholeOnly = WholeOnly {
-    no_accounts: "This filter picks single transactions, and a budget goal is for a whole account.",
+    single_transactions: "This filter picks single transactions, and a budget goal is for a whole account.",
     tagged_entries: "Some single transactions carry this tag too. What they spent is counted, but \
                      only the goals of accounts with the tag are shown.",
 };
@@ -3597,24 +3597,25 @@ pub(crate) fn holdings_view(conversion: &Conversion) -> HoldingsView {
     }
 }
 
-/// The accounts a filter leaves Holdings: `None` without one.
-type FilterAccounts = Option<BTreeSet<String>>;
+/// The holdings a filter leaves: `None` without one.
+type FilterHoldings = Option<AccountCommodities>;
 
-/// `scope` over `accounts`, the ones [`Reading::whole_accounts`] found.
-fn within_filter(scope: HoldingsScope, accounts: &FilterAccounts) -> HoldingsScope {
-    match accounts {
+/// `scope` over `kept`, the ones [`Reading::whole_holdings`] found.
+fn within_filter(scope: HoldingsScope, kept: &FilterHoldings) -> HoldingsScope {
+    match kept {
         None => scope,
-        Some(accounts) => scope.narrowed(accounts.iter().map(String::as_str), |_| true),
+        Some(kept) => scope.narrowed(kept),
     }
 }
 
-/// The accounts a page offers to choose from, of those the filter leaves.
-fn offered_accounts(offered: Vec<String>, accounts: &FilterAccounts) -> Vec<String> {
-    match accounts {
+/// The accounts a page offers to choose from, of those the filter leaves
+/// something of.
+fn offered_accounts(offered: Vec<String>, kept: &FilterHoldings) -> Vec<String> {
+    match kept {
         None => offered,
-        Some(accounts) => offered
+        Some(kept) => offered
             .into_iter()
-            .filter(|account| accounts.contains(account))
+            .filter(|account| kept.contains_key(account))
             .collect(),
     }
 }
@@ -5489,7 +5490,7 @@ pub(crate) async fn holdings(
         let journal = reading.journal();
         let want_live = parse_live(query.live.as_deref())? && intraday;
         let view = holdings_view(conversion);
-        let accounts = reading.whole_accounts(&HOLDINGS_WHOLE);
+        let kept = reading.whole_holdings(&HOLDINGS_WHOLE);
         let scope = with_selection(
             request_scope(
                 query.accounts.as_deref(),
@@ -5500,7 +5501,7 @@ pub(crate) async fn holdings(
             )?,
             query.symbols.as_deref(),
         );
-        let scope = within_filter(scope, &accounts);
+        let scope = within_filter(scope, &kept);
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();
@@ -5527,7 +5528,7 @@ pub(crate) async fn holdings(
         let mut wire = WireHoldingsReport::from(&shown);
         wire.warnings
             .extend(ticker_warnings(&quotes, journal, report));
-        let accounts = offered_accounts(std::mem::take(&mut wire.accounts), &accounts);
+        let accounts = offered_accounts(std::mem::take(&mut wire.accounts), &kept);
         Ok(WireHoldingsReport {
             live_at,
             accounts,
@@ -5615,7 +5616,7 @@ pub(crate) async fn holdings_lots(
     filtered(snapshot, filter, conversion, move |reading, conversion| {
         let journal = reading.journal();
         let view = holdings_view(conversion);
-        let accounts = reading.whole_accounts(&HOLDINGS_WHOLE);
+        let kept = reading.whole_holdings(&HOLDINGS_WHOLE);
         let scope = request_scope(
             query.accounts.as_deref(),
             query.mode.as_deref(),
@@ -5623,7 +5624,7 @@ pub(crate) async fn holdings_lots(
             None,
             return_income.clone(),
         )?;
-        let scope = within_filter(scope, &accounts);
+        let scope = within_filter(scope, &kept);
         let report_prices = live_report_prices(journal, &journal.prices)?;
         let shown = shown_holdings(
             &journal.transactions,
@@ -5647,7 +5648,7 @@ pub(crate) async fn holdings_lots(
         for lot in
             ledgeline_core::lots::holdings::held_lots(journal, &scope.as_of).map_err(overflow)?
         {
-            if !scope.includes(&lot.account) {
+            if !scope.includes(&lot.account) || !scope.counts(&lot.account, &lot.commodity.0) {
                 continue;
             }
             let row = rows.get(lot.commodity.0.as_str()).copied();
@@ -5696,7 +5697,9 @@ pub(crate) async fn holdings_lots(
         )
         .map_err(overflow)?
         .into_iter()
-        .filter(|gain| scope.includes(&gain.account))
+        .filter(|gain| {
+            scope.includes(&gain.account) && scope.counts(&gain.account, &gain.commodity.0)
+        })
         .map(|gain| WireRealisedGain {
             account: gain.account,
             commodity: gain.commodity.0,
@@ -5821,7 +5824,7 @@ pub(crate) fn stocks_series_request(
         )?,
         query.symbols.as_deref(),
     );
-    let scope = within_filter(scope, &reading.whole_accounts(&HOLDINGS_WHOLE));
+    let scope = within_filter(scope, &reading.whole_holdings(&HOLDINGS_WHOLE));
     let window = series_window(
         &scope,
         query.interval.as_deref(),
@@ -5931,7 +5934,7 @@ pub(crate) async fn other_holdings_report(
         let journal = reading.journal();
         let want_live = parse_live(query.live.as_deref())? && intraday;
         let view = holdings_view(conversion);
-        let accounts = reading.whole_accounts(&HOLDINGS_WHOLE);
+        let kept = reading.whole_holdings(&HOLDINGS_WHOLE);
         let scope = with_selection(
             request_scope(
                 query.accounts.as_deref(),
@@ -5942,7 +5945,7 @@ pub(crate) async fn other_holdings_report(
             )?,
             query.rows.as_deref(),
         );
-        let scope = within_filter(scope, &accounts);
+        let scope = within_filter(scope, &kept);
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();
@@ -5964,7 +5967,7 @@ pub(crate) async fn other_holdings_report(
             }))
         });
         let mut wire = WireOtherHoldingsReport::from(&shown);
-        let accounts = offered_accounts(std::mem::take(&mut wire.accounts), &accounts);
+        let accounts = offered_accounts(std::mem::take(&mut wire.accounts), &kept);
         Ok(WireOtherHoldingsReport {
             live_at,
             accounts,
@@ -5998,7 +6001,7 @@ pub(crate) async fn other_holdings_series_report(
         let want_live = parse_live(query.live.as_deref())? && intraday;
         let anchor = parse_anchor(query.anchor.as_deref())?;
         let view = holdings_view(conversion);
-        let accounts = reading.whole_accounts(&HOLDINGS_WHOLE);
+        let kept = reading.whole_holdings(&HOLDINGS_WHOLE);
         let scope = with_selection(
             request_scope(
                 query.accounts.as_deref(),
@@ -6010,7 +6013,7 @@ pub(crate) async fn other_holdings_series_report(
             )?,
             query.rows.as_deref(),
         );
-        let scope = within_filter(scope, &accounts);
+        let scope = within_filter(scope, &kept);
         let live = want_live
             .then(|| Live::new(&quotes, journal, &scope.as_of))
             .flatten();

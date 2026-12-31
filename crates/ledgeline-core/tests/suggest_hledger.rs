@@ -44,10 +44,20 @@ const BOOKS: &str = "\
 2026-01-08 Café Zürich
     expenses:café               $10.00
     assets:bank
+
+2026-01-09 Buy some shares
+    assets:broker               1 OAK @ $10.00
+    assets:broker               1 OAKS @ $10.00
+    assets:broker               1 \"FERN.B\" @ $10.00
+    assets:broker               1 \"FERNXB\" @ $10.00
+    assets:broker               1 \"HARBOR 4.5% '31\" @ $10.00
+    assets:broker               1 \"^TIMBER\" @ $10.00
+    assets:broker               1 \"XTIMBER\" @ $10.00
+    assets:bank
 ";
 
 /// Text typed, one piece of every name above and every kind of term.
-const TYPED: [&str; 22] = [
+const TYPED: [&str; 27] = [
     "corner",
     "o'brien",
     "boulder",
@@ -70,6 +80,11 @@ const TYPED: [&str; 22] = [
     "car or café",
     "cur:$ cur:e",
     "find:x (2)",
+    "oak",
+    "fern",
+    "harbor",
+    "timber",
+    "cur:OAK fern.b",
 ];
 
 #[test]

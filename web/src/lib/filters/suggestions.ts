@@ -11,6 +11,7 @@ const KIND_NAMES: Record<SuggestionKind, string> = {
     tag: "Tag",
     type: "Type",
     commodity: "Currency",
+    holding: "Holding",
     status: "Status",
     text: "Text",
 };

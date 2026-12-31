@@ -95,6 +95,22 @@ describe("COMPONENT ReportFilterBar", () => {
         await waitFor(() => expect(field().value).toBe("payee:corner"));
     });
 
+    it("asks for what Holdings would make of the words, on Holdings", async () => {
+        await connect({transactions: 0});
+        const asked: string[] = [];
+        const answer = globalThis.fetch as unknown as (url: string) => Promise<Response>;
+        vi.stubGlobal("fetch", (url: string) => {
+            asked.push(String(url));
+            return answer(String(url));
+        });
+        render(ReportFilterBar, {place: "holdings"});
+        expect(field().placeholder).toContain("stock");
+        await fireEvent.input(field(), {target: {value: "aapl"}});
+        await waitFor(() => expect(asked.some((url) => url.includes("/api/filter/suggest?in=holdings"))).toBe(true));
+        await fireEvent.keyDown(field(), {key: "Enter"});
+        await waitFor(() => expect(asked.some((url) => url.includes("/api/filter/instead?in=holdings"))).toBe(true));
+    });
+
     it("says why a filter can't be read, and what is still shown", async () => {
         render(ReportFilterBar);
         await connect({transactions: null, error: "`date:` can't be used in this filter."});

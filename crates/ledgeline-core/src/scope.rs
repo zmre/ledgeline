@@ -54,6 +54,7 @@ use thiserror::Error;
 
 use crate::commands::load::LazyTypes;
 use crate::decimal::DecError;
+use crate::holdings::AccountCommodities;
 use crate::lots::config::canonical_styles;
 use crate::model::{AccountName, Journal, Posting, PostingType, Transaction};
 use crate::query::{Query, ReportTerm, Sight};
@@ -197,8 +198,9 @@ impl Filter {
     }
 
     /// The accounts of `journal` this picks whole, for a report of things that
-    /// one posting is no part of: a holding is all its buys and sells, a goal is
-    /// for everything an account spends. `scope` is what this picks of `journal`.
+    /// one posting is no part of: a goal is for everything an account spends.
+    /// ([`Self::whole_holdings`] is the same for holdings.) `scope` is what this
+    /// picks of `journal`.
     /// `None` when it doesn't pick accounts: it has a term of another kind, or a
     /// `tag:` that only single entries carry.
     #[must_use]
@@ -240,6 +242,81 @@ impl Filter {
         })
     }
 
+    /// The holdings of `journal` this picks whole. A holding is a commodity in
+    /// an account, and is all its buys and sells, so it can be picked by what
+    /// it is, the account, its type, the commodity and the tags either is
+    /// declared with, and by nothing about one entry. `scope` is what this
+    /// picks of `journal`. `None` when it doesn't pick holdings: it has a term
+    /// of another kind, or a `tag:` that only single entries carry.
+    ///
+    /// These are the postings hledger picks for the same query, but for a
+    /// `tag:` that single entries carry too ([`WholeHoldings::differs`]).
+    #[must_use]
+    pub fn whole_holdings(&self, journal: &Journal, scope: &Scope) -> Option<WholeHoldings> {
+        if !self.query.only_accounts_and_commodities() {
+            return None;
+        }
+        let types = LazyTypes::of(journal);
+        let account_tags = crate::wire::account_tag_map(&journal.accounts);
+        let commodity_tags = crate::wire::commodity_tag_map(&journal.commodity_tags);
+        let accepts = |account: &str, commodity: &str| {
+            let mut tags = crate::wire::inherited_account_tags(
+                &AccountName(account.to_string()),
+                &account_tags,
+            );
+            tags.extend(
+                commodity_tags
+                    .get(commodity)
+                    .into_iter()
+                    .copied()
+                    .flatten()
+                    .cloned(),
+            );
+            self.query
+                .matches_commodity_of(account, commodity, &tags, types.account_type(account))
+        };
+        let reads_tags = self.query.reads_tags();
+        let reads_commodities = self.query.reads_commodities();
+        let mut asked: HashMap<&str, HashMap<&str, bool>> = HashMap::new();
+        let mut differs = false;
+        for (at, txn) in journal.transactions.iter().enumerate() {
+            let counted = scope.at(journal, position(at));
+            for (k, posting) in txn.postings.iter().enumerate() {
+                let account = posting.account.0.as_str();
+                let mut whole = false;
+                for amount in &posting.amounts {
+                    let commodity = amount.commodity.0.as_str();
+                    whole |= *asked
+                        .entry(account)
+                        .or_default()
+                        .entry(commodity)
+                        .or_insert_with(|| accepts(account, commodity));
+                }
+                // One that lot tracking adds inherits no tags, and a posting of
+                // several commodities is one answer to a `cur:`, not several.
+                let comparable = posting.generated.is_none()
+                    && (posting.amounts.len() == 1
+                        || !(posting.amounts.is_empty() || reads_commodities));
+                differs |= reads_tags && comparable && counted.posting(k).is_some() != whole;
+            }
+        }
+        let holdings: AccountCommodities = asked
+            .into_iter()
+            .filter_map(|(account, commodities)| {
+                let kept: BTreeSet<String> = commodities
+                    .into_iter()
+                    .filter(|(_, accepted)| *accepted)
+                    .map(|(commodity, _)| commodity.to_string())
+                    .collect();
+                (!kept.is_empty()).then(|| (account.to_string(), kept))
+            })
+            .collect();
+        if holdings.is_empty() && scope.postings() > 0 {
+            return None;
+        }
+        Some(WholeHoldings { holdings, differs })
+    }
+
     /// The postings of `journal` this picks out.
     #[must_use]
     pub fn apply(&self, journal: &Journal) -> Scope {
@@ -252,6 +329,16 @@ impl Filter {
 pub struct WholeAccounts {
     /// Every account posted to that the filter accepts, each by its full name.
     pub names: BTreeSet<String>,
+    /// The postings the filter picks are not just all of theirs: single entries
+    /// carry a tag it asks for, or lack one it asks for.
+    pub differs: bool,
+}
+
+/// The holdings a filter picks whole ([`Filter::whole_holdings`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WholeHoldings {
+    /// Each commodity posted to an account that the filter accepts there.
+    pub holdings: AccountCommodities,
     /// The postings the filter picks are not just all of theirs: single entries
     /// carry a tag it asks for, or lack one it asks for.
     pub differs: bool,

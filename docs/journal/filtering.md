@@ -54,7 +54,7 @@ Matching is case-insensitive and finds the text inside longer words. Press <kbd>
 
 ### Suggestions
 
-As you type, a list under the box suggests what your books hold: accounts, payees, tags, currencies and account types, with how many transactions each one finds. <kbd>↓</kbd> and <kbd>↑</kbd> choose, and <kbd>Enter</kbd> or <kbd>Tab</kbd> puts the suggestion in the box as an [hledger query](#hledger-queries). If you choose nothing, <kbd>Enter</kbd> searches for what you typed.
+As you type, a list under the box suggests what your books hold: accounts, payees, tags, stocks (by name or symbol), currencies and account types, with how many transactions each one finds. <kbd>↓</kbd> and <kbd>↑</kbd> choose, and <kbd>Enter</kbd> or <kbd>Tab</kbd> puts the suggestion in the box as an [hledger query](#hledger-queries). If you choose nothing, <kbd>Enter</kbd> searches for what you typed.
 
 A payee entered several ways is one suggestion that finds them all. Press <kbd>→</kbd> to list its spellings and pick just one. A second payee joins the first, so `payee:acme` becomes `payee:'acme|globex'` and finds either. Words you typed before choosing a suggestion become `find:` terms, so they still mean text.
 

@@ -373,3 +373,151 @@ proptest! {
         }
     }
 }
+
+/// Stocks named three ways or not at all, and symbols a pattern would read as
+/// something else or that begin another's.
+const HOLDINGS: &str = r#"
+commodity AAPL
+  ; name: Apple Inc.
+commodity A
+  ; name: Agile Instruments
+commodity "BRK.B"
+  ; name: Birch & Rook
+
+account assets:broker     ; type: A
+account expenses:apples   ; type: X
+
+2026-01-01 Buy apple
+    assets:broker              4 AAPL @ $10.00
+    assets:bank
+
+2026-01-02 Buy
+    assets:broker              1 A @ $10.00
+    assets:broker              1 "BRK.B" @ $10.00
+    assets:bank
+
+2026-01-03 Buy
+    assets:broker              1 "BRKXB" @ $10.00  ; name: Brook Oxbow
+    assets:broker              1 "^GSPC" @ $10.00
+    assets:broker              1 "XGSPC" @ $10.00
+    assets:broker              1 "T 4.5% '31" @ $10.00
+    assets:bank
+
+2026-01-04 Orchard
+    expenses:apples              $5.00
+    assets:bank
+"#;
+
+fn holdings() -> (Journal, Vocabulary) {
+    let journal = parse_journal(HOLDINGS, "holdings.journal").expect("parses");
+    let vocabulary = Vocabulary::of(&journal);
+    (journal, vocabulary)
+}
+
+#[test]
+fn a_stock_is_found_by_its_symbol_or_its_name() {
+    let (_, vocabulary) = holdings();
+    let on = |place, typed: &str| chosen(&vocabulary, typed, "", place);
+    let apple = "Apple Inc. · AAPL (1) -> cur:AAPL |";
+    // First on Holdings; elsewhere after what the words mean there.
+    for typed in ["aapl", "APPLE", "apple inc"] {
+        assert_eq!(on(Place::Holdings, typed)[0], apple, "{typed}");
+    }
+    let elsewhere = on(Place::Reports, "apple");
+    assert_eq!(elsewhere[0], "expenses:apples (1) -> acct:apples |");
+    assert_eq!(elsewhere[1], "Buy apple (1) -> payee:'buy apple' |");
+    assert_eq!(elsewhere[2], apple);
+    assert_eq!(on(Place::Journal, "apple")[2], apple);
+    // The other words stay.
+    assert_eq!(
+        on(Place::Holdings, "broker apple")[0],
+        "Apple Inc. · AAPL (1) -> broker cur:AAPL |"
+    );
+    // The symbol typed in full comes before one it begins.
+    assert_eq!(
+        on(Place::Holdings, "a")[..2],
+        [
+            "Agile Instruments · A (1) -> cur:A |".to_string(),
+            apple.to_string()
+        ]
+    );
+    // By name after the prefix too, and money still by its own.
+    assert_eq!(on(Place::Reports, "cur:apple"), [apple]);
+    assert_eq!(on(Place::Reports, "cur:$"), ["$ (4) -> cur:'[$]' |"]);
+    // Another is another, not both at once.
+    assert_eq!(
+        on(Place::Holdings, "cur:AAPL agile")[0],
+        "Agile Instruments · A (1) -> cur:'(AAPL|A)' |"
+    );
+}
+
+#[test]
+fn a_symbol_s_text_picks_only_that_symbol() {
+    let (journal, vocabulary) = holdings();
+    for commodity in &vocabulary.commodities {
+        let text = Term::new("cur", vocabulary.symbol_pattern(&commodity.symbol))
+            .write()
+            .expect("it can be quoted");
+        let filter = Filter::parse(&text, "2026-02-01")
+            .expect("reads")
+            .expect("a filter");
+        let scope = filter.apply(&journal);
+        let mut picked: Vec<&str> = Vec::new();
+        for entry in scope.entries(&journal) {
+            for posting in entry.postings() {
+                picked.extend(
+                    posting
+                        .amounts
+                        .iter()
+                        .map(|amount| amount.commodity.0.as_str()),
+                );
+            }
+        }
+        picked.dedup();
+        assert_eq!(picked, [commodity.symbol.as_str()], "{text}");
+    }
+    assert_eq!(vocabulary.symbol_pattern("BRK.B"), "BRK[.]B");
+    assert_eq!(vocabulary.symbol_pattern("^GSPC"), "\\^GSPC");
+}
+
+/// Plain words are accounts, so a stock typed as one finds nothing, or an
+/// account with nothing in it. The stock is one press away.
+#[test]
+fn a_stock_typed_as_a_plain_word_is_offered() {
+    let (journal, vocabulary) = holdings();
+    let offered = |text: &str, place| -> Vec<String> {
+        vocabulary
+            .instead(text, place, &journal, "2026-02-01")
+            .into_iter()
+            .map(|offer| {
+                let reason = offer.reason.unwrap_or_default();
+                format!("{reason} [{}] {}", offer.label, offer.text)
+            })
+            .collect()
+    };
+    assert_eq!(
+        offered("aapl", Place::Holdings),
+        ["No account is named “aapl”. [Show Apple Inc. · AAPL instead] cur:AAPL"]
+    );
+    // An account's name too, and that one holds nothing.
+    assert_eq!(
+        offered("apple", Place::Holdings),
+        [" [Show Apple Inc. · AAPL instead] cur:AAPL"]
+    );
+    assert_eq!(offered("apple", Place::Reports), [""; 0]);
+    assert_eq!(
+        offered("aapl", Place::Reports)[0],
+        "No account is named “aapl”. [Show Apple Inc. · AAPL instead] cur:AAPL"
+    );
+    assert_eq!(
+        offered("aapl birch", Place::Holdings),
+        [
+            "No account is named “aapl birch”. [Show Apple Inc. · AAPL and Birch & Rook · BRK.B \
+             instead] cur:'(AAPL|BRK[.]B)'"
+        ]
+    );
+    assert_eq!(
+        offered("aapl or birch", Place::Holdings)[0],
+        " [Match either] cur:'(AAPL|BRK[.]B)'"
+    );
+}

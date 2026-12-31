@@ -6,10 +6,11 @@
 //! the matching postings, plus a `filter` object ([`WireFilter`]) that says what
 //! was picked and anything the page should tell the reader about it.
 //!
-//! Holdings and Budget are made of whole accounts, so they follow only a filter
-//! that picks accounts ([`Reading::whole_accounts`]). For any other they come
-//! back empty, with `applied: false` and the reason: figures for the whole books
-//! would pass for filtered ones.
+//! Budget is made of whole accounts, so it follows only a filter that picks
+//! accounts ([`Reading::whole_accounts`]), and Holdings only one that picks
+//! holdings, each a commodity in an account ([`Reading::whole_holdings`]). For
+//! any other they come back empty, with `applied: false` and the reason:
+//! figures for the whole books would pass for filtered ones.
 //!
 //! A filter that can't be used is a `400` whose `x-ledgeline-error` is
 //! `filter`: the client keeps the figures it has and shows the sentence beside
@@ -28,6 +29,7 @@ use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use ledgeline_core::Journal;
+use ledgeline_core::holdings::AccountCommodities;
 use ledgeline_core::reports::{Conversion, ShowIn};
 use ledgeline_core::scope::{Entries, Filter, Scope};
 use ledgeline_core::suggest::{Kind, Place, Suggestion};
@@ -106,10 +108,11 @@ pub(crate) fn as_recorded(target: &str) -> String {
 }
 
 /// A report of things a single posting is no part of, which a filter narrows by
-/// whole accounts ([`Filter::whole_accounts`]), and what the page says of it.
+/// whole accounts ([`Filter::whole_accounts`]) or holdings
+/// ([`Filter::whole_holdings`]), and what the page says of it.
 pub(crate) struct WholeOnly {
     /// Why it shows nothing for a filter that picks single transactions.
-    pub(crate) no_accounts: &'static str,
+    pub(crate) single_transactions: &'static str,
     /// What it counts where single entries carry the filter's tag too.
     pub(crate) tagged_entries: &'static str,
 }
@@ -207,21 +210,36 @@ impl Reading {
     /// accounts.
     pub(crate) fn whole_accounts(&self, kind: &WholeOnly) -> Option<BTreeSet<String>> {
         let (filter, scope) = self.picked.as_ref()?;
-        let Some(accounts) = filter.whole_accounts(self.journal(), scope) else {
-            self.applied.set(false);
-            self.note(FilterNote {
-                kind: "single-transactions",
-                message: kind.no_accounts.to_string(),
-            });
-            return Some(BTreeSet::new());
+        let whole = filter.whole_accounts(self.journal(), scope);
+        let differs = whole.as_ref().map(|accounts| accounts.differs);
+        self.note_whole(kind, differs);
+        Some(whole.map(|accounts| accounts.names).unwrap_or_default())
+    }
+
+    /// The holdings a report of `kind` counts: `None` for all of them, and
+    /// none, with a note that says why, when the filter doesn't pick holdings.
+    pub(crate) fn whole_holdings(&self, kind: &WholeOnly) -> Option<AccountCommodities> {
+        let (filter, scope) = self.picked.as_ref()?;
+        let whole = filter.whole_holdings(self.journal(), scope);
+        self.note_whole(kind, whole.as_ref().map(|picked| picked.differs));
+        Some(whole.map(|picked| picked.holdings).unwrap_or_default())
+    }
+
+    /// Say what the page should of a filter that picks whole things, single
+    /// entries too when it `differs`, or (`None`) doesn't.
+    fn note_whole(&self, kind: &WholeOnly, differs: Option<bool>) {
+        let (note, message) = match differs {
+            Some(false) => return,
+            Some(true) => ("tagged-entries", kind.tagged_entries),
+            None => {
+                self.applied.set(false);
+                ("single-transactions", kind.single_transactions)
+            }
         };
-        if accounts.differs {
-            self.note(FilterNote {
-                kind: "tagged-entries",
-                message: kind.tagged_entries.to_string(),
-            });
-        }
-        Some(accounts.names)
+        self.note(FilterNote {
+            kind: note,
+            message: message.to_string(),
+        });
     }
 
     /// Say whose budget goals the report counts.
@@ -230,7 +248,7 @@ impl Reading {
     }
 
     /// Whether the report asked for follows the filter, as
-    /// [`Self::whole_accounts`] found.
+    /// [`Self::whole_accounts`] or [`Self::whole_holdings`] found.
     pub(crate) fn applies(&self) -> bool {
         self.applied.get()
     }
@@ -303,7 +321,7 @@ struct FilterPreview {
     /// How many transactions there are.
     total_transactions: usize,
     /// Whether the filter picks whole accounts: account, `type:` and `tag:`
-    /// terms only. What a holding or a budget goal can be narrowed by.
+    /// terms only. What a budget goal can be narrowed by.
     accounts_only: bool,
     /// Why the filter can't be used, in a sentence; `null` when it can.
     error: Option<String>,
@@ -355,7 +373,7 @@ pub(crate) async fn preview(
     .await
 }
 
-/// `?before=&after=&text=&in=reports|journal&today=`: the field as it stands.
+/// `?before=&after=&text=&in=reports|holdings|journal&today=`: the field as it stands.
 #[derive(Debug, Deserialize)]
 pub(crate) struct WritingQuery {
     /// The text before the cursor (`/api/filter/suggest`).
@@ -364,7 +382,8 @@ pub(crate) struct WritingQuery {
     after: Option<String>,
     /// The whole text (`/api/filter/instead`).
     text: Option<String>,
-    /// The field: `reports` (the default) or `journal`.
+    /// The field: `reports` (the default), the same one on `holdings`, or
+    /// `journal`.
     #[serde(rename = "in")]
     place: Option<String>,
     /// The client's local date, for a `find:` that names a period.
@@ -375,9 +394,10 @@ impl WritingQuery {
     fn place(&self) -> Result<Place, AppError> {
         match self.place.as_deref() {
             None | Some("reports") => Ok(Place::Reports),
+            Some("holdings") => Ok(Place::Holdings),
             Some("journal") => Ok(Place::Journal),
             Some(other) => Err(AppError::BadRequest(format!(
-                "in={other:?} is neither reports nor journal"
+                "in={other:?} is none of reports, holdings and journal"
             ))),
         }
     }
@@ -408,6 +428,7 @@ impl From<Suggestion> for WireSuggestion {
                 Kind::Tag => "tag",
                 Kind::Type => "type",
                 Kind::Commodity => "commodity",
+                Kind::Holding => "holding",
                 Kind::Status => "status",
                 Kind::Text => "text",
             },

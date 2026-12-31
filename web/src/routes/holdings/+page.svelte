@@ -40,6 +40,7 @@
     import {styleOf} from "#lib/format/amounts.js";
     import {filteredNames} from "#lib/export/filtered.js";
     import FilterNotes from "#lib/filters/FilterNotes.svelte";
+    import FilterOffers from "#lib/filters/FilterOffers.svelte";
     import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
     import GainersLosers from "#lib/holdings/ui/GainersLosers.svelte";
     import HoldingsPie from "#lib/holdings/ui/HoldingsPie.svelte";
@@ -50,7 +51,7 @@
     import StocksTrend from "#lib/holdings/ui/StocksTrend.svelte";
     import OtherHoldingsTable from "#lib/holdings/ui/OtherHoldingsTable.svelte";
     import ScopeBar from "#lib/holdings/ui/ScopeBar.svelte";
-    import type {HoldingOption} from "#lib/holdings/ui/selection.js";
+    import {noneLeft, type HoldingOption} from "#lib/holdings/ui/selection.js";
     import UpdatePricesButton from "#lib/holdings/ui/UpdatePricesButton.svelte";
     import {startHoldingsUrlSync} from "#lib/holdings/ui/urlSync.js";
     import {
@@ -215,9 +216,9 @@
     // run (FE-5c). The base commodity's display style comes from the engine's
     // journal metadata, and `styleOf` falls back when it has none.
 
-    // Both reports name the same base; the Other one is a fallback so the Other
-    // tab still formats money when the STOCK request is the one that failed.
-    const base = $derived(report?.base ?? otherReport?.base ?? "$");
+    // The open tab's own report's: a filter can leave the two tabs holdings in
+    // different currencies. The other's stands in until it lands.
+    const base = $derived(openData.report?.base ?? report?.base ?? otherReport?.base ?? "$");
     const gainPeriod = $derived(holdingsScope.value.gainPeriod);
     const style = $derived(styleOf(journal.reportStyles, base));
     // In the base unless told otherwise: Update prices can write a price in
@@ -293,6 +294,14 @@
     /** What is chosen NOW — highlighting follows the click, not the reload it starts. */
     const selected = $derived(holdingsScope.value.holdings);
     const selectOne = (key: string): void => holdingsScope.selectHoldings([key]);
+    // The reports' filter narrows the rows the dropdown chooses from. A choice
+    // it leaves nothing of is dropped, once the rows it left are here.
+    $effect(() => {
+        const {report: loaded, scope} = openData;
+        if (loaded?.filter?.applied !== true || scope?.q !== reportFilter.applied) return;
+        const rows = loaded.holdings.map((row) => ("symbol" in row ? row.symbol : row.account));
+        if (noneLeft(selected, rows)) untrack(() => holdingsScope.clearHoldings());
+    });
 
     let insightsOpen = $state(true);
 
@@ -519,10 +528,21 @@
                     {:else if positions.shown.length === 0}
                         <div class="card bg-base-200" data-testid="holdings-empty">
                             <div class="card-body items-center py-16 text-center">
-                                <h2 class="card-title">No stock holdings in scope</h2>
-                                <p class="text-muted">
-                                    No non-currency commodities are held by the selected accounts as of {report.asOf}. Widen the scope or pick a later date.
-                                </p>
+                                {#if report.filter === undefined}
+                                    <h2 class="card-title">No stock holdings in scope</h2>
+                                    <p class="text-muted">
+                                        No non-currency commodities are held by the selected accounts as of {report.asOf}. Widen the scope or pick a later date.
+                                    </p>
+                                {:else}
+                                    <h2 class="card-title">No stocks match this filter</h2>
+                                    <p class="text-muted">
+                                        <code class="[overflow-wrap:anywhere]">{report.filter.query}</code> picks no stock held as of {report.asOf}.
+                                    </p>
+                                    <!-- A stock typed as a plain word that names some account. The bar offers it where nothing at all matches. -->
+                                    {#if report.filter.transactions > 0}
+                                        <FilterOffers text={report.filter.query} place="holdings" onUse={(text) => void reportFilter.apply(text)} />
+                                    {/if}
+                                {/if}
                             </div>
                         </div>
                     {:else}
@@ -639,11 +659,18 @@
                     {#if report.holdings.length === 0}
                         <div class="card bg-base-200" data-testid="other-holdings-empty">
                             <div class="card-body items-center py-16 text-center">
-                                <h2 class="card-title">No other holdings in scope</h2>
-                                <p class="text-muted">
-                                    No non-stock, non-cash assets are held by the selected accounts as of {report.asOf}. Tag an account
-                                    <code class="text-base-content/80">holdings: other</code> to list it here, or widen the scope.
-                                </p>
+                                {#if report.filter === undefined}
+                                    <h2 class="card-title">No other holdings in scope</h2>
+                                    <p class="text-muted">
+                                        No non-stock, non-cash assets are held by the selected accounts as of {report.asOf}. Tag an account
+                                        <code class="text-base-content/80">holdings: other</code> to list it here, or widen the scope.
+                                    </p>
+                                {:else}
+                                    <h2 class="card-title">No other holdings match this filter</h2>
+                                    <p class="text-muted">
+                                        <code class="[overflow-wrap:anywhere]">{report.filter.query}</code> picks none held as of {report.asOf}.
+                                    </p>
+                                {/if}
                             </div>
                         </div>
                     {/if}

@@ -8,19 +8,24 @@
 use crate::decimal::Dec;
 use crate::model::{Commodity, Tindex};
 use crate::reports::account_matches;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+/// Holdings, each an account and a commodity in it: the commodities by
+/// account.
+pub type AccountCommodities = BTreeMap<String, BTreeSet<String>>;
 
 /// Include vs. exclude semantics for a [`HoldingsScope`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScopeMode {
     /// Keep accounts matching the set (empty set = everything).
     Include,
     /// Drop accounts matching the set (empty set = everything).
     Exclude,
-    /// Keep the accounts named in the set and no others: a name stands for
-    /// itself, not for what is under it, and an empty set keeps nothing. What a
-    /// filter over the accounts leaves is one of these.
-    Exactly,
+    /// Keep these commodities of these accounts and nothing else, whatever the
+    /// set: a name stands for itself, not for what is under it. What a filter
+    /// leaves is one of these.
+    Exactly(Arc<AccountCommodities>),
 }
 
 /// The account subtree selection + valuation date a report is computed over.
@@ -124,7 +129,8 @@ impl Default for ReturnIncome {
 }
 
 impl HoldingsScope {
-    /// Whether `account` is one the scope counts.
+    /// Whether `account` is one the scope counts, some commodity of it at
+    /// least.
     #[must_use]
     pub fn includes(&self, account: &str) -> bool {
         let under_a_root = || {
@@ -132,29 +138,36 @@ impl HoldingsScope {
                 .iter()
                 .any(|root| account_matches(root, account))
         };
-        match self.mode {
+        match &self.mode {
             ScopeMode::Include => self.accounts.is_empty() || under_a_root(),
             ScopeMode::Exclude => !under_a_root(),
-            ScopeMode::Exactly => self.accounts.contains(account),
+            ScopeMode::Exactly(kept) => kept.contains_key(account),
         }
     }
 
-    /// This scope over those of `accounts` it includes and `keeps` accepts.
-    /// `accounts` must hold every account posted to: any other is left out.
+    /// Whether the scope counts `commodity` in `account`, an account it
+    /// [`includes`](Self::includes).
     #[must_use]
-    pub fn narrowed<'a>(
-        self,
-        accounts: impl IntoIterator<Item = &'a str>,
-        keeps: impl Fn(&str) -> bool,
-    ) -> Self {
-        let accounts = accounts
-            .into_iter()
-            .filter(|account| self.includes(account) && keeps(account))
-            .map(str::to_string)
+    pub fn counts(&self, account: &str, commodity: &str) -> bool {
+        match &self.mode {
+            ScopeMode::Include | ScopeMode::Exclude => true,
+            ScopeMode::Exactly(kept) => kept
+                .get(account)
+                .is_some_and(|commodities| commodities.contains(commodity)),
+        }
+    }
+
+    /// This scope over those of `kept` in an account it includes.
+    #[must_use]
+    pub fn narrowed(self, kept: &AccountCommodities) -> Self {
+        let kept = kept
+            .iter()
+            .filter(|(account, _)| self.includes(account))
+            .map(|(account, commodities)| (account.clone(), commodities.clone()))
             .collect();
         Self {
-            accounts,
-            mode: ScopeMode::Exactly,
+            accounts: BTreeSet::new(),
+            mode: ScopeMode::Exactly(Arc::new(kept)),
             ..self
         }
     }

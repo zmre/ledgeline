@@ -133,13 +133,38 @@ test("Holdings and Budget give no figures for a payee, and say why", async ({pag
     await expect(page).toHaveURL(/\/budget/);
     await expect(page.getByTestId("filter-not-applied")).toBeVisible();
 
-    // An account filter does narrow holdings.
+    // A filter on accounts or on a stock does narrow holdings.
     await go(page, "h");
     await page.keyboard.press("/");
     await field(page).fill("acct:broker");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("holdings-table")).toBeVisible();
     await expect(page.getByTestId("filter-not-applied")).toHaveCount(0);
+});
+
+test("Holdings finds a stock by its name or its symbol, and shows its own figures", async ({page}) => {
+    await page.goto("/holdings");
+    const rows = page.getByTestId("holdings-table").locator("tbody tr");
+    const apple = rows.filter({hasText: "Apple Inc."});
+    await expect(apple).toHaveCount(1);
+    const unfiltered = await apple.innerText();
+
+    await page.keyboard.press("/");
+    await page.keyboard.type("apple");
+    await page.getByRole("option", {name: /Apple Inc\. · AAPL/}).click();
+    await expect(field(page)).toHaveValue(/^cur:AAPL ?$/);
+    await expect(rows.filter({hasText: "Vanguard"})).toHaveCount(0);
+    expect(await apple.innerText()).toBe(unfiltered);
+    await expect(page.getByTestId("filter-not-applied")).toHaveCount(0);
+
+    // A plain word is an account's name, so the stock is offered instead.
+    await page.keyboard.press("/");
+    await field(page).fill("vanguard");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", {name: "Show Vanguard Total Market · VTI instead"}).click();
+    await expect(field(page)).toHaveValue("cur:VTI");
+    await expect(rows.filter({hasText: "Vanguard"})).toHaveCount(1);
+    await expect(apple).toHaveCount(0);
 });
 
 test("Projections ignores the filter, and says so", async ({page}) => {

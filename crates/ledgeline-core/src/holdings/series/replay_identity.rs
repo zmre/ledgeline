@@ -135,7 +135,7 @@ fn per_point_reports(
         .map(|date| {
             let point_scope = HoldingsScope {
                 accounts: scope.accounts.clone(),
-                mode: scope.mode,
+                mode: scope.mode.clone(),
                 as_of: date.clone(),
                 gain_since: None,
                 value_in: Some(base_commodity.clone()),
@@ -172,7 +172,7 @@ fn per_point_series(
         };
         let point_scope = HoldingsScope {
             accounts: scope.accounts.clone(),
-            mode: scope.mode,
+            mode: scope.mode.clone(),
             as_of: date.clone(),
             gain_since: None,
             value_in: Some(base_commodity.clone()),

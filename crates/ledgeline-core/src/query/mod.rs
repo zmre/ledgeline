@@ -263,6 +263,32 @@ impl Query {
         self.compiled.as_ref().is_ok_and(go)
     }
 
+    /// Whether every term of this query is an account, `type:`, `tag:` or
+    /// `cur:` term: what an account and a commodity in it can be asked
+    /// ([`Self::matches_commodity_of`]).
+    #[must_use]
+    pub(crate) fn only_accounts_and_commodities(&self) -> bool {
+        fn go(node: &Node) -> bool {
+            match node {
+                Node::Any
+                | Node::None
+                | Node::Term(Term::Acct(_) | Term::Type(_) | Term::Tag(..) | Term::Cur(_)) => true,
+                Node::Not(q) => go(q),
+                Node::And(qs) | Node::Or(qs) => qs.iter().all(go),
+                Node::Term(_) | Node::AnyPosting(_) | Node::AllPostings(_) => false,
+            }
+        }
+        self.compiled.as_ref().is_ok_and(go)
+    }
+
+    /// Whether this query has a `cur:` term, negated or not.
+    #[must_use]
+    pub(crate) fn reads_commodities(&self) -> bool {
+        self.compiled
+            .as_ref()
+            .is_ok_and(|node| tree::has_term(node, &|term| matches!(term, Term::Cur(_))))
+    }
+
     /// Whether this query has a `find:` term, which reads amounts as
     /// hledger shows them (so in the commodities' styles).
     #[must_use]
@@ -529,6 +555,36 @@ impl Query {
             )
         });
         tree::account_matches(&kept, name, tags, ty)
+    }
+
+    /// Whether a posting of `commodity` to the account `name` passes this
+    /// query by those two alone: [`Self::matches`] for a query that is
+    /// [`only_accounts_and_commodities`](Self::only_accounts_and_commodities).
+    /// `tags` are the ones such a posting inherits from its account and its
+    /// commodity, and `ty` is the account's type.
+    #[must_use]
+    pub(crate) fn matches_commodity_of(
+        &self,
+        name: &str,
+        commodity: &str,
+        tags: &[(String, String)],
+        ty: Option<AcctType>,
+    ) -> bool {
+        fn go(node: &Node, commodity: &str, account: &dyn Fn(&Node) -> bool) -> bool {
+            let each = |q: &Node| go(q, commodity, account);
+            match node {
+                Node::Term(Term::Cur(pattern)) => pattern.is_match(commodity),
+                Node::Not(q) => !each(q),
+                Node::And(qs) => qs.iter().all(each),
+                Node::Or(qs) => qs.iter().any(each),
+                node => account(node),
+            }
+        }
+        self.compiled.as_ref().is_ok_and(|node| {
+            go(node, commodity, &|node| {
+                tree::account_matches(node, name, tags, ty)
+            })
+        })
     }
 
     /// Whether this query matches `txn` as a whole, as hledger's `print`

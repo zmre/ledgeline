@@ -320,19 +320,106 @@ async fn holdings_under_a_filter_are_those_of_its_accounts() {
     assert_eq!(exact["holdings"], json!([]));
 }
 
+/// A filter that names a stock leaves Holdings what choosing it on the page
+/// would, on every route, and is what each says it applied.
+#[tokio::test]
+async fn holdings_under_a_filter_are_those_of_its_stocks() {
+    let router = invested();
+    let bare = |mut answer: Value| {
+        let body = answer.as_object_mut().expect("an object");
+        body.remove("filter");
+        body.remove("accounts");
+        answer
+    };
+    for (uri, chosen) in [
+        ("/api/holdings?asOf=2024-12-30", "symbols=BOND"),
+        (
+            "/api/holdings?asOf=2024-12-30&gainSince=2024-03-15",
+            "symbols=BOND",
+        ),
+        ("/api/holdings/series?asOf=2024-12-30", "symbols=BOND"),
+        (
+            "/api/holdings/other?asOf=2024-12-30",
+            "accounts=assets:nothing",
+        ),
+    ] {
+        let whole = ok(&router, uri).await;
+        let picked = ok(&router, &format!("{uri}&{chosen}")).await;
+        let answer = ok(&router, &asking(uri, "cur:bond")).await;
+        assert_eq!(answer["filter"]["applied"], true, "{uri}");
+        assert!(notes(&answer).is_empty(), "{uri}");
+        assert_eq!(bare(answer.clone()), bare(picked), "{uri}");
+        assert_ne!(bare(answer), bare(whole), "{uri}");
+    }
+
+    // The bond sold at a gain, whose cash went elsewhere, and the one row.
+    let uri = "/api/holdings?asOf=2024-12-30";
+    let whole = ok(&router, uri).await;
+    let answer = ok(&router, &asking(uri, "cur:BOND")).await;
+    let row = |answer: &Value| {
+        answer["holdings"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|row| row["symbol"] == "BOND")
+            .expect("held")
+            .clone()
+    };
+    assert_eq!(row(&answer), row(&whole));
+    assert_eq!(answer["holdings"].as_array().map(Vec::len), Some(1));
+    // The accounts to choose from are those that hold it.
+    assert_eq!(answer["accounts"], json!(["assets:biz:broker"]));
+
+    let uri = "/api/holdings/lots?asOf=2024-12-30";
+    let whole = ok(&router, uri).await;
+    let answer = ok(&router, &asking(uri, "cur:BOND")).await;
+    for list in ["lots", "realised"] {
+        let of_it: Vec<Value> = whole[list]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .filter(|lot| lot["commodity"] == "BOND")
+            .cloned()
+            .collect();
+        assert!(!of_it.is_empty(), "{list}");
+        assert_eq!(answer[list], json!(of_it), "{list}");
+    }
+
+    // In one account of the two that hold it.
+    let uri = "/api/holdings?asOf=2024-12-30";
+    let answer = ok(&router, &asking(uri, "cur:FUND not::biz")).await;
+    assert_eq!(answer["filter"]["applied"], true);
+    assert_eq!(answer["holdings"][0]["accounts"], json!(["assets:broker"]));
+    assert_eq!(answer["holdings"].as_array().map(Vec::len), Some(1));
+}
+
+/// A goal is for an account, whatever it spends.
+#[tokio::test]
+async fn a_budget_has_no_figures_for_a_commodity() {
+    let router = invested();
+    let answer = ok(&router, &asking(WHOLE_ACCOUNTS[0], "cur:FUND")).await;
+    assert_eq!(answer["filter"]["applied"], false);
+    assert_eq!(notes(&answer), ["single-transactions"]);
+}
+
 /// Part of a holding is no holding: rather than a wrong figure, none.
 #[tokio::test]
 async fn whole_accounts_have_no_figures_for_single_transactions() {
     let router = invested();
     for uri in WHOLE_ACCOUNTS {
-        for text in ["payee:corner", "food payee:corner", "tag:trip"] {
+        for text in [
+            "payee:corner",
+            "food payee:corner",
+            "cur:FUND desc:buy",
+            "tag:trip",
+        ] {
             let answer = ok(&router, &asking(uri, text)).await;
             assert_eq!(answer["filter"]["applied"], false, "{uri} {text}");
             assert_eq!(notes(&answer), ["single-transactions"], "{uri} {text}");
             for figures in [
                 "holdings",
                 "lots",
-                "realized",
+                "realised",
                 "rows",
                 "accounts",
                 "bars",
@@ -731,7 +818,7 @@ async fn a_suggestion_picks_what_it_says() {
         "find:logo payee:'pine street studio' "
     );
     assert_eq!(answer["suggestions"][0]["after"], "find:x");
-    let got = get(&router, &suggest("pine", "", "holdings")).await;
+    let got = get(&router, &suggest("pine", "", "budget")).await;
     assert_eq!(got.status, StatusCode::BAD_REQUEST);
 }
 

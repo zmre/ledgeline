@@ -2,8 +2,11 @@
 // picks, and what could be written in its field. The filter itself is text,
 // and only the engine reads it.
 
-/** Which field is being written in: bare words mean accounts on the reports, and any text in the Journal. */
-export type FilterPlace = "reports" | "journal";
+/**
+ * Which field is being written in: bare words mean accounts on the reports, and any text in the Journal.
+ * Holdings has the reports' field, but what is typed there is likeliest a stock.
+ */
+export type FilterPlace = "reports" | "holdings" | "journal";
 
 /** Something a filtered page has to say about its figures. */
 export interface FilterNote {
@@ -38,7 +41,7 @@ export interface FilterPreview {
     readonly error: string | null;
 }
 
-export const SUGGESTION_KINDS = ["accounts", "account", "payee", "tag", "type", "commodity", "status", "text"] as const;
+export const SUGGESTION_KINDS = ["accounts", "account", "payee", "tag", "type", "commodity", "holding", "status", "text"] as const;
 export type SuggestionKind = (typeof SUGGESTION_KINDS)[number];
 
 /** One thing the word at the cursor could be. */

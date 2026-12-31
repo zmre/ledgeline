@@ -14,7 +14,9 @@
 //!
 //! Two pages read a bare word differently. On a report it is part of an
 //! account's name, as in hledger; in the journal's own search it is text
-//! ([`Place`]).
+//! ([`Place`]). Holdings reads it as the other reports do, but someone typing
+//! there most likely means a stock, by its symbol or its name, so those are
+//! named first.
 
 mod term;
 #[cfg(test)]
@@ -25,6 +27,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use regex::Regex;
 
 use crate::commands::load::account_types;
+use crate::holdings::held_securities;
 use crate::lots::config::AcctType;
 use crate::model::Journal;
 use crate::query::{pattern, words};
@@ -32,9 +35,9 @@ use crate::review::similarity_key;
 use crate::scope::Filter;
 use crate::view::filter::is_query;
 use crate::wire::{inherited_tag_maps, posting_tags};
-use term::{Term, any_of, loose, split_tag, strict};
+use term::{Term, any_of, escaped, loose, split_tag, strict};
 
-/// The most accounts, and the most payees, suggested at once.
+/// The most accounts, the most payees, and the most holdings, suggested at once.
 const NAMES: usize = 4;
 /// The most tags suggested at once.
 const TAGS: usize = 4;
@@ -100,6 +103,8 @@ const TYPES: [(char, &str, AcctType); 7] = [
 pub enum Place {
     /// The filter the reports share, always an hledger query.
     Reports,
+    /// The same filter on Holdings, where it is likeliest to name a holding.
+    Holdings,
     /// The journal's search: text, unless it has a query's prefix.
     Journal,
 }
@@ -117,8 +122,10 @@ pub enum Kind {
     Tag,
     /// A type of account.
     Type,
-    /// A commodity.
+    /// A commodity that is money.
     Commodity,
+    /// A commodity that is held: a stock, by its name and its symbol.
+    Holding,
     /// Whether an entry is cleared, pending or neither.
     Status,
     /// The text anywhere in an entry.
@@ -197,6 +204,40 @@ struct Tag {
     values: Vec<(String, usize)>,
 }
 
+struct Commodity {
+    symbol: String,
+    /// Shares or a thing of value, rather than money.
+    held: bool,
+    /// What the Holdings page calls it, when it has a name.
+    name: Option<String>,
+    transactions: usize,
+}
+
+impl Commodity {
+    fn label(&self) -> String {
+        match &self.name {
+            Some(name) => format!("{name} · {}", self.symbol),
+            None => self.symbol.clone(),
+        }
+    }
+
+    /// How well it answers `text`, by its symbol or its name: its symbol, to
+    /// the letter, before all else.
+    fn rank(&self, text: &str) -> Option<u8> {
+        let symbol = self.symbol.to_lowercase();
+        if symbol == text {
+            return Some(0);
+        }
+        let name = self.name.as_ref().map(|name| name.to_lowercase());
+        let named = name.and_then(|name| rank(&name, text));
+        rank(&symbol, text)
+            .into_iter()
+            .chain(named)
+            .min()
+            .map(|rank| rank + 1)
+    }
+}
+
 /// The names in a set of books that a filter can pick by.
 pub struct Vocabulary {
     accounts: Vec<Account>,
@@ -204,7 +245,7 @@ pub struct Vocabulary {
     tags: Vec<Tag>,
     /// Every tag's name, the ones never suggested included.
     tag_names: BTreeSet<String>,
-    commodities: Vec<(String, usize)>,
+    commodities: Vec<Commodity>,
     types: Vec<(char, &'static str)>,
 }
 
@@ -283,11 +324,22 @@ impl Vocabulary {
             .filter(|(_, (_, posted))| *posted)
             .filter_map(|(name, _)| named.account_type(name))
             .collect();
-        let mut commodities: Vec<(String, usize)> = commodities
+        let mut held = held_securities(journal);
+        let mut commodities: Vec<Commodity> = commodities
             .into_iter()
-            .map(|(name, uses)| (name.to_string(), uses))
+            .map(|(symbol, transactions)| {
+                let held = held.remove(symbol);
+                Commodity {
+                    symbol: symbol.to_string(),
+                    held: held.is_some(),
+                    name: held.flatten().filter(|name| name != symbol),
+                    transactions,
+                }
+            })
             .collect();
-        by_use(&mut commodities, |(name, uses)| (*uses, name));
+        by_use(&mut commodities, |commodity| {
+            (commodity.transactions, &commodity.symbol)
+        });
         Self {
             accounts: accounts
                 .into_iter()
@@ -513,6 +565,22 @@ impl Vocabulary {
         (text, picked)
     }
 
+    /// The `cur:` value for `symbol` and no other in the books, but for one
+    /// that differs only in letter case: no pattern tells those apart.
+    fn symbol_pattern(&self, symbol: &str) -> String {
+        let readable = strict(symbol);
+        let alone = pattern(&format!("^{readable}$")).is_ok_and(|pattern| {
+            self.commodities.iter().all(|other| {
+                other.symbol.eq_ignore_ascii_case(symbol) || !pattern.is_match(&other.symbol)
+            })
+        });
+        if alone {
+            readable
+        } else {
+            escaped(symbol).unwrap_or(readable)
+        }
+    }
+
     /// The `tag:` value for a tag, or for one value of it.
     fn tag_pattern(&self, tag: &Tag, value: Option<&str>) -> String {
         let spelled = |text: &str| [loose(text), format!("^{}$", loose(text))];
@@ -677,10 +745,16 @@ impl Vocabulary {
         match typed.prefix.as_str() {
             "" if text.is_empty() => {}
             "" => {
+                if place == Place::Holdings {
+                    found.extend(self.find_holdings(&text));
+                }
                 found.extend(self.find_accounts(&text));
                 found.extend(self.find_payees(&text));
                 found.extend(self.find_tags(&text));
-                if place == Place::Reports && text.chars().count() > 1 {
+                if place != Place::Holdings {
+                    found.extend(self.find_holdings(&text));
+                }
+                if place != Place::Journal && text.chars().count() > 1 {
                     found.push(Found {
                         kind: Kind::Text,
                         label: typed.value.trim().to_string(),
@@ -711,15 +785,9 @@ impl Vocabulary {
             "cur" => found.extend(
                 self.commodities
                     .iter()
-                    .filter(|(name, _)| name.to_lowercase().contains(&text))
+                    .filter(|commodity| commodity.rank(&text).is_some())
                     .take(NAMES + TAGS)
-                    .map(|(name, uses)| Found {
-                        kind: Kind::Commodity,
-                        label: name.clone(),
-                        count: Some(*uses),
-                        term: Term::new("cur", strict(name)),
-                        spellings: Vec::new(),
-                    }),
+                    .map(|commodity| self.commodity(commodity)),
             ),
             "status" => found.extend(
                 [("Cleared", "*"), ("Pending", "!"), ("Not marked", "")].map(|(name, mark)| {
@@ -741,6 +809,49 @@ impl Vocabulary {
             }
         }
         found
+    }
+
+    /// The holdings whose symbol or name holds `text`: what the Holdings page's
+    /// own list of them finds.
+    fn find_holdings(&self, text: &str) -> Vec<Found> {
+        let ranked = self
+            .commodities
+            .iter()
+            .filter(|commodity| commodity.held)
+            .filter_map(|commodity| Some((commodity.rank(text)?, commodity)))
+            .collect();
+        best(ranked, NAMES)
+            .into_iter()
+            .map(|commodity| self.commodity(commodity))
+            .collect()
+    }
+
+    /// All of `words` as holdings, where each names one.
+    fn holding_each(&self, words: &[&str]) -> Option<Found> {
+        words
+            .iter()
+            .map(|word| self.find_holdings(&word.to_lowercase()).into_iter().next())
+            .collect::<Option<Vec<Found>>>()?
+            .into_iter()
+            .reduce(|held, next| Found {
+                label: format!("{} and {}", held.label, next.label),
+                term: held.term.either(&next.term).unwrap_or(held.term),
+                ..held
+            })
+    }
+
+    fn commodity(&self, commodity: &Commodity) -> Found {
+        Found {
+            kind: if commodity.held {
+                Kind::Holding
+            } else {
+                Kind::Commodity
+            },
+            label: commodity.label(),
+            count: Some(commodity.transactions),
+            term: Term::new("cur", self.symbol_pattern(&commodity.symbol)),
+            spellings: Vec::new(),
+        }
     }
 
     fn find_accounts(&self, text: &str) -> Vec<Found> {
@@ -1012,13 +1123,9 @@ impl Vocabulary {
             self.match_either(text, place),
         );
         offer(None, "Close the quote".to_string(), close_quote(text));
-        if place == Place::Reports {
-            for (typed, label, new) in self.other_names(text) {
-                offer(
-                    Some(format!("No account is named “{typed}”.")),
-                    label,
-                    Some(new),
-                );
+        if place != Place::Journal {
+            for (reason, label, new) in self.other_names(text, place) {
+                offer(reason, label, Some(new));
             }
         }
         offers
@@ -1033,7 +1140,7 @@ impl Vocabulary {
                 .then(|| any_of(&[rest.to_string()]))
                 .flatten();
         }
-        let marked = place == Place::Reports || is_query(text);
+        let marked = place != Place::Journal || is_query(text);
         let bare = words.iter().all(|word| {
             let term = Term::read(word);
             !term.negated && term.prefix.is_empty()
@@ -1158,6 +1265,10 @@ impl Vocabulary {
             .iter()
             .flat_map(|payee| &payee.spellings)
             .any(|(name, _)| name.to_lowercase().contains(&lower));
+        let holding = self.find_holdings(&lower).into_iter().next();
+        if let Some(holding) = holding.filter(|_| place == Place::Holdings || !is_a_payee) {
+            return holding.term;
+        }
         if is_a_payee {
             return Term::new("payee", text);
         }
@@ -1167,53 +1278,59 @@ impl Vocabulary {
             .map_or_else(|| Term::new("find", text), |found| found.term)
     }
 
-    /// For plain words that name no account, what else they are: the words, what
-    /// to offer, and the whole filter with it in their place.
-    fn other_names(&self, text: &str) -> Vec<(String, String, String)> {
+    /// For plain words that name no account, what else they are: why another is
+    /// needed, what to offer, and the whole filter with it in their place.
+    ///
+    /// On Holdings a holding they name is offered even where they name an
+    /// account too, one with nothing in it to show, and then nothing else is:
+    /// a payee has no holdings.
+    fn other_names(&self, text: &str, place: Place) -> Vec<(Option<String>, String, String)> {
         let words = typed_words(text);
-        let run = words
-            .iter()
-            .position(|word| !word.marked)
-            .map(|start| {
-                let length = words[start..]
-                    .iter()
-                    .take_while(|word| !word.marked)
-                    .count();
-                (start, start + length - 1)
-            })
-            .filter(|(from, to)| {
-                words[*from..=*to]
-                    .iter()
-                    .all(|word| self.accounts_in(&word.read).is_empty())
-            });
-        let Some((from, to)) = run else {
+        let Some(from) = words.iter().position(|word| !word.marked) else {
             return Vec::new();
         };
-        let phrase = words[from..=to]
+        let run: Vec<&str> = words[from..]
             .iter()
+            .take_while(|word| !word.marked)
             .map(|word| word.read.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
+            .collect();
+        let to = from + run.len() - 1;
+        let no_account = run.iter().all(|word| self.accounts_in(word).is_empty());
+        let phrase = run.join(" ");
         let lower = phrase.to_lowercase();
-        let mut found = self.find_payees(&lower);
-        found.truncate(2);
-        found.extend(self.find_tags(&lower).into_iter().take(1));
-        found.extend(
-            self.find(&Term::new("", phrase.clone()), Place::Reports)
-                .into_iter()
-                .filter(|found| found.kind == Kind::Text),
-        );
+        let mut found = Vec::new();
+        if place == Place::Holdings {
+            found = self.find_holdings(&lower);
+            if found.is_empty() {
+                found.extend(self.holding_each(&run));
+            }
+        }
+        if found.is_empty() {
+            if !no_account {
+                return Vec::new();
+            }
+            found.extend(self.find_payees(&lower).into_iter().take(2));
+            found.extend(self.find_tags(&lower).into_iter().take(1));
+            found.extend(self.find_holdings(&lower).into_iter().take(1));
+            found.extend(
+                self.find(&Term::new("", phrase.clone()), place)
+                    .into_iter()
+                    .filter(|found| found.kind == Kind::Text),
+            );
+        }
+        let reason = no_account.then(|| format!("No account is named “{phrase}”."));
         found
             .into_iter()
             .filter_map(|found| {
-                let new = self.rewrite(&found.term, text, &words, from, to, Place::Reports)?;
+                let new = self.rewrite(&found.term, text, &words, from, to, place)?;
                 let label = match found.kind {
                     Kind::Payee => format!("Show the payee {} instead", found.label),
                     Kind::Tag => format!("Show the tag {} instead", found.label),
+                    Kind::Holding => format!("Show {} instead", found.label),
                     _ => format!("Look for “{}” anywhere", found.label),
                 };
                 let whole = format!("{}{}", new.before, new.after);
-                Some((phrase.clone(), label, whole.trim().to_string()))
+                Some((reason.clone(), label, whole.trim().to_string()))
             })
             .collect()
     }
