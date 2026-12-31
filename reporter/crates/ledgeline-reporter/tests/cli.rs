@@ -161,6 +161,23 @@ fn usage_and_io_errors_exit_2() {
     let (code, _, stderr) = run(reporter().arg("query").arg(&money).args(["-O", "csv"]));
     assert_eq!(code, 2);
     assert!(stderr.contains("--block"), "{stderr}");
+    let (code, _, stderr) = run(reporter().arg("export").arg(&money));
+    assert_eq!(code, 2, "an export of nothing in particular");
+    assert!(
+        stderr.contains("--pdf") && stderr.contains("--xlsx"),
+        "{stderr}"
+    );
+    let out = tempfile::tempdir().expect("a scratch folder");
+    let book = out.path().join("money.xlsx");
+    let (code, _, stderr) = run(reporter()
+        .arg("export")
+        .arg(&money)
+        .arg("--xlsx")
+        .arg(&book)
+        .args(["--block", "lr-nope"]));
+    assert_eq!(code, 2);
+    assert!(stderr.contains("has no block lr-nope"), "{stderr}");
+    assert!(!book.exists(), "nothing is written");
 }
 
 #[test]

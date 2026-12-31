@@ -1,8 +1,8 @@
 //! What `query` and `check` share: the root, a lazily found hledger, and
 //! running one report's blocks.
 
-use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use ledgeline_core::accrual::receivables::Matching;
 #[cfg(any(feature = "hledger", feature = "ai"))]
@@ -32,7 +32,7 @@ type HledgerEngine = std::convert::Infallible;
 pub struct Session {
     root: ReportRoot,
     dir: PathBuf,
-    engine: OnceCell<Result<HledgerEngine, EngineError>>,
+    engine: OnceLock<Result<HledgerEngine, EngineError>>,
     /// Reporter's own commands: no hledger needed.
     native: NativeEngine,
     /// The day the blocks count from, when it isn't the real one.
@@ -57,7 +57,7 @@ impl Session {
         Self {
             root,
             dir,
-            engine: OnceCell::new(),
+            engine: OnceLock::new(),
             native: NativeEngine::new(local_today),
             today: None,
         }
@@ -152,6 +152,11 @@ fn shared_matching(app_dirs: &AppDirs) -> Matching {
 /// Today in the local time zone, as hledger reads "today".
 pub(crate) fn local_today() -> String {
     chrono::Local::now().date_naive().to_string()
+}
+
+/// The time in the local time zone, for a workbook's cover.
+pub(crate) fn local_now() -> String {
+    chrono::Local::now().format("%Y-%m-%d %H:%M").to_string()
 }
 
 #[cfg(feature = "hledger")]
