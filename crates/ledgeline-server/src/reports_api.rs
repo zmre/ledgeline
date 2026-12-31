@@ -65,7 +65,7 @@ use ledgeline_core::reports::{
 use ledgeline_core::reports::{
     BillingCustomers, Bridge, BridgeCustomers, COVERAGE_MIN_DEFAULT, CustomerMove, CustomerRow,
     DIMENSION_KEYS_DEFAULT, HiddenReason, RunwayBasis, SaasAvailability, SaasMonth, SaasOpts,
-    SaasPeriodMetrics, SaasReport, SegmentBreakdown, TOP_N_DEFAULT, saas_metrics,
+    SaasPeriodMetrics, SaasReport, SegmentBreakdown, TOP_N_DEFAULT, saas_metrics_of,
 };
 use ledgeline_core::reports::{cash_flow_statement_converted, net_worth_converted};
 use serde::{Deserialize, Serialize};
@@ -80,8 +80,6 @@ const HOLDINGS_UNFILTERED: &str =
 /// The same for Budget.
 const BUDGET_UNFILTERED: &str =
     "The budget can't be filtered yet. These figures are for all of your books.";
-/// The same for a report still to come.
-const NOT_YET: &str = "This report can't be filtered yet. These figures are for all of your books.";
 
 /// Account-depth clamp default (mirrors `ReportParams` in `web/.../params.ts`).
 const DEFAULT_DEPTH: usize = 2;
@@ -4186,7 +4184,6 @@ pub(crate) async fn balancesheet(
         state.snapshot(),
         filter.parse()?,
         Conversion::default(),
-        Vec::new(),
         move |reading, _| {
             let declared = declared_types(&account_decls(reading.journal()));
             let report = balance_sheet(reading.entries(), &as_of, depth, &declared)?;
@@ -4239,7 +4236,6 @@ pub(crate) async fn balancesheet_grouped(
         state.snapshot(),
         filter.parse()?,
         conversion,
-        Vec::new(),
         move |reading, conversion| {
             let journal = reading.journal();
             let shape = StatementShape::of(journal);
@@ -4307,7 +4303,6 @@ pub(crate) async fn balancesheet_columns(
         state.snapshot(),
         filter.parse()?,
         conversion,
-        Vec::new(),
         move |reading, conversion| {
             let journal = reading.journal();
             let shape = StatementShape::of(journal);
@@ -4364,7 +4359,6 @@ pub(crate) async fn incomestatement(
         state.snapshot(),
         filter.parse()?,
         Conversion::default(),
-        Vec::new(),
         move |reading, _| {
             let declared = declared_types(&account_decls(reading.journal()));
             let report = income_statement(reading.entries(), &from, &to, depth, &declared)?;
@@ -4455,17 +4449,15 @@ pub(crate) async fn incomestatement_grouped(
     // means nothing beside single transactions.
     let without_goals = with_budget && filter.as_ref().is_some_and(|f| !f.accounts_only());
     let with_budget = with_budget && !without_goals;
-    let notes = without_goals
-        .then(FilterNote::no_goals)
-        .into_iter()
-        .collect();
 
     filtered(
         state.snapshot(),
         filter,
         conversion,
-        notes,
         move |reading, conversion| {
+            if without_goals {
+                reading.note(FilterNote::no_goals());
+            }
             let journal = reading.journal();
             let StatementShape {
                 declared,
@@ -4567,7 +4559,6 @@ pub(crate) async fn incomestatement_flows(
         state.snapshot(),
         filter.parse()?,
         conversion,
-        Vec::new(),
         move |reading, conversion| {
             let journal = reading.journal();
             let converted = income_statement_flows_converted(
@@ -4743,7 +4734,6 @@ pub(crate) async fn accounts(
         state.snapshot(),
         filter.parse()?,
         conversion,
-        Vec::new(),
         move |reading, conversion| {
             let journal = reading.journal();
             let types = ledgeline_core::reports::AccountTypes::from_declared(declared_types(
@@ -4824,7 +4814,6 @@ pub(crate) async fn cashflow(
         state.snapshot(),
         filter.parse()?,
         conversion,
-        Vec::new(),
         move |reading, conversion| {
             let journal = reading.journal();
             let prices = reading.snapshot().view.report_prices(journal)?;
@@ -5113,7 +5102,6 @@ pub(crate) async fn networth(
         state.snapshot(),
         filter.parse()?,
         conversion,
-        Vec::new(),
         move |reading, conversion| {
             let declared = declared_types(&account_decls(reading.journal()));
             let prices = reading.snapshot().view.report_prices(reading.journal())?;
@@ -5267,7 +5255,8 @@ pub(crate) async fn insights_report(
     }
     let cost_exclude = parse_csv(query.exclude.as_deref(), DEFAULT_COST_EXCLUDE);
     let change_min = parse_change_min(query.change_min.as_deref())?;
-    let report = compute(move || {
+    filtered(snapshot, filter, conversion, move |reading, conversion| {
+        let journal = reading.journal();
         let opts = InsightsOpts {
             start: &start,
             end: &end,
@@ -5275,15 +5264,18 @@ pub(crate) async fn insights_report(
             change_min,
         };
         let converted = insights_converted(
-            &snapshot.journal,
-            &*snapshot.view.report_prices(&snapshot.journal)?,
-            &conversion,
+            journal,
+            reading.entries(),
+            &*reading.snapshot().view.report_prices(journal)?,
+            conversion,
             &opts,
         )?;
+        if converted.report.holdings_left_out {
+            reading.note(FilterNote::no_holdings());
+        }
         Ok(WireInsightsReport::from(&converted))
     })
-    .await?;
-    Ok(unfiltered(filter, NOT_YET, report))
+    .await
 }
 
 /// Resolve `/api/saas`'s `dims` (default [`DIMENSION_KEYS_DEFAULT`]). An
@@ -5327,21 +5319,25 @@ pub(crate) async fn saas_report(
     let dims = parse_dims(query.dims.as_deref())?;
     let with_customer_matrix = parse_detail(query.detail.as_deref())?;
     let as_of = parse_date("asOf", query.as_of, today_utc)?;
-    let report = compute(move || {
-        let opts = SaasOpts {
-            start: &start,
-            end: &end,
-            dims: &dims,
-            coverage_min: COVERAGE_MIN_DEFAULT,
-            top_n: TOP_N_DEFAULT,
-            with_customer_matrix,
-            as_of: Some(&as_of),
-        };
-        let report = saas_metrics(&snapshot.journal, &opts)?;
-        Ok(WireSaasReport::from(&report))
-    })
-    .await?;
-    Ok(unfiltered(filter, NOT_YET, report))
+    filtered(
+        snapshot,
+        filter,
+        Conversion::default(),
+        move |reading, _| {
+            let opts = SaasOpts {
+                start: &start,
+                end: &end,
+                dims: &dims,
+                coverage_min: COVERAGE_MIN_DEFAULT,
+                top_n: TOP_N_DEFAULT,
+                with_customer_matrix,
+                as_of: Some(&as_of),
+            };
+            let report = saas_metrics_of(reading.journal(), reading.entries(), &opts)?;
+            Ok(WireSaasReport::from(&report))
+        },
+    )
+    .await
 }
 
 /// `GET /api/subscriptions` — recurring monthly/annual charges inferred from
@@ -5367,7 +5363,8 @@ pub(crate) async fn subscriptions(
     let min_monthly = query.min_monthly.unwrap_or(defaults.min_monthly).max(2);
     let min_annual = query.min_annual.unwrap_or(defaults.min_annual).max(2);
     let stale_months = query.stale_months.unwrap_or(defaults.stale_months).max(1);
-    let report = compute(move || {
+    filtered(snapshot, filter, conversion, move |reading, conversion| {
+        let journal = reading.journal();
         let opts = SubscriptionOpts {
             as_of: &as_of,
             lookback_months,
@@ -5378,15 +5375,15 @@ pub(crate) async fn subscriptions(
             ..SubscriptionOpts::default()
         };
         let converted = detect_subscriptions_converted(
-            &snapshot.journal,
-            &*snapshot.view.report_prices(&snapshot.journal)?,
-            &conversion,
+            journal,
+            reading.entries(),
+            &*reading.snapshot().view.report_prices(journal)?,
+            conversion,
             &opts,
         )?;
         Ok(WireSubscriptionsReport::from(&converted))
     })
-    .await?;
-    Ok(unfiltered(filter, NOT_YET, report))
+    .await
 }
 
 /// `GET /api/holdings` — average-cost stock positions as of a date. `accounts`

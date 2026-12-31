@@ -14,6 +14,7 @@
 //!
 //! `GET /api/filter/preview` answers what a filter picks without a report.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use axum::Json;
@@ -52,7 +53,8 @@ impl FilterQuery {
 /// Something the page should say about a filtered report.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct FilterNote {
-    /// What it is about: `not-filtered`, `as-recorded` or `no-goals`.
+    /// What it is about: `not-filtered`, `as-recorded`, `no-goals` or
+    /// `no-holdings`.
     kind: &'static str,
     /// The sentence to show.
     message: String,
@@ -66,6 +68,14 @@ impl FilterNote {
             message: "Budget goals are for whole accounts, and this filter picks single \
                       transactions, so the Budget column is left out."
                 .to_string(),
+        }
+    }
+
+    /// The investment boxes are left out: a position isn't made of postings.
+    pub(crate) fn no_holdings() -> Self {
+        Self {
+            kind: "no-holdings",
+            message: "Investments can't be filtered yet, so they are left out here.".to_string(),
         }
     }
 
@@ -117,6 +127,7 @@ pub(crate) enum Answer<T> {
 pub(crate) struct Reading {
     snapshot: Arc<Snapshot>,
     picked: Option<(Filter, Arc<Scope>)>,
+    notes: RefCell<Vec<FilterNote>>,
 }
 
 impl Reading {
@@ -127,7 +138,11 @@ impl Reading {
             let scope = snapshot.view.scope(&snapshot.journal, &filter);
             (filter, scope)
         });
-        Self { snapshot, picked }
+        Self {
+            snapshot,
+            picked,
+            notes: RefCell::default(),
+        }
     }
 
     pub(crate) fn snapshot(&self) -> &Snapshot {
@@ -150,7 +165,12 @@ impl Reading {
         self.picked.as_ref().map(|(filter, _)| filter)
     }
 
-    fn answer<T>(self, report: T, notes: Vec<FilterNote>) -> Answer<T> {
+    /// Have the page say `note` of a filtered answer.
+    pub(crate) fn note(&self, note: FilterNote) {
+        self.notes.borrow_mut().push(note);
+    }
+
+    fn answer<T>(self, report: T) -> Answer<T> {
         match self.picked {
             None => Answer::Whole(report),
             Some((filter, scope)) => Answer::Filtered {
@@ -160,7 +180,7 @@ impl Reading {
                     applied: true,
                     transactions: Some(scope.transactions()),
                     postings: Some(scope.postings()),
-                    notes,
+                    notes: self.notes.into_inner(),
                 },
             },
         }
@@ -171,12 +191,11 @@ impl Reading {
 /// `conversion` says. A filter can leave only money that `conversion` can't
 /// show in the commodity it names, though the whole books can be: the report
 /// then comes back as recorded, with a note, where without a filter it is
-/// refused. `notes` are the caller's own.
+/// refused.
 pub(crate) async fn filtered<T, F>(
     snapshot: Arc<Snapshot>,
     filter: Option<Filter>,
     conversion: Conversion,
-    mut notes: Vec<FilterNote>,
     job: F,
 ) -> Result<Json<Answer<T>>, AppError>
 where
@@ -187,7 +206,8 @@ where
         let reading = Reading::new(snapshot, filter);
         let report = match (job(&reading, &conversion), &conversion.show_in) {
             (Err(AppError::Unconvertible(_)), ShowIn::In(target)) if reading.filter().is_some() => {
-                notes.push(FilterNote::as_recorded(&target.0));
+                reading.notes.take();
+                reading.note(FilterNote::as_recorded(&target.0));
                 let recorded = Conversion {
                     show_in: ShowIn::AsRecorded,
                     ..conversion.clone()
@@ -196,7 +216,7 @@ where
             }
             (report, _) => report?,
         };
-        Ok(reading.answer(report, notes))
+        Ok(reading.answer(report))
     })
     .await
 }

@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 
 /// Every route a filter narrows, over 2024.
-const FILTERED: [&str; 11] = [
+const FILTERED: [&str; 14] = [
     "/api/reports/balancesheet?asOf=2024-12-30",
     "/api/reports/balancesheet/grouped?asOf=2024-12-30",
     "/api/reports/balancesheet/columns?from=2024-01-01&to=2024-12-30&interval=quarterly",
@@ -30,13 +30,13 @@ const FILTERED: [&str; 11] = [
     "/api/reports/accounts?from=2024-01-01&to=2024-12-30",
     "/api/reports/accounts?from=2024-01-01&to=2024-12-30&empty=1",
     "/api/reports/networth?end=2024-12-30",
-];
-
-/// Every route that is sent a filter and can't apply it.
-const UNFILTERED: [&str; 10] = [
     "/api/insights?start=2024-01-01&end=2024-12-30",
     "/api/saas?start=2024-01-01&end=2024-12-30&asOf=2024-12-30",
     "/api/subscriptions?asOf=2024-12-30",
+];
+
+/// Every route that is sent a filter and can't apply it.
+const UNFILTERED: [&str; 7] = [
     "/api/budget?end=2024-12-30",
     "/api/budget/gaps?end=2024-12-30",
     "/api/holdings?asOf=2024-12-30",
@@ -168,10 +168,55 @@ async fn a_filter_is_applied_and_said_to_be() {
         assert_eq!(answer["filter"]["applied"], true, "{uri}");
         assert_eq!(answer["filter"]["transactions"], 15, "{uri}");
         assert_eq!(answer["filter"]["postings"], 28, "{uri}");
-        assert!(notes(&answer).is_empty(), "{uri}");
+        // Insights leaves its investments out, and says so.
+        let expected: &[&str] = if uri.starts_with("/api/insights") {
+            &["no-holdings"]
+        } else {
+            &[]
+        };
+        assert_eq!(notes(&answer), expected, "{uri}");
+        // Nothing in these books recurs.
+        if uri.starts_with("/api/subscriptions") {
+            continue;
+        }
         answer.as_object_mut().expect("an object").remove("filter");
         assert_ne!(answer, whole, "{uri} ignored the filter");
     }
+}
+
+/// The books hold something at the end of 2024, or there is nothing to say.
+#[tokio::test]
+async fn investments_left_out_are_mentioned_where_there_are_some() {
+    let router = app(&parse_journal(BUDGETED, "budgeted.journal").expect("parses"));
+    let uri = "/api/insights?start=2026-01-01&end=2026-01-31";
+    let answer = ok(&router, &asking(uri, "food")).await;
+    assert!(notes(&answer).is_empty());
+    assert_eq!(answer["hasHoldings"], false);
+}
+
+#[tokio::test]
+async fn a_filter_narrows_the_subscriptions() {
+    let text: String = (1..=12)
+        .flat_map(|month| {
+            [
+                ("Hearthside Hosting", "expenses:biz"),
+                ("Gym", "expenses:home"),
+            ]
+            .map(|(payee, account)| {
+                format!("2026-{month:02}-05 {payee}\n    {account}  $20.00\n    assets:bank\n\n")
+            })
+        })
+        .collect();
+    let router = app(&parse_journal(&text, "monthly.journal").expect("parses"));
+    let uri = "/api/subscriptions?asOf=2026-12-31";
+    assert_eq!(
+        ok(&router, uri).await["monthly"].as_array().map(Vec::len),
+        Some(2)
+    );
+    let answer = ok(&router, &asking(uri, ":biz")).await;
+    let monthly = answer["monthly"].as_array().expect("rows");
+    assert_eq!(monthly.len(), 1);
+    assert_eq!(monthly[0]["payee"], "Hearthside Hosting");
 }
 
 /// Figures for the whole books are never passed off as filtered ones.
