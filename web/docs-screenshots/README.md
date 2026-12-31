@@ -52,5 +52,5 @@ at the changed PNGs and commit them with the UI change that moved them.
    the page text is about one control.
 3. Run the spec, open the PNG, fix the crop, and add a row to `MANIFEST.md`.
 
-Nothing in a spec should press Save, Import, Write changes, Map accounts or
+Nothing in a spec should press Save, Import, Write changes or
 Update prices. Test Import is fine: it only runs the dry run.

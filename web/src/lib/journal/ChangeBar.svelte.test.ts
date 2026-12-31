@@ -61,7 +61,7 @@ describe("COMPONENT ChangeBar", () => {
     it("says what a write did, and its button takes it back", async () => {
         render(ChangeBar);
         expect(text()).toBeUndefined();
-        await editing.remove(3);
+        await editing.remove({index: 3, fingerprint: "fp-3"});
         await tick();
         expect(text()).toBe("Deleted Corner Shop");
         await fireEvent.click(screen.getByTestId("change-undo"));
@@ -73,7 +73,7 @@ describe("COMPONENT ChangeBar", () => {
 
     it("steps aside while a row's fields are open, and is there again after", async () => {
         render(ChangeBar);
-        await editing.remove(3);
+        await editing.remove({index: 3, fingerprint: "fp-3"});
         await tick();
         quickEdit.open({txn: txnFixture(5, "Rent"), half: false, focus: "description", description: true, account: null});
         await tick();

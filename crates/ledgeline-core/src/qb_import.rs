@@ -70,6 +70,12 @@ pub fn plain_aliases(journal: &Journal) -> Vec<&AliasDirective> {
 /// too, which is what the user was asked to map.
 #[must_use]
 pub fn resolve_account(account: &str, aliases: &[&AliasDirective]) -> Option<String> {
+    nearest_alias(account, aliases).map(|(_, account)| account)
+}
+
+/// [`resolve_account`], with how many `:`-separated parts of `account` the
+/// alias names.
+pub(crate) fn nearest_alias(account: &str, aliases: &[&AliasDirective]) -> Option<(usize, String)> {
     resolve_written(account, aliases).or_else(|| match mapping_name(account) {
         Cow::Borrowed(_) => None,
         Cow::Owned(name) => resolve_written(&name, aliases),
@@ -80,7 +86,7 @@ pub fn resolve_account(account: &str, aliases: &[&AliasDirective]) -> Option<Str
 /// itself, unless it holds something the alias editor won't write (`;`, `#`,
 /// `=`, a leading `/`, a line break), which is replaced. So `Tax; state` is
 /// mapped as `Tax, state`.
-fn mapping_name(raw: &str) -> Cow<'_, str> {
+pub(crate) fn mapping_name(raw: &str) -> Cow<'_, str> {
     let unwritable = |c: char| matches!(c, ';' | '#' | '=') || c.is_ascii_control();
     if !raw.contains(unwritable) && !raw.starts_with('/') && raw.trim() == raw {
         return Cow::Borrowed(raw);
@@ -93,20 +99,22 @@ fn mapping_name(raw: &str) -> Cow<'_, str> {
     Cow::Owned(name.trim().trim_start_matches('/').trim_start().to_string())
 }
 
-fn resolve_written(account: &str, aliases: &[&AliasDirective]) -> Option<String> {
-    aliases.iter().find_map(|alias| {
+fn resolve_written(account: &str, aliases: &[&AliasDirective]) -> Option<(usize, String)> {
+    let (alias, name) = aliases.iter().find_map(|alias| {
         if account == alias.pattern {
-            return Some(alias.replacement.clone());
+            return Some((alias, alias.replacement.clone()));
         }
         account
             .strip_prefix(alias.pattern.as_str())
             .and_then(|rest| rest.strip_prefix(':'))
             .map(|rest| journal_text::account_name(&format!("{}:{rest}", alias.replacement)))
-    })
+            .map(|name| (alias, name))
+    })?;
+    Some((alias.pattern.split(':').count(), name))
 }
 
-/// Every distinct QuickBooks account across `transactions` that `aliases` does
-/// not map, in first-seen order, each under the name to map it by
+/// Every distinct QuickBooks account across `transactions` that `resolve` has no
+/// account for, in first-seen order, each under the name to map it by
 /// ([`mapping_name`]).
 ///
 /// This is what blocks the write ("any unmapped account
@@ -114,13 +122,13 @@ fn resolve_written(account: &str, aliases: &[&AliasDirective]) -> Option<String>
 /// meant to be shown to a person and asked for aliases, never defaulted.
 #[must_use]
 pub fn unmapped_accounts(
-    aliases: &[&AliasDirective],
+    resolve: impl Fn(&str) -> Option<String>,
     transactions: &[QbTransaction],
 ) -> Vec<String> {
     let mut unmapped: Vec<String> = Vec::new();
     for transaction in transactions {
         for posting in &transaction.postings {
-            if resolve_account(&posting.account, aliases).is_some() {
+            if resolve(&posting.account).is_some() {
                 continue;
             }
             let name = mapping_name(&posting.account);
@@ -219,7 +227,7 @@ pub fn classify_remaining_by_sign(parsed: &mut QbJournal) {
     parsed.sources.extend(sources);
 }
 
-/// `parsed` with each entry `journal` already holds under the names it was
+/// `parsed` with each entry the journal already holds under the names it was
 /// imported with.
 ///
 /// A name can be told apart from another in one version that an earlier one
@@ -228,42 +236,38 @@ pub fn classify_remaining_by_sign(parsed: &mut QbJournal) {
 /// about, or move, what that answer already covers. So an entry whose id
 /// `index` knows, and which posts to the earlier name's account and not to the
 /// new one's, keeps the earlier name.
+///
+/// A name that was misread ([`crate::qb_journal::QbPosting::misread_as`]) was only ever this one
+/// account's, so the answer for it also answers for new entries, until the right name
+/// has one of its own.
 #[must_use]
 pub fn under_earlier_names<'a>(
     parsed: &'a QbJournal,
-    aliases: &[&AliasDirective],
+    resolve: impl Fn(&str) -> Option<String>,
     index: &IdIndex<'_>,
 ) -> Cow<'a, QbJournal> {
-    let targets: Vec<(&str, &str, Option<String>, String)> = parsed
-        .earlier_names
-        .iter()
-        .filter_map(|(name, earlier)| {
-            let kept = resolve_account(earlier, aliases)?;
-            Some((
-                name.as_str(),
-                earlier.as_str(),
-                resolve_account(name, aliases),
-                kept,
-            ))
-        })
-        .collect();
-    if targets.is_empty() || index.is_empty() {
-        return Cow::Borrowed(parsed);
-    }
     let mut renamed = Cow::Borrowed(parsed);
     for (at, txn) in parsed.transactions.iter().enumerate() {
         for (leg, posting) in txn.postings.iter().enumerate() {
-            let target = targets.iter().find(|(name, ..)| *name == posting.account);
-            let Some((_, earlier, now, kept)) = target else {
+            let named = parsed.earlier_names.get(&posting.account);
+            let Some(earlier) = posting.misread_as.as_ref().or(named) else {
                 continue;
             };
+            let Some(kept) = resolve(earlier) else {
+                continue;
+            };
+            let now = resolve(&posting.account);
             let held = |account: &str| {
                 index
                     .get(&txn.id)
                     .is_some_and(|(txn, _)| txn.postings.iter().any(|p| p.account.0 == account))
             };
-            if held(kept) && !now.as_deref().is_some_and(held) {
-                renamed.to_mut().transactions[at].postings[leg].account = (*earlier).to_string();
+            if (posting.misread_as.is_some() && now.is_none())
+                || (held(&kept) && !now.as_deref().is_some_and(held))
+            {
+                renamed.to_mut().transactions[at].postings[leg]
+                    .account
+                    .clone_from(earlier);
             }
         }
     }
@@ -297,13 +301,7 @@ pub fn suggest_accounts(
     unmapped: &[String],
     existing: &[String],
 ) -> BTreeMap<String, String> {
-    let mut by_leaf: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
-    for account in existing {
-        by_leaf
-            .entry(leaf(account).to_lowercase())
-            .or_default()
-            .insert(account);
-    }
+    let suggester = AccountSuggester::new(parsed.source, existing);
     let sources: BTreeMap<Cow<'_, str>, &SourceAccount> = parsed
         .sources
         .iter()
@@ -313,22 +311,52 @@ pub fn suggest_accounts(
         .iter()
         .filter_map(|source| {
             let kind = sources.get(source.as_str()).map(|source| source.kind);
-            let display = source.strip_suffix(CATEGORY_SUFFIX).unwrap_or(source);
-            let usual = kind.and_then(usual_account);
-            let existing_match = by_leaf
-                .get(&leaf(usual.unwrap_or(display)).to_lowercase())
-                .filter(|candidates| candidates.len() == 1)
-                .and_then(|candidates| candidates.first())
-                .map(|account| (*account).to_string());
-            let suggestion = existing_match.or_else(|| match (parsed.source, usual) {
-                (ImportSource::GnuCash | ImportSource::HledgerCsv, _) => Some(display.to_string()),
-                (_, Some(usual)) => Some(usual.to_string()),
-                (_, None) => kind.map(|kind| under_root(kind, display)),
-            })?;
-            let suggestion = journal_text::account_name(&suggestion);
-            (!suggestion.is_empty()).then(|| (source.clone(), suggestion))
+            Some((source.clone(), suggester.suggest(source, kind)?))
         })
         .collect()
+}
+
+/// Suggests journal accounts for the names of one kind of export, as
+/// [`suggest_accounts`] describes.
+pub struct AccountSuggester {
+    source: ImportSource,
+    /// The journal's accounts by their last part, in lower case.
+    by_leaf: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl AccountSuggester {
+    /// For an export of `source`, into a journal with the accounts `existing`.
+    #[must_use]
+    pub fn new(source: ImportSource, existing: &[String]) -> Self {
+        let mut by_leaf: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for account in existing {
+            by_leaf
+                .entry(leaf(account).to_lowercase())
+                .or_default()
+                .insert(account.clone());
+        }
+        Self { source, by_leaf }
+    }
+
+    /// The account for the source's `name`, which is a `kind`.
+    #[must_use]
+    pub fn suggest(&self, name: &str, kind: Option<SourceAccountKind>) -> Option<String> {
+        let display = name.strip_suffix(CATEGORY_SUFFIX).unwrap_or(name);
+        let usual = kind.and_then(usual_account);
+        let existing_match = self
+            .by_leaf
+            .get(&leaf(usual.unwrap_or(display)).to_lowercase())
+            .filter(|candidates| candidates.len() == 1)
+            .and_then(|candidates| candidates.first())
+            .cloned();
+        let suggestion = existing_match.or_else(|| match (self.source, usual) {
+            (ImportSource::GnuCash | ImportSource::HledgerCsv, _) => Some(display.to_string()),
+            (_, Some(usual)) => Some(usual.to_string()),
+            (_, None) => kind.map(|kind| under_root(kind, display)),
+        })?;
+        let suggestion = journal_text::account_name(&suggestion);
+        (!suggestion.is_empty()).then_some(suggestion)
+    }
 }
 
 /// The journal account for a kind that has one usual name.
@@ -515,7 +543,7 @@ mod tests {
             transaction("2", vec![posting("Supplies"), posting("Postage")]),
         ];
         assert_eq!(
-            unmapped_accounts(&aliases, &transactions),
+            unmapped_accounts(|name| resolve_account(name, &aliases), &transactions),
             vec!["Supplies".to_string(), "Postage".to_string()]
         );
     }
@@ -531,14 +559,17 @@ mod tests {
             ],
         )];
         assert_eq!(
-            unmapped_accounts(&[], &transactions),
+            unmapped_accounts(|_| None, &transactions),
             ["Tax, state", "Loan No.2:Interest", "Misc"]
         );
         let journal = journal(
             "alias Tax, state = expenses:tax\nalias Loan No.2 = liabilities:loan\nalias Misc = expenses:misc\n",
         );
         let aliases = plain_aliases(&journal);
-        assert_eq!(unmapped_accounts(&aliases, &transactions), [""; 0]);
+        assert_eq!(
+            unmapped_accounts(|name| resolve_account(name, &aliases), &transactions),
+            [""; 0]
+        );
         assert_eq!(
             resolve_account("Loan #2:Interest", &aliases).as_deref(),
             Some("liabilities:loan:Interest")
@@ -555,7 +586,7 @@ mod tests {
             vec![posting("Checking"), posting("Supplies")],
         )];
         assert_eq!(
-            unmapped_accounts(&aliases, &transactions),
+            unmapped_accounts(|name| resolve_account(name, &aliases), &transactions),
             Vec::<String>::new()
         );
     }

@@ -89,6 +89,13 @@ pub fn detect_and_parse_with(
 pub const EXTRA_EXTENSIONS: [&str; 2] = qif::EXTENSIONS;
 
 impl ImportSource {
+    /// Whether these exports say which lines are reconciled, apart from which
+    /// are cleared.
+    #[must_use]
+    pub const fn marks_reconciled(self) -> bool {
+        matches!(self, Self::Qif | Self::GnuCash | Self::Ynab)
+    }
+
     /// The app or format name a person recognises, for labels and messages.
     #[must_use]
     pub fn label(self) -> &'static str {

@@ -11,7 +11,8 @@
 // page's only keyboard surface, and once the tab strip added a second one, that
 // would have filed one feature under two headings. "Review" and
 // "Matches" sit right after "Journal", the page their overlays open
-// from. "Accounts" follows "Settings", the tab its editor lives
+// from, and "Reconcile" after them, for its own page and the question asked
+// before a reconciled period changes. "Accounts" follows "Settings", the tab its editor lives
 // under, and is the shared accounts editor's own section.
 
 export const LEDGELINE_KEY_GROUPS = [
@@ -20,6 +21,7 @@ export const LEDGELINE_KEY_GROUPS = [
     "Journal",
     "Review",
     "Matches",
+    "Reconcile",
     "Reports",
     "Holdings",
     "Imports",

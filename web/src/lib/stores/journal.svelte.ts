@@ -50,6 +50,7 @@ let outsideFiles = $state.raw<readonly string[]>([]);
 /** Why the engine couldn't re-read the changed journal; see `JournalInfo.reloadError`. */
 let reloadError = $state.raw<ReloadError | null>(null);
 let txnCount = $state(0);
+let reconciled = $state(false);
 let generation = $state<string | null>(null);
 /** Bumped each time the generation moves from one known snapshot to another. See `journal.changes`. */
 let changes = $state(0);
@@ -113,6 +114,7 @@ async function doRefresh(token: number, signal: AbortSignal): Promise<void> {
             // Amount inputs read and prefill in these marks.
             setInputMarks(info.reportStyles, info.dominantCommodity);
             txnCount = info.txnCount;
+            reconciled = info.reconciled;
             if (generation !== null) changes += 1;
             generation = info.generation;
             if (import.meta.env.DEV) console.debug(`[journal] generation ${info.generation} (${info.txnCount} txns)`);
@@ -188,6 +190,10 @@ export const journal = {
     /** How many transactions the journal holds. */
     get txnCount(): number {
         return txnCount;
+    },
+    /** Some account has been matched to a statement. */
+    get reconciled(): boolean {
+        return reconciled;
     },
     /**
      * The engine snapshot the metadata came from, or null before the first

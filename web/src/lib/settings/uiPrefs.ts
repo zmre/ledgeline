@@ -175,6 +175,7 @@ export const PINNABLE_UI_PREF_KEYS = [
     "returnIncomeAccounts",
     "autoSortJournal",
     "importExplicitCosts",
+    "reconcileMarksCleared",
     "journalRows",
     "journalAmounts",
     "journalAutoRunning",
@@ -234,7 +235,7 @@ export interface UiPrefs {
     lastProjectionId: string | null;
     /** Which benchmark lines the Stocks value-over-time chart overlays, by catalog symbol. None by default. */
     benchmarks: string[];
-    /** Review Recents' cap: how many unreviewed transactions one run takes. Default 50. */
+    /** Check new entries' cap: how many unreviewed transactions one run takes. Default 50. */
     reviewRecentLimit: number;
     /** Both review queues' lookback window in days, and the journal's "unreviewed" stripe window. `0` means no limit. */
     reviewMaxDays: number;
@@ -312,6 +313,11 @@ export interface UiPrefs {
      * effect yet: imports write entries as the statement gives them.
      */
     importExplicitCosts: boolean;
+    /**
+     * Mark the entries ticked in a finished reconciliation cleared (`*`). On by
+     * default; off for books where `*` means something else.
+     */
+    reconcileMarksCleared: boolean;
     /**
      * Check GitHub for a newer release on startup. "ask" until the
      * consent dialog is answered; app-wide (never in a ledger's file).
@@ -398,6 +404,7 @@ export const UI_PREF_KEYS: readonly UiPrefKey[] = [
     "returnIncomeAccounts",
     "autoSortJournal",
     "importExplicitCosts",
+    "reconcileMarksCleared",
     "checkForUpdates",
     "skippedUpdateVersion",
     "externalEditor",
@@ -457,7 +464,7 @@ export interface UiPrefsState {
     readonly issues: readonly UiPrefsIssue[];
 }
 
-/** Review Recents' default cap, and the queues' default window. */
+/** Check new entries' default cap, and the queues' default window. */
 export const REVIEW_RECENT_LIMIT = 50;
 export const REVIEW_MAX_DAYS = 365;
 /** Bounds the two review numbers are clamped to: a run of 1–1000, a window of 0 (no limit)–36500 days. */
@@ -552,6 +559,7 @@ export const defaultUiPrefs = (): UiPrefs => ({
     returnIncomeAccounts: [...RETURN_INCOME_DEFAULT],
     autoSortJournal: false,
     importExplicitCosts: true,
+    reconcileMarksCleared: true,
     checkForUpdates: CHECK_PREF_DEFAULT,
     skippedUpdateVersion: null,
     externalEditor: false,
@@ -644,6 +652,7 @@ export function cleanUiPrefs(parsed: Record<string, unknown>): UiPrefs {
         returnIncomeAccounts: Array.isArray(parsed.returnIncomeAccounts) ? cleanFilters(parsed.returnIncomeAccounts) : [...base.returnIncomeAccounts],
         autoSortJournal: flag(parsed.autoSortJournal, base.autoSortJournal),
         importExplicitCosts: flag(parsed.importExplicitCosts, base.importExplicitCosts),
+        reconcileMarksCleared: flag(parsed.reconcileMarksCleared, base.reconcileMarksCleared),
         checkForUpdates: isCheckPref(parsed.checkForUpdates) ? parsed.checkForUpdates : base.checkForUpdates,
         // Checked by the engine, which compares it as a version; "" is none.
         skippedUpdateVersion: typeof parsed.skippedUpdateVersion === "string" && parsed.skippedUpdateVersion !== "" ? parsed.skippedUpdateVersion : null,

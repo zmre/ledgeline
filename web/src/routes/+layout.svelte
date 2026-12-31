@@ -10,6 +10,7 @@
     import ProblemsBadge from "#lib/checks/ProblemsBadge.svelte";
     import ProblemsDrawer from "#lib/checks/ProblemsDrawer.svelte";
     import LotsNotice from "#lib/holdings/ui/LotsNotice.svelte";
+    import ChangeGuard from "#lib/reconcile/ui/ChangeGuard.svelte";
     import {lotsStatus} from "#lib/stores/lots.svelte.js";
     import {syncStore} from "#lib/sync/syncStore.svelte.js";
     import SyncStatusDot from "#lib/sync/ui/SyncStatusDot.svelte";
@@ -67,6 +68,7 @@
     let filterHeight = $state(0);
     $effect(() => {
         document.documentElement.style.scrollPaddingTop = `calc(${headerHeight + filterHeight}px + env(safe-area-inset-top, 0px))`;
+        document.documentElement.style.setProperty("--ll-header-height", `${headerHeight}px`);
     });
 
     // The filter the Reports tabs, Holdings and Budget share. A filter in the
@@ -172,7 +174,7 @@
     const sections = $derived.by(() => {
         const path = page.url.pathname;
         const all = [
-            {id: "journal", href: resolve("/"), label: "Journal", active: path === "/"},
+            {id: "journal", href: resolve("/"), label: "Journal", active: path === "/" || path.startsWith("/reconcile")},
             {id: "reports", href: reportFilter.linkTo(resolve("reports")), label: "Reports", active: path.startsWith("/reports")},
             {id: "holdings", href: reportFilter.linkTo(resolve("holdings")), label: "Holdings", active: path.startsWith("/holdings")},
             {id: "imports", href: resolve("imports"), label: "Imports", active: path.startsWith("/imports")},
@@ -628,6 +630,7 @@
 
 <ReloadErrorNotice />
 <LotsNotice />
+<ChangeGuard />
 <EditorNotice />
 
 {#if !native}

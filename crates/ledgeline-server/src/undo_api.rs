@@ -137,7 +137,7 @@ impl UndoLog {
         })
     }
 
-    fn remove(&self, id: u64) {
+    pub(crate) fn remove(&self, id: u64) {
         self.with(|entries| entries.retain(|entry| entry.shown.id != id));
     }
 

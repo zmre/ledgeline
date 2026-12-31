@@ -20,7 +20,7 @@ import {zoomBindings} from "#ui/keys/zoomBindings.js";
 import {settingsBindings} from "#lib/keys/settingsKeys.js";
 import {PRIORITY, type Layer} from "#ui/keys/types.js";
 
-type Route = "/" | "/holdings" | "/budget" | "/projections" | "/reports" | "/imports" | "/settings" | "/assistant";
+type Route = "/" | "/holdings" | "/budget" | "/projections" | "/reports" | "/imports" | "/settings" | "/assistant" | "/reconcile";
 
 /** Go to a page, as its link in the header does. Its query-string TABS are page state written directly, never a navigation. */
 function to(path: Route): () => void {
@@ -51,6 +51,7 @@ export function globalLayer(): Layer {
             // invoicer (`#ui/keys/zoomBindings.ts` says why they are `always`).
             ...zoomBindings("Global"),
             {keys: "g j", label: "Go to Journal", group: "Navigation", run: to("/")},
+            {keys: "g c", label: "Go to Reconcile", group: "Navigation", run: to("/reconcile")},
             {keys: "g r", label: "Go to Reports", group: "Navigation", run: to("/reports")},
             {keys: "g h", label: "Go to Holdings", group: "Navigation", run: to("/holdings")},
             {

@@ -27,6 +27,7 @@ use super::ImportError;
 use super::host::ReviewView;
 use crate::edit_wire::{EditOpIn, ReviewRow, WireSuggestion, check_op_list, engine_ops};
 use crate::model::{Journal, Transaction};
+use crate::reconcile::Reconciled;
 use crate::review::{self, ReviewState, is_unknown, similarity_key};
 use crate::rules::{
     self, EditPlan, HledgerField, ItemBody, ItemKind, MatchScope, MatcherGroupSpec, MatcherSpec,
@@ -37,7 +38,7 @@ use crate::view::rows::RowContext;
 use crate::{EditError, Fingerprint, JournalEditor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// The most overrides one dry run or commit may carry: every row of a big
@@ -432,8 +433,9 @@ pub fn check_override_count(count: usize) -> Result<(), ImportError> {
 pub enum StagedPlace {
     /// A CSV proposal's ordinal.
     Csv(usize),
-    /// A QuickBooks transaction's Trans # and classification.
-    Qb(String, &'static str),
+    /// An entry of a whole-book export: its place among them all, its id, its
+    /// classification, and whether the source says a line of it is reconciled.
+    Qb(usize, String, &'static str, bool),
 }
 
 /// Every staged transaction in the review row shape, in order.
@@ -441,6 +443,7 @@ pub enum StagedPlace {
 /// Rows are judged against the OPEN journal (`view`): its account
 /// classes decide "unknown", its declared styles render the amounts, and its
 /// review index gives the precedent. `rules` adds the rules file's suggestions.
+/// Whether one is reconciled is what its source, or a tag a rule gave it, says.
 pub fn wire_txns(
     view: &ReviewView,
     staged: &StagedText,
@@ -450,6 +453,10 @@ pub fn wire_txns(
     let journal = &view.journal;
     let (classes, review) = (&view.classes, &view.review);
     let context = RowContext::new(journal, &view.declared);
+    let mut suggester = review.staged_suggester(journal, classes);
+    let no_statements = Reconciled::default();
+    // One statement names the same payees again and again.
+    let mut rule_files: HashMap<&str, Vec<review::Suggestion>> = HashMap::new();
     staged
         .current()
         .transactions
@@ -458,23 +465,28 @@ pub fn wire_txns(
         .enumerate()
         .map(|(position, (current, generated))| {
             let state = ReviewState::of(current);
-            let rule_file = rules
-                .map(|doc| review::rule_file_suggestions(doc, &generated.description, classes))
-                .unwrap_or_default();
-            let (ordinal, id, classification) = match place(position) {
-                StagedPlace::Csv(ordinal) => (Some(ordinal), None, None),
-                StagedPlace::Qb(id, classification) => (None, Some(id), Some(classification)),
+            let rule_file = rules.map_or_else(Vec::new, |doc| {
+                let description = generated.description.as_str();
+                rule_files
+                    .entry(description)
+                    .or_insert_with(|| review::rule_file_suggestions(doc, description, classes))
+                    .clone()
+            });
+            let mut row = context.row(current, Vec::new());
+            let tagged = no_statements.entry(current);
+            let (ordinal, id, classification, reconciled) = match place(position) {
+                StagedPlace::Csv(ordinal) => (Some(ordinal), None, None, tagged),
+                StagedPlace::Qb(at, id, classification, marked) => {
+                    row.renumber(at + 1);
+                    (None, Some(id), Some(classification), marked || tagged)
+                }
             };
             WireStagedTxn {
-                row: ReviewRow::marked(
-                    context.row(current, Vec::new()),
-                    Some(&state),
-                    is_unknown(current, classes),
-                ),
+                row: ReviewRow::marked(row, Some(&state), is_unknown(current, classes), reconciled),
                 fingerprint: staged.token(position).unwrap_or_default(),
                 key: similarity_key(&generated.description),
-                suggestions: review
-                    .suggest_staged(journal, classes, generated, rule_file)
+                suggestions: suggester
+                    .suggest(generated, rule_file)
                     .into_iter()
                     .map(WireSuggestion::from)
                     .collect(),

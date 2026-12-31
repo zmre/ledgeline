@@ -182,6 +182,7 @@ use crate::convert::spreadsheet::{
 };
 use crate::decimal::Dec;
 use crate::edit::render_dec;
+use crate::import::audit::RawFile;
 use crate::rules::generate::{DateFormatGuess, guess_date_format};
 use calamine::{Data, Ods, Range, Reader, Xls, Xlsx, open_workbook_from_rs};
 use serde::{Deserialize, Serialize};
@@ -246,6 +247,10 @@ pub struct QbPosting {
     /// read must not look changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub more_notes: Vec<String>,
+    /// [`QbPosting::memo`] and [`QbPosting::more_notes`] are about the whole
+    /// entry rather than this line, so they are written on its first line.
+    #[serde(default)]
+    pub notes_on_entry: bool,
     /// Classes besides [`QbPosting::class`], for a source that lets a line
     /// have several.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -260,6 +265,10 @@ pub struct QbPosting {
     /// category line never carries it.
     #[serde(default)]
     pub reconciled: bool,
+    /// What an earlier version wrongly read this line's account as, when it
+    /// did. See [`crate::qb_import::under_earlier_names`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub misread_as: Option<String>,
 }
 
 impl QbPosting {
@@ -276,9 +285,32 @@ impl QbPosting {
             name: None,
             units: None,
             more_notes: Vec::new(),
+            notes_on_entry: false,
             more_classes: Vec::new(),
             status: None,
             reconciled: false,
+            misread_as: None,
+        }
+    }
+
+    /// Every note it has, in order.
+    pub fn notes(&self) -> impl Iterator<Item = &str> {
+        self.memo.iter().chain(&self.more_notes).map(String::as_str)
+    }
+
+    /// Every class it has.
+    pub fn classes(&self) -> impl Iterator<Item = &str> {
+        self.class
+            .iter()
+            .chain(&self.more_classes)
+            .map(String::as_str)
+    }
+
+    /// Give it `class` as well.
+    pub fn add_class(&mut self, class: &str) {
+        match self.class {
+            None => self.class = Some(class.to_string()),
+            Some(_) => self.more_classes.push(class.to_string()),
         }
     }
 }
@@ -370,6 +402,76 @@ pub struct QbJournal {
     /// [`crate::qb_import::under_earlier_names`].
     #[serde(default)]
     pub earlier_names: BTreeMap<String, String>,
+    /// The records the source marks reconciled in an account that they put
+    /// nothing in, so there is no line to say it on.
+    #[serde(default)]
+    pub unplaced_marks: Vec<UnplacedMark>,
+    /// Which transaction each record of the file went into. Only for a source
+    /// whose lines are counted ([`QbJournal::raw`]).
+    #[serde(default)]
+    pub places: Vec<RecordPlace>,
+    /// What the file's own lines hold, counted without the reader. See
+    /// [`crate::import::audit`].
+    #[serde(default)]
+    pub raw: Option<RawFile>,
+}
+
+/// Where one record of the file went.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordPlace {
+    /// The record's first line in the file, 1-based.
+    pub line: usize,
+    /// [`QbTransaction::id`] of the transaction that has it.
+    pub id: String,
+    /// It is the second copy of a transfer the transaction already is.
+    pub copy: bool,
+}
+
+/// A correction to a record that can't be read, made without changing the file.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RecordFix {
+    /// [`ImportProblem::line`], or any other line of the record.
+    pub line: usize,
+    /// The date it should have, `YYYY-MM-DD`.
+    pub date: Option<String>,
+    /// The amount it should have, with a `.` as its decimal mark.
+    pub amount: Option<String>,
+}
+
+/// A record marked reconciled in an account it moves no money or shares in: a
+/// dividend paid straight to another account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnplacedMark {
+    /// The record's first line in the file, 1-based.
+    pub line: usize,
+    /// The account the record is in, as the source names it.
+    pub account: String,
+    pub date: String,
+}
+
+/// What a source says about one line's clearing: the mark hledger has for it,
+/// and whether it means reconciled, which hledger has no mark for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Mark {
+    pub(crate) status: ImportStatus,
+    pub(crate) reconciled: bool,
+}
+
+/// Give each of `postings` its own mark, or leave them to the entry's when all
+/// that have one agree. `None` in `marks` is a line that can't have one: a
+/// category's. Returns the entry's mark, or `None` when no line has any.
+pub(crate) fn mark_lines(
+    postings: &mut [QbPosting],
+    marks: &[Option<Mark>],
+) -> Option<ImportStatus> {
+    let mut statuses = marks.iter().flatten().map(|mark| mark.status);
+    let first = statuses.next()?;
+    let agree = statuses.all(|status| status == first);
+    for (posting, mark) in postings.iter_mut().zip(marks) {
+        posting.reconciled = mark.is_some_and(|mark| mark.reconciled);
+        posting.status = mark.filter(|_| !agree).map(|mark| mark.status);
+    }
+    Some(if agree { first } else { ImportStatus::Unmarked })
 }
 
 impl QbJournal {
@@ -389,6 +491,9 @@ impl QbJournal {
             problems: Vec::new(),
             ignored: Vec::new(),
             earlier_names: BTreeMap::new(),
+            unplaced_marks: Vec::new(),
+            places: Vec::new(),
+            raw: None,
         }
     }
 }
@@ -442,8 +547,44 @@ pub enum ProblemReason {
     MissingAmount,
     #[error("{value:?} isn't an amount")]
     UnreadableAmount { value: String },
+    /// `1,234`, in a file where nothing says what a comma is.
+    #[error("{value:?} can be a number in the thousands or one with three decimals")]
+    UnclearAmount { value: String },
+    #[error("{count} amounts can't be read")]
+    SeveralBadAmounts { count: usize },
+    #[error("two dates, {first:?} and {second:?}: they look like two transactions run together")]
+    TwoDates { first: String, second: String },
+    #[error("two amounts, {first:?} and {second:?}: they look like two transactions run together")]
+    TwoAmounts { first: String, second: String },
     #[error("the amounts are too large to add up")]
     AmountOverflow,
+}
+
+/// The part of a record a [`RecordFix`] has to give for it to be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FixablePart {
+    Date,
+    Amount,
+}
+
+impl ProblemReason {
+    /// What would settle it, or `None` when only the file can be corrected.
+    #[must_use]
+    pub fn fixable(&self) -> Option<FixablePart> {
+        match self {
+            Self::MissingDate | Self::UnreadableDate { .. } | Self::DateOrder { .. } => {
+                Some(FixablePart::Date)
+            }
+            Self::MissingAmount | Self::UnreadableAmount { .. } | Self::UnclearAmount { .. } => {
+                Some(FixablePart::Amount)
+            }
+            Self::SeveralBadAmounts { .. }
+            | Self::TwoDates { .. }
+            | Self::TwoAmounts { .. }
+            | Self::AmountOverflow => None,
+        }
+    }
 }
 
 /// Lines of one kind that the reader does not use: an address, a budget
@@ -473,6 +614,17 @@ pub struct SourceAccount {
     pub tax_related: bool,
     /// The tax schedule line the source gives the category, as written.
     pub tax_schedule: Option<String>,
+    /// The balance the file itself gives the account.
+    #[serde(default)]
+    pub stated: Option<StatedBalance>,
+}
+
+/// A balance the file gives for an account: its last statement's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatedBalance {
+    /// `YYYY-MM-DD`.
+    pub date: String,
+    pub amount: Dec,
 }
 
 impl SourceAccount {
@@ -485,6 +637,7 @@ impl SourceAccount {
             description: None,
             tax_related: false,
             tax_schedule: None,
+            stated: None,
         }
     }
 }

@@ -414,6 +414,11 @@ fn split_inclusive_lines(text: &str) -> Vec<&str> {
 /// and every posting's account, amount and balance assertion. Those are what a
 /// rules file *writes*, so they are what a re-download can legitimately change.
 ///
+/// **A code the journal's copy hasn't got is not a difference.** Rules files and
+/// importers learned to read check numbers after people had imported years of
+/// them, and nobody changed those entries. [`crate::import::details`] is what
+/// adds them.
+///
 /// **Not compared: the comment, and therefore the tags.** The comment is where a
 /// person annotates a transaction they have already imported (`; id:FIT0001,
 /// reimbursed by work`), and reading a note as a conflict would report one for
@@ -433,7 +438,10 @@ fn diff(existing: &Transaction, proposed: &Transaction) -> Vec<FieldDiff> {
         existing.date2.as_deref().unwrap_or_default(),
         proposed.date2.as_deref().unwrap_or_default(),
     );
-    compare("code", &existing.code, &proposed.code);
+    // An entry with no number is missing one, and doesn't differ over it.
+    if !existing.code.is_empty() {
+        compare("code", &existing.code, &proposed.code);
+    }
     compare("description", &existing.description, &proposed.description);
     compare(
         "status",

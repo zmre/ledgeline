@@ -5,7 +5,7 @@ import {describe, expect, it} from "vitest";
 import {decodeCsvStagedTxn, decodeQbStagedTxn} from "#lib/api/importReviewDecode.js";
 import {qbStagedTxnWire, stagedTxnWire, txnFixture} from "#lib/testing/reviewFixture.js";
 import type {StagedOverride, StagedTxn} from "./reviewTypes";
-import {describeOps, editCountLine, stagedRunCounts, stagedRunItems} from "./stagedReview";
+import {describeOps, editCountLine, entryRunCounts, stagedRunCounts, stagedRunItems} from "./stagedReview";
 
 const csv = (ordinal: number, unknown: boolean): StagedTxn =>
     decodeCsvStagedTxn(stagedTxnWire(txnFixture(ordinal + 1, `ROW ${ordinal}`, unknown ? "expenses:unknown" : "expenses:home"), {ordinal, unknown}), "t");
@@ -29,7 +29,7 @@ describe("UNIT stagedReview — what a run covers", () => {
         expect(stagedRunItems("all", txns, []).map((txn) => txn.txn.index)).toEqual([1, 2, 3]);
     });
 
-    it("covers the unknowns for Review Unknowns", () => {
+    it("covers the unknowns for Categorize", () => {
         expect(stagedRunItems("unknowns", txns, []).map((txn) => txn.txn.index)).toEqual([1, 3]);
     });
 
@@ -38,6 +38,15 @@ describe("UNIT stagedReview — what a run covers", () => {
         const held = [override(items[0] as StagedTxn, [SUPPLIES]), override(items[1] as StagedTxn, [REVIEWED])];
         expect(stagedRunItems("unknowns", items, held).map((txn) => txn.ref)).toEqual([{kind: "qb", id: "11"}]);
         expect(stagedRunCounts(items, held)).toEqual({unknowns: 1, all: 2});
+    });
+});
+
+describe("UNIT stagedReview — a whole-book import's counts", () => {
+    it("takes the unknowns already recategorised off the engine's count", () => {
+        const items = [qb("10", true), qb("11", true), qb("12", false)];
+        const held = [override(items[0] as StagedTxn, [SUPPLIES]), override(items[1] as StagedTxn, [REVIEWED]), override(items[2] as StagedTxn, [SUPPLIES])];
+        expect(entryRunCounts({all: 40, unknown: 5}, held)).toEqual({unknowns: 4, all: 40});
+        expect(entryRunCounts({all: 40, unknown: 0}, held)).toEqual({unknowns: 0, all: 40});
     });
 });
 

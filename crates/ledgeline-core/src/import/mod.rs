@@ -11,14 +11,20 @@
 //! Running hledger needs this crate's `process` feature; without it (the iOS
 //! build) every step that would run it answers that this build cannot.
 
+pub mod audit;
+pub mod audit_rows;
+pub mod details;
 pub mod engine;
 pub mod error;
 pub mod handles;
 pub mod headless;
 pub mod host;
+pub mod lookalikes;
 pub mod pipeline;
 pub mod review;
+pub mod sources;
 pub mod stage;
+pub mod statement;
 
 pub use error::{ImportError, TOOL_OUTPUT_LINES, editing_disabled, tool_output_tail};
 pub use handles::{

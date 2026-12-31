@@ -14,6 +14,7 @@ use crate::holdings::Currencies;
 use crate::journal_meta::report_styles;
 use crate::model::{AmountStyle, Journal, Posting, PostingType, Transaction};
 use crate::projections::is_generated;
+use crate::reconcile;
 use crate::reports::account_types::{infer_account_type, listed_account_type};
 use crate::reports::aggregate::slot_mut;
 use crate::reports::periods::add_months;
@@ -403,7 +404,8 @@ fn record<'j>(entry: &mut Usage<'j>, txn: &'j Transaction, posting: &'j Posting,
         .iter()
         .chain(txn.tags.iter())
         .map(|(name, _)| name.as_str())
-        .filter(|name| !name.starts_with('_') && !HIDDEN_TAGS.contains(name))
+        .filter(|name| !name.starts_with('_'))
+        .filter(|name| !HIDDEN_TAGS.contains(name) && !reconcile::TAGS.contains(name))
         .collect();
     entry.tags.push((date, names));
 }
@@ -699,6 +701,21 @@ commodity $1,000.00
             "nothing left of CCC"
         );
         assert_eq!(figure("assets:bank:eur"), "€40");
+    }
+
+    #[test]
+    fn a_statement_s_own_tags_are_not_the_account_s() {
+        let journal = parse_journal(
+            "2026-01-05 A  ; trip:paris\n    assets:bank  $-1  ; outstanding:2026-01-31\n    \
+             expenses:food\n\n\
+             2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, statement:0, \
+             only-tagged:, from-import:\n    assets:bank  $0 = $-1\n",
+            "t",
+        )
+        .expect("parses");
+        let all = overview(&journal, "2026-02-07");
+        let bank = by_name(&all, "assets:bank");
+        assert_eq!(bank.recent_tags, vec![("trip".to_string(), 1)]);
     }
 
     #[test]

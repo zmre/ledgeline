@@ -1,5 +1,5 @@
 <script lang="ts">
-    // "Review before writing": Review Unknowns and Review All
+    // "Review before writing": Categorize and Review All
     // over the transactions an import would write, above its write button.
     //
     // Optional, never a gate: the strip says so, and the write button beside it
@@ -21,6 +21,7 @@
     let {
         unknowns,
         all,
+        busy = false,
         writeLabel = "Write changes",
         onReview,
     }: {
@@ -28,6 +29,8 @@
         unknowns: number;
         /** Every transaction the import would write. */
         all: number;
+        /** The host is reading the transactions a press asked for. */
+        busy?: boolean;
         /** The host's write button, which is what applies the edits ("Import" for QuickBooks). */
         writeLabel?: string;
         onReview: (kind: StagedRunKind) => void;
@@ -44,8 +47,8 @@
         id: "staged-review",
         priority: PRIORITY.widget,
         bindings: [
-            {keys: "u", label: "Review this import's unknowns", group: "Imports", enabled: () => unknowns > 0, run: () => launch("unknowns")},
-            {keys: "r", label: "Review all of this import", group: "Imports", enabled: () => all > 0, run: () => launch("all")},
+            {keys: "u", label: "Categorize this import", group: "Imports", enabled: () => unknowns > 0 && !busy, run: () => launch("unknowns")},
+            {keys: "r", label: "Review all of this import", group: "Imports", enabled: () => all > 0 && !busy, run: () => launch("all")},
         ],
     });
 </script>
@@ -56,22 +59,22 @@
     data-testid="imports-review"
 >
     <div class="flex items-center gap-2">
-        <span class="tooltip tooltip-bottom" data-tip={unknowns === 0 ? "Every transaction here has a category" : hint("Review Unknowns", "u")}>
+        <span class="tooltip tooltip-bottom" data-tip={unknowns === 0 ? "Every transaction here has a category" : hint("Categorize", "u")}>
             <button
                 type="button"
                 class="{REVIEW_BUTTON} gap-1.5"
-                disabled={unknowns === 0}
+                disabled={unknowns === 0 || busy}
                 onclick={() => launch("unknowns")}
                 data-testid="imports-review-unknowns"
             >
-                Review Unknowns
+                Categorize
                 <span class={["badge badge-sm tabular-nums", unknowns > 0 ? "badge-warning" : "badge-ghost"]} data-testid="imports-review-unknowns-count">
                     {unknowns}
                 </span>
             </button>
         </span>
         <span class="tooltip tooltip-bottom" data-tip={all === 0 ? "There is nothing to import" : hint("Review All", "r")}>
-            <button type="button" class="{REVIEW_BUTTON} gap-1.5" disabled={all === 0} onclick={() => launch("all")} data-testid="imports-review-all">
+            <button type="button" class="{REVIEW_BUTTON} gap-1.5" disabled={all === 0 || busy} onclick={() => launch("all")} data-testid="imports-review-all">
                 Review All
                 <span class="badge badge-ghost badge-sm tabular-nums" data-testid="imports-review-all-count">{all}</span>
             </button>

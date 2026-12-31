@@ -50,6 +50,7 @@
         journalId,
         balance,
         balanceAccount,
+        balanceDate,
         writeAssertion,
         busy,
         onRetry,
@@ -59,6 +60,7 @@
         onJournal,
         onBalance,
         onBalanceAccount,
+        onBalanceDate,
         onWriteAssertion,
         onSubmit,
     }: {
@@ -88,6 +90,7 @@
         journalId: string | null;
         balance: string;
         balanceAccount: string;
+        balanceDate: string;
         writeAssertion: boolean;
         /** A dry run or a write is in flight, so the form is frozen and the button is not pressable. */
         busy: boolean;
@@ -99,6 +102,7 @@
         onJournal: (value: string | null) => void;
         onBalance: (value: string) => void;
         onBalanceAccount: (value: string) => void;
+        onBalanceDate: (value: string) => void;
         onWriteAssertion: (value: boolean) => void;
         onSubmit: () => void;
     } = $props();
@@ -172,12 +176,14 @@
                 <BalanceField
                     {balance}
                     {balanceAccount}
+                    {balanceDate}
                     statement={file.statement}
                     {accountNames}
                     {writeAssertion}
                     disabled={busy}
                     {onBalance}
                     onAccount={onBalanceAccount}
+                    onDate={onBalanceDate}
                     {onWriteAssertion}
                 />
             {/if}

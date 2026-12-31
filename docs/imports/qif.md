@@ -23,28 +23,66 @@ Ledgeline reads the file itself and writes double-entry transactions straight in
 
 Open **Imports → New Transactions** and drop the `.qif` or `.qmtf` file, or press **Choose file…**. Ledgeline recognises QIF by its extension or by its first line (`!Type:…`, `!Account` or `!Option:…`), so a file renamed to `.txt` still works.
 
-The panel shows how many transactions and postings it read and a sample of them. QIF dates have no declared order, so Ledgeline reads every date in the file and picks month/day or day/month, whichever fits them. If both fit, because no day in the file is above 12, it warns you and names the order it chose. Check a few sample dates. If they are wrong, export a wider date range.
+The page says what the file holds, [whether all of it will arrive](#did-everything-arrive), and [where everything goes](#where-everything-goes). **What will be written** shows a few of the entries as they will be in your journal. Nothing is written until you press **Import**.
 
-Two-digit years are read as 1969–2068. Quicken's `1/ 5'98` style and `20190711` are understood, and so is an amount written `1'234.56`.
+QIF dates have no declared order, so Ledgeline reads every date in the file and picks month/day or day/month, whichever fits them. If both fit, because no day in the file is above 12, it says so, names the order it chose, and opens **What will be written**. Check a few dates there. If they are wrong, export a wider date range.
+
+Two-digit years are read as this century, up to 20 years from now, and as 19xx after that. Quicken's `1/ 5'98` style and `20190711` are understood, and so is an amount written `1'234.56`.
+
+Amounts may use a decimal point or a decimal comma. Ledgeline works out which from the whole file, so `1,250` is a thousand or one and a quarter depending on how the other amounts are written. When nothing in the file settles it, an amount that could be either is listed as one it can't read.
 
 ### Records it can't read
 
 A few bad records don't stop the rest. A record with no date, no amount, or a value that isn't a date or a number is listed with its line, its account and the text in the file, and is left out. So is one whose date only makes sense with the day and month the other way round from the rest. If more than one date in four is like that, the file is refused, because neither order fits.
 
-Read the list before you press **Import**. It is shown again in the result. To bring a record in, correct it in the file, or in the app it came from, and import again: Ledgeline skips what your journal already has. If the record is one side of a transfer, the other side is still imported.
+A record with two dates or two totals is usually two records whose `^` line between them is missing. It is listed and left out, with both values, so that neither is lost without a word. Put the `^` back in the file and read it again. The same goes for a record with two or more amounts that can't be read: one correction can't stand for both.
 
-## Map the accounts and categories
+The list comes first on the page. Each record says what leaving it out does to its account, such as "Without it, Checking will show 31.50 more than in the app it came from". You can:
 
-Every name the file uses appears in the **Map QIF accounts** table until your journal maps it. Each row starts with a suggestion: an existing account with the same last name segment if your journal has exactly one, otherwise a new name from the file's own account type, such as `assets:bank:Checking` for a bank register, `liabilities:credit cards:Visa` for a credit card, or `expenses:Groceries` for a spending category. Change any you disagree with, clear a row to leave it for later, and press **Map accounts**. Each mapping is saved as a plain `alias` line, exactly as for [QuickBooks](quickbooks.md#map-the-quickbooks-accounts), and you can review it later in [Settings → Account Aliases](../settings/account-aliases.md).
+- **Give the date** or **Give the amount**, when that is all it lacks;
+- **Leave it out**, or press **Leave them all out**;
+- correct it in the file and press **Read the file again**. Your answers and corrections stay. A browser may only read a changed file once you pick it again, and then the page asks you to.
 
-Declare the accounts you want first in [Settings → Accounts](../settings/accounts.md), with their types, so the reports classify them.
+The result lists what was left out, and **Copy them** and **Save them** keep the list. To bring a record in later, correct it in the file, or in the app it came from, and import again: Ledgeline skips what your journal already has. If the record is one side of a transfer, the other side is still imported.
+
+## Where everything goes
+
+Every account and category in the file has a row: its name, the account it becomes, what it is in plain words, how many entries use it, and what they come to.
+
+- **Your accounts** are the ones the file holds. If some of an account's entries are marked reconciled, its row gives the reconciled balance and asks whether it matches your last statement.
+- **Please check** has the names the file leaves unclear, each with the reason: an account that transfers name but the file doesn't hold, entries with no category, a category that looks like money moving between your accounts.
+- **Categories we are sure of** are folded away. Press **Show** to see and change them.
+
+You don't have to answer every question. A name you leave alone goes where its row says, and the note beside **Import** says how many are open. Only a name with no account at all stops the import.
+
+To change a row, click its account and type another, or click what it is and pick from the list: spending, income, money moving between your accounts, an account you closed, and so on. Picking what a name is changes the account to suit. **Show examples** lists a few of its entries. When two names go to one account, the page says so before you import, because their entries can't be told apart afterwards.
+
+The whole page works from the keyboard. It starts at the first thing to answer, and each answer moves on to the next.
+
+| Key | Does |
+| --- | --- |
+| <kbd>j</kbd> <kbd>k</kbd> | Next and previous row |
+| <kbd>y</kbd> | It looks right, or it matches the statement |
+| <kbd>n</kbd> | It doesn't match the statement |
+| <kbd>Enter</kbd> | Change the account, or correct the record |
+| <kbd>t</kbd> | Say what it is |
+| <kbd>e</kbd> | Show a few of its entries |
+| <kbd>x</kbd> | Select it, to answer several at once |
+| <kbd>z</kbd> | Undo the answer |
+| <kbd>s</kbd> <kbd>S</kbd> | Leave a record out, or every one |
+| <kbd>v</kbd> | Show or hide the categories we are sure of |
+| <kbd>/</kbd> | Find a name |
+| <kbd>R</kbd> | Read the file again |
+| <kbd>⌘ Enter</kbd> | Import (<kbd>Ctrl Enter</kbd> on Windows and Linux) |
+
+**Import** declares each new account with its type, and keeps the file's name for it in an [`original:` tag](../settings/account-aliases.md#keeping-the-names-on-the-accounts-instead), so the next import from the same app asks nothing about it. A name also counts as known when an account is declared under that very name, or a plain `alias` line maps it.
 
 The names you will see:
 
-| In the file | Name in the table |
+| In the file | Name on the page |
 | --- | --- |
 | An account (`!Account`, or the register a transaction is in) | Its name, such as `Checking` |
-| A transfer, `L[Savings]` | The other account's name, `Savings`, so one mapping covers the account and every transfer into it |
+| A transfer, `L[Savings]` | The other account's name, `Savings`, so one mapping covers the account and every transfer into it. A `/` inside the brackets, as in `L[Joint A/B]`, is part of the name |
 | A category, `LFood:Groceries` | The category path, `Food:Groceries` |
 | A category spelled exactly like an account, or like one that a transfer names | The name with ` (category)` added, so the two can be mapped apart |
 | No category | `Uncategorized`, or the file's own `?` or `(null)`. All of them are suggested as `expenses:Uncategorized` |
@@ -53,13 +91,30 @@ The names you will see:
 | A security held in an investment account | `Brokerage:ACME`, the account and the security |
 | Investment income | `Investment Income:Dividends`, `:Interest`, `:Capital Gains` or `:Miscellaneous` |
 
-The suggestion for a category goes by the file's own income or expense flag, or, without one, by whether its transactions add up to money in or money out. A category whose transactions nearly all have an equal and opposite one in another account within five days is money moving between your accounts, so its suggestion is under `equity:transfers`. What a category is called doesn't decide any of this.
+An existing account with the same last part is suggested if your journal has exactly one. Otherwise the suggestion is a new account, such as `assets:bank:Checking` for a bank register, `liabilities:credit cards:Visa` for a credit card, or `expenses:Groceries` for a spending category. For a category it goes by the file's own income or expense flag, or, without one, by whether its transactions add up to money in or money out. A category whose transactions nearly all have an equal and opposite one in another account within five days is money moving between your accounts, so its suggestion is under `equity:transfers`. What a category is called doesn't decide any of this.
 
-A mapping on a parent covers its children, by hledger's own alias rule: mapping `Food` to `expenses:food` turns `Food:Groceries` into `expenses:food:Groceries`. Map the child separately if you want a different name.
+What you say about a parent covers its children: with `Food` as `expenses:food`, `Food:Groceries` becomes `expenses:food:Groceries`. Change the child's own row if you want a different name.
 
 A file exported from a single account, with no account list, takes its account name from its `Opening Balance` line, or failing that from the file name.
 
-**Import** stays disabled until every name is mapped. [Review Unknowns and Review All](quickbooks.md#review-before-importing) work as they do for QuickBooks.
+[Categorize and Review All](quickbooks.md#review-before-importing) work as they do for QuickBooks.
+
+## Did everything arrive?
+
+Before the import and after it, Ledgeline counts the file's own lines and looks for each transaction, note, check number and class in your journal, one by one. It also compares the date and total of each record with the entry written for it. The count doesn't use anything the import itself worked out, so a mistake in how Ledgeline reads the file shows up as something missing.
+
+- **Everything arrived** means just that. **How that was counted** has the figures, and accounts for the rest: a transfer that is in the file twice is one entry, and records left out are counted apart.
+- **3 things didn't arrive** lists each one with its line number in the file. That is a fault in Ledgeline, so please report it. The line numbers and the letter each line begins with are enough.
+- **How that was counted** also names the lines nothing uses, such as payees' addresses, and lists share splits first: the number of shares isn't changed, so you have to correct it yourself.
+- When the journal can't be read again after the import, the page says that it couldn't be checked. Nothing is known to be missing then.
+
+If you imported the file before with an older version, entries already in your journal may lack a note the file has. The page lists those, and [Fill in missing details](#fill-in-missing-details) can add them.
+
+From a terminal, `--strict` makes anything missing an error, before a line is written. See [Books from another app](../cli/ledgeline.md#books-from-another-app).
+
+### Compare the balances
+
+The result lists what each account holds now, to check against the app the file came from. If one differs, look first for entries you had in your journal before, and for records left out. If a reconciled balance doesn't match your statement, open the account on the [Reconcile page](../journal/reconciling.md), which helps you find what differs.
 
 ## What gets written
 
@@ -67,17 +122,18 @@ Each QIF transaction becomes one hledger transaction:
 
 - the payee as its description, or the memo when there is no payee;
 - the check number (`N`) as its code, `(1041)`;
-- a posting to the account it was in, carrying the transaction's memo;
+- the transaction's memo as a comment on its first line, unless it is the description already;
+- a posting to the account it was in;
 - one posting per split line, each with its own memo, or one posting to the category or transfer account;
-- the class (`LFood/Household`) as a `class:` tag on that posting. When the file has a tag list with both `Ann` and `Lake` in it, `LFood/Ann:Lake` is two tags, and the posting gets a `class:` for each;
+- the class (`LFood/Household`) as a `class:` tag on that posting. When the file has a tag list with both `Ann` and `Lake` in it, `LFood/Ann:Lake` is two tags, and the posting gets a `class:` for each. A class that only a split transaction's own category line has goes on the split in that category;
 - an `id:` tag, described under [Importing again](#importing-again);
 - amounts in your journal's default commodity, as for QuickBooks.
 
 Text that would mean something to hledger is changed just enough to stay text. A payee that starts with `(`, `*` or `!` gets an empty code in front, `() (K.17)HARBOR MARKET`. In a memo, `8841: HARBOR` is written `8841 : HARBOR` so it isn't a tag, and `[12/31]` is written `[ 12/31]` so it doesn't change the posting's date. A `;` becomes a comma. An account name loses empty parts and double spaces: `Food:` is `Food`. The same goes for every import on this panel.
 
 ```journal
-2026-01-05 * (1041) Harbor Market  ; id: qif-3f1c0a9d2b7e4410
-    assets:bank:checking          $-142.37  ; Weekly shop and a hardware run
+2026-01-05 * (1041) Harbor Market  ; Weekly shop and a hardware run, id: qif-3f1c0a9d2b7e4410
+    assets:bank:checking          $-142.37
     expenses:food:Groceries         $96.12  ; Produce and pantry
     expenses:household:Supplies     $31.25  ; Light bulbs
     expenses:food:Snacks            $15.00
@@ -85,21 +141,85 @@ Text that would mean something to hledger is changed just enough to stay text. A
 
 If a transaction's split lines don't add up to its total, the difference goes to `Uncategorized` with a memo saying so, and Ledgeline imports the file instead of refusing it.
 
+### Categories and tax
+
+What Quicken says a category is for becomes the note on its account. When the category is marked for tax, the account also gets tags for the form and the line on it:
+
+```journal
+account expenses:Gifts:Charity  ; Gifts to registered charities, type: X, tax: Schedule A, tax-line: Cash charity contributions
+```
+
+A QIF file has the line in words or as a number. Ledgeline knows the common US numbers. It writes any other as it is, `tax: 4592`, and a category that is only marked as tax-related gets `tax: yes`. To add up a year by tax line, pivot on the tag: `hledger bal tag:tax --pivot tax-line`.
+
 ### Notes
 
 A transaction can have more notes than its memo: a second memo line, a memo that wrapped onto the next line, or the message under a payee's address. All of them are written after the memo, with ` / ` between them.
 
 ### Cleared status
 
-`C*` and `Cc` (cleared) are written as hledger's `*`. So are `CX` and `CR` (reconciled), because hledger has no separate reconciled state. `C!` is written as pending, `!`.
+`C*` and `Cc` (cleared) are written as hledger's `*`. So are `CX` and `CR`, and what is [reconciled](#reconciled-entries) is recorded besides. `C!` is written as pending, `!`.
 
 The two sides of a transfer clear on two statements. When both have the same mark, it goes on the transaction. When they differ, each goes on its own posting:
 
 ```journal
-2026-01-20 (12) To savings  ; id: qif-42d7a0da2a5cea0f
-    * assets:bank:checking    $-50.00  ; Roof
+2026-01-20 (12) To savings  ; Roof, id: qif-42d7a0da2a5cea0f
+    * assets:bank:checking    $-50.00
     assets:bank:savings        $50.00  ; Roof fund / No. 88
 ```
+
+### Reconciled entries
+
+hledger has no reconciled mark, so Ledgeline records what the file says is reconciled in tags and [balance assertions](../accounting/reconciliation-and-closing.md#balance-assertions-recording-a-reconciled-balance-in-hledger), which hledger reads and checks like any others. For each account it adds one entry on the day of its last reconciled transaction, and marks the transactions up to then that were *not* reconciled as `outstanding:`.
+
+```journal
+2026-01-05 * Paycheck
+    assets:bank:checking    $1000.00
+    income:salary          $-1000.00
+
+2026-01-08 Groceries
+    assets:bank:checking    $-40.00  ; outstanding:2026-01-12
+    expenses:food            $40.00
+
+2026-01-12 * To savings
+    assets:bank:checking   $-200.00
+    assets:bank:savings     $200.00
+
+2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, statement:800.00, from-import:
+    assets:bank:checking      $0.00  = $760.00
+```
+
+Everything in checking through January 12 is reconciled, except the groceries. `statement:` is the total of what is reconciled, so it should be the balance on the statement you last reconciled. The `= $760.00` is the balance of the whole account, with the groceries in it. `from-import:` says that Ledgeline worked these figures out. If someone later changes, adds or deletes an entry from before that day by hand, hledger stops and reports the difference.
+
+Your next statement picks up from there on the [Reconcile](../journal/reconciling.md) page. You can also reopen the imported one there and check it against the paper. Once you have, the balance is yours: the `from-import:` tag goes, and later imports don't change it.
+
+To see an account's reconciled balance from a terminal, leave out what is outstanding:
+
+```sh
+hledger -f main.journal balance assets:bank:checking not:tag:outstanding -e 2026-01-13
+```
+
+If more of an account's transactions are not reconciled than are, or your journal has entries in it that the file doesn't know about, the marks are the other way round: each reconciled line gets `reconciled:` with the date, and the entry has an `only-tagged:` tag, which says that nothing else is reconciled. Use `tag:reconciled` in place of `not:tag:outstanding`.
+
+Each account's row gives its last reconciled day and balance before you import, and asks:
+
+> Checking: reconciled in the QIF file through Jan 12, 2026, balance $800.00. Does that match your last statement?
+
+Compare it with the statement, and answer **Yes** or **No**. Either way you can import: the answer is for you, and isn't written. When the file has a last statement of its own with another figure for that day, the row says so. The figure is lower or higher than the statement's when:
+
+- a reconciled record [can't be read](#records-it-cant-read) and is left out, which the panel tells you;
+- the account's opening balance was never reconciled in the source app;
+- the export starts after the account does, so what was reconciled before then isn't in the file.
+
+You can import one file per account, or per year, in any order. When a file adds entries from before a day that an earlier import closed, both figures for that day are worked out again and saved with the entries, and the panel says so. A statement you reconciled yourself is different: its balance came from your bank, so it stays, the new entries are marked as not on that statement, and only the balance of the whole account moves. An import stops, and writes nothing, when it would change an entry on a statement you reconciled, or when a balance you wrote in the journal wouldn't be true any more.
+
+Some accounts get their marks and no balance entry, and the panel says which:
+
+- Two accounts of the file that you map to one account. Their statements are separate, so no one balance is right for both.
+- Shares in an investment account. Its cash is recorded like a bank account's.
+- An account your journal already has reconciled through a later day.
+- An account where the balance can't be shown to hold on that day, because its last transaction by then comes from a CSV file or from a file outside the journal's folder. The panel says so in the result.
+
+Some investment actions, such as `DivX`, move money through another account and nothing in their own. A reconciled mark on one of those has no line to go on. The panel counts them.
 
 ### Transfers written twice
 
@@ -131,7 +251,7 @@ A trade that moves shares is written with the shares as a commodity, the same wa
 | `ReinvDiv`, `ReinvInt`, `ReinvLg`, `ReinvSh` | Shares into `Account:Security`, paid from `Investment Income:…` |
 | `ShrsIn`, `ShrsOut` | Shares into or out of `Account:Security`, against `Equity:Opening Balances`, at the record's price (or total). With neither, the shares carry no cost (`@@ $0`) |
 | `Div`, `IntInc`, `CGLong`, `CGShort`, `MiscInc` | Cash in, from `Investment Income:…` |
-| `XIn`, `XOut`, `Cash` | Cash in or out, against the `L` account |
+| `XIn`, `XOut`, `ContribX`, `WithdrwX`, `Cash` | Cash in or out, against the `L` account |
 | `MargInt`, `MiscExp` | Cash out, to the `L` category or `Investment Expenses` |
 
 An action ending in `X` (`BuyX`, `SellX`, `DivX` …) moves the cash through the `L` account instead of the investment account's own cash.
@@ -142,16 +262,43 @@ A trade with no security or no share count is written as the money it moves, wit
 
 ## Importing again
 
-QIF has no transaction ids, so Ledgeline makes one for each transaction from its date, account, amount and payee, plus a count that tells identical transactions on the same day apart. The id is written as an `id:` tag starting `qif-`. Importing the same file again, or a later export that overlaps it, skips the transactions already in your journal. The comparison works exactly as described for [QuickBooks](quickbooks.md#importing-again), including the list of rows your journal holds differently and the **Keep mine** / **Use the export's** choice for each (`--update-changed` from a terminal). A different cleared mark is not a difference: you mark transactions as you reconcile them, and those marks stay, even on a transaction you update.
+QIF has no transaction ids, so Ledgeline makes one for each transaction from its date, account, amount and payee, plus a count that tells identical transactions on the same day apart. The id is written as an `id:` tag starting `qif-`. Importing the same file again, or a later export that overlaps it, skips the transactions already in your journal. The comparison works exactly as described for [QuickBooks](quickbooks.md#importing-again), including the list of rows your journal holds differently and the **Keep mine** / **Use the export's** choice for each (`--update-changed` from a terminal). A different cleared mark is not a difference: you mark transactions as you reconcile them, and those marks stay, even on a transaction you update. So do the `reconciled:` and `outstanding:` tags. The one exception is a reconciled line that gets another amount: the statement it was on has the old one, so the line is no longer marked, and the result says so.
+
+Transactions you have reconciled in the source app since then are recorded as [reconciled](#reconciled-entries) the next time you import its export, along with the new ones. Books that were imported before Ledgeline recorded this are left as they are, unless you fill in missing details.
 
 A transfer's id ignores which side it was read from, so importing one account's file and then the other account's file doesn't write the transfer twice.
 
-If you change a transaction's date, amount or payee in the source app and export again, it gets a new id and is written again as a new transaction. Delete the old copy by hand.
+If you change a transaction's date, amount or payee in the source app and export again, it gets a new id and is written again as a new transaction. When only one of the three changed, the page usually lists it under [Probably the same](#probably-the-same) and doesn't add it. Otherwise, delete the old copy by hand.
+
+### Fill in missing details
+
+Ledgeline used to read less of a QIF file than it does now: many notes, check numbers, classes and reconciled marks were left behind. To add them to books you imported then, drop the same file again. Nothing is imported twice, and the page offers to **Fill in missing details**: "What you imported before is missing 211 notes, 91 check numbers and 1,509 reconciled marks that this file has."
+
+**Show what would be added** lists every entry and what it gets. Then press **Fill in**. When the file has new transactions too, tick the box first, and the button reads **Import and fill in**. Everything is written in one save.
+
+Only empty places are filled:
+
+- A payee, date, amount or category is never changed, whether it is the file's or yours.
+- A note, check number or class goes where there is none. Where you have written something else, yours stays, and the page counts what it left out.
+- An account gets the note and tax tags its category has in the file, where it has none.
+- An entry you have changed since is matched line by line, by amount. A line that is gone gets nothing.
+- An entry in a file Ledgeline doesn't change, such as one outside your books' folder, is left alone.
+
+The second time there is nothing left to fill in. It works for every whole-book import on this panel. From a terminal, use `--fill-details`.
+
+### Probably the same
+
+If you typed some entries by hand, or downloaded them from the bank, before you import the file, they have no id in common with it. The page lists the new entries that look like one of those under **Probably the same**, with yours beside each. Two look the same when they move the same account and share two of three things: the payee, the date and the amount. When the payee and the amount agree, the dates may be up to five days apart, because a bank dates a check when it is paid.
+
+They aren't added. Yours stay as they are and get the file's id, so the next import knows them. Tick any that is a different transaction to add it. An entry you change in the [review](#where-everything-goes) is always added.
+
+The command line adds them, and says how many there are.
 
 ## What QIF can't carry
 
 - **Currencies.** QIF has no currency field. Every amount is written in your journal's default commodity. For a second currency, import its file into a journal whose default is that currency, or edit the amounts afterwards.
-- **Budgets, scheduled transactions, attachments and reconciliation history.** Banktivity and Quicken don't export them.
+- **Budgets, scheduled transactions and attachments.** Banktivity and Quicken don't export them.
+- **Past statements.** The file says which entries are [reconciled](#reconciled-entries), not on which statement, so each account is recorded as reconciled once, on its last reconciled day.
 - **Share lots and price history.** Shares come in with their cost (see [Investments](#investments)), but specific lots and stock splits don't, and a `!Type:Prices` list is skipped. hledger can still value holdings from the trade prices with `--infer-market-prices`.
 - **Memorized transactions** (`!Type:Memorized`) are skipped.
 
@@ -161,6 +308,6 @@ If you change a transaction's date, amount or payee in the source app and export
 ledgeline import -i Banktivity.qif -j main.journal
 ```
 
-The file is recognised as QIF from its name or contents. As with QuickBooks, `-o`, `-r` and the balance options are refused, every name has to be mapped first, and `--dry-run` and `--update-changed` work.
+The file is recognised as QIF from its name or contents. As with QuickBooks, `-o`, `-r` and the balance options are refused, every name has to be mapped first, and `--dry-run`, `--update-changed` and `--fill-details` work.
 
 If some records [can't be read](#records-it-cant-read), nothing is written and every one of them is listed. Correct them, or give `--skip-problems` to import the rest without them.

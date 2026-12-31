@@ -124,6 +124,9 @@ impl Redactor {
             ImportError::BadRequest(message) => ImportError::BadRequest(self.apply(&message)),
             ImportError::NotFound(message) => ImportError::NotFound(self.apply(&message)),
             ImportError::Conflict(message) => ImportError::Conflict(self.apply(&message)),
+            ImportError::IntoReconciled(message) => {
+                ImportError::IntoReconciled(self.apply(&message))
+            }
             ImportError::EditingDisabled(message) => {
                 ImportError::EditingDisabled(self.apply(&message))
             }

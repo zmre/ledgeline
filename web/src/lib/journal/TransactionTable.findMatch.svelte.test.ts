@@ -85,11 +85,11 @@ describe("COMPONENT TransactionTable Find Matches ▾", () => {
         render(TransactionTable);
         await vi.waitFor(() => expect(matchReads()).toHaveLength(1));
         await fireEvent.click(screen.getByTestId("find-matches-menu"));
-        // Review Recents' ▾ holds these settings too: work inside Find Matches' own.
+        // Check new entries' ▾ holds these settings too: work inside Find Matches' own.
         const menu = within(screen.getByTestId("find-matches-menu").closest("details") as HTMLElement);
         expect(menu.getByTestId("setting-matchWindow")).toBeDefined();
         // The ▾ is Find Matches' own: no review settings in it.
-        expect(menu.queryByText("Review Recents takes")).toBeNull();
+        expect(menu.queryByText("Check new entries takes")).toBeNull();
 
         await fireEvent.click(menu.getByTestId("lookback-preset-730"));
         expect(settings.matchLookback).toBe(730);

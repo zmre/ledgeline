@@ -22,6 +22,7 @@
 // No Svelte, no DOM, no `fetch` — `importStore.svelte.ts` owns all three.
 
 import type {ImportCommitBody, ImportRunBody, ImportSaveCsvBody} from "#lib/api/native.js";
+import {longDay} from "#lib/reconcile/words.js";
 import type {LoadStatus} from "#lib/stores/loadState.js";
 import type {
     BalanceCheck,
@@ -682,21 +683,21 @@ export interface BalanceVerdict {
 }
 
 /**
- * The statement-vs-computed comparison, formatted.
+ * The statement-vs-computed comparison, in the Reconcile page's words.
  *
- * Every value here is the ENGINE's decimal text, passed through untouched — the
- * verdict is `matches` and the gap is `difference`, both computed server-side by
- * concatenating the journal and the proposed entries (fact 3: two `-f` flags
- * silently give the wrong combined balance). Re-deriving either from these
- * strings on this side would mean parsing money in the browser, which convention
- * #1 forbids, and would mean disagreeing with the engine when it mattered.
+ * Every value here is the ENGINE's decimal text: the verdict is `matches` and
+ * the gap is `difference`. Re-deriving either from these strings on this side
+ * would mean parsing money in the browser, which convention #1 forbids, and
+ * would mean disagreeing with the engine when it mattered.
  */
 export function balanceVerdict(balance: BalanceCheck): BalanceVerdict {
+    const says = `Your statement says ${balance.statement}${balance.date === null ? "" : ` on ${longDay(balance.date, "")}`}`;
+    const detail = (...parts: (string | null)[]): string => parts.filter((part) => part !== null).join(" ");
     if (balance.matches) {
         return {
             matches: true,
-            headline: "The balance reconciles.",
-            detail: `Your statement says ${balance.statement} and the journal plus these transactions computes to ${balance.computed}.`,
+            headline: "Everything matches.",
+            detail: detail(`${says}, and so do your books with these transactions.`, balance.note),
             tone: "success",
         };
     }
@@ -706,8 +707,12 @@ export function balanceVerdict(balance: BalanceCheck): BalanceVerdict {
         // number to be off BY. The mismatch is still stated — losing the
         // headline entirely because the gap cannot be summarised would hide the
         // fact that matters.
-        headline: balance.difference === null ? "The balance doesn't match." : `Off by ${balance.difference}.`,
-        detail: `Your statement says ${balance.statement}; the journal plus these transactions computes to ${balance.computed}. Importing will write an assertion that fails.`,
+        headline: balance.difference === null ? "The balance doesn't match." : `Still off by ${balance.difference.replace("-", "")}.`,
+        detail: detail(
+            balance.computed === "" ? `${says}.` : `${says}. Your books with these transactions come to ${balance.computed}.`,
+            balance.note,
+            "To import anyway, turn off recording it. Reconcile can then help you find the difference."
+        ),
         tone: "error",
     };
 }
@@ -793,7 +798,8 @@ export function sameRunRequest(a: ImportRunBody | null, b: ImportRunBody | null)
         a.csvPath === b.csvPath &&
         a.journalId === b.journalId &&
         a.balance === b.balance &&
-        a.balanceAccount === b.balanceAccount
+        a.balanceAccount === b.balanceAccount &&
+        a.balanceDate === b.balanceDate
     );
 }
 

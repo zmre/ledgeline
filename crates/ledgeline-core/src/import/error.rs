@@ -24,6 +24,10 @@ pub enum ImportError {
     /// The books changed under it: re-read and retry. (`409`)
     #[error("{0}")]
     Conflict(String),
+    /// It would add to a statement that is already reconciled, and the person
+    /// hasn't said to. (`422`)
+    #[error("{0}")]
+    IntoReconciled(String),
     /// Writing (or a tool it needs) isn't available here. (`501`)
     #[error("{0}")]
     EditingDisabled(String),
@@ -47,6 +51,7 @@ impl ImportError {
             Self::BadRequest(_) => Self::BadRequest(message),
             Self::NotFound(_) => Self::NotFound(message),
             Self::Conflict(_) => Self::Conflict(message),
+            Self::IntoReconciled(_) => Self::IntoReconciled(message),
             Self::EditingDisabled(_) => Self::EditingDisabled(message),
             Self::Unavailable(_) => Self::Unavailable(message),
             Self::NotDownloaded(_) => Self::NotDownloaded(message),
@@ -123,6 +128,7 @@ impl From<EditError> for ImportError {
             // automatic write would have reached a shared file outside the
             // books (#157).
             | EditError::OutsideFolder { .. }
+            | EditError::CheckpointRefused { .. }
             | EditError::FromCsv { .. } => Self::BadRequest(message),
             EditError::TransactionNotFound(_) | EditError::PostingNotFound { .. } => {
                 Self::NotFound(message)

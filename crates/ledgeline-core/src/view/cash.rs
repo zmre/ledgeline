@@ -93,6 +93,15 @@ fn membership(account: &str, classes: &Classes) -> Membership {
     }
 }
 
+/// Which kind of statement `account` gets, by the same rules: a bank's, or a
+/// card's. `None` for everything else, a long-term loan included.
+pub(crate) fn statement_kind(account: &str, classes: &Classes) -> Option<BalanceKind> {
+    match membership(account, classes) {
+        Membership::In(kind) => Some(kind),
+        Membership::GuessedLongTerm | Membership::Out => None,
+    }
+}
+
 /// One account's as-written balances across every commodity it holds.
 #[derive(Debug, Clone)]
 pub struct AccountBalance {

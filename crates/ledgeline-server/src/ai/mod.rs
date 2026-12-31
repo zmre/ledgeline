@@ -56,7 +56,10 @@ fn to_ai(error: AppError) -> AiError {
         | AppError::Unconvertible(message)
         | AppError::Filter(message) => AiError::BadRequest(message),
         AppError::NotFound(message) => AiError::NotFound(message),
-        AppError::Conflict(message) => AiError::Conflict(message),
+        // Nothing the assistant does imports, so it never gets the question.
+        AppError::Conflict(message) | AppError::IntoReconciled(message) => {
+            AiError::Conflict(message)
+        }
         AppError::EditingDisabled(message) => AiError::EditingDisabled(message),
         AppError::Unavailable(message) => AiError::Unavailable(message),
         AppError::NotDownloaded(message) => AiError::NotDownloaded(message),

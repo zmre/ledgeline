@@ -804,3 +804,35 @@ fn a_second_value_joins_the_header_and_keeps_the_first() {
     assert_eq!(id_added(&text, "a"), text);
     assert!(editor.add_txn_tag_value(Tindex(1), "id", "x,y").is_err());
 }
+
+#[test]
+fn a_header_comment_is_written_whole_and_the_lines_below_stay() {
+    let set = |text: &str, comment: &str| {
+        let mut editor = editor(text);
+        let fingerprint = editor.transaction_fingerprints(&[Tindex(1)])[0]
+            .clone()
+            .expect("the transaction");
+        let ops = vec![EditOp::SetHeaderComment(comment.to_string())];
+        editor
+            .apply_batch(&[(Tindex(1), fingerprint, ops)])
+            .map(|()| editor.text())
+    };
+    for (before, after) in [
+        ("2026-10-12 Safeway", "2026-10-12 Safeway  ; Bread, id:b"),
+        (
+            "2026-10-12 Safeway ;id:b",
+            "2026-10-12 Safeway ;Bread, id:b",
+        ),
+        ("2026-10-12 Safeway  ;", "2026-10-12 Safeway  ; Bread, id:b"),
+    ] {
+        let written = set(&txn(before), "Bread, id:b").expect("written");
+        assert_eq!(written, txn(after), "{before}");
+    }
+    let below = "2026-10-12 Safeway\n    ; id:a\n    expenses:food  $82.10\n    assets:checking\n";
+    assert_eq!(
+        set(below, "see https://example.com/a").expect("written"),
+        "2026-10-12 Safeway  ; see https://example.com/a\n    ; id:a\n    \
+         expenses:food  $82.10\n    assets:checking\n"
+    );
+    assert!(set(&txn("2026-10-12 Safeway"), "a\nb").is_err());
+}

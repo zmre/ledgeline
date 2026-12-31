@@ -384,6 +384,7 @@ export function decodeRow(raw: unknown, context = "row"): JournalRow {
         // forecast rows): nothing to review there. Present, they must be booleans.
         unknown: value.unknown === undefined ? false : bool(value.unknown, `${context}.unknown`),
         reviewed: value.reviewed === undefined ? false : bool(value.reviewed, `${context}.reviewed`),
+        reconciled: value.reconciled === undefined ? false : bool(value.reconciled, `${context}.reconciled`),
         // Present only when the request pinned an account (`balance=`).
         running: value.running === undefined ? null : decodeRunningCell(value.running, `${context}.running`),
         // Additive: absent (an older engine, a route that does

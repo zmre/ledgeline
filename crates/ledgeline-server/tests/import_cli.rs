@@ -337,6 +337,7 @@ fn the_import_subcommand_documents_every_flag() {
         "--sort",
         "--dry-run",
         "--update-changed",
+        "--into-reconciled",
     ] {
         assert!(help.contains(flag), "`{flag}` must be documented:\n{help}");
     }
@@ -735,6 +736,61 @@ fn a_dry_run_writes_nothing_at_all() {
     assert!(!tree.path("import/.latest.bank.csv").exists());
 }
 
+/// Entries for a month that is already reconciled weren't on its statement. They
+/// are marked so, and the balance there is corrected.
+#[test]
+fn entries_for_a_reconciled_period_go_in_and_its_balance_is_corrected() {
+    require_hledger!();
+    let tree = Tree::split_year();
+    let target = tree.path("2026/2026.journal");
+    let text = std::fs::read_to_string(&target).expect("target");
+    let closed = "\n2026-12-31 * Statement balance  ; assert:, reconciled:2026-12-31, \
+                  statement:5668.05\n    assets:bank:checking  $0.00 = $5,668.05\n";
+    std::fs::write(&target, text + closed).expect("write");
+
+    let done = tree.import(&tree.standard_args());
+    assert!(done.status.success(), "{}", transcript(&done));
+    let text = std::fs::read_to_string(&target).expect("target");
+    assert_eq!(text.matches("outstanding:2026-12-31").count(), 2, "{text}");
+    assert!(text.contains("statement:5668.05\n"), "{text}");
+    assert!(text.contains("= $7277.55\n"), "{text}");
+    hledger_checks(&tree.path("main.journal"));
+}
+
+/// A balance written by hand is nobody's to correct, so an import that would
+/// make it wrong writes nothing.
+#[test]
+fn entries_before_a_balance_written_by_hand_are_refused() {
+    require_hledger!();
+    let tree = Tree::split_year();
+    let target = tree.path("2026/2026.journal");
+    let text = std::fs::read_to_string(&target).expect("target");
+    let balance = "\n2026-12-31 Year end\n    assets:bank:checking  $0.00 = $5,668.05\n";
+    std::fs::write(&target, text + balance).expect("write");
+    let before = tree.snapshot();
+
+    let refused = tree.import(&tree.standard_args());
+    assert!(!refused.status.success(), "{}", transcript(&refused));
+    let said = stderr(&refused);
+    assert!(
+        said.contains("holds $5668.05 on Dec 31, 2026") && said.contains("in 2026.journal, line "),
+        "{said}"
+    );
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+}
+
+/// `hledger check` of `journal` and nothing else.
+fn hledger_checks(journal: &Path) {
+    let output = Command::new("hledger")
+        .arg("--no-conf")
+        .arg("-f")
+        .arg(journal)
+        .arg("check")
+        .output()
+        .expect("runs");
+    assert!(output.status.success(), "{}", transcript(&output));
+}
+
 /// A back-dated import leaves the journal out of date order, and `--sort` puts
 /// it back — in the same run, without a second command.
 #[test]
@@ -883,8 +939,8 @@ fn balance_after_import(tree: &Tree) -> String {
         .expect("the refusal names the computed balance")
         .1;
     after
-        .split_once(',')
-        .expect("the computed balance is followed by the difference")
+        .split_once(" on ")
+        .expect("the computed balance is followed by its date")
         .0
         .trim()
         .trim_start_matches('$')
@@ -1180,4 +1236,102 @@ fn allocation_bomb_workbooks_are_refused_rather_than_fatal() {
             "a refused run writes nothing"
         );
     }
+}
+
+/// Two rows with a check number and a memo each, for a rules file that uses
+/// neither until [`USES_BOTH`] is added to it.
+const CHECKS: &str = "Date,Description,Withdrawal,Deposit,Check Number,Memo\n\
+                      03/01/2026,GROCERY STORE,40.50,,118,oat milk\n\
+                      03/03/2026,ACME PAYROLL,,1650.00,,March pay\n";
+
+const RULES: &str = "skip 1\n\
+                     fields date, description, amount-out, amount-in, checknum, memo\n\
+                     date-format %m/%d/%Y\n\
+                     currency $\n\
+                     account1 assets:bank:checking\n";
+
+const USES_BOTH: &str = "code %checknum\ncomment %memo\n";
+
+fn with_checks(rules: &str) -> Tree {
+    let tree = Tree::split_year();
+    std::fs::write(tree.path("statement.csv"), CHECKS).expect("the statement");
+    std::fs::write(tree.path("import/bank.csv.rules"), rules).expect("the rules");
+    tree
+}
+
+/// A rules file that never mentions the check number loses it without a word,
+/// so the words are here, and `--strict` makes them a refusal.
+#[test]
+fn check_numbers_and_memos_the_rules_dont_use_are_named() {
+    require_hledger!();
+    let tree = with_checks(RULES);
+    let before = tree.snapshot();
+    let strict = tree.import(&[&tree.standard_args()[..], &["--strict"]].concat());
+    assert!(!strict.status.success(), "{}", transcript(&strict));
+    let said = stderr(&strict);
+    for part in [
+        "doesn't use everything in this file, so nothing was written",
+        "line 2 (03/01/2026, GROCERY STORE): check number 118",
+        "line 2 (03/01/2026, GROCERY STORE): note \"oat milk\"",
+        "line 3 (03/03/2026, ACME PAYROLL): note \"March pay\"",
+    ] {
+        assert!(said.contains(part), "{part:?} is not in\n{said}");
+    }
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+
+    // Without it the import goes ahead, and says the same.
+    let output = tree.import(&tree.standard_args());
+    assert!(output.status.success(), "{}", transcript(&output));
+    let said = stdout(&output);
+    assert!(
+        said.contains("1 check number: 0 in the journal, 1 not"),
+        "{said}"
+    );
+    assert!(said.contains("2 notes: 0 in the journal, 2 not"), "{said}");
+}
+
+/// A journal that includes others can't be read by itself, so what arrived is
+/// looked for in the whole tree.
+#[test]
+fn what_arrived_is_found_in_a_journal_that_includes_others() {
+    require_hledger!();
+    let tree = with_checks(&format!("{RULES}{USES_BOTH}"));
+    let args = tree.standard_args();
+    let target = "2026/2026.journal";
+    let text = std::fs::read_to_string(tree.path(target)).expect("the journal");
+    std::fs::write(
+        tree.path(target),
+        format!("include prices/*.journal\n{text}"),
+    )
+    .expect("writes");
+    let prices = tree.path(target).with_file_name("prices");
+    std::fs::create_dir(&prices).expect("a folder");
+    std::fs::write(prices.join("2026.journal"), "P 2026-01-01 EUR $1.10\n").expect("the prices");
+
+    let output = tree.import(&[&args[..], &["--strict"]].concat());
+    assert!(output.status.success(), "{}", transcript(&output));
+    let said = stdout(&output);
+    assert!(said.contains("1 check number: 1 in the journal"), "{said}");
+}
+
+#[test]
+fn a_rules_file_that_uses_them_passes_strict() {
+    require_hledger!();
+    let tree = with_checks(&format!("{RULES}{USES_BOTH}"));
+    let args = [&tree.standard_args()[..], &["--strict"]].concat();
+    let output = tree.import(&args);
+    assert!(output.status.success(), "{}", transcript(&output));
+    let said = stdout(&output);
+    assert!(said.contains("1 check number: 1 in the journal"), "{said}");
+    assert!(said.contains("2 notes: 2 in the journal"), "{said}");
+    assert!(stderr(&output).contains(" --strict"), "{}", stderr(&output));
+
+    // Again, with nothing new: every row is skipped, and nothing is missing.
+    let again = tree.import(&args);
+    assert!(again.status.success(), "{}", transcript(&again));
+    assert!(
+        stdout(&again).contains("2 notes: 0 in the journal, 2 in rows this import skips"),
+        "{}",
+        stdout(&again)
+    );
 }

@@ -48,6 +48,16 @@ describe("COMPONENT AccountsPanel", () => {
         expect(screen.getByTestId("sync-connect")).toBeTruthy();
     });
 
+    it("leads to reconciling when the books and the bank differ, and only then", async () => {
+        const status = fixtureStatus();
+        status.accounts[0] = {...status.accounts[0], ledgerBalance: "100.00", balanceDiff: "-5.00"};
+        await show(fakeSyncApi(status));
+        const rows = within(screen.getByTestId("sync-connection")).getAllByTestId("sync-linked-row");
+        expect(within(rows[0]).getByTestId("sync-linked-line").textContent).toContain("ledger differs by $5.00");
+        expect(within(rows[0]).getByTestId("sync-reconcile").getAttribute("href")).toBe("/reconcile?account=assets%3Abank%3Afirsttech%3Achecking");
+        expect(within(rows[1]).queryByTestId("sync-reconcile")).toBeNull();
+    });
+
     it("invites a first connection when nothing is linked", async () => {
         await show(fakeSyncApi(emptyStatus()));
         expect(screen.getByText(/Link a bank account and Ledgeline brings in its new transactions/)).toBeTruthy();

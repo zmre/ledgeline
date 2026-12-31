@@ -187,6 +187,14 @@ pub struct Row<'a> {
     csv: Option<RowCsv>,
 }
 
+impl Row<'_> {
+    /// Give it another index: a page of an import's entries counts from the
+    /// first of them all.
+    pub(crate) fn renumber(&mut self, index: usize) {
+        self.index = u32::try_from(index).unwrap_or(u32::MAX);
+    }
+}
+
 /// The CSV row behind an entry ([`Journal::csv_data`]), its files named from
 /// the journal's folder and never by an absolute path.
 #[derive(Debug, Serialize)]

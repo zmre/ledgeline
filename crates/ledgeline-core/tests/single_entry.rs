@@ -243,3 +243,42 @@ fn detects_each_preset_and_nothing_else() {
     let bank = b"Date,Account,Description,Category,Amount\n2026-01-01,Checking,Shop,Food,-5\n";
     assert!(!single_entry::detect("bank.csv", bank));
 }
+
+/// The entry's mark, then each line's own mark and whether it is reconciled.
+fn marks(txn: &QbTransaction) -> (ImportStatus, Vec<(Option<ImportStatus>, bool)>) {
+    let lines = txn.postings.iter();
+    (
+        txn.status,
+        lines.map(|line| (line.status, line.reconciled)).collect(),
+    )
+}
+
+#[test]
+fn ynab_rows_keep_their_own_reconciled_state() {
+    use ImportStatus::{Cleared, Unmarked};
+    let csv = "Account,Flag,Date,Payee,Category Group/Category,Category Group,Category,Memo,Outflow,Inflow,Cleared\n\
+        Checking,,01/05/2026,Pay,Inflow: Ready to Assign,Inflow,Ready to Assign,,$0.00,$10.00,Reconciled\n\
+        Checking,,01/06/2026,Transfer : Savings,,,,,$4.00,$0.00,Reconciled\n\
+        Savings,,01/06/2026,Transfer : Checking,,,,,$0.00,$4.00,Uncleared\n\
+        Checking,,01/07/2026,Transfer : Savings,,,,,$2.00,$0.00,Cleared\n\
+        Savings,,01/07/2026,Transfer : Checking,,,,,$0.00,$2.00,Reconciled\n\
+        Checking,,01/08/2026,Transfer : Visa,,,,,$1.00,$0.00,Reconciled\n\
+        Checking,,01/09/2026,Shop,Food: Out,Food,Out,Split (1/2) a,$1.00,$0.00,Reconciled\n\
+        Checking,,01/09/2026,Shop,Food: In,Food,In,Split (2/2) b,$1.00,$0.00,Reconciled\n";
+    let journal = single_entry::parse(csv.as_bytes()).expect("parses");
+    let read: Vec<_> = journal.transactions.iter().map(marks).collect();
+    assert_eq!(
+        read,
+        [
+            (Cleared, vec![(None, true), (None, false)]),
+            (
+                Unmarked,
+                vec![(Some(Cleared), true), (Some(Unmarked), false)]
+            ),
+            (Cleared, vec![(None, false), (None, true)]),
+            // No row for the card, so nothing says it is reconciled there.
+            (Cleared, vec![(None, true), (None, false)]),
+            (Cleared, vec![(None, true), (None, false), (None, false)]),
+        ]
+    );
+}

@@ -3,8 +3,7 @@
 //
 // Read-only by design: the sample journal is shared by every e2e file, so
 // this test stages, switches modes and uploads the Account List (all held in
-// the engine's memory), and never presses Declare accounts, Map accounts or
-// Import. The writes are covered by
+// the engine's memory), and never presses Import. The writes are covered by
 // crates/ledgeline-server/tests/qb_keep_names_endpoints.rs.
 
 import {readFileSync} from "node:fs";
@@ -43,7 +42,8 @@ test("switches a QuickBooks import to keeping its names and types each account f
     const table = page.getByTestId("qb-keep");
     await expect(table).toBeVisible();
     await expect(page.getByTestId("qb-keep-row").filter({hasText: "3000 Member Equity"})).toContainText("account number");
-    await expect(page.getByTestId("qb-commit")).toBeDisabled();
+    // The one account with neither a number nor a list entry is only a guess, and is marked as one.
+    await expect(page.getByTestId("qb-keep-guessed")).toBeVisible();
 
     // The Account List: every type now comes from it.
     await page.getByTestId("qb-account-list-input").setInputFiles({
@@ -57,10 +57,11 @@ test("switches a QuickBooks import to keeping its names and types each account f
     await expect(rows.filter({hasText: "Riverbank BUSINESS CHECKING (0002)"}).getByTestId("qb-keep-type")).toHaveValue("C");
     await expect(rows.filter({hasText: "2005 Northbank Credit Card"})).toContainText("bsgroup: Credit cards");
     for (const row of await rows.all()) await expect(row).toContainText("Account List");
-    await expect(page.getByTestId("qb-declare")).toBeEnabled();
+    await expect(page.getByTestId("qb-keep-guessed")).toHaveCount(0);
+    await expect(page.getByTestId("qb-commit")).toBeEnabled();
 
     // Back to renaming: each account to map shows what a new account would be declared as.
     await page.getByTestId("qb-mode-rename").check();
     await expect(page.getByTestId("qb-unmapped")).toBeVisible();
-    await expect(page.getByTestId("qb-unmapped-list-type").first()).toContainText("Account List:");
+    await expect(page.getByTestId("qb-unmapped-list-type").first()).toContainText("The Account List says:");
 });

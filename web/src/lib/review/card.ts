@@ -435,6 +435,21 @@ export function blankReviewForm(today: ISODate, defaultCommodity: string): Revie
     };
 }
 
+/** The add card's form with what `seed` knows: its day, and the account and amount on the second row. */
+export function seededReviewForm(blank: ReviewForm, seed: {date: ISODate; account: string; commodity: string; amount: string} | null): ReviewForm {
+    if (seed === null) return blank;
+    const [category, other] = blank.postings;
+    const {account, commodity, amount} = seed;
+    return {
+        ...blank,
+        date: seed.date,
+        postings: [
+            {...category, commodity},
+            {...other, account, commodity, amount},
+        ],
+    };
+}
+
 /** Whether an add card has anything typed in it (it is dirty against the form it opened with). */
 export function addDirty(blank: ReviewForm, form: ReviewForm): boolean {
     return JSON.stringify(blank) !== JSON.stringify(form);
@@ -500,14 +515,20 @@ export function minusDays(date: ISODate, days: number): ISODate {
  * A journal row's stripe: amber when unknown, faint when unreviewed — each
  * only inside the review window (`today − maxDays` … `today`, inclusive; 0 =
  * no lower bound), so old history and future-dated rows stay clean and the
- * faint stripe marks exactly what Review Recents would pick up.
+ * faint stripe marks exactly what Check new entries would pick up. A reconciled
+ * row has been checked against the bank, so only an unknown category marks it.
  */
-export function rowMarker(row: {txn: {date: ISODate}; unknown: boolean; reviewed: boolean}, today: ISODate, maxDays: number, enabled: boolean): RowMarker {
+export function rowMarker(
+    row: {txn: {date: ISODate}; unknown: boolean; reviewed: boolean; reconciled?: boolean},
+    today: ISODate,
+    maxDays: number,
+    enabled: boolean
+): RowMarker {
     if (!enabled) return null;
     const date = row.txn.date;
     if (date > today || (maxDays > 0 && date < minusDays(today, maxDays))) return null;
     if (row.unknown) return "unknown";
-    return row.reviewed ? null : "unreviewed";
+    return row.reviewed || row.reconciled === true ? null : "unreviewed";
 }
 
 const STRIPE: Record<Exclude<RowMarker, null>, string> = {

@@ -647,7 +647,7 @@ export const settings = {
         state.benchmarks = cleanBenchmarks(on ? [...others, symbol] : others);
         save({benchmarks: [...state.benchmarks]});
     },
-    /** Review Recents' cap, 1–1000. */
+    /** Check new entries' cap, 1–1000. */
     get reviewRecentLimit(): number {
         return state.reviewRecentLimit;
     },
@@ -826,6 +826,14 @@ export const settings = {
     set autoSortJournal(on: boolean) {
         state.autoSortJournal = on;
         save({autoSortJournal: on}, true);
+    },
+    /** Mark the entries a finished reconciliation ticked cleared (`*`). */
+    get reconcileMarksCleared(): boolean {
+        return state.reconcileMarksCleared;
+    },
+    set reconcileMarksCleared(on: boolean) {
+        state.reconcileMarksCleared = on;
+        save({reconcileMarksCleared: on}, true);
     },
     get importExplicitCosts(): boolean {
         return state.importExplicitCosts;

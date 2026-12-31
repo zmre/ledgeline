@@ -85,6 +85,11 @@ pub(crate) enum AppError {
     /// and retry. `409` — the SPA's `ConflictError`.
     #[error("{0}")]
     Conflict(String),
+    /// An import would add to a statement that is already reconciled, and the
+    /// request doesn't say to. `422`: ask, then send it again with
+    /// `intoReconciled`.
+    #[error("{0}")]
+    IntoReconciled(String),
     /// This server has no editor bound, so the write path is unavailable.
     /// `501` — the SPA's `NativeApiUnavailableError`.
     #[error("{0}")]
@@ -114,6 +119,7 @@ impl From<ImportError> for AppError {
             ImportError::BadRequest(message) => Self::BadRequest(message),
             ImportError::NotFound(message) => Self::NotFound(message),
             ImportError::Conflict(message) => Self::Conflict(message),
+            ImportError::IntoReconciled(message) => Self::IntoReconciled(message),
             ImportError::EditingDisabled(message) => Self::EditingDisabled(message),
             ImportError::Unavailable(message) => Self::Unavailable(message),
             ImportError::NotDownloaded(message) => Self::NotDownloaded(message),
@@ -130,6 +136,7 @@ impl From<AppError> for ImportError {
             | AppError::Filter(message) => Self::BadRequest(message),
             AppError::NotFound(message) => Self::NotFound(message),
             AppError::Conflict(message) => Self::Conflict(message),
+            AppError::IntoReconciled(message) => Self::IntoReconciled(message),
             AppError::EditingDisabled(message) => Self::EditingDisabled(message),
             AppError::Unavailable(message) => Self::Unavailable(message),
             AppError::NotDownloaded(message) => Self::NotDownloaded(message),
@@ -162,6 +169,7 @@ impl AppError {
             }
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::IntoReconciled(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::EditingDisabled(_) => StatusCode::NOT_IMPLEMENTED,
             Self::Unavailable(_) | Self::NotDownloaded(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -177,6 +185,7 @@ impl AppError {
             Self::Filter(_) => Self::Filter(message),
             Self::NotFound(_) => Self::NotFound(message),
             Self::Conflict(_) => Self::Conflict(message),
+            Self::IntoReconciled(_) => Self::IntoReconciled(message),
             Self::EditingDisabled(_) => Self::EditingDisabled(message),
             Self::Unavailable(_) => Self::Unavailable(message),
             Self::NotDownloaded(_) => Self::NotDownloaded(message),

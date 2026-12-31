@@ -133,6 +133,18 @@ function unmappedFailure(status: number, message: string, statusLine: string): E
 export {ConflictError, NotFoundError, ValidationError};
 
 /**
+ * 422 on an import's commit: it changes an entry on a statement a person
+ * reconciled, and the message says which. Nothing was written; the same body
+ * with `intoReconciled` writes it.
+ */
+export class IntoReconciledError extends Error {
+    constructor(message: string, options?: ErrorOptions) {
+        super(message, options);
+        this.name = "IntoReconciledError";
+    }
+}
+
+/**
  * Bank sync: the engine REFUSED, and said why in a structured
  * `WireProblem` (HTTP 422 `{problem}`), so the wizard can show the plan's
  * wording and its one action — "This token was already used…" with Open
@@ -656,6 +668,8 @@ export interface ImportRunBody {
     journalId: string;
     balance: string | null;
     balanceAccount: string | null;
+    /** The day `balance` is of. Omitted, the engine uses the file's own. */
+    balanceDate?: string;
     /**
      * Review edits to staged transactions, applied by the engine
      * to the regenerated entries before they are shown or appended. Omitted
@@ -687,11 +701,15 @@ export interface WireQbOverride {
 /** `POST /api/import/commit` — the dry-run body plus whether to write the balance assertion. */
 export interface ImportCommitBody extends ImportRunBody {
     writeAssertion: boolean;
+    /** Change entries on a statement that is already reconciled. Without it the engine asks first ({@link IntoReconciledError}). */
+    intoReconciled?: boolean;
     /**
      * Edits to similar EXISTING journal transactions, applied under the
      * same lock and in the same write as the append. Omitted when none.
      */
     journalEdits?: WireBatchEdit[];
+    /** Add what the entries held already are missing of the statement, in the same write. Omitted means off. */
+    fillDetails?: boolean;
 }
 
 /** `POST /api/import/rule-preview` — the dry run's four handles plus the candidate rule. */
@@ -807,6 +825,12 @@ export interface PrefsBody {
  */
 export interface QbJournalCommitBody {
     stageId: string;
+    /** As on {@link ImportCommitBody}. */
+    intoReconciled?: boolean;
+    /** What each of the export's names is: every one the preview only suggested, and every one the user changed. */
+    mapping?: QbMapping;
+    /** Corrections to records the file has wrong. Omitted when none. */
+    fixes?: QbFixBody[];
     /** `rename` or `keep`: how accounts are named. Omitted means the journal's default (`QbPreview.defaultMode`). */
     mode?: "rename" | "keep";
     /** Replace transactions the journal already holds differently with the export's version. Omitted means off. */
@@ -817,18 +841,55 @@ export interface QbJournalCommitBody {
     overrides?: WireQbOverride[];
     /** Edits to similar existing journal transactions, in the same write. Omitted when none. */
     journalEdits?: WireBatchEdit[];
+    /** Add what the entries held already are missing of the file, in the same write. Omitted means off. */
+    fillDetails?: boolean;
+    /** Don't add the entries that are probably the same as ones held already: how many were listed, and the ids to add after all. Omitted adds every one. */
+    same?: {count: number; except: string[]};
 }
 
-/** `POST /api/import/qb-journal/declare` — declarations for a staged QuickBooks export's accounts. */
-export interface QbDeclareBody {
-    stageId: string;
-    mode: "rename" | "keep";
-    /**
-     * Keep: the accounts to declare (export names), each with its confirmed
-     * type letter. Rename: the QuickBooks accounts just mapped (type unused);
-     * their new target accounts are declared from the Account List.
-     */
-    accounts: {source: string; type?: string}[];
+/** What the export's names are. A `kind` alone settles nothing but what is suggested, so only a preview takes one. */
+export type QbMapping = Record<string, {account?: string; kind?: string; type?: string}>;
+
+/** What a record that can't be read should have said. */
+export interface QbFixBody {
+    id: string;
+    date?: string;
+    amount?: string;
+}
+
+/** `POST /api/import/qb-journal/{stageId}/preview` — the preview with the answers so far. */
+export interface QbPreviewBody {
+    mode?: "rename" | "keep";
+    mapping?: QbMapping;
+    fixes?: QbFixBody[];
+    /** Count every open suggestion as the answer, so the counts are those of importing now. */
+    suggested?: boolean;
+}
+
+/** `POST /api/import/qb-journal/{stageId}/details` — the entries held already that are missing something, a page at a time. */
+export interface QbDetailsBody {
+    mode?: "rename" | "keep";
+    mapping?: QbMapping;
+    fixes?: QbFixBody[];
+    /** Those that don't get something, because something else is there, instead of those that do. */
+    kept?: boolean;
+    offset: number;
+    /** At most 1000. */
+    limit: number;
+}
+
+/** `POST /api/import/qb-journal/{stageId}/entries` — which of the entries an import would write, a page at a time. */
+export interface QbEntriesBody {
+    mode?: "rename" | "keep";
+    mapping?: QbMapping;
+    fixes?: QbFixBody[];
+    /** Every entry, or those whose category is unknown. */
+    show: "all" | "unknown";
+    /** Only these entries, by id. */
+    ids?: string[];
+    offset: number;
+    /** At most 1000. */
+    limit: number;
 }
 
 /**
@@ -1610,6 +1671,8 @@ export class LedgelineApi {
                 if (response.status === 400) {
                     throw namedRefusal(response, message) ?? new EngineRefusalError(message);
                 }
+                // What was asked for can't be, as the books stand: the engine is there.
+                if (response.status === 409) throw new ConflictError(message);
                 if (response.status >= 500 && message !== fallbackLine(response, `GET ${url}`)) {
                     throw new EngineError(message, response.status);
                 }
@@ -2302,6 +2365,16 @@ export class LedgelineApi {
         return this.mutate<unknown>("PUT", `/api/aliases/${encodeRulesId(journalId)}`, 200, body);
     }
 
+    /** Which alias names an import could keep on the accounts instead, and why the rest stay (decode with `decodeAliasMove`). */
+    originalNames(): Promise<unknown> {
+        return this.getJson("/api/import/original-names");
+    }
+
+    /** Move those names onto the accounts, in one save. → 200, as `originalNames`; 409 when a file moved underneath the editor. */
+    keepOriginalNames(): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/import/original-names", 200);
+    }
+
     /** The `hledger.conf` in force and what Ledgeline reads from it (decode with `decodeHledgerConf`). */
     hledgerConf(): Promise<unknown> {
         return this.getJson("/api/hledger-conf");
@@ -2550,19 +2623,22 @@ export class LedgelineApi {
         return this.mutate<MutationResult>("POST", "/api/transactions", 201, body);
     }
 
+    // These three change whatever is at `index`, so each says which text it is
+    // for: a 409 (`ConflictError`) once the entry there reads otherwise.
+
     /** REPLACE the whole transaction at `index`. → 200 `{index, transaction}`. */
-    replaceTransaction(index: number, body: ReplaceTransactionBody): Promise<MutationResult> {
-        return this.mutate<MutationResult>("PUT", `/api/transactions/${index}`, 200, body);
+    replaceTransaction(index: number, fingerprint: string, body: ReplaceTransactionBody): Promise<MutationResult> {
+        return this.mutate<MutationResult>("PUT", `/api/transactions/${index}${queryString({fingerprint})}`, 200, body);
     }
 
     /** SURGICAL partial edit of `index` (send only changed fields). → 200 `{index, transaction}`. */
-    patchTransaction(index: number, patch: PatchTransactionBody): Promise<MutationResult> {
-        return this.mutate<MutationResult>("PATCH", `/api/transactions/${index}`, 200, patch);
+    patchTransaction(index: number, fingerprint: string, patch: PatchTransactionBody): Promise<MutationResult> {
+        return this.mutate<MutationResult>("PATCH", `/api/transactions/${index}${queryString({fingerprint})}`, 200, patch);
     }
 
     /** DELETE the transaction at `index`. → 200 `{deletedIndex, remaining}`. */
-    deleteTransaction(index: number): Promise<DeleteResult> {
-        return this.mutate<DeleteResult>("DELETE", `/api/transactions/${index}`, 200);
+    deleteTransaction(index: number, fingerprint: string): Promise<DeleteResult> {
+        return this.mutate<DeleteResult>("DELETE", `/api/transactions/${index}${queryString({fingerprint})}`, 200);
     }
 
     /**
@@ -2574,6 +2650,19 @@ export class LedgelineApi {
      */
     batchTransactions(body: BatchTransactionsBody): Promise<unknown> {
         return this.mutate<unknown>("POST", "/api/transactions/batch", 200, body);
+    }
+
+    // Matching an account to its statement. `#lib/reconcile/wire.ts` names the
+    // routes, their bodies and what they answer.
+
+    /** `GET /api/reconcile/<route>`. A 404 is the engine's own sentence: no such account or statement. */
+    reconcileRead(route: string, query: Record<string, string | undefined>): Promise<unknown> {
+        return this.getJson(`/api/reconcile/${route}${queryString(query)}`, (message) => new NotFoundError(message || "There is nothing to reconcile here."));
+    }
+
+    /** Any other `/api/reconcile/<route>`. A 409 (`ConflictError`): read it again. */
+    reconcileWrite(method: "POST" | "PUT" | "DELETE", route: string, body?: unknown): Promise<unknown> {
+        return this.mutate<unknown>(method, `/api/reconcile/${route}`, 200, body);
     }
 
     /** The changes the engine can still undo, newest first. */
@@ -2759,7 +2848,10 @@ export class LedgelineApi {
      * similarity key and suggestions, for the card's single-transaction mode.
      */
     reviewItem(index: number, today: string): Promise<unknown> {
-        return this.getJson(`/api/review/item/${index}${queryString({today})}`);
+        // An engine without the route says nothing; one that has it says which transaction isn't there.
+        return this.getJson(`/api/review/item/${index}${queryString({today})}`, (message) =>
+            message === "" ? new NativeApiUnavailableError(NATIVE_UNAVAILABLE_MESSAGE) : new NotFoundError(message)
+        );
     }
 
     /**
@@ -2885,7 +2977,7 @@ export class LedgelineApi {
 
     /** Write the CSV, run the real import, report ordering. */
     importCommit(body: ImportCommitBody): Promise<unknown> {
-        return this.mutate<unknown>("POST", "/api/import/commit", 200, body);
+        return this.mutate<unknown>("POST", "/api/import/commit", 200, body, {422: (message) => new IntoReconciledError(message)});
     }
 
     /**
@@ -2906,17 +2998,42 @@ export class LedgelineApi {
     }
 
     /**
-     * A staged QuickBooks Journal export's parsed groups and which accounts are
-     * still unmapped (decode with `decodeQbPreview`).
-     *
-     * Read-only and idempotent — call it again after adding an alias through
-     * `saveAliases` to see `unmappedAccounts` shrink. `stageId` never contains a
-     * slash (see `StageId::parse`), so a plain `encodeURIComponent` is enough —
-     * unlike a rules/alias id, there is no path-segment structure to preserve.
+     * What a staged whole-book export holds, with the answers so far (decode
+     * with `decodeQbPreview`). Writes nothing, and can be asked again.
+     * `stageId` never contains a slash (see `StageId::parse`).
      */
-    qbJournalPreview(stageId: string, mode?: "rename" | "keep"): Promise<unknown> {
-        const query = mode === undefined ? "" : `?mode=${mode}`;
-        return this.getJson(`/api/import/qb-journal/${encodeURIComponent(stageId)}${query}`);
+    qbJournalPreview(stageId: string, body: QbPreviewBody): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/preview`, 200, body);
+    }
+
+    /** A few entries that use one of the export's names (decode with `decodeSourceExamples`). */
+    qbJournalExamples(stageId: string, name: string): Promise<unknown> {
+        return this.getJson(`/api/import/qb-journal/${encodeURIComponent(stageId)}/examples?name=${encodeURIComponent(name)}`);
+    }
+
+    /** The records that can't be read, from `offset` (decode with `decodeQbProblemPage`). */
+    qbJournalProblems(stageId: string, offset: number): Promise<unknown> {
+        return this.getJson(`/api/import/qb-journal/${encodeURIComponent(stageId)}/problems?offset=${offset}`);
+    }
+
+    /** Read a staged export's file again, after the user corrected it. The stage keeps its id. 400 leaves it as it was. */
+    qbJournalReread(stageId: string, filename: string, bytes: ArrayBuffer | Uint8Array): Promise<unknown> {
+        return this.upload(`/api/import/qb-journal/${encodeURIComponent(stageId)}`, filename, bytes, {}, "PUT");
+    }
+
+    /** The entries a staged export would write, as review cards. → 200 `{total, entries}`; 400 while any account is unmapped. */
+    qbJournalEntries(stageId: string, body: QbEntriesBody): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/entries`, 200, body);
+    }
+
+    /** What the entries imported before are missing of a staged export (decode with `decodeFoundPage`). */
+    qbJournalDetails(stageId: string, body: QbDetailsBody): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/details`, 200, body);
+    }
+
+    /** The new entries of a staged export that look like ones held already (decode with `decodeSimilarPage`). */
+    qbJournalSimilar(stageId: string, body: Omit<QbDetailsBody, "kept">): Promise<unknown> {
+        return this.mutate<unknown>("POST", `/api/import/qb-journal/${encodeURIComponent(stageId)}/similar`, 200, body);
     }
 
     /**
@@ -2934,21 +3051,12 @@ export class LedgelineApi {
     }
 
     /**
-     * Write `account` declarations for a staged export's accounts (decode
-     * with `decodeQbDeclareResult`). Never redeclares an account the journal
-     * declares; 409 when an account is no longer pending.
-     */
-    qbJournalDeclare(body: QbDeclareBody): Promise<unknown> {
-        return this.mutate<unknown>("POST", "/api/import/qb-journal/declare", 200, body);
-    }
-
-    /**
      * Write every account-resolved QuickBooks transaction. → 200 (decode with
      * `decodeQbCommitResult`); 400 naming every still-unmapped account when any
      * remain, refusing to write anything.
      */
     qbJournalCommit(body: QbJournalCommitBody): Promise<unknown> {
-        return this.mutate<unknown>("POST", "/api/import/qb-journal/commit", 200, body);
+        return this.mutate<unknown>("POST", "/api/import/qb-journal/commit", 200, body, {422: (message) => new IntoReconciledError(message)});
     }
 
     /**
@@ -3000,8 +3108,17 @@ export class LedgelineApi {
      * fire-and-forget, because nothing is left to read the answer.
      */
     patchUiPrefsOnUnload(patch: Record<string, unknown>): void {
+        this.sendOnUnload("PATCH", "/api/ui-prefs", patch);
+    }
+
+    /** `PUT /api/reconcile/draft` for a page that is going away, as {@link patchUiPrefsOnUnload}. */
+    reconcileDraftOnUnload(draft: unknown): void {
+        this.sendOnUnload("PUT", "/api/reconcile/draft", draft);
+    }
+
+    private sendOnUnload(method: string, route: string, body: unknown): void {
         const headers = authHeaders({Accept: "application/json", "Content-Type": "application/json"});
-        void fetch(`${this.baseUrl}/api/ui-prefs`, {method: "PATCH", headers, body: JSON.stringify(patch), cache: "no-store", keepalive: true}).catch(() => {
+        void fetch(`${this.baseUrl}${route}`, {method, headers, body: JSON.stringify(body), cache: "no-store", keepalive: true}).catch(() => {
             // The page is gone; there is no one to tell.
         });
     }
@@ -3356,13 +3473,13 @@ export class LedgelineApi {
     ): Promise<T> {
         const headers = authHeaders(body === undefined ? {Accept: "application/json"} : {Accept: "application/json", "Content-Type": "application/json"});
         const answer = await this.send<T>(method, route, okStatus, headers, body === undefined ? undefined : JSON.stringify(body), extraStatuses);
-        const undo = (answer as {undo?: UndoableChange} | null)?.undo;
-        if (undo !== undefined) this.onUndoable?.(undo);
+        const undo = (answer as {undo?: UndoableChange | null} | null)?.undo ?? null;
+        if (undo !== null) this.onUndoable?.(undo);
         return answer;
     }
 
     /**
-     * POST raw bytes with the source filename in a header — the ONE upload
+     * Send raw bytes with the source filename in a header — the ONE upload
      * primitive, and the reason it cannot go through `mutate`.
      *
      * `mutate` sends `JSON.stringify(body)`; a workbook is not JSON and
@@ -3373,7 +3490,13 @@ export class LedgelineApi {
      * The size check is local courtesy only: the engine's `DefaultBodyLimit`
      * answers 413 and that is the actual enforcement, mapped below.
      */
-    private async upload<T>(route: string, filename: string, bytes: ArrayBuffer | Uint8Array, extraHeaders: Record<string, string> = {}): Promise<T> {
+    private async upload<T>(
+        route: string,
+        filename: string,
+        bytes: ArrayBuffer | Uint8Array,
+        extraHeaders: Record<string, string> = {},
+        method: "POST" | "PUT" = "POST"
+    ): Promise<T> {
         const size = bytes.byteLength;
         if (size > MAX_UPLOAD_BYTES) {
             throw new ValidationError(`That file is ${Math.round(size / (1024 * 1024))} MB; Ledgeline accepts up to ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB.`);
@@ -3387,7 +3510,7 @@ export class LedgelineApi {
         });
         // A Uint8Array view is passed through as-is: BodyInit accepts it, and
         // copying to an ArrayBuffer would double the peak memory for a 16 MiB file.
-        return this.send<T>("POST", route, 200, headers, bytes as BodyInit, {
+        return this.send<T>(method, route, 200, headers, bytes as BodyInit, {
             // 413 only reaches this route, and "your file is too big" is a
             // refusal the user can act on — the generic branch would report it
             // as an unreachable engine.

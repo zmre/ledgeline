@@ -1,0 +1,55 @@
+; Invented books for reconciling an account against its statement, end to end
+; (web/e2e/reconcile.e2e.ts). Checking is reconciled through October 31, with
+; one check still out. Its November statement says $2,000.00: that check, the
+; bus, the card payment and the fee are on it; check 1007 isn't.
+
+commodity $1,000.00
+
+account assets:bank:checking    ; type: C
+account liabilities:cards:visa  ; type: L
+account expenses                ; type: X
+account income                  ; type: R
+account equity                  ; type: E
+
+2026-10-01 * Opening balance
+    assets:bank:checking        $1,000.00
+    equity:opening balances
+
+2026-10-01 * Opening balance
+    liabilities:cards:visa       $-300.00
+    equity:opening balances
+
+2026-10-20 * Paycheck
+    assets:bank:checking        $2,400.00
+    income:salary
+
+2026-10-28 (1006) Check to landlord
+    assets:bank:checking       $-1,150.00  ; outstanding:2026-10-31
+    expenses:rent
+
+2026-10-31 * Statement balance  ; assert:, reconciled:2026-10-31, statement:3400.00
+    assets:bank:checking  $0.00  = $2250.00
+
+2026-11-03 Taqueria Sol
+    expenses:food                  $38.60
+    liabilities:cards:visa
+
+2026-11-05 City Transit
+    expenses:transport             $45.00
+    assets:bank:checking
+
+2026-11-12 Card payment
+    liabilities:cards:visa        $200.00
+    assets:bank:checking
+
+2026-11-28 (1007) Check to landlord
+    expenses:rent               $1,150.00
+    assets:bank:checking
+
+2026-11-30 Bank fee
+    expenses:fees                   $5.00
+    assets:bank:checking
+
+2026-12-01 Lakeside Books
+    expenses:books                 $22.50
+    assets:bank:checking

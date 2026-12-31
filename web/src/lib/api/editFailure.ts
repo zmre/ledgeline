@@ -15,7 +15,16 @@
 import {ApiUnreachableError} from "./client";
 import {ConflictError, EngineError, EngineRefusalError, NativeApiUnavailableError, NotFoundError, ValidationError} from "./native";
 
-export type EditFailureKind = "conflict" | "validation" | "notFound" | "unavailable" | "server" | "network" | "unknown";
+/** `cancelled`: the user was asked something about the change and backed out. */
+export type EditFailureKind = "conflict" | "validation" | "notFound" | "unavailable" | "server" | "network" | "cancelled" | "unknown";
+
+/** Thrown when the user backs out of a change: nothing was written, and there is nothing to report. */
+export class ChangeCancelled extends Error {
+    constructor(message = "Nothing was saved. The entry is as it was.") {
+        super(message);
+        this.name = "ChangeCancelled";
+    }
+}
 
 export interface EditFailure {
     kind: EditFailureKind;
@@ -27,6 +36,7 @@ export type EditResult = {ok: true} | {ok: false; failure: EditFailure};
 
 /** Map any thrown error onto the edit failure taxonomy (message is user-facing). */
 export function classify(error: unknown): EditFailure {
+    if (error instanceof ChangeCancelled) return {kind: "cancelled", message: error.message};
     if (error instanceof ConflictError) return {kind: "conflict", message: error.message};
     if (error instanceof ValidationError) return {kind: "validation", message: error.message};
     // A read-path refusal (a 400 on a GET, e.g. the refetch after an edit) is

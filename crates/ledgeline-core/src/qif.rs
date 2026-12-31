@@ -79,10 +79,11 @@
 
 use crate::convert::MAX_INPUT_BYTES;
 use crate::decimal::Dec;
-use crate::qb_journal::{IgnoredLines, ImportProblem, ProblemReason};
+use crate::qb_journal::{FixablePart, IgnoredLines, ImportProblem, ProblemReason, RecordFix};
 use crate::rules::generate::DateFormatGuess;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
+use std::sync::LazyLock;
 use thiserror::Error;
 
 /// The file extensions that mean QIF.
@@ -120,6 +121,10 @@ pub struct QifAccount {
     /// The `T` line as written (`Bank`, `CCard`, `Oth A`, `Invst` …).
     pub kind: Option<String>,
     pub description: Option<String>,
+    /// The `$` line: its balance on its last statement.
+    pub balance: Option<Dec>,
+    /// The `/` line: that statement's date, as written.
+    pub balance_date: Option<String>,
 }
 
 /// One `!Type:Cat` record.
@@ -361,6 +366,15 @@ struct Field<'a> {
     at: usize,
     /// Something invisible stood in front of the code.
     hidden: bool,
+    /// A [`RecordFix`] gave the value, so its decimal mark is a `.`.
+    given: bool,
+}
+
+impl Field<'_> {
+    /// The decimal mark to read it with, in a file whose own is `mark`.
+    fn mark(&self, mark: Option<char>) -> Option<char> {
+        if self.given { Some('.') } else { mark }
+    }
 }
 
 /// Parse `bytes` as QIF.
@@ -373,6 +387,16 @@ struct Field<'a> {
 /// [`QifError::Empty`], [`QifError::TooLarge`], or [`QifError::NotQif`] when no
 /// QIF header is found.
 pub fn parse(bytes: &[u8]) -> Result<QifFile, QifError> {
+    parse_with(bytes, &[])
+}
+
+/// [`parse`], with `fixes` standing in for what can't be read in the records
+/// they name.
+///
+/// # Errors
+///
+/// As [`parse`].
+pub fn parse_with(bytes: &[u8], fixes: &[RecordFix]) -> Result<QifFile, QifError> {
     if bytes.is_empty() {
         return Err(QifError::Empty);
     }
@@ -381,8 +405,12 @@ pub fn parse(bytes: &[u8]) -> Result<QifFile, QifError> {
             limit: MAX_INPUT_BYTES,
         });
     }
-    let text = decode(bytes);
-    let mut reader = Reader::new(&text);
+    let mut text = decode(bytes);
+    if !text.contains('\n') {
+        // How a Mac ended its lines before OS X.
+        text = text.replace('\r', "\n");
+    }
+    let mut reader = Reader::new(&text, fixes);
     let mut at = 0;
     for (index, raw) in text.split_inclusive('\n').enumerate() {
         reader.line(index + 1, at, raw);
@@ -421,6 +449,23 @@ fn is_invisible(c: char) -> bool {
         )
 }
 
+/// A byte order mark in a file that isn't UTF-8 throughout, and so is read as
+/// Windows-1252.
+const MISREAD_MARK: &str = "ï»¿";
+
+/// `line` from its first character that shows.
+fn visible(line: &str) -> &str {
+    let shows = |line: &'_ str| -> usize {
+        let rest = line.trim_start_matches(|c: char| c.is_whitespace() || is_invisible(c));
+        line.len() - rest.len()
+    };
+    let mut line = &line[shows(line)..];
+    while let Some(rest) = line.strip_prefix(MISREAD_MARK) {
+        line = &rest[shows(rest)..];
+    }
+    line
+}
+
 /// The headers QIF defines, as they start.
 const HEADERS: [&str; 4] = ["!type:", "!account", "!option:", "!clear:"];
 
@@ -436,10 +481,13 @@ struct Reader<'a> {
     saw_header: bool,
     /// The current register has had no record yet, good or bad.
     register_is_new: bool,
+    fixes: &'a [RecordFix],
+    /// See [`file_mark`].
+    mark: Option<char>,
 }
 
 impl<'a> Reader<'a> {
-    fn new(text: &'a str) -> Self {
+    fn new(text: &'a str, fixes: &'a [RecordFix]) -> Self {
         Self {
             text,
             file: QifFile::default(),
@@ -450,12 +498,14 @@ impl<'a> Reader<'a> {
             fields: Vec::new(),
             saw_header: false,
             register_is_new: false,
+            fixes,
+            mark: file_mark(text),
         }
     }
 
     fn line(&mut self, number: usize, at: usize, raw: &'a str) {
         let line = raw.trim();
-        let text = line.trim_start_matches(|c: char| c.is_whitespace() || is_invisible(c));
+        let text = visible(line);
         let mut chars = text.chars();
         let Some(code) = chars.next() else {
             return;
@@ -489,6 +539,7 @@ impl<'a> Reader<'a> {
             line: number,
             at,
             hidden: text.len() != line.len(),
+            given: false,
         });
     }
 
@@ -606,19 +657,35 @@ impl<'a> Reader<'a> {
     }
 
     fn account(&mut self, fields: &[Field<'a>]) {
-        let Some([name, kind, description]) = self.pick(fields, ['N', 'T', 'D']) else {
+        let codes = ['N', 'T', 'D', '$', '/'];
+        let Some([name, kind, description, balance, balance_date]) = self.pick(fields, codes)
+        else {
             return;
         };
         let account = QifAccount {
             name: name.unwrap_or_default().to_string(),
             kind: kind.and_then(non_empty),
             description: description.and_then(non_empty),
+            balance: balance
+                .filter(|value| !is_unclear(value, self.mark))
+                .and_then(|value| amount(value, self.mark).ok().flatten()),
+            balance_date: balance_date.and_then(non_empty),
         };
         if !self.autoswitch {
             self.current_account = Some(account.clone());
         }
-        if !self.file.accounts.iter().any(|a| a.name == account.name) {
-            self.file.accounts.push(account);
+        match self
+            .file
+            .accounts
+            .iter_mut()
+            .find(|a| a.name == account.name)
+        {
+            None => self.file.accounts.push(account),
+            Some(known) if known.balance.is_none() => {
+                known.balance = account.balance;
+                known.balance_date = account.balance_date;
+            }
+            Some(_) => {}
         }
     }
 
@@ -683,7 +750,17 @@ impl<'a> Reader<'a> {
 
     /// One register record: into its register, or the problem list.
     fn record(&mut self, kind: RegisterKind, fields: &[Field<'a>]) {
-        let read = read_record(kind, fields);
+        let mut read = read_record(kind, fields, self.mark);
+        let fixed;
+        let mut fields = fields;
+        let lines = fields.first().map_or(0, |f| f.line)..=fields.last().map_or(0, |f| f.line);
+        if let Some(fix) = self.fixes.iter().find(|fix| lines.contains(&fix.line)) {
+            let span = read.record.span.clone();
+            fixed = with_fix(kind, fields, &read, fix, self.mark);
+            fields = &fixed;
+            read = read_record(kind, fields, self.mark);
+            read.record.span = span;
+        }
         let first_of_register = std::mem::take(&mut self.register_is_new);
         let Some(register) = self.file.registers.last_mut() else {
             return;
@@ -715,21 +792,105 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// `fields` with what `fix` says in place of what `read`, their first reading,
+/// couldn't use.
+///
+/// A record that reads well but is named by a fix has a date that means
+/// nothing in the order the file's other dates are in ([`resolve_dates`]).
+fn with_fix<'a>(
+    kind: RegisterKind,
+    fields: &[Field<'a>],
+    read: &ReadRecord,
+    fix: &'a RecordFix,
+    mark: Option<char>,
+) -> Vec<Field<'a>> {
+    let mut fields = fields.to_vec();
+    let mut problem = read.problem.clone();
+    if problem.is_none()
+        && let Some(date) = fix.date.as_deref()
+    {
+        for field in &mut fields {
+            if field.code == 'D' && Some(field.value) == read.record.date.as_deref() {
+                field.value = date;
+            }
+        }
+    }
+    // Each pass settles one part of the record.
+    while let Some((line, reason)) = problem.take() {
+        let (code, value) = match (reason.fixable(), &fix.date, &fix.amount) {
+            (Some(FixablePart::Date), Some(date), _) => ('D', date.as_str()),
+            (Some(FixablePart::Amount), _, Some(amount)) => ('T', amount.as_str()),
+            _ => break,
+        };
+        let wrong = match reason {
+            ProblemReason::UnreadableDate { .. }
+            | ProblemReason::UnreadableAmount { .. }
+            | ProblemReason::UnclearAmount { .. } => {
+                fields.iter().position(|field| field.line == line)
+            }
+            _ => None,
+        };
+        match wrong {
+            Some(at) => {
+                fields[at].value = value;
+                fields[at].given = true;
+            }
+            None => {
+                let Some(first) = fields.first().copied() else {
+                    break;
+                };
+                fields.insert(
+                    0,
+                    Field {
+                        code,
+                        value,
+                        text: value,
+                        hidden: false,
+                        given: true,
+                        ..first
+                    },
+                );
+            }
+        }
+        problem = read_record(kind, &fields, mark)
+            .problem
+            .filter(|next| *next != (line, reason));
+    }
+    fields
+}
+
 /// The account `record` opens, when it is an opening balance: `L[Checking]`.
 fn opened_account(record: &QifRecord) -> Option<String> {
     let payee = record.payee.as_deref()?.trim();
     if !payee.eq_ignore_ascii_case(OPENING_BALANCE) {
         return None;
     }
-    let name = record
-        .category
-        .as_deref()?
-        .split('/')
-        .next()?
-        .trim()
-        .strip_prefix('[')?
-        .strip_suffix(']')?;
-    non_empty(name.trim())
+    let (category, _) = category_and_class(record.category.as_deref()?);
+    non_empty(bracketed(category)?)
+}
+
+/// `Food:Groceries/Class` as its category and its class. In `[Joint A/B]/Class`
+/// the first `/` is part of the account's name.
+pub(crate) fn category_and_class(raw: &str) -> (&str, &str) {
+    let raw = raw.trim();
+    let after_account = raw.match_indices(']').find_map(|(at, _)| {
+        let (account, rest) = raw.split_at(at + 1);
+        match rest.trim_start() {
+            "" => Some((account, "")),
+            rest => rest.strip_prefix('/').map(|class| (account, class)),
+        }
+    });
+    let (category, class) = after_account
+        .filter(|_| raw.starts_with('['))
+        .or_else(|| raw.split_once('/'))
+        .unwrap_or((raw, ""));
+    (category.trim(), class.trim())
+}
+
+/// `[Savings]` as `Savings`.
+pub(crate) fn bracketed(category: &str) -> Option<&str> {
+    let inside = category.strip_prefix('[')?.strip_suffix(']')?;
+    Some(inside.trim())
 }
 
 /// The payee Quicken gives the record that opens an account.
@@ -836,7 +997,13 @@ struct ReadRecord {
 ///   amounts.
 ///
 /// A line that could be either is read as the field.
-fn read_record(kind: RegisterKind, fields: &[Field<'_>]) -> ReadRecord {
+///
+/// # Two records in one
+///
+/// A second date or total that isn't the first means the `^` between two
+/// records is missing. Reading on would drop one of the two, so neither is
+/// imported and the record is a problem.
+fn read_record(kind: RegisterKind, fields: &[Field<'_>], mark: Option<char>) -> ReadRecord {
     let investment = kind == RegisterKind::Investment;
     let has_split_amounts = !investment && fields.iter().any(|field| field.code == '$');
     let mut record = QifRecord {
@@ -845,7 +1012,12 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>]) -> ReadRecord {
             ..fields.last().map_or(0, |field| field.at + field.text.len()),
         ..QifRecord::default()
     };
-    let mut problem: Option<(usize, ProblemReason)> = None;
+    // Each amount that can't be read, with its line.
+    let mut bad_amounts: Vec<(usize, ProblemReason)> = Vec::new();
+    let mut splits = Splits::default();
+    // The line, what is wrong, and whether it only repeats the first.
+    let mut dated_again: Option<(usize, ProblemReason, bool)> = None;
+    let mut totalled_again: Option<(usize, String, bool)> = None;
     let mut spare: Vec<Spare> = Vec::new();
     let mut unused: Vec<usize> = Vec::new();
     // Notes other than the first `M` and each split's first `E`.
@@ -871,12 +1043,13 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>]) -> ReadRecord {
         let wraps = above.take();
         let here = Spare { at, wraps };
         let value = field.value;
-        let mut numeric = |slot: &mut Slot<Dec>| match amount(value) {
+        let mark = field.mark(mark);
+        let mut numeric = |slot: &mut Slot<Dec>| match amount(value, mark) {
             Ok(None) => Use::Read,
             Ok(Some(number)) => slot.last(number, here),
             Err(NotAnAmount) if wraps.is_some() => Use::Spare,
             Err(NotAnAmount) => {
-                problem.get_or_insert((
+                bad_amounts.push((
                     field.line,
                     ProblemReason::UnreadableAmount { value: clip(value) },
                 ));
@@ -885,15 +1058,37 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>]) -> ReadRecord {
         };
         let used = match field.code {
             'D' | 'P' | 'N' | 'L' if value.is_empty() => Use::Read,
-            'D' => date.first(value, here),
+            'D' => {
+                if let Some(first) = date.get()
+                    && is_date(value)
+                {
+                    let two = ProblemReason::TwoDates {
+                        first: clip(first),
+                        second: clip(value),
+                    };
+                    if dated_again.as_ref().is_none_or(|(.., same)| *same) {
+                        dated_again = Some((field.line, two, first == value));
+                    }
+                }
+                date.first(value, here)
+            }
             'P' => payee.first(value, here),
             'N' if wraps.is_some() && number.is_settled() => Use::Spare,
             'N' => number.last(value, here),
             'L' if wraps.is_some() && category.is_settled() => Use::Spare,
             'L' => category.last(value, here),
-            'T' | 'U' => match amount(value) {
+            'T' | 'U' => match amount(value, mark) {
                 Ok(None) => Use::Read,
-                Ok(Some(number)) if field.code == 'T' => total.first(number, here),
+                Ok(Some(number)) if field.code == 'T' => {
+                    if let Some(first) = total.get() {
+                        let same = first == number;
+                        // Under a note, a figure can be the rest of it.
+                        if same || wraps.is_none() {
+                            totalled_again.get_or_insert((field.line, clip(value), same));
+                        }
+                    }
+                    total.first(number, here)
+                }
                 Ok(Some(number)) => total_u.first(number, here),
                 Err(NotAnAmount) if not_a_total.is_some() => Use::Spare,
                 Err(NotAnAmount) => {
@@ -916,29 +1111,27 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>]) -> ReadRecord {
             }
             'S' | 'E' if wraps == Some(Note::Record) && !has_split_amounts => Use::Spare,
             'S' => {
-                record.splits.push(QifSplit {
-                    category: non_empty(value),
-                    ..QifSplit::default()
-                });
+                let split = splits.category(&mut record.splits);
+                record.splits[split].category = non_empty(value);
                 Use::Read
             }
             'E' => {
-                let split = open_split(&mut record.splits, |split| split.memo.is_some());
+                let split = splits.open(&mut record.splits, |split| split.memo.is_some());
                 record.splits[split].memo = non_empty(value);
                 Use::Note(Note::Split(split))
             }
             '$' if investment => numeric(&mut moved),
-            '$' => match amount(value) {
+            '$' => match amount(value, mark) {
                 Err(NotAnAmount) if wraps.is_some() => Use::Spare,
                 Err(NotAnAmount) => {
-                    problem.get_or_insert((
+                    bad_amounts.push((
                         field.line,
                         ProblemReason::UnreadableAmount { value: clip(value) },
                     ));
                     Use::Read
                 }
                 Ok(parsed) => {
-                    let split = open_split(&mut record.splits, |split| split.amount.is_some());
+                    let split = splits.open(&mut record.splits, |split| split.amount.is_some());
                     record.splits[split].amount = parsed;
                     Use::Read
                 }
@@ -965,6 +1158,17 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>]) -> ReadRecord {
             code if is_unused_field(code, value) => Use::Unused,
             _ => Use::Spare,
         };
+        let is_figure = matches!(field.code, 'T' | 'U' | '$')
+            || (investment && matches!(field.code, 'I' | 'Q' | 'O'));
+        if is_figure
+            && matches!(used, Use::Read | Use::Instead(_))
+            && is_unclear(value, field.mark(mark))
+        {
+            bad_amounts.push((
+                field.line,
+                ProblemReason::UnclearAmount { value: clip(value) },
+            ));
+        }
         match used {
             Use::Read => {}
             Use::Note(note) => above = Some(note),
@@ -975,9 +1179,10 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>]) -> ReadRecord {
             Use::Instead(old) => spare.push(old),
             Use::Unused => unused.push(at),
         }
-        // Whether one of these was the note going on is known only if the
-        // field turns up again, so a third line may still belong to the note.
-        if matches!(field.code, 'L' | 'N') {
+        // Whether one of these was the note going on is known only once the
+        // record is read, so a third line may still belong to the note.
+        let unsettled = not_a_total.is_some_and(|bad| bad.at == at);
+        if matches!(field.code, 'L' | 'N') || unsettled {
             above = wraps;
         }
     }
@@ -993,7 +1198,7 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>]) -> ReadRecord {
             spare.push(bad);
         } else {
             let field = &fields[bad.at];
-            problem = Some((
+            bad_amounts.push((
                 field.line,
                 ProblemReason::UnreadableAmount {
                     value: clip(field.value),
@@ -1041,16 +1246,46 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>]) -> ReadRecord {
     let no_amount = !investment
         && record.amount.is_none()
         && record.splits.iter().all(|split| split.amount.is_none());
-    let problem = match date.held {
+    bad_amounts.sort_by_key(|(line, _)| *line);
+    let bad_amount = match &bad_amounts[..] {
+        // A correction is one amount, and it can't be both.
+        [(line, _), _, ..] => Some((
+            *line,
+            ProblemReason::SeveralBadAmounts {
+                count: bad_amounts.len(),
+            },
+        )),
+        _ => bad_amounts.pop(),
+    };
+    let two = match (dated_again, totalled_again) {
+        (Some((line, two, false)), _) => Some((line, two)),
+        // Two records of one day for one amount.
+        (Some((line, two, true)), Some(_)) => Some((line, two)),
+        (_, Some((line, second, false))) => Some((
+            line,
+            ProblemReason::TwoAmounts {
+                first: total
+                    .held
+                    .map_or_else(String::new, |(_, from)| clip(fields[from.at].value)),
+                second,
+            },
+        )),
+        _ => None,
+    };
+    if two.is_some() {
+        // Of which of the two?
+        record.amount = None;
+    }
+    let problem = two.or_else(|| match date.held {
         None => Some((record.line, ProblemReason::MissingDate)),
         Some((raw, from)) if !is_date(raw) => Some((
             fields[from.at].line,
             ProblemReason::UnreadableDate { value: clip(raw) },
         )),
         Some(_) => {
-            problem.or_else(|| no_amount.then_some((record.line, ProblemReason::MissingAmount)))
+            bad_amount.or_else(|| no_amount.then_some((record.line, ProblemReason::MissingAmount)))
         }
-    };
+    });
     ReadRecord {
         record,
         unused,
@@ -1058,14 +1293,37 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>]) -> ReadRecord {
     }
 }
 
-/// The index of the split an `E` or `$` line belongs to: the last one, unless
-/// it already has that field (or there is none), in which case a new one is
-/// opened. Some writers put `$` before `S`; this keeps them paired.
-fn open_split(splits: &mut Vec<QifSplit>, taken: impl Fn(&QifSplit) -> bool) -> usize {
-    if splits.last().is_none_or(&taken) {
-        splits.push(QifSplit::default());
+/// Which split each `S`, `E` and `$` line belongs to. Most programs write `S`
+/// first, some write `$` first, and either way a line goes on the last split
+/// until that has one.
+#[derive(Default)]
+struct Splits {
+    /// The record's first split began with its `S`, so every `S` begins one.
+    category_first: bool,
+    /// The last split has had its `S`, if only an empty one.
+    has_category: bool,
+}
+
+impl Splits {
+    /// The index of the split an `S` line is for.
+    fn category(&mut self, splits: &mut Vec<QifSplit>) -> usize {
+        self.category_first |= splits.is_empty();
+        if self.category_first || self.has_category {
+            splits.push(QifSplit::default());
+        }
+        self.has_category = true;
+        splits.len() - 1
     }
-    splits.len() - 1
+
+    /// The index of the split an `E` or `$` line is for: the last, or a new
+    /// one when the last has that field already (`taken`).
+    fn open(&mut self, splits: &mut Vec<QifSplit>, taken: impl Fn(&QifSplit) -> bool) -> usize {
+        if splits.last().is_none_or(taken) {
+            splits.push(QifSplit::default());
+            self.has_category = false;
+        }
+        splits.len() - 1
+    }
 }
 
 /// The mark a `C` line carries: one character, or a word for it.
@@ -1087,7 +1345,7 @@ fn is_unused_field(code: char, value: &str) -> bool {
         '%' => true,
         'F' => value.chars().count() <= 1,
         'X' => value.starts_with(|c: char| !c.is_lowercase()),
-        '1'..='7' => amount(value).is_ok() || is_date(value),
+        '1'..='7' => amount(value, None).is_ok() || is_date(value),
         _ => false,
     }
 }
@@ -1096,37 +1354,179 @@ fn is_unused_field(code: char, value: &str) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct NotAnAmount;
 
-/// An amount field, exactly. `Ok(None)` for an empty value.
+/// An amount field, exactly, in a file whose decimal mark is `mark`
+/// ([`file_mark`]). `Ok(None)` for an empty value.
 ///
 /// QIF writers use `1,234.56` almost everywhere, but European locales write
-/// `1.234,56`. The decimal mark is the last of `.`/`,` when both appear, a
-/// lone `,` followed by one or two digits, or a lone `.`; any other `.`/`,` is
-/// a digit-group separator. So is the apostrophe of `1'234.56`, as Swiss
-/// books write it.
-fn amount(value: &str) -> Result<Option<Dec>, NotAnAmount> {
-    let mut cleaned = String::with_capacity(value.len());
-    cleaned.extend(value.chars().filter(|c| !c.is_whitespace() && *c != '$'));
+/// `1.234,56`. A value that says itself which it is ([`Says::Mark`]) is read
+/// that way whatever the rest of the file does. An apostrophe groups digits,
+/// as in `1'234.56`, which is how Swiss books write it.
+fn amount(value: &str, mark: Option<char>) -> Result<Option<Dec>, NotAnAmount> {
+    let mut cleaned = figure_of(value);
     if cleaned.is_empty() {
         return Ok(None);
     }
     if cleaned.contains(APOSTROPHES) {
         cleaned = ungrouped(&cleaned).ok_or(NotAnAmount)?;
     }
-    let (sign, digits) = match cleaned.strip_prefix('-') {
-        Some(rest) => ("-", rest),
-        None => ("", cleaned.strip_prefix('+').unwrap_or(&cleaned)),
+    let mark = match says(value).ok_or(NotAnAmount)? {
+        Says::Nothing => None,
+        Says::Mark(own) => Some(own),
+        // Not the file's mark, or none is known: it groups digits.
+        Says::Unclear(separator) => mark.filter(|mark| *mark == separator),
     };
-    if !digits
-        .chars()
-        .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
-        || !digits.chars().any(|c| c.is_ascii_digit())
-    {
-        return Err(NotAnAmount);
-    }
-    let mark = decimal_mark(digits);
-    Dec::parse_with_mark(&format!("{sign}{digits}"), mark)
+    let number = cleaned.strip_prefix('+').unwrap_or(&cleaned);
+    Dec::parse_with_mark(number, mark)
         .map(Some)
         .map_err(|_| NotAnAmount)
+}
+
+/// `value` without its spaces and its dollar sign.
+fn figure_of(value: &str) -> String {
+    let kept = value.chars().filter(|c| !c.is_whitespace() && *c != '$');
+    kept.collect()
+}
+
+/// What a number says about the decimal mark it is written with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Says {
+    /// It has no `.` or `,`.
+    Nothing,
+    Mark(char),
+    /// `1,234` can be a thousand or one and a bit. Its only separator.
+    Unclear(char),
+}
+
+/// `None` when `value` is no number.
+fn says(value: &str) -> Option<Says> {
+    let figure = figure_of(value);
+    let digits = figure.strip_prefix(['-', '+']).unwrap_or(&figure);
+    let is_part = |c: char| c.is_ascii_digit() || c == '.' || c == ',' || APOSTROPHES.contains(&c);
+    if !digits.chars().all(is_part) || !digits.contains(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let count = |mark| digits.matches(mark).count();
+    let last = match (digits.rfind('.'), digits.rfind(',')) {
+        (None, None) => return Some(Says::Nothing),
+        (Some(_), Some(_)) => {
+            let last = if digits.rfind('.') > digits.rfind(',') {
+                '.'
+            } else {
+                ','
+            };
+            return Some(Says::Mark(last));
+        }
+        (Some(_), None) => '.',
+        (None, Some(_)) => ',',
+    };
+    if count(last) > 1 {
+        // Only groups come more than once.
+        return Some(Says::Mark(if last == '.' { ',' } else { '.' }));
+    }
+    let (before, after) = digits.split_once(last)?;
+    let can_be_a_group = after.len() == 3
+        && (1..=3).contains(&before.len())
+        && !before.starts_with('0')
+        && !digits.contains(APOSTROPHES);
+    Some(if can_be_a_group {
+        Says::Unclear(last)
+    } else {
+        Says::Mark(last)
+    })
+}
+
+/// Can `value` be two numbers, with nothing in the file (whose decimal mark is
+/// `mark`) to say which?
+fn is_unclear(value: &str, mark: Option<char>) -> bool {
+    mark.is_none() && matches!(says(value), Some(Says::Unclear(_)))
+}
+
+/// How many numbers must use one decimal mark for each that uses the other,
+/// for it to be the file's.
+const MARK_MAJORITY: usize = 3;
+
+/// The decimal mark of the file `text`, from the numbers in its registers that
+/// can be read only one way. If there are none, from the records that add up: a
+/// quantity times a price is about the total, a thousand times that isn't, and
+/// splits come to theirs. `None` when neither tells.
+fn file_mark(text: &str) -> Option<char> {
+    let mut investment = None;
+    let mut marks = [0_usize; 2];
+    let mut sums = [0_usize; 2];
+    let mut record: Vec<(char, &str)> = Vec::new();
+    for line in text.lines() {
+        let line = visible(line.trim());
+        let mut chars = line.chars();
+        let Some(code) = chars.next() else { continue };
+        if code == '^' || code == '!' {
+            for (at, mark) in ['.', ','].into_iter().enumerate() {
+                sums[at] += usize::from(adds_up(&record, mark));
+            }
+            record.clear();
+        }
+        if code == '!' {
+            let key: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+            investment = match key.to_ascii_lowercase().as_str() {
+                "!type:invst" | "!type:port" => Some(true),
+                "!type:bank" | "!type:cash" | "!type:ccard" | "!type:otha" | "!type:othl" => {
+                    Some(false)
+                }
+                _ => None,
+            };
+        }
+        let is_figure = match investment {
+            None => false,
+            Some(trades) => {
+                matches!(code, 'T' | 'U' | '$') || (trades && matches!(code, 'I' | 'Q' | 'O'))
+            }
+        };
+        if !is_figure {
+            continue;
+        }
+        let value = chars.as_str().trim();
+        match says(value) {
+            Some(Says::Mark('.')) => marks[0] += 1,
+            Some(Says::Mark(_)) => marks[1] += 1,
+            _ => {}
+        }
+        record.push((code, value));
+    }
+    let winner = |[dots, commas]: [usize; 2]| {
+        if dots > 0 && dots >= commas * MARK_MAJORITY {
+            Some('.')
+        } else if commas > 0 && commas >= dots * MARK_MAJORITY {
+            Some(',')
+        } else {
+            None
+        }
+    };
+    winner(marks).or_else(|| winner(sums))
+}
+
+/// Do the figures of one record agree when they are read with `mark`? The
+/// splits must come to the total, and a trade's quantity times its price must,
+/// give or take its commission and 1%.
+fn adds_up(fields: &[(char, &str)], mark: char) -> bool {
+    let read = |value: &str| amount(value, Some(mark)).ok().flatten();
+    let value = |wanted: char| {
+        let found = fields.iter().find(|(code, _)| *code == wanted)?;
+        read(found.1)
+    };
+    let agree = || -> Option<bool> {
+        let total = value('T').filter(|total| !total.is_zero())?;
+        let (Some(quantity), Some(price)) = (value('Q'), value('I')) else {
+            let mut splits = fields.iter().filter(|(code, _)| *code == '$').peekable();
+            splits.peek()?;
+            let sum = splits.try_fold(Dec::zero(), |sum, split| sum.add(read(split.1)?).ok())?;
+            return Some(sum == total);
+        };
+        let total = total.abs().ok()?;
+        let commission = value('O').unwrap_or_else(Dec::zero).abs().ok()?;
+        let worth = quantity.mul(price).ok()?.abs().ok()?;
+        let off = worth.sub(total).ok()?.abs().ok()?.sub(commission).ok()?;
+        Some(off.mul(Dec::new(100, 0)).ok()?.cmp(&total).is_le())
+    };
+    agree().unwrap_or(false)
 }
 
 const APOSTROPHES: [char; 2] = ['\'', '\u{2019}'];
@@ -1148,28 +1548,6 @@ fn ungrouped(number: &str) -> Option<String> {
             digits == 3 && (at == last || group.len() == 3)
         })
         .then(|| groups.concat())
-}
-
-fn decimal_mark(digits: &str) -> Option<char> {
-    let dots = digits.matches('.').count();
-    let commas = digits.matches(',').count();
-    match (dots, commas) {
-        (0, 0) => None,
-        (_, 0) => (dots == 1).then_some('.'),
-        (0, _) => {
-            let after = digits.rsplit(',').next().map_or(0, str::len);
-            (commas == 1 && (1..=2).contains(&after)).then_some(',')
-        }
-        _ => {
-            let last_dot = digits.rfind('.');
-            let last_comma = digits.rfind(',');
-            if last_dot > last_comma {
-                Some('.')
-            } else {
-                Some(',')
-            }
-        }
-    }
 }
 
 /// `value`, cut short for an error message.
@@ -1221,8 +1599,8 @@ struct DateParts {
 ///
 /// Separators are any of `/ - . '`; spaces are padding (Quicken writes
 /// `1/ 5'98`). Eight digits with no separator are a year, a month and a day,
-/// if the first four can be a year. Anything else, or a count of numbers other
-/// than three, is not a date.
+/// if the first four can be a year. Anything else, a count of numbers other
+/// than three, or a year of three digits is not a date.
 fn date_parts(raw: &str) -> Option<DateParts> {
     let mut runs: Vec<&str> = Vec::with_capacity(3);
     let mut separators: Vec<char> = Vec::with_capacity(2);
@@ -1262,20 +1640,16 @@ fn date_parts(raw: &str) -> Option<DateParts> {
     let [s1, s2] = separators[..] else {
         return None;
     };
-    if [a, b, c].iter().any(|run| run.len() > 4) {
+    if [a, b, c].iter().any(|run| run.len() > 4 || run.len() == 3) {
         return None;
     }
-    let year_first = a.len() >= 3;
+    let year_first = a.len() == 4;
     Some(DateParts {
         first: number(a)?,
         second: number(b)?,
         third: number(c)?,
         year_first,
-        long_year: if year_first {
-            a.len() == 4
-        } else {
-            c.len() >= 3
-        },
+        long_year: year_first || c.len() == 4,
         separators: Some([s1, s2]),
     })
 }
@@ -1295,11 +1669,12 @@ impl DateParts {
             }
         };
         // A two-digit year uses hledger's (and chrono's) window: 69–99 is the
-        // twentieth century, 00–68 the twenty-first. Quicken's `'` separator
-        // marks years from 2000, which the window reads the same way.
+        // twentieth century, 00–68 the twenty-first. But nobody has books from
+        // decades ahead: in 2026, `55` is 1955. Quicken's `'` separator marks
+        // years from 2000, but others write it before every year.
         let year = if self.long_year {
             year
-        } else if year < 69 {
+        } else if year < 69 && 2000 + year <= *THIS_YEAR + YEARS_AHEAD {
             2000 + year
         } else {
             1900 + year
@@ -1308,6 +1683,18 @@ impl DateParts {
             .then_some((year, month, day))
     }
 }
+
+/// How many years ahead of today a two-digit year may be: a loan's payments, but
+/// not a birthday.
+const YEARS_AHEAD: u32 = 20;
+
+static THIS_YEAR: LazyLock<u32> = LazyLock::new(|| {
+    let today = crate::assert_rules::today_utc();
+    today
+        .get(..4)
+        .and_then(|year| year.parse().ok())
+        .unwrap_or(2026)
+});
 
 fn days_in(year: u32, month: u32) -> u32 {
     match month {
@@ -1327,6 +1714,16 @@ fn is_date(raw: &str) -> bool {
             .into_iter()
             .any(|order| parts.read(order).is_some())
     })
+}
+
+/// `raw` as `YYYY-MM-DD` when it is a real date in `order`.
+#[must_use]
+pub fn date_in(raw: &str, order: DateOrder) -> Option<String> {
+    date_parts(raw)?.read(order).map(iso)
+}
+
+fn iso((year, month, day): Ymd) -> String {
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// The whole file's dates, read under one order.
@@ -1389,7 +1786,7 @@ pub fn resolve_dates(dates: &[(&str, usize)]) -> Result<ResolvedDates, QifError>
         DateOrder::DayFirst => &day_first,
     }
     .iter()
-    .map(|date| date.map(|(y, m, d)| format!("{y:04}-{m:02}-{d:02}")))
+    .map(|date| date.map(iso))
     .collect();
     let known = || parts.iter().flatten();
     Ok(ResolvedDates {
@@ -1575,7 +1972,7 @@ mod tests {
 
     #[test]
     fn amounts_in_either_locale() {
-        let read = |value: &str| amount(value).expect("reads").expect("present");
+        let read = |value: &str| amount(value, Some('.')).expect("reads").expect("present");
         assert_eq!(read("1,234.56"), dec("1234.56"));
         assert_eq!(read("-1.234,56"), dec("-1234.56"));
         assert_eq!(read("12,5"), dec("12.5"));
@@ -1584,7 +1981,7 @@ mod tests {
         assert_eq!(read("+3"), dec("3"));
         assert_eq!(read("1'234.56"), dec("1234.56"));
         assert_eq!(read("-1\u{2019}234\u{2019}567,80"), dec("-1234567.80"));
-        assert_eq!(amount(""), Ok(None));
+        assert_eq!(amount("", None), Ok(None));
         for bad in [
             "1e5",
             "-",
@@ -1595,7 +1992,190 @@ mod tests {
             "1'000.0'000",
             "99999999999999999999999999999999999999999",
         ] {
-            assert_eq!(amount(bad), Err(NotAnAmount), "{bad}");
+            assert_eq!(amount(bad, None), Err(NotAnAmount), "{bad}");
+        }
+    }
+
+    /// Each record's total, and each trade's quantity.
+    fn numbers(text: &str) -> Vec<String> {
+        let file = read(text);
+        let records = file.registers.iter().flat_map(|r| &r.records);
+        records
+            .flat_map(|record| [record.amount, record.quantity])
+            .flatten()
+            .map(|number| crate::edit::render_dec(number, '.'))
+            .collect()
+    }
+
+    fn reasons(text: &str) -> Vec<String> {
+        let problems = read(text).problems;
+        problems.iter().map(|p| p.reason.to_string()).collect()
+    }
+
+    #[test]
+    fn the_decimal_mark_is_the_files() {
+        // Three digits after the only mark, beside numbers that say what it is.
+        let commas =
+            "!Type:Bank\nD5/1/26\nT-1.234,56\n^\nD6/1/26\nT-1.234\n^\nD7/1/26\nT2,125\n^\n";
+        assert_eq!(numbers(commas), ["-1234.56", "-1234", "2.125"]);
+        let dots = "!Type:Bank\nD1/5/26\nT-1,234.56\n^\nD1/6/26\nT-1,234\n^\nD1/7/26\nT2.125\n^\n";
+        assert_eq!(numbers(dots), ["-1234.56", "-1234", "2.125"]);
+        // Nothing but a number under one.
+        assert_eq!(
+            numbers("!Type:Invst\nD5/1/26\nNBuy\nYACME\nQ0,125\nI80\nT10\n^\n"),
+            ["10", "0.125"]
+        );
+    }
+
+    #[test]
+    fn a_trade_tells_what_a_comma_is_when_nothing_else_does() {
+        let trade = |quantity: &str, total: &str| {
+            format!("!Type:Invst\nD5/1/26\nNBuy\nYACME\nQ{quantity}\nI100\nO9\nT{total}\n^\n")
+        };
+        assert_eq!(numbers(&trade("1,250", "134")), ["134", "1.250"]);
+        assert_eq!(numbers(&trade("1,250", "125009")), ["125009", "1250"]);
+        // A total no reading comes near.
+        assert_eq!(reasons(&trade("1,250", "7")).len(), 1);
+    }
+
+    #[test]
+    fn a_number_that_could_be_two_is_asked_about() {
+        for unclear in ["-1,234", "1.234"] {
+            let text = format!("!Type:Bank\nD5/1/26\nT{unclear}\n^\n");
+            let file = read(&text);
+            let value = unclear.to_string();
+            assert_eq!(file.registers[0].records, []);
+            assert_eq!(
+                file.problems[0].reason,
+                ProblemReason::UnclearAmount { value }
+            );
+            let fix = RecordFix {
+                line: 3,
+                amount: Some("1.234".to_string()),
+                ..RecordFix::default()
+            };
+            let fixed = parse_with(text.as_bytes(), &[fix]).expect("parses");
+            assert_eq!(fixed.problems, []);
+            assert_eq!(fixed.registers[0].records[0].amount, Some(dec("1.234")));
+        }
+        // An answer has a `.` even when the file has commas.
+        let text = "!Type:Bank\nD5/1/26\nT1,50\n^\nD5/1/26\nTx\n^\n";
+        let fix = RecordFix {
+            line: 6,
+            amount: Some("1.234".to_string()),
+            ..RecordFix::default()
+        };
+        let fixed = parse_with(text.as_bytes(), &[fix]).expect("parses");
+        assert_eq!(fixed.registers[0].records[1].amount, Some(dec("1.234")));
+    }
+
+    #[test]
+    fn splits_tell_what_a_comma_is_when_nothing_else_does() {
+        let text = "!Type:Bank\nD5/1/26\nT-1,234\nSFood\n$-1,000\nSHome\n$-234\n^\n";
+        assert_eq!(numbers(text), ["-1234"]);
+    }
+
+    #[test]
+    fn one_correction_never_stands_in_for_two_amounts() {
+        let text = "!Type:Bank\nD1/5/26\nT-30.00\nSFood\n$-1O.00\nSHome\n$-2O.00\n^\n";
+        let fix = RecordFix {
+            line: 5,
+            amount: Some("-10".to_string()),
+            ..RecordFix::default()
+        };
+        let file = parse_with(text.as_bytes(), &[fix]).expect("parses");
+        assert_eq!(file.registers[0].records, []);
+        let [problem] = &file.problems[..] else {
+            panic!("{:?}", file.problems)
+        };
+        assert_eq!(problem.line, 5);
+        assert_eq!(problem.reason.to_string(), "2 amounts can't be read");
+        assert_eq!(problem.reason.fixable(), None);
+    }
+
+    #[test]
+    fn two_records_with_no_mark_between_them_are_a_problem() {
+        let said = |fields: &str| reasons(&format!("!Type:Bank\n{fields}^\n"));
+        let dates = [
+            "two dates, \"1/15/26\" and \"1/16/26\": they look like two transactions run together",
+        ];
+        let first = "D1/15/26\nT10\nPOne\nLFood\n";
+        assert_eq!(said(&format!("{first}D1/16/26\nT20\nPTwo\nLFood\n")), dates);
+        // Below a note, where any other line would be more of it.
+        assert_eq!(said("D1/15/26\nT10\nMOne\nD1/16/26\nT20\nMTwo\n"), dates);
+        assert_eq!(
+            said("D1/15/26\nT10\nPOne\nT20\n"),
+            ["two amounts, \"10\" and \"20\": they look like two transactions run together"]
+        );
+        // The same day and the same amount.
+        assert_eq!(said(&format!("{first}{first}")).len(), 1);
+
+        // One transaction that says something twice, or in a note.
+        for fine in [
+            format!("{first}T10.00\n"),
+            format!("{first}U10\n"),
+            format!("{first}D1/15/26\n"),
+            format!("{first}MGift\nT20\n"),
+            format!("{first}MGift\nDinner\n"),
+        ] {
+            assert_eq!(said(&fine), [""; 0], "{fine}");
+        }
+        let file = read(&format!("!Type:Bank\n{first}D1/16/26\nT20\n^\n"));
+        assert_eq!(file.problems[0].amount, None, "the amount of which?");
+        assert_eq!(file.problems[0].line, 6);
+    }
+
+    #[test]
+    fn a_split_may_start_with_its_amount() {
+        for fields in [
+            "$-10\nSFood\nEbread\n$-20\nSHome\nEsoap\n",
+            "$-10\nEbread\nSFood\n$-20\nEsoap\nSHome\n",
+            "Ebread\n$-10\nSFood\nEsoap\n$-20\nSHome\n",
+            "SFood\nEbread\n$-10\nSHome\nEsoap\n$-20\n",
+        ] {
+            let (record, _) = bank(&format!("D1/5/26\nT-30\n{fields}"));
+            let splits: Vec<_> = record
+                .splits
+                .iter()
+                .map(|s| (s.category.as_deref(), s.memo.as_deref(), s.amount))
+                .collect();
+            assert_eq!(
+                splits,
+                [
+                    (Some("Food"), Some("bread"), Some(dec("-10"))),
+                    (Some("Home"), Some("soap"), Some(dec("-20"))),
+                ],
+                "{fields}"
+            );
+        }
+        // One with an empty category keeps its amount.
+        let (record, _) = bank("D1/5/26\nT-3\nSFood\n$-1\nS\n$-1\nSHome\n$-1\n");
+        let named = record.splits.iter().map(|s| s.category.as_deref());
+        assert_eq!(
+            named.collect::<Vec<_>>(),
+            [Some("Food"), None, Some("Home")]
+        );
+    }
+
+    #[test]
+    fn a_file_whose_lines_end_in_a_carriage_return_is_read() {
+        let old = b"!Type:Bank\rD1/5/26\rT1\rPStore\r^\rDnever\rT2\r^\r";
+        assert!(sniff(old));
+        let file = parse(old).expect("parses");
+        let record = &file.registers[0].records[0];
+        assert_eq!((record.line, record.payee.as_deref()), (2, Some("Store")));
+        assert_eq!(file.problems[0].line, 6);
+    }
+
+    #[test]
+    fn a_year_is_not_decades_ahead_and_has_two_or_four_digits() {
+        let dates = resolve(&["1/ 5'55", "1/5/30", "1/5' 4", "1/5/68"]).expect("reads");
+        assert_eq!(
+            iso(&dates),
+            ["1955-01-05", "2030-01-05", "2004-01-05", "1968-01-05"]
+        );
+        for bad in ["1/15/100", "100-1-15", "1/5/026"] {
+            assert!(!is_date(bad), "{bad}");
         }
     }
 
@@ -2018,7 +2598,7 @@ mod tests {
                 let (code, value) = line.split_at(1);
                 let value = value.trim();
                 // Numbers and marks are kept as what they mean.
-                let as_value = amount(value).is_ok() || (code == "C" && status_mark(value).is_some());
+                let as_value = amount(value, None).is_ok() || (code == "C" && status_mark(value).is_some());
                 proptest::prop_assert!(
                     value.is_empty() || as_value || ignored.contains(&(at + 4)) || kept.contains(value),
                     "{line:?} is nowhere in {file:?}"

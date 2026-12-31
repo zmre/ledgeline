@@ -55,13 +55,24 @@ impl ImportHost for AppState {
         ui_prefs::auto_sort_journal(self)
     }
 
+    fn auto_rules(&self) -> bool {
+        self.snapshot().auto.in_force
+    }
+
     fn lock_editor(&self) -> Result<EditorGuard<'_>, ImportError> {
         Ok(EditorGuard::new(edit_api::lock_editor(self)?))
     }
 
-    fn save_and_publish(&self, slot: &mut Option<JournalEditor>) -> Result<(), ImportError> {
-        edit_api::save_change(self, slot, "Entries changed by an import".to_string())?;
-        Ok(())
+    fn save_and_publish(
+        &self,
+        slot: &mut Option<JournalEditor>,
+    ) -> Result<Option<u64>, ImportError> {
+        let kept = edit_api::save_change(self, slot, "Entries changed by an import".to_string())?;
+        Ok(kept.map(|change| change.id))
+    }
+
+    fn forget_save(&self, id: u64) {
+        self.undo.remove(id);
     }
 
     fn resync_from_disk(&self, slot: &mut Option<JournalEditor>) -> Result<(), ImportError> {

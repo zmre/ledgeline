@@ -31,7 +31,7 @@
     import {on} from "svelte/events";
     import {imeComposing} from "#ui/keys/ime.js";
     import {hint} from "#ui/keys/hint.svelte.js";
-    import {statusPatch} from "#lib/api/editMapping.js";
+
     import type {Transaction} from "#lib/domain/types.js";
     import type {JournalRow} from "#lib/journalView/types.js";
     import {dismissible} from "#ui/keys/dismissible.js";
@@ -55,6 +55,8 @@
     import RecognitionButton from "#lib/accrual/ui/RecognitionButton.svelte";
     import {problems} from "#lib/stores/problems.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
+    import {goto} from "$app/navigation";
+    import {reconcileHref} from "#lib/reconcile/href.js";
     import {rootPx} from "#ui/theme/scale.js";
     import {lazyListCursor} from "#ui/ui/listCursor.svelte.js";
     import CalendarView from "./CalendarView.svelte";
@@ -574,7 +576,7 @@
         const fields = quickFieldsAt(cursor.index);
         const here = focus === "description" ? fields.description : fields.account !== null;
         reveal(cursor.index, "nearest");
-        if (here) quickEdit.open({...fields, txn: slot.shows.txn, half: slot.half !== null, focus});
+        if (here) quickEdit.open({...fields, txn: slot.shows.txn, half: isNested(slot), focus});
         else openWhole(slot);
     }
 
@@ -676,7 +678,9 @@
     async function cycleStatus(): Promise<void> {
         const txn = cursor.item;
         if (txn === null || !editing.canEdit || showsReadOnly()) return;
-        const result = await editing.patch(txn.index, statusPatch(nextStatus(txn.status)));
+        const reconciled = slotFor(cursor.index).shows?.reconciled === true;
+        await quickEdit.saved();
+        const result = await editing.setStatus(quickEdit.shown(txn), txn.status, nextStatus(txn.status), reconciled);
         // The engine reassigns tindex on write, so re-anchor by position.
         cursor.reanchor();
         if (!result.ok && result.failure.kind !== "conflict") editing.reportFailure(result.failure);
@@ -695,7 +699,7 @@
         const txn = armedDelete;
         if (txn === null) return;
         armedDelete = null;
-        const result = await editing.remove(txn.index);
+        const result = await editing.remove(txn);
         cursor.reanchor();
         if (!result.ok && result.failure.kind !== "conflict") editing.reportFailure(result.failure);
     }
@@ -713,13 +717,13 @@
     }
 
     async function reviewRow(txn: Transaction): Promise<void> {
-        const result = await markReviewed(txn.index, today);
+        const result = await markReviewed(txn, today);
         if (!result.ok && result.failure.kind !== "conflict") editing.reportFailure(result.failure);
     }
 
     /**
      * A card's swipes: right marks it reviewed when it carries the faint
-     * "unreviewed" stripe (the rows Review Recents would pick up), else edits
+     * "unreviewed" stripe (the rows Check new entries would pick up), else edits
      * it; left reveals Edit and Delete. A long press is a shortcut to Edit.
      */
     function swipeFor(shows: JournalRow): {leading: SwipeAction; trailing: SwipeAction[]; onLongPress: () => void} {
@@ -753,7 +757,9 @@
         if (!editing.canEdit || txn.csv !== undefined) return [];
         const item = (label: string, action: () => void, extra: Partial<DetailAction> = {}): DetailAction => ({label, run: () => fromMenu(action), ...extra});
         const edit = item("Edit", () => txnModal.openEdit(txn.index), {tone: "primary", testid: "detail-edit"});
-        return !shows.reviewed && !shows.unknown ? [edit, item("Mark reviewed", () => void reviewRow(txn), {testid: "detail-reviewed"})] : [edit];
+        return !shows.reviewed && !shows.unknown && shows.reconciled !== true
+            ? [edit, item("Mark reviewed", () => void reviewRow(txn), {testid: "detail-reviewed"})]
+            : [edit];
     }
 
     /** A transfer row's two real accounts, for the sheet's note. */
@@ -863,6 +869,9 @@
         return month !== null && recognitionExpand.has(month) ? month : null;
     }
 
+    /** Whether a slot's row is drawn under another one: a transfer's half, or an entry of an expanded month. */
+    const isNested = (slot: Slot): boolean => slot.half !== null || (slot.shows !== null && memberMonth(slot.shows) !== null);
+
     /** The month `l` and Enter act on at `row`: its group's, or an expanded group's entry's. */
     function cursorMonth(row: JournalRow): string | null {
         return row.recognitionGroup?.month ?? memberMonth(row);
@@ -934,14 +943,16 @@
         if (unknownCount > 0)
             actions.push({
                 id: "review-unknowns",
-                label: `Review unknowns (${unknownCount})`,
+                label: `Categorize (${unknownCount})`,
                 icon: "questionmark.circle",
                 run: () => launchReview("unknowns"),
             });
         if (recentCount > 0)
-            actions.push({id: "review-recents", label: `Review recents (${recentCount})`, icon: "checkmark.circle", run: () => launchReview("recents")});
+            actions.push({id: "review-recents", label: `Check new entries (${recentCount})`, icon: "checkmark.circle", run: () => launchReview("recents")});
         if (canOpenMatches)
             actions.push({id: "find-matches", label: matchCount > 0 ? `Find matches (${matchCount})` : "Find matches", icon: "link", run: launchMatches});
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- reconcileHref resolves the route and appends its query
+        actions.push({id: "reconcile", label: "Reconcile", icon: "checkmark.seal", run: () => void goto(reconcileHref())});
         // The Recognition overlay, only with the accrual helpers on.
         if (accrual.enabled)
             actions.push({
@@ -1055,8 +1066,8 @@
                 {keys: "s", label: "Cycle status", group: "Journal", enabled: canEdit, run: () => void cycleStatus()},
                 {keys: "x", label: "Delete transaction", group: "Journal", enabled: canEdit, run: armOrConfirmDelete},
                 {keys: "n", label: "Add transaction", group: "Journal", enabled: canEdit, run: () => txnModal.openAdd()},
-                {keys: "u", label: "Review unknowns", group: "Journal", enabled: () => canEdit() && unknownCount > 0, run: () => launchReview("unknowns")},
-                {keys: "r", label: "Review recents", group: "Journal", enabled: () => canEdit() && recentCount > 0, run: () => launchReview("recents")},
+                {keys: "u", label: "Categorize", group: "Journal", enabled: () => canEdit() && unknownCount > 0, run: () => launchReview("unknowns")},
+                {keys: "r", label: "Check new entries", group: "Journal", enabled: () => canEdit() && recentCount > 0, run: () => launchReview("recents")},
                 {keys: "m", label: "Find matches", group: "Journal", enabled: () => canEdit() && canOpenMatches, run: launchMatches},
                 // `a` for accruals — only with the helpers on.
                 {keys: "a", label: "Recognition", group: "Journal", enabled: () => canEdit() && accrual.enabled, run: launchRecognition},
@@ -1126,7 +1137,7 @@
     // different list now, so the old scroll position means nothing.
     //
     // Keyed on `filters.value`, NOT on the rows. The rows are re-read after
-    // every refresh — including the one `editing.patch` fires on success — so
+    // every refresh — including the one an edit fires on success — so
     // keying on them sent the user back to row 0 after every inline edit. Nobody
     // noticed because clicking is slow; it becomes the first complaint the
     // moment a keystroke can cycle a status. `filters.value` is replaced
@@ -1338,9 +1349,10 @@
         {pinned}
         running={shows.running ?? null}
         at={slot.at}
+        reconciled={shows.reconciled === true}
         transfer={slot.half === null ? shows.transfer : undefined}
         expanded={openPositions.includes(slot.position)}
-        nested={slot.half !== null || memberMonth(shows) !== null}
+        nested={isNested(slot)}
         linked={slot.half !== null || shows.linked === true}
         onToggle={() => toggleTransfer(slot.position)}
         onUnlink={() => ((armedDelete = null), (armedMatch = {kind: "unlink", row: shows}))}
@@ -1419,7 +1431,7 @@
                                             onclick={() => launchReview("unknowns")}
                                             data-testid="review-unknowns-button"
                                         >
-                                            Review unknowns
+                                            Categorize
                                             <span
                                                 class={["badge badge-sm tabular-nums", unknownCount > 0 ? "badge-warning" : "badge-ghost"]}
                                                 data-testid="review-unknowns-count"
@@ -1436,7 +1448,7 @@
                                             onclick={() => launchReview("recents")}
                                             data-testid="review-recents-button"
                                         >
-                                            Review recents
+                                            Check new entries
                                             <span class="badge badge-ghost badge-sm tabular-nums" data-testid="review-recents-count">{recentCount}</span>
                                         </button>
                                     </li>
@@ -1456,6 +1468,10 @@
                                                 {matchCount}
                                             </span>
                                         </button>
+                                    </li>
+                                    <li>
+                                        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- reconcileHref resolves the route and appends its query -->
+                                        <a href={reconcileHref()} data-testid="reconcile-link">Reconcile</a>
                                     </li>
                                     {#if accrual.enabled}
                                         <li>
@@ -1511,7 +1527,7 @@
                     <!-- Review: a count badge on each, disabled at zero. -->
                     <span
                         class="tooltip tooltip-bottom"
-                        data-tip={unknownCount === 0 ? "No uncategorised transactions in the review window" : hint("Review Unknowns", "u")}
+                        data-tip={unknownCount === 0 ? "No uncategorised transactions in the review window" : hint("Categorize", "u")}
                     >
                         <button
                             type="button"
@@ -1520,7 +1536,7 @@
                             onclick={() => launchReview("unknowns")}
                             data-testid="review-unknowns-button"
                         >
-                            Review Unknowns
+                            Categorize
                             <span
                                 class={["badge badge-sm tabular-nums", unknownCount > 0 ? "badge-warning" : "badge-ghost"]}
                                 data-testid="review-unknowns-count"
@@ -1532,7 +1548,7 @@
                     <div class="flex">
                         <span
                             class="tooltip tooltip-bottom"
-                            data-tip={recentCount === 0 ? "Nothing unreviewed in the review window" : hint("Review Recents", "r")}
+                            data-tip={recentCount === 0 ? "Nothing unreviewed in the review window" : hint("Check new entries", "r")}
                         >
                             <button
                                 type="button"
@@ -1541,7 +1557,7 @@
                                 onclick={() => launchReview("recents")}
                                 data-testid="review-recents-button"
                             >
-                                Review Recents
+                                Check new entries
                                 <span class="badge badge-ghost badge-sm tabular-nums" data-testid="review-recents-count">{recentCount}</span>
                             </button>
                         </span>
@@ -1566,7 +1582,7 @@
                     <!-- Find Matches: disabled with nothing to propose, and,
                          with no clearing account declared, says how to declare one.
                          Its ▾ holds the window and the lookback, as
-                         Review Recents' holds the review settings. -->
+                         Check new entries' holds the review settings. -->
                     <div class="flex">
                         <span class="tooltip tooltip-bottom before:max-w-72 before:whitespace-normal" data-tip={matchTip}>
                             <button
@@ -1616,6 +1632,10 @@
                             How?
                         </a>
                     {/if}
+                    <span class="tooltip tooltip-bottom" data-tip={hint("Check an account against its statement", "g c")}>
+                        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- reconcileHref resolves the route and appends its query -->
+                        <a class={REVIEW_BUTTON} href={reconcileHref()} data-testid="reconcile-link">Reconcile</a>
+                    </span>
                     <!-- Recognition, beside Find Matches. Renders nothing with the helpers off. -->
                     <RecognitionButton onOpen={launchRecognition} />
                 </div>
@@ -1833,6 +1853,12 @@
     {#if rowMenu !== null}
         <!-- The detail sheet of a card, or of an entry made from CSV data: the whole transaction, read-only,
              then everything the row offers a mouse and a keyboard. -->
-        <TxnDetailSheet txn={rowMenu.txn} note={transferNote(rowMenu)} actions={detailActions(rowMenu)} onClose={closeRowMenu} />
+        <TxnDetailSheet
+            txn={rowMenu.txn}
+            reconciled={rowMenu.reconciled === true}
+            note={transferNote(rowMenu)}
+            actions={detailActions(rowMenu)}
+            onClose={closeRowMenu}
+        />
     {/if}
 </section>

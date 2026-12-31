@@ -57,6 +57,7 @@
 //!   editor in a `Mutex` in the next increment (no OS-level lock yet).
 
 use crate::decimal::{Dec, DecError};
+use crate::edit_wire::infer_style;
 use crate::journal_text::empty_code_needed;
 use crate::model::{
     AccountName, Amount, AmountStyle, BalanceAssertion, Commodity, CommoditySide, CostKind,
@@ -68,10 +69,13 @@ use crate::parse::{
     resolve_source_file, split_account_amount, split_comment, split_header_comment, tag_in_segment,
     tag_name_span,
 };
+use crate::reconcile::{CheckpointSpec, Checkpoints, checkpoint_entry};
+use crate::reports::account_types::is_category;
+use crate::reports::{AccountType, account_decls_from, declared_types, resolve_account_type};
 use crate::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
 use ropey::Rope;
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
@@ -199,6 +203,18 @@ pub enum EditError {
     FromCsv {
         /// The CSV file, by its place in the journal's folder.
         file: String,
+    },
+    /// [`JournalEditor::add_checkpoints`] could not show that the balance
+    /// check of these accounts' statement entries passes where they would go.
+    /// hledger refuses a whole journal over one failing check, so nothing was
+    /// changed.
+    #[error(
+        "a balance check for {} could not be shown to pass, so nothing was written",
+        accounts.join(", ")
+    )]
+    CheckpointRefused {
+        /// The accounts, by name.
+        accounts: Vec<String>,
     },
     /// [`JournalEditor::edit_lines`] refused one line: it isn't the text the
     /// caller expected, sits inside a transaction or rule, or isn't (or would
@@ -386,6 +402,10 @@ pub enum EditOp {
         /// The value to add.
         value: String,
     },
+    /// The header's same-line comment, whole and tags included, as `text`. The
+    /// `;` lines under it stay. For a writer that has read the comment and
+    /// adds to it; a person's edit is [`Self::SetTxnComment`].
+    SetHeaderComment(String),
     /// The primary date, ISO `YYYY-MM-DD`. Only the date token
     /// changes, written in the separator the header already uses (`/`, `.`
     /// or `-`); the secondary date, the rest of the header and every posting
@@ -396,6 +416,22 @@ pub enum EditOp {
     SetDate2(Option<String>),
     /// The transaction's clearing status, as [`JournalEditor::set_status`].
     SetStatus(Status),
+    /// The status of the `posting`-th WRITTEN posting: what hledger counts it
+    /// as, whether the mark is on its line or on the entry.
+    ///
+    /// Each side of a transfer is cleared by its own bank, so an entry's asset
+    /// and liability postings speak for it. When they all come to the same
+    /// status, that is the entry's mark and their own are dropped, which also
+    /// is the whole story for an entry with one such posting. Otherwise each
+    /// that differs from the entry has its own mark. Taking the mark off one
+    /// side of a cleared transfer takes it off the entry, and puts it on the
+    /// other side.
+    SetPostingStatus {
+        /// 0-based posting position, counting the postings the file writes.
+        posting: usize,
+        /// What its status is to be.
+        status: Status,
+    },
     /// Set (`Some`) or remove (`None`) the `(CODE)`. A code is what hledger
     /// reads between the parentheses, so it may not hold `)`, nor `;` (which
     /// starts the header comment), nor be empty or padded with spaces.
@@ -781,6 +817,31 @@ impl JournalEditor {
         Self::open_parts(vault, main, main_key, source_name)
     }
 
+    /// [`open_in`](Self::open_in), with the texts in `given` in place of those
+    /// files': the journal as it will be once they are written, for finding out
+    /// what an edit would do then. A [`save`](Self::save) of one of them is
+    /// refused, since it isn't what is on disk.
+    ///
+    /// # Errors
+    /// As [`open_in`](Self::open_in).
+    pub fn open_with(
+        vault: Arc<dyn Vault>,
+        main: VaultPath,
+        given: &HashMap<VaultPath, String>,
+    ) -> Result<Self, EditError> {
+        let main_key = vault.key(&main);
+        let source_name = main_key.to_string_lossy().into_owned();
+        let parsed = crate::parse::parse_in(&*vault, &main, main_key.clone(), &source_name, given)?;
+        let given = given
+            .iter()
+            .map(|(path, text)| {
+                let revision = Revision::of_bytes(text.as_bytes());
+                (path.clone(), (text.as_str(), revision))
+            })
+            .collect();
+        Self::load(vault, main, main_key, source_name, parsed, &given)
+    }
+
     fn open_parts(
         vault: Arc<dyn Vault>,
         main: VaultPath,
@@ -794,7 +855,7 @@ impl JournalEditor {
             &source_name,
             &HashMap::new(),
         )?;
-        Self::load(vault, main, main_key, source_name, parsed, None)
+        Self::load(vault, main, main_key, source_name, parsed, &HashMap::new())
     }
 
     /// Re-open this editor's journal from its vault **without resolving it
@@ -871,27 +932,21 @@ impl JournalEditor {
             identity,
             ..Revision::of_bytes(text.as_bytes())
         };
-        Self::load(
-            vault,
-            main,
-            main_key,
-            source_name,
-            parsed,
-            Some((text, main_revision)),
-        )
+        let given = HashMap::from([(main.clone(), (text, main_revision))]);
+        Self::load(vault, main, main_key, source_name, parsed, &given)
     }
 
     /// Build an editor from a fresh parse. Every file a transaction came from
     /// gets a buffer from the text and revision the parse read it with; the
-    /// main file gets one always (from `main_text` when the caller supplied
-    /// the text instead).
+    /// main file gets one always. `given` has the texts the caller supplied
+    /// instead.
     fn load(
         vault: Arc<dyn Vault>,
         main: VaultPath,
         main_key: PathBuf,
         source_name: String,
         parsed: ParsedJournal,
-        main_text: Option<(&str, Revision)>,
+        given: &HashMap<VaultPath, (&str, Revision)>,
     ) -> Result<Self, EditError> {
         let ParsedJournal {
             journal,
@@ -917,12 +972,9 @@ impl JournalEditor {
         let mut revisions: Vec<(VaultPath, Option<Revision>)> = Vec::with_capacity(sources.len());
         for source in sources {
             let key = key_of(&source.path);
-            let read = match (&source.read, &main_text) {
-                (Some((text, revision)), _) => Some((text.as_str(), revision.clone())),
-                (None, Some((text, revision))) if source.path == main => {
-                    Some((*text, revision.clone()))
-                }
-                (None, _) => None,
+            let read = match &source.read {
+                Some((text, revision)) => Some((text.as_str(), revision.clone())),
+                None => given.get(&source.path).cloned(),
             };
             revisions.push((source.path.clone(), read.as_ref().map(|(_, r)| r.clone())));
             if let Some((text, revision)) = read
@@ -1107,7 +1159,7 @@ impl JournalEditor {
     /// [`Self::is_outside_folder`] for a source key the parse recorded. A key
     /// that names no vault path is treated as outside: refusing is the safe
     /// answer for a write.
-    fn key_outside_folder(&self, key: &Path) -> bool {
+    pub(crate) fn key_outside_folder(&self, key: &Path) -> bool {
         key != self.main_key
             && self
                 .vault
@@ -1545,6 +1597,96 @@ impl JournalEditor {
         doc.verify(plan, &declared).map_err(refused)?;
         let expected = self.journal.transactions.len();
         self.apply(&key, Rope::from_str(&declared), expected)
+    }
+
+    /// Whether every account in the journal keeps its name, and every entry
+    /// what it says, with `aliases` taken out of their files. Changes nothing.
+    ///
+    /// # Errors
+    /// As [`remove_aliases`](Self::remove_aliases), but for a journal that
+    /// would not parse, which is `false`.
+    pub fn reads_same_without(
+        &mut self,
+        aliases: &[&crate::model::AliasDirective],
+    ) -> Result<bool, EditError> {
+        match self.without_aliases(aliases) {
+            Ok((_, reparsed)) => Ok(same_reading(&self.journal, &reparsed)),
+            Err(EditError::ParseInvalidAfterEdit(_)) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Take the lines of `aliases` out of their files, when that leaves the
+    /// journal reading the same. In memory like every edit, written by
+    /// [`save`](Self::save).
+    ///
+    /// # Errors
+    /// [`EditError::Unsupported`] when an account would get another name, or a
+    /// line is not the alias it was; [`EditError::Internal`] for a file that
+    /// isn't one of the journal's; [`EditError::ExternalChange`] when a file
+    /// changed since the parse; [`EditError::ParseInvalidAfterEdit`] when the
+    /// journal would not parse. On any error `self` is unchanged.
+    pub fn remove_aliases(
+        &mut self,
+        aliases: &[&crate::model::AliasDirective],
+    ) -> Result<(), EditError> {
+        let (texts, reparsed) = self.without_aliases(aliases)?;
+        if !same_reading(&self.journal, &reparsed) {
+            return Err(EditError::Unsupported(
+                "the journal would read differently without those aliases".to_string(),
+            ));
+        }
+        for (key, text) in texts {
+            if let Some(file) = self.files.get_mut(&key) {
+                file.rope = Rope::from_str(&text);
+                file.dirty = true;
+            }
+        }
+        self.journal = Arc::new(reparsed);
+        Ok(())
+    }
+
+    /// Each file's text without the lines of `aliases`, and the journal it all
+    /// reads as then.
+    fn without_aliases(
+        &mut self,
+        aliases: &[&crate::model::AliasDirective],
+    ) -> Result<(Vec<(PathBuf, String)>, Journal), EditError> {
+        let mut lines: HashMap<&Path, Vec<u32>> = HashMap::new();
+        for alias in aliases {
+            lines
+                .entry(&alias.source_file)
+                .or_default()
+                .push(alias.position.line);
+        }
+        let mut edited = Vec::new();
+        for (file, lines) in lines {
+            let path = self.source_path(file).ok_or_else(|| self.no_buffer(file))?;
+            let key = self.buffer(&path)?;
+            let doc = crate::aliases::AliasDoc::parse(&self.rope_for(&key)?.to_string());
+            let refused =
+                |error: crate::aliases::AliasError| EditError::Unsupported(error.to_string());
+            let edits = lines
+                .iter()
+                .map(|line| {
+                    let at = doc.lines().iter().find(|alias| alias.line == *line);
+                    at.map(|alias| crate::aliases::AliasEdit::Delete { index: alias.index })
+                })
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| {
+                    EditError::Unsupported("that line is no longer an alias".to_string())
+                })?;
+            let plan = crate::aliases::AliasPlan { edits };
+            let text = doc.apply(&plan).map_err(refused)?;
+            doc.verify(&plan, &text).map_err(refused)?;
+            edited.push((key, text));
+        }
+        let mut texts = self.rope_texts();
+        for (key, text) in &edited {
+            texts.insert(self.vault_path_of(key)?, text.clone());
+        }
+        let reparsed = self.reparse(&texts)?;
+        Ok((edited, reparsed))
     }
 
     /// Track `commodity`'s lots by `method` (`FIFO`, …), or stop tracking them
@@ -2043,6 +2185,20 @@ impl JournalEditor {
     /// [`EditError::ParseInvalidAfterEdit`] if (unexpectedly) the result does not
     /// re-parse. On any error `self` is unchanged.
     pub fn delete_transaction(&mut self, index: Tindex) -> Result<(), EditError> {
+        self.delete(index, false)
+    }
+
+    /// Delete an entry [`add_checkpoints`](Self::add_checkpoints) wrote, with
+    /// the blank line it put above it when none was there: when what follows
+    /// it is written right below.
+    ///
+    /// # Errors
+    /// As [`delete_transaction`](Self::delete_transaction).
+    pub(crate) fn delete_checkpoint(&mut self, index: Tindex) -> Result<(), EditError> {
+        self.delete(index, true)
+    }
+
+    fn delete(&mut self, index: Tindex, was_inserted: bool) -> Result<(), EditError> {
         let (source_file, start_span, end_span) = {
             let txn = self
                 .find_transaction(index)
@@ -2066,14 +2222,16 @@ impl JournalEditor {
             end_line0 += 1;
         }
         // (b) consume one following blank separator line, if present.
-        if end_line0 < len_lines && lines.is_blank(end_line0) {
+        let blank_below = end_line0 < len_lines && lines.is_blank(end_line0);
+        if blank_below {
             end_line0 += 1;
         }
         let mut start = lines.line_to_char(start_line0)?;
         let end = lines.line_to_char(end_line0.min(len_lines))?;
         // (c) if the deletion runs to end-of-file, drop one preceding blank so the
         // file does not end on a dangling separator blank.
-        if end == rope.len_chars() && start_line0 > 0 && lines.is_blank(start_line0 - 1) {
+        let alone_below = end == rope.len_chars() || (was_inserted && !blank_below);
+        if alone_below && start_line0 > 0 && lines.is_blank(start_line0 - 1) {
             start = lines.line_to_char(start_line0 - 1)?;
         }
 
@@ -2330,9 +2488,22 @@ impl JournalEditor {
             );
         }
 
+        self.insert_placed(transactions, &placements, &|_| Ok(()))
+    }
+
+    /// Steps 3 to 6 of [`add_transactions`](Self::add_transactions): write each
+    /// of `transactions` where its placement says, in one edit. `check` has the
+    /// last word on the journal that makes; when it refuses, `self` is
+    /// unchanged.
+    fn insert_placed(
+        &mut self,
+        transactions: &[Transaction],
+        placements: &[Placement],
+        check: &dyn Fn(&Journal) -> Result<(), EditError>,
+    ) -> Result<(), EditError> {
         // 3. Group by (file, offset); date-order within each group; build ONE
         // combined insertion per group.
-        let groups_by_file = self.build_bulk_groups(transactions, &placements)?;
+        let groups_by_file = self.build_bulk_groups(transactions, placements)?;
 
         // 4. Apply per-file, highest-offset-first, against the ORIGINAL
         // ropes; compute every new transaction's FINAL header position
@@ -2343,6 +2514,7 @@ impl JournalEditor {
         // 5. Exactly ONE reparse-and-validate pass for the whole batch.
         let expected = self.journal.transactions.len() + transactions.len();
         let reparsed = self.validate_bulk_with(&candidates, expected, &positions, transactions)?;
+        check(&reparsed)?;
 
         // 6. Commit every touched file + adopt the reparsed journal.
         for (key, candidate) in candidates {
@@ -2357,6 +2529,136 @@ impl JournalEditor {
         }
         self.journal = Arc::new(reparsed);
         Ok(())
+    }
+
+    /// [`add_checkpoints`](Self::add_checkpoints) for one account.
+    ///
+    /// # Errors
+    /// As [`add_checkpoints`](Self::add_checkpoints).
+    pub fn add_checkpoint(&mut self, spec: &CheckpointSpec) -> Result<(), EditError> {
+        self.add_checkpoints(std::slice::from_ref(spec))
+    }
+
+    /// Write the entries that close a statement period for each of `specs`, in
+    /// one edit. Tag the postings they are about first: what is written here
+    /// has to agree with them.
+    ///
+    /// hledger checks a balance in date order and, within a day, in the order
+    /// it reads the files. So each entry goes after everything of its day, in
+    /// the file holding the account's last posting by then, and asserts what
+    /// the books hold at that spot. The result is checked as hledger will check
+    /// it before anything is kept.
+    ///
+    /// # Errors
+    /// [`EditError::CheckpointRefused`] naming each account whose entry has no
+    /// such place (its last posting is in CSV data, outside the journal's
+    /// folder, inside an `apply account` block, or is written under a later
+    /// date), or whose balance or statement
+    /// figure would be wrong there; otherwise as
+    /// [`add_transactions`](Self::add_transactions). On any error `self` is
+    /// unchanged.
+    pub fn add_checkpoints(&mut self, specs: &[CheckpointSpec]) -> Result<(), EditError> {
+        if specs.is_empty() {
+            return Ok(());
+        }
+        let tallies = CheckpointTally::of(&self.journal, specs)?;
+        let mut entries = Vec::with_capacity(specs.len());
+        let mut placements = Vec::with_capacity(specs.len());
+        let mut refused = Vec::new();
+        let mut lines: HashMap<PathBuf, Lines<'_>> = HashMap::new();
+        for (spec, tally) in specs.iter().zip(&tallies) {
+            let Some(anchor) = self.checkpoint_anchor(spec, tally) else {
+                refused.push(spec.account.0.clone());
+                continue;
+            };
+            // The entry names its account in full, and in there it can't.
+            if anchor.account_prefix.is_some() {
+                refused.push(spec.account.0.clone());
+                continue;
+            }
+            let style = infer_style(
+                &self.journal,
+                &spec.commodity,
+                tally.balance.normalized().places,
+            );
+            let entry = checkpoint_entry(
+                spec,
+                &Amount {
+                    commodity: spec.commodity.clone(),
+                    quantity: tally.balance,
+                    style,
+                    cost: None,
+                    lot: None,
+                    commodity_as_written: None,
+                },
+            )?;
+            if !lines.contains_key(&anchor.source_file) {
+                let built = Lines::new(self.rope_for(&anchor.source_file)?);
+                lines.insert(anchor.source_file.clone(), built);
+            }
+            let index = &lines[&anchor.source_file];
+            placements.push(self.insert_after(anchor, &format_transaction(&entry), index)?);
+            entries.push(entry);
+        }
+        if !refused.is_empty() {
+            return Err(EditError::CheckpointRefused { accounts: refused });
+        }
+        self.insert_placed(&entries, &placements, &|journal| {
+            checkpoints_hold(journal, specs)
+        })
+    }
+
+    /// Check again that the entries [`add_checkpoints`](Self::add_checkpoints)
+    /// wrote for `specs` pass, after an edit that moved them.
+    ///
+    /// # Errors
+    /// [`EditError::CheckpointRefused`] naming each account whose entry
+    /// doesn't.
+    pub fn verify_checkpoints(&self, specs: &[CheckpointSpec]) -> Result<(), EditError> {
+        checkpoints_hold(&self.journal, specs)
+    }
+
+    /// The entry `spec`'s would go under, when that is inside an `apply
+    /// account` block and so [`add_checkpoints`](Self::add_checkpoints) refuses.
+    pub(crate) fn checkpoint_under_apply_account(
+        &self,
+        spec: &CheckpointSpec,
+    ) -> Option<&Transaction> {
+        let tallies = CheckpointTally::of(&self.journal, std::slice::from_ref(spec)).ok()?;
+        self.checkpoint_anchor(spec, tallies.first()?)
+            .filter(|anchor| anchor.account_prefix.is_some())
+    }
+
+    /// The transaction `spec`'s entry goes under: the last of its day in the
+    /// file of the account's last posting. `None` when there is no spot in that
+    /// file that comes after all of the day's postings.
+    fn checkpoint_anchor(
+        &self,
+        spec: &CheckpointSpec,
+        tally: &CheckpointTally,
+    ) -> Option<&Transaction> {
+        let transactions = &self.journal.transactions;
+        let last = &transactions[tally.last?];
+        if self.journal.is_from_csv(last) || self.key_outside_folder(&last.source_file) {
+            return None;
+        }
+        let (at, by_date) = transactions
+            .iter()
+            .enumerate()
+            .filter(|(_, txn)| txn.source_file == last.source_file && txn.date <= spec.date)
+            .max_by(|(_, a), (_, b)| a.date.cmp(&b.date))?;
+        let anchor = match tally.same_day {
+            Some(position) if position > at => {
+                let same_day = &transactions[position];
+                if same_day.source_file == last.source_file {
+                    same_day
+                } else {
+                    last
+                }
+            }
+            _ => by_date,
+        };
+        (anchor.date <= spec.date).then_some(anchor)
     }
 
     /// Group `placements` (one per `transactions[i]`, same order) by the
@@ -3312,7 +3614,7 @@ impl JournalEditor {
 
     /// [`apply_batch`](Self::apply_batch)'s body, with the fingerprint optional
     /// so the single-op methods share every line of it.
-    fn apply_entries(&mut self, entries: &[BatchEntry<'_>]) -> Result<(), EditError> {
+    pub(crate) fn apply_entries(&mut self, entries: &[BatchEntry<'_>]) -> Result<(), EditError> {
         let attributed = |index: usize, source: EditError| EditError::BulkTransaction {
             index,
             source: Box::new(source),
@@ -3352,6 +3654,7 @@ impl JournalEditor {
                 .or_default()
                 .push(at);
         }
+        let types = MoneyAccounts::of(&self.journal);
         let mut rewrites: Vec<Option<Rewrite>> = entries.iter().map(|_| None).collect();
         let mut candidates: HashMap<PathBuf, Rope> = HashMap::new();
         for (key, members) in by_file {
@@ -3384,8 +3687,9 @@ impl JournalEditor {
                     }
                     _ => ops,
                 };
-                let rewrite = rewrite_transaction(&self.journal, txn, &old, ops, terminator)
-                    .map_err(|error| attributed(at, error))?;
+                let rewrite =
+                    rewrite_transaction(&self.journal, txn, &old, ops, terminator, &types)
+                        .map_err(|error| attributed(at, error))?;
                 if rewrite.text != old {
                     splices.push((start, end, rewrite.text.clone()));
                 }
@@ -3991,6 +4295,101 @@ pub(crate) fn file_changed_externally(
 // ---------------------------------------------------------------------------
 // Line addressing (DL-1)
 // ---------------------------------------------------------------------------
+
+/// What the books hold for one [`CheckpointSpec`] by the end of its day.
+struct CheckpointTally {
+    /// The last transaction, in the order hledger reads them, that posts to the
+    /// account by then.
+    last: Option<usize>,
+    /// The last one hledger counts on that very day.
+    same_day: Option<usize>,
+    balance: Dec,
+}
+
+impl CheckpointTally {
+    fn of(journal: &Journal, specs: &[CheckpointSpec]) -> Result<Vec<Self>, DecError> {
+        let mut tallies: Vec<Self> = specs
+            .iter()
+            .map(|_| Self {
+                last: None,
+                same_day: None,
+                balance: Dec::zero(),
+            })
+            .collect();
+        let mut exact: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut inclusive = Vec::new();
+        for (at, spec) in specs.iter().enumerate() {
+            if spec.inclusive {
+                inclusive.push(at);
+            } else {
+                exact.entry(&spec.account.0).or_default().push(at);
+            }
+        }
+        for (position, txn) in journal.transactions.iter().enumerate() {
+            for posting in &txn.postings {
+                let own = exact.get(posting.account.0.as_str());
+                let parents = inclusive.iter().filter(|&&at| {
+                    crate::reconcile::checkpoint::covers(
+                        &specs[at].account.0,
+                        true,
+                        &posting.account.0,
+                    )
+                });
+                for &at in own.into_iter().flatten().chain(parents) {
+                    let (spec, tally) = (&specs[at], &mut tallies[at]);
+                    let date = crate::assertions::effective_date(txn, posting);
+                    if date > spec.date.as_str() {
+                        continue;
+                    }
+                    tally.last = Some(position);
+                    if date == spec.date {
+                        tally.same_day = Some(position);
+                    }
+                    let moved =
+                        crate::reconcile::checkpoint::quantity_in(posting, &spec.commodity)?;
+                    tally.balance = tally.balance.add(moved)?;
+                }
+            }
+        }
+        Ok(tallies)
+    }
+}
+
+/// Refuse unless `journal` holds an entry for each of `specs` whose balance
+/// check passes, as hledger makes it, and whose statement figure is what the
+/// tags add up to.
+fn checkpoints_hold(journal: &Journal, specs: &[CheckpointSpec]) -> Result<(), EditError> {
+    if specs.is_empty() {
+        return Ok(());
+    }
+    let checkpoints = Checkpoints::find(journal);
+    let failures = crate::assertions::check_balance_assertions(journal)?;
+    let mut refused = Vec::new();
+    for spec in specs {
+        let written = checkpoints.all().iter().rev().find(|checkpoint| {
+            checkpoint.account == spec.account
+                && checkpoint.commodity == spec.commodity
+                && checkpoint.date == spec.date
+        });
+        let holds = match written {
+            Some(checkpoint) => {
+                !failures.iter().any(|failure| {
+                    failure.transaction_index == checkpoint.position
+                        && failure.account == checkpoint.account
+                }) && checkpoints.statement_total(journal, checkpoint)? == spec.statement
+            }
+            None => false,
+        };
+        if !holds {
+            refused.push(spec.account.0.clone());
+        }
+    }
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(EditError::CheckpointRefused { accounts: refused })
+    }
+}
 
 /// Transactions by `(date, file order)`, for finding a new transaction's date
 /// neighbours by binary search: the same answer as [`JournalEditor::placement_for`]'s
@@ -5115,7 +5514,7 @@ fn push_continuation_lines(out: &mut String, comment: &str) {
 
 /// One entry of a batch: the transaction, the fingerprint to check (none for
 /// the single-op methods), and its ops.
-type BatchEntry<'a> = (Tindex, Option<&'a Fingerprint>, &'a [EditOp]);
+pub(crate) type BatchEntry<'a> = (Tindex, Option<&'a Fingerprint>, &'a [EditOp]);
 
 /// One transaction's planned rewrite: its new source text, and what the
 /// reparse must read back from it.
@@ -5141,6 +5540,9 @@ struct Expected {
     /// The free-text lines asked of the transaction comment, if an op set it
     /// ([`comment_free_text`]'s form).
     comment: Option<Vec<String>>,
+    /// An [`EditOp::SetHeaderComment`] wrote the model's comment and tags,
+    /// which must read back as they are there.
+    header_comment: bool,
     /// The postings a posting-tag op touched, with the tag names it touched.
     /// Their comment is held to the model's with those tags taken out
     /// ([`comment_without_tags`]), and their tags to the model's as a
@@ -5194,6 +5596,12 @@ impl Expected {
             // original wherever no op touched it.
             mismatch(
                 header_difference(&self.model, parsed)
+                    .or_else(|| {
+                        let set = self.header_comment.then_some(());
+                        set.and_then(|()| {
+                            comment_difference(None, &self.model.comment, &parsed.comment)
+                        })
+                    })
                     .or_else(|| posting_count_difference(&self.model, parsed))
                     .or_else(|| self.postings_difference(parsed))
                     .or_else(|| self.tags_difference(original, parsed)),
@@ -5361,7 +5769,11 @@ impl Expected {
                 .cloned()
                 .collect()
         };
-        let mut want = untouched(original);
+        let mut want = untouched(if self.header_comment {
+            &self.model
+        } else {
+            original
+        });
         want.extend(self.added_tags.iter().cloned());
         let got = untouched(parsed);
         if self.added_tags.is_empty() {
@@ -5488,13 +5900,15 @@ fn stored_comment(lines: &[String]) -> String {
 /// Build `txn`'s new source text from `old` (its current span text), applying
 /// `ops` in order, and record what the reparse must show. `terminator` is the
 /// file's line ending, for the lines a replace renders and a comment op adds.
-/// `journal` is the books `txn` is in, for the balance check of a replaced body.
+/// `journal` is the books `txn` is in, for the balance check of a replaced body,
+/// and `types` says which of its accounts a bank keeps a record of.
 fn rewrite_transaction(
     journal: &Journal,
     txn: &Transaction,
     old: &str,
     ops: &[EditOp],
     terminator: &str,
+    types: &MoneyAccounts<'_>,
 ) -> Result<Rewrite, EditError> {
     let mut text = old.to_string();
     let mut expected = Expected {
@@ -5503,6 +5917,7 @@ fn rewrite_transaction(
         tags: Vec::new(),
         added_tags: Vec::new(),
         comment: None,
+        header_comment: false,
         tagged_postings: HashMap::new(),
         rendered: Vec::new(),
         restored: false,
@@ -5644,6 +6059,26 @@ fn rewrite_transaction(
                 expected.model.status = *status;
                 text = rewrite_header(&text, &expected.model, None)?;
             }
+            EditOp::SetPostingStatus { posting, status } => {
+                written_posting(&mut expected.model, txn.index, *posting)?;
+                let was = expected.model.clone();
+                settle_status(&mut expected.model, *posting, *status, &|account| {
+                    types.is_money(account)
+                });
+                if expected.model.status != was.status {
+                    text = rewrite_header(&text, &expected.model, None)?;
+                }
+                for (at, (was, now)) in was
+                    .postings
+                    .iter()
+                    .zip(&expected.model.postings)
+                    .enumerate()
+                {
+                    if was.status != now.status {
+                        text = rewrite_posting_mark(&text, at, now.status)?;
+                    }
+                }
+            }
             EditOp::SetCode(code) => {
                 if let Some(code) = code {
                     check_code(code)?;
@@ -5717,6 +6152,18 @@ fn rewrite_transaction(
                     expected.added_tags.push((name.clone(), value.clone()));
                 }
             }
+            EditOp::SetHeaderComment(comment) => {
+                refuse_line_breaks("a comment", comment)?;
+                let comment = comment.trim();
+                text = rewrite_header_comment(&text, comment)?;
+                let below = expected.model.comment.split_once('\n');
+                let below = below.map_or("", |(_, below)| below);
+                expected.model.comment = format!("{comment}\n{below}");
+                expected.model.tags = comment_lines(&expected.model.comment)
+                    .flat_map(parse_tags)
+                    .collect();
+                expected.header_comment = true;
+            }
             EditOp::SetTxnComment(comment) => {
                 let lines = free_text_lines(comment)?;
                 text = rewrite_txn_comment(&text, &lines, terminator)?;
@@ -5725,6 +6172,97 @@ fn rewrite_transaction(
         }
     }
     Ok(Rewrite { text, expected })
+}
+
+/// Which of a journal's accounts are assets or liabilities, worked out when
+/// first asked.
+struct MoneyAccounts<'j> {
+    journal: &'j Journal,
+    declared: std::cell::OnceCell<BTreeMap<String, AccountType>>,
+}
+
+impl<'j> MoneyAccounts<'j> {
+    fn of(journal: &'j Journal) -> Self {
+        Self {
+            journal,
+            declared: std::cell::OnceCell::new(),
+        }
+    }
+
+    fn is_money(&self, account: &str) -> bool {
+        let declared = self
+            .declared
+            .get_or_init(|| declared_types(&account_decls_from(&self.journal.accounts)));
+        let kind = resolve_account_type(account, declared);
+        is_category(kind, AccountType::Asset) || is_category(kind, AccountType::Liability)
+    }
+}
+
+/// Give the `posting`-th posting of `model` the status `status`, by the rule
+/// [`EditOp::SetPostingStatus`] states.
+fn settle_status(
+    model: &mut Transaction,
+    posting: usize,
+    status: Status,
+    is_money: &dyn Fn(&str) -> bool,
+) {
+    let entry = model.status;
+    let counts_as = |posting: &Posting| match posting.status {
+        Status::Unmarked => entry,
+        own => own,
+    };
+    if counts_as(&model.postings[posting]) == status {
+        return;
+    }
+    let speaks: Vec<bool> = model
+        .postings
+        .iter()
+        .enumerate()
+        .map(|(at, p)| at == posting || (p.ptype == PostingType::Regular && is_money(&p.account.0)))
+        .collect();
+    let sides = || (0..speaks.len()).filter(|&at| speaks[at]);
+    if sides().all(|at| at == posting || counts_as(&model.postings[at]) == status) {
+        model.status = status;
+        for at in sides() {
+            model.postings[at].status = Status::Unmarked;
+        }
+        return;
+    }
+    if status == Status::Unmarked && entry != Status::Unmarked {
+        model.status = Status::Unmarked;
+        for at in sides().filter(|&at| at != posting) {
+            let side = &mut model.postings[at];
+            if side.status == Status::Unmarked {
+                side.status = entry;
+            }
+        }
+    }
+    let own = if status == model.status {
+        Status::Unmarked
+    } else {
+        status
+    };
+    model.postings[posting].status = own;
+}
+
+/// `text` with the `posting`-th posting line's own `*` or `!` set to `status`.
+fn rewrite_posting_mark(text: &str, posting: usize, status: Status) -> Result<String, EditError> {
+    let mut lines = span_lines(text);
+    let at = posting_line_at(&lines, posting)?;
+    let content = &lines[at].content;
+    let indent = indent_of(content);
+    let rest = &content[indent.len()..];
+    let rest = match rest.strip_prefix(['*', '!']) {
+        Some(rest) => rest.trim_start_matches([' ', '\t']),
+        None => rest,
+    };
+    let mark = match status {
+        Status::Cleared => "* ",
+        Status::Pending => "! ",
+        Status::Unmarked => "",
+    };
+    lines[at].content = format!("{indent}{mark}{rest}");
+    Ok(join_span(&lines))
 }
 
 /// `text` with the written postings `postings` (ascending) — each one's line
@@ -6100,6 +6638,24 @@ fn append_txn_tag(text: &str, name: &str, value: &str) -> Result<String, EditErr
             appended_tag(&content[semi + 1..], name, value)
         ),
         None => format!("{}  ; {name}:{value}", content.trim_end()),
+    };
+    Ok(spliced(&rope, start, end, &header))
+}
+
+/// `text` with `comment` as its header line's comment.
+fn rewrite_header_comment(text: &str, comment: &str) -> Result<String, EditError> {
+    let rope = Rope::from_str(text);
+    let lines = Lines::new(&rope);
+    let (start, end) = lines.content_range(0)?;
+    let content = rope.slice(start..end).to_string();
+    let header = match comment_start(&content, true) {
+        Some(semi) => {
+            let was = &content[semi + 1..];
+            let gap = &was[..was.len() - was.trim_start().len()];
+            let gap = if was.trim().is_empty() { " " } else { gap };
+            format!("{}{gap}{comment}", &content[..=semi])
+        }
+        None => format!("{}  ; {comment}", content.trim_end()),
     };
     Ok(spliced(&rope, start, end, &header))
 }
@@ -6622,7 +7178,7 @@ fn with_tag_value(segments: &[&str], at: usize, value: &str) -> String {
 /// `segments` (a comment split on `,`) rejoined without the tag in
 /// segment `at`, and its separating comma. Free text that shared its segment
 /// (`groceries reviewed:x`) stays.
-fn without_tag_segment(segments: &[&str], at: usize) -> String {
+pub(crate) fn without_tag_segment(segments: &[&str], at: usize) -> String {
     let segment = segments[at];
     let mut rebuilt: Vec<String> = segments.iter().map(|s| (*s).to_string()).collect();
     let prefix = tag_name_span(segment).map_or("", |name| &segment[..name.start]);
@@ -6985,6 +7541,53 @@ pub fn render_dec(value: Dec, mark: char) -> String {
 /// One transaction's identity for the before/after comparison: the file it lives
 /// in, and its exact source text.
 type TxnSource<'a> = (&'a Path, &'a str);
+
+/// Whether two readings of a journal give every entry, rule and declaration the
+/// same account names, and say the same otherwise.
+fn same_reading(before: &Journal, after: &Journal) -> bool {
+    fn postings(postings: &[crate::model::Posting]) -> Vec<(&str, &str)> {
+        postings
+            .iter()
+            .map(|posting| (posting.account.0.as_str(), posting.comment.as_str()))
+            .collect()
+    }
+    let transactions = |journal: &Journal| -> Vec<_> {
+        let said = journal.transactions.iter().map(|txn| {
+            (
+                txn.date.clone(),
+                txn.description.clone(),
+                txn.comment.clone(),
+                txn.postings.len(),
+            )
+        });
+        said.collect()
+    };
+    let names = |journal: &Journal| -> Vec<String> {
+        let declared = journal.accounts.iter().map(|decl| decl.name.0.clone());
+        declared.collect()
+    };
+    let same_postings =
+        |a: &[crate::model::Posting], b: &[crate::model::Posting]| postings(a) == postings(b);
+    transactions(before) == transactions(after)
+        && names(before) == names(after)
+        && before
+            .transactions
+            .iter()
+            .zip(&after.transactions)
+            .all(|(a, b)| same_postings(&a.postings, &b.postings))
+        && before.periodic_transactions.len() == after.periodic_transactions.len()
+        && before
+            .periodic_transactions
+            .iter()
+            .zip(&after.periodic_transactions)
+            .all(|(a, b)| same_postings(&a.postings, &b.postings))
+        && before.auto_rules.len() == after.auto_rules.len()
+        && before
+            .auto_rules
+            .iter()
+            .zip(&after.auto_rules)
+            .all(|(a, b)| a.raw == b.raw && a.postings == b.postings)
+}
 
 /// Every transaction's exact source text, in journal order, read out of `texts`
 /// (resolved absolute path → whole file contents) using the LF-only line

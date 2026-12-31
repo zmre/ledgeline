@@ -1,10 +1,10 @@
 <script lang="ts">
     // The review settings, edited where they are used: the ▾ on
-    // the journal's Review Recents button and the overlay's ⋯ menu. Per
+    // the journal's Check new entries button and the overlay's ⋯ menu. Per
     // browser (`settings.svelte.ts`). A number is committed on change, clamped
     // by the store; the journal's badges and stripes follow at once.
     //
-    // Find Matches' settings live here too: Review Recents' ▾
+    // Find Matches' settings live here too: Check new entries' ▾
     // shows both groups, Find Matches' ▾ and each overlay's ⋯
     // only their own (`show`). The lookback has presets beside its number.
     import {LOOKBACK_PRESETS} from "#lib/matching/model.js";
@@ -48,7 +48,7 @@
     {#if show !== "matches"}
         <h3 class="text-xs font-medium tracking-wide text-muted uppercase">Review settings</h3>
         <label class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1" for="{uid}-limit">
-            <span>Review Recents takes</span>
+            <span>Check new entries takes</span>
             <span class="flex items-center gap-1.5">
                 <input
                     id="{uid}-limit"

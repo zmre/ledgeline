@@ -146,9 +146,9 @@ export interface TagList {
 
 /** `review` in `GET /api/journal/summary`: the toolbar badges. They ignore the filter. */
 export interface ReviewCounts {
-    /** How many Review Unknowns would queue. */
+    /** How many Categorize would queue. */
     unknown: number;
-    /** How many Review Recents would queue (capped at the limit asked for). */
+    /** How many Check new entries would queue (capped at the limit asked for). */
     unreviewedRecent: number;
     /** Unknowns left out because their file cannot be written. */
     notEditable: number;

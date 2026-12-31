@@ -61,7 +61,7 @@ describe("COMPONENT NewTransactionsPanel — the QuickBooks Journal format branc
             {...CAPABILITIES, formats: [...CAPABILITIES.formats, "xlsx"]},
             {
                 "/api/import/stage": QB_STAGE,
-                "/api/import/qb-journal/qb-stage-1": QB_PREVIEW,
+                "/api/import/qb-journal/qb-stage-1/preview": QB_PREVIEW,
             }
         );
         await importStore.offerFile(upload("Journal.xlsx"));
@@ -80,7 +80,7 @@ describe("COMPONENT NewTransactionsPanel — the QuickBooks Journal format branc
             {...CAPABILITIES, formats: [...CAPABILITIES.formats, "qif", "qmtf"]},
             {
                 "/api/import/stage": {...QB_STAGE, stageId: "qif-stage-1", format: "qif"},
-                "/api/import/qb-journal/qif-stage-1": {...QB_PREVIEW, stageId: "qif-stage-1", source: "qif", sourceLabel: "QIF"},
+                "/api/import/qb-journal/qif-stage-1/preview": {...QB_PREVIEW, stageId: "qif-stage-1", source: "qif", sourceLabel: "QIF"},
             }
         );
         await importStore.offerFile(upload("Banktivity.qif"));
@@ -88,7 +88,10 @@ describe("COMPONENT NewTransactionsPanel — the QuickBooks Journal format branc
         render(NewTransactionsPanel);
 
         await vi.waitFor(() => expect(screen.getByTestId("qb-journal-panel")).toBeTruthy());
-        expect(screen.getByRole("heading", {name: "QIF export"})).toBeDefined();
+        expect(screen.getByRole("region", {name: "QIF export"})).toBeDefined();
+        // Its own name, and a drop zone that has made way for it.
+        expect(screen.getByRole("heading", {name: "Banktivity.qif"})).toBeDefined();
+        expect(screen.queryByText("Drop a statement here")).toBeNull();
         expect(screen.queryByTestId("imports-candidates")).toBeNull();
     });
 
@@ -102,33 +105,25 @@ describe("COMPONENT NewTransactionsPanel — the QuickBooks Journal format branc
         expect(screen.getByTestId("imports-candidates")).toBeDefined();
         expect(screen.queryByTestId("qb-journal-panel")).toBeNull();
     });
-    it("reveals the QuickBooks import's result after Import is pressed", async () => {
-        // `#ui/ui/reveal`, armed by QbJournalPanel's own handler: the stage
-        // here is offered straight to the store, so no drop armed anything.
+    it("puts the focus on the result after Import is pressed", async () => {
         await setup(
             {...CAPABILITIES, formats: [...CAPABILITIES.formats, "xlsx"]},
             {
                 "/api/import/stage": {...QB_STAGE, stageId: "qb-stage-2"},
-                "/api/import/qb-journal/qb-stage-2": {...QB_PREVIEW, stageId: "qb-stage-2", unmappedAccounts: []},
-                "/api/import/qb-journal/commit": new Response(JSON.stringify({error: "the journal moved"}), {status: 500}),
+                "/api/import/qb-journal/qb-stage-2/preview": {...QB_PREVIEW, stageId: "qb-stage-2", unmappedAccounts: []},
+                "/api/import/qb-journal/commit": {
+                    imported: 2,
+                    updated: 0,
+                    idMatches: {new: 2, unchanged: 0, conflicting: [], conflictingTotal: 0},
+                    ordering: {inOrder: true, files: []},
+                },
             }
         );
         await importStore.offerFile(upload("Journal.xlsx"));
-        // jsdom has no layout: the result's section reports itself below the 768px fold.
-        vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-            const top = this.matches('[data-testid="qb-result-reveal"]') ? 2000 : 0;
-            return {top, height: 400, bottom: top + 400, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({})} as DOMRect;
-        });
-        const scrollBy = vi.fn();
-        vi.stubGlobal("scrollBy", scrollBy);
-
         render(NewTransactionsPanel);
         await vi.waitFor(() => expect((screen.getByTestId("qb-commit") as HTMLButtonElement).disabled).toBe(false));
-        await new Promise((resolve) => setTimeout(resolve, 30));
-        expect(scrollBy).not.toHaveBeenCalled();
 
         await fireEvent.click(screen.getByTestId("qb-commit"));
-        await vi.waitFor(() => expect(screen.getByTestId("qb-commit-error")).toBeDefined());
-        await vi.waitFor(() => expect(scrollBy).toHaveBeenCalled());
+        await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("qb-imported")));
     });
 });

@@ -19,7 +19,7 @@ const between = (from: string, to: string): string => source.slice(source.indexO
 describe("UNIT TransactionTable effect order", () => {
     it("REGRESSION: resets scroll on a FILTER change, not on every txns identity change", () => {
         // `txns` is a fresh array after every refresh — including the one
-        // `editing.patch` fires on success — so keying the reset on it sent the
+        // an edit fires on success — so keying the reset on it sent the
         // user back to row 0 after every inline edit. Invisible while editing
         // requires a click; intolerable the moment a keystroke can cycle the
         // status of the row under the cursor.

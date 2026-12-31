@@ -1423,3 +1423,106 @@ async fn linking_with_share_moves_the_categories_and_includes_them_from_both() {
         "imports/wells-ofx.categories.rules"
     );
 }
+
+impl Tree {
+    /// The bank sends one more checking row, from July 13.
+    fn a_late_bakery_row(&self) {
+        self.feed.edit(|batch| {
+            let checking = batch
+                .accounts
+                .iter_mut()
+                .find(|a| a.id == "ACT-lakeside-checking")
+                .expect("checking");
+            let mut late = checking.transactions[1].clone();
+            late.id = "LCU-7006".into();
+            late.amount = "-7.25".into();
+            late.description = "CORNER BAKERY".into();
+            late.payee = Some("Corner Bakery".into());
+            late.posted = 1_783_900_800; // 2026-07-13
+            checking.transactions.push(late);
+        });
+    }
+}
+
+/// A balance written by hand can't be corrected and there is nobody to refuse
+/// to, so what the bank says goes in and the problem list has the balance.
+#[tokio::test]
+async fn a_late_row_before_a_balance_written_by_hand_still_goes_in() {
+    require_hledger!();
+    let tree = Tree::new();
+    let id = tree.connect().await;
+    tree.first_sync_at_now(&id).await;
+    let mut journal = tree.read("sample.journal");
+    journal.push_str("\n2026-07-15 Payday\n    assets:bank:checking  $0.00  = $31,668.23\n");
+    std::fs::write(tree.path("sample.journal"), journal).expect("write");
+    tree.a_late_bakery_row();
+    let run = tree.state.run_sync_now(NOW + DAY).await;
+    let journal = tree.read("sample.journal");
+    assert!(journal.contains("Corner Bakery"), "{run}");
+    assert!(journal.contains("$0.00  = $31,668.23\n"), "{journal}");
+    let (_, after) = tree
+        .call("GET", "/api/diagnostics?today=2026-07-17", None)
+        .await;
+    let found = after["diagnostics"].as_array().expect("a list");
+    assert!(
+        found.iter().any(|finding| finding["rule"] == "assertion"),
+        "{after}"
+    );
+}
+
+/// A sync runs with nobody to ask. An entry it adds to a reconciled month wasn't
+/// on that statement, so it waits for the next one and nothing is wrong.
+#[tokio::test]
+async fn a_late_row_in_a_reconciled_month_waits_for_the_next_statement() {
+    require_hledger!();
+    let tree = Tree::new();
+    let id = tree.connect().await;
+    tree.first_sync_at_now(&id).await;
+    let mut journal = tree.read("sample.journal");
+    journal.push_str(
+        "\n2026-07-15 * Statement balance  ; assert:, reconciled:2026-07-15, statement:31668.23\n    \
+         assets:bank:checking  $0.00  = $31,668.23\n",
+    );
+    std::fs::write(tree.path("sample.journal"), journal).expect("reconcile July 15");
+    let run = tree.state.run_sync_now(NOW + DAY).await;
+    assert_eq!(run["ok"], true, "{run}");
+    let changed = |body: &Value| -> Vec<Value> {
+        body["diagnostics"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no diagnostics: {body}"))
+            .iter()
+            .filter(|finding| finding["rule"] == "reconciled-changed")
+            .cloned()
+            .collect()
+    };
+    let (_, before) = tree
+        .call("GET", "/api/diagnostics?today=2026-07-17", None)
+        .await;
+    assert!(changed(&before).is_empty(), "{before}");
+
+    tree.a_late_bakery_row();
+    let run = tree.state.run_sync_now(NOW + 2 * DAY).await;
+    assert!(
+        tree.read("sample.journal").contains("Corner Bakery"),
+        "{run}"
+    );
+
+    let (status, after) = tree
+        .call("GET", "/api/diagnostics?today=2026-07-17", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    assert!(changed(&after).is_empty(), "{after}");
+    let journal = tree.read("sample.journal");
+    assert_eq!(
+        journal.matches("outstanding:2026-07-15").count(),
+        1,
+        "{journal}"
+    );
+    assert!(
+        journal.contains("statement:31668.23\n    assets:bank:checking  $0.00  = $31660.98"),
+        "{journal}"
+    );
+    // Later syncs still work on the books it left.
+    let run = tree.state.run_sync_now(NOW + 3 * DAY).await;
+    assert_eq!(run["ok"], true, "{run}");
+}

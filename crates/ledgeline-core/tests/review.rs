@@ -8,7 +8,7 @@
 mod common;
 
 use ledgeline_core::auto;
-use ledgeline_core::model::{Journal, Tindex};
+use ledgeline_core::model::{Journal, Tindex, Transaction};
 use ledgeline_core::parse_journal;
 use ledgeline_core::review::{
     self, CERTAIN, MAX_SUGGESTIONS, QueueKind, QueueOpts, ReviewIndex, ReviewState, SIMILAR_CAP,
@@ -850,6 +850,20 @@ fn tag_uses_count_header_tags_and_rank_their_values() {
     assert!(tags[1].values.is_empty(), "an empty value is not offered");
 }
 
+/// The tags on an entry that closes a statement say nothing to anyone tagging
+/// one by hand, whether a person or an import closed it.
+#[test]
+fn a_statement_s_own_tags_are_not_offered() {
+    let journal = inline(
+        "2026-01-01 A  ; trip:paris\n    expenses:food  $1\n    assets:cash\n\n\
+         2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, statement:-1, \
+         only-tagged:, from-import:\n    assets:cash  $0 = $-1\n",
+    );
+    let tags = ledgeline_core::review::tag_uses(&journal);
+    let names: Vec<&str> = tags.iter().map(|tag| tag.name.as_str()).collect();
+    assert_eq!(names, ["trip"]);
+}
+
 // ---------------------------------------------------------------------------
 // similarity_key: Unicode NFKC
 // ---------------------------------------------------------------------------
@@ -919,6 +933,81 @@ fn a_staged_transaction_gets_the_journals_precedent() {
     // categorised transactions vote.
     assert_eq!(suggestions[0].count, 2);
     assert_eq!(suggestions[0].confidence, CERTAIN);
+}
+
+/// Entries whose suggestions come from every source: the review fixture's own
+/// (exact keys, prefixes, renamed payees, subscriptions), a payee per entry,
+/// and one payee for them all.
+fn suggestion_corpora() -> Vec<(&'static str, Journal)> {
+    let varied: String = (0..60)
+        .map(|n| {
+            let (letter, day) = (char::from(b'a' + n % 26), n % 28 + 1);
+            let account = if n % 4 == 0 { "unknown" } else { "food" };
+            format!(
+                "2026-01-{day:02} Shop {letter}{letter} Harbor\n    expenses:{account}:{letter}  ${n}\n    \
+                 assets:checking\n\n"
+            )
+        })
+        .collect();
+    let alike: String = (0..60)
+        .map(|n| {
+            let (month, day) = (n / 28 + 1, n % 28 + 1);
+            let account = ["rent", "school", "unknown"][n % 3];
+            let tag = if n % 5 == 0 { "  ; reviewed:2026-05-01" } else { "" };
+            format!(
+                "2026-{month:02}-{day:02} CHECK {n}{tag}\n    expenses:{account}  ${}\n    assets:checking\n\n",
+                n % 7 + 1
+            )
+        })
+        .collect();
+    vec![
+        ("fixture", fixture()),
+        ("varied", inline(&varied)),
+        ("alike", inline(&alike)),
+    ]
+}
+
+/// Asking for a whole file at once gives every entry what asking for it alone
+/// does, whatever was asked before it.
+#[test]
+fn a_whole_file_gets_the_suggestions_each_entry_gets_alone() {
+    let doc = RulesDoc::parse(
+        "if CHECK\n    account2 expenses:rent\n\nif Harbor\n    account2 expenses:travel\n",
+    );
+    let mut sources = std::collections::BTreeSet::new();
+    let corpora = suggestion_corpora();
+    for (name, journal) in &corpora {
+        let (classes, index) = indexed(journal);
+        for (staged_name, staged) in &corpora {
+            for with_rules in [false, true] {
+                let rule_file = |txn: &Transaction| {
+                    if with_rules {
+                        review::rule_file_suggestions(&doc, &txn.description, &classes)
+                    } else {
+                        Vec::new()
+                    }
+                };
+                let mut suggester = index.staged_suggester(journal, &classes);
+                // Twice over, so that every payee is also asked for again.
+                for txn in staged.transactions.iter().chain(&staged.transactions) {
+                    let alone = index.suggest_staged(journal, &classes, txn, rule_file(txn));
+                    assert_eq!(
+                        suggester.suggest(txn, rule_file(txn)),
+                        alone,
+                        "{staged_name} into {name}: {:?}",
+                        txn.description
+                    );
+                    sources.extend(alone.iter().map(|found| format!("{:?}", found.source)));
+                }
+            }
+        }
+    }
+    let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
+    assert_eq!(
+        sources,
+        ["ExactKey", "PayeePrefix", "Recurring", "RuleFile"],
+        "every source was compared"
+    );
 }
 
 #[test]
@@ -1063,4 +1152,132 @@ fn the_recurring_fill_takes_the_newest_charge_s_funding_account() {
     let suggestions = index.suggest_for_description(&journal, &classes, "STREAMCO");
     let fill = suggestions[0].recurring.as_ref().expect("a recurring fill");
     assert_eq!(fill.account, "liabilities:amex");
+}
+
+// ---------------------------------------------------------------------------
+// Reconciled entries
+// ---------------------------------------------------------------------------
+
+/// March, reconciled on the 31st, then `more`.
+fn march_and(more: &str) -> Journal {
+    inline(&format!(
+        "2026-03-01 * Opening balance
+    assets:bank:checking    $1000.00
+    equity:opening
+
+2026-03-12 * Corner Shop
+    expenses:food              $5.00
+    assets:bank:checking
+
+2026-03-20 * Mystery
+    expenses:unknown          $10.00
+    assets:bank:checking
+
+2026-03-28 * Landlord
+    expenses:rent            $300.00
+    assets:bank:checking    $-300.00  ; outstanding:2026-03-31
+
+2026-03-31 * Statement balance  ; assert:, reconciled:2026-03-31, statement:985.00
+    assets:bank:checking       $0.00 = $685.00
+
+2026-04-02 Corner Shop
+    expenses:food              $6.00
+    assets:bank:checking
+
+{more}"
+    ))
+}
+
+fn recents(journal: &Journal) -> Vec<String> {
+    let (_, index) = indexed(journal);
+    described(
+        journal,
+        &index.queue(journal, &opts(QueueKind::Recents)).items,
+    )
+    .into_iter()
+    .map(|(date, name)| format!("{date} {name}"))
+    .collect()
+}
+
+#[test]
+fn a_reconciled_entry_is_queued_only_while_its_category_is_unknown() {
+    let journal = march_and("");
+    // Not the statement's own entry either.
+    assert_eq!(
+        recents(&journal),
+        [
+            "2026-04-02 Corner Shop",
+            "2026-03-28 Landlord",
+            "2026-03-20 Mystery"
+        ]
+    );
+    let (classes, index) = indexed(&journal);
+    let unknowns = index.queue(&journal, &opts(QueueKind::Unknowns));
+    assert_eq!(dates(&journal, &unknowns.items), ["2026-03-20"]);
+    let later = find(&journal, "2026-04-02", "Corner Shop");
+    assert_eq!(index.similar(&journal, &classes, later).candidates, []);
+}
+
+#[test]
+fn reconciled_entries_that_cannot_be_edited_are_not_counted_either() {
+    let journal = march_and("");
+    let index = ReviewIndex::build(&journal, &Classes::of(&journal), |_| false);
+    let queue = index.queue(&journal, &opts(QueueKind::Recents));
+    assert_eq!((queue.total, queue.not_editable), (0, 3));
+}
+
+#[test]
+fn what_broke_a_period_is_not_hidden_by_its_date() {
+    let twice = "2026-03-12 Corner Shop
+    expenses:food              $5.00
+    assets:bank:checking
+
+";
+    let journal = march_and(twice);
+    // The one with no `*`. What finishing marked is still settled.
+    let march: Vec<String> = recents(&journal)
+        .into_iter()
+        .filter(|name| name.starts_with("2026-03-12"))
+        .collect();
+    assert_eq!(march, ["2026-03-12 Corner Shop"]);
+}
+
+#[test]
+fn a_period_that_changed_does_not_unsettle_the_next_one() {
+    let april = "2026-04-30 * Statement balance  ; assert:, reconciled:2026-04-30, statement:979.00
+    assets:bank:checking       $0.00 = $679.00
+
+2026-03-12 Corner Shop
+    expenses:food              $5.00
+    assets:bank:checking
+
+";
+    let journal = march_and(april);
+    let april = "2026-04-02 Corner Shop".to_string();
+    assert!(!recents(&journal).contains(&april));
+}
+
+#[test]
+fn with_no_statement_only_a_dated_tag_counts() {
+    let journal = inline(
+        "2026-03-01 Bank says so
+    assets:bank:checking    $-5.00  ; reconciled:2026-03-31
+    expenses:food
+
+2026-03-02 Nobody said when
+    assets:bank:checking    $-5.00  ; reconciled:yes
+    expenses:food
+
+2026-03-03 * Marked for some other reason
+    assets:bank:checking    $-5.00
+    expenses:food
+",
+    );
+    assert_eq!(
+        recents(&journal),
+        [
+            "2026-03-03 Marked for some other reason",
+            "2026-03-02 Nobody said when"
+        ]
+    );
 }
