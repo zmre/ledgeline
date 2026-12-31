@@ -202,6 +202,37 @@ fn a_note_goes_in_front_of_a_comma_left_behind() {
     assert_eq!(filled(held, file, None).0, held.replace("; ,", "; Seeds,"));
 }
 
+#[test]
+fn a_note_of_several_lines_goes_on_one() {
+    let held = "2024-03-05 Garden Shop  ; id: q-1\n    a  $1\n    b\n";
+    let file = "2024-03-05 Garden Shop  ; Seeds\n    ; and peas, id: q-1\n    a  $1  ; Oak\n    \
+                ; Elm\n    b  $-1\n";
+    let (text, found) = filled(held, file, None);
+    assert_eq!(
+        text,
+        "2024-03-05 Garden Shop  ; Seeds / and peas, id: q-1\n    a  $1  ; Oak / Elm\n    b\n"
+    );
+    assert_eq!(
+        parts(&found.added),
+        [
+            (DetailKind::Note, "Seeds / and peas", None),
+            (DetailKind::Note, "Oak / Elm", Some(0))
+        ]
+    );
+}
+
+#[test]
+fn a_tag_given_twice_with_another_between_is_added_once() {
+    let held = "2024-03-05 Garden Shop\n    a  $1\n    b\n";
+    let file = "2024-03-05 Garden Shop  ; bed: Oak, who: Ann, bed: Elm\n    a  $1\n    b  $-1\n";
+    let (text, found) = filled(held, file, None);
+    assert_eq!(
+        text,
+        held.replace("Shop", "Shop  ; bed: Oak, bed: Elm, who: Ann")
+    );
+    assert_eq!(found.added.len(), 3, "{:?}", found.added);
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::prelude::ProptestConfig::with_cases(300))]
 

@@ -11,6 +11,8 @@
 //! it stays, and the file's is reported as [`Missing::kept`]. Once filled an
 //! entry says everything its file does, so asking again finds nothing.
 
+use std::collections::BTreeSet;
+
 use super::audit::Written;
 use crate::decimal::Dec;
 use crate::edit::EditOp;
@@ -355,7 +357,8 @@ impl Comment {
                 notes.push(text.to_string());
             }
         }
-        found.note = notes.join("\n");
+        // A comment is filled in on its first line, so a note is one line.
+        found.note = notes.join(BETWEEN);
         found
     }
 
@@ -459,9 +462,9 @@ fn fill(held: &str, theirs: &Comment, said: &Written) -> Filled {
             filled.kept.push(detail(&theirs.note));
         }
     }
-    let mut names: Vec<&str> = theirs.tags.iter().map(|(name, _)| name.as_str()).collect();
-    names.dedup();
-    for name in names {
+    let mut seen = BTreeSet::new();
+    let names = theirs.tags.iter().map(|(name, _)| name.as_str());
+    for name in names.filter(|name| seen.insert(*name)) {
         let values = |tags: &[(String, String)]| -> Vec<String> {
             let tags = tags.iter().filter(|(tag, _)| tag == name);
             tags.map(|(_, value)| value.clone()).collect()
