@@ -29,7 +29,6 @@ struct App {
     router: Router,
     world: FakeWorld,
     file: PathBuf,
-    dirs: AppDirs,
     _scratch: tempfile::TempDir,
 }
 
@@ -40,7 +39,7 @@ fn app() -> App {
     dirs.create_all().expect("its folders");
     let file = world.our_books(JOURNAL);
     let books = world.protected("Ledgeline Reporter", &dirs);
-    let state = AppState::with_ui_prefs(dirs.clone(), None, false, UiPrefsSession::default())
+    let state = AppState::with_ui_prefs(dirs, None, false, UiPrefsSession::default())
         .with_protected_books(books, tokio::runtime::Handle::current());
     let token = AccessToken::parse(TOKEN).expect("a token");
     App {
@@ -54,7 +53,6 @@ fn app() -> App {
         state,
         world,
         file,
-        dirs,
         _scratch: scratch,
     }
 }
@@ -213,7 +211,8 @@ async fn an_editor_works_outside_protected_books() {
     std::fs::write(inside.join("rent.md"), "---\ntype: report\n---\n# Rent\n").expect("a file");
     app.post("/api/open", json!({ "path": app.file })).await;
     app.unlock(PASSWORD).await;
-    let editors_folder = editor_that_notes_its_folder(&app.dirs);
+    let dirs = AppDirs::under(app.world.root().join("app"));
+    let editors_folder = editor_that_notes_its_folder(&dirs);
     app.post("/api/external-editor/open", json!({ "path": "rent.md" }))
         .await;
     assert_eq!(editors_folder(), "/");
