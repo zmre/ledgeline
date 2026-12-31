@@ -24,6 +24,15 @@
 //! intentionally forgiving: a missing file reads back as an empty list and a
 //! write failure is logged but never fatal, so nothing here can break startup.
 //!
+//! # Books in a protected file
+//!
+//! For books in a file that needs a password ([`crate::locked_books`]) the entry
+//! is that file, not the journal inside it: the journal's path exists only while
+//! the books are unlocked, and may be another one next time. [`record`] takes
+//! either. [`entries`] and [`last`] answer with both kinds, told apart by
+//! [`Recent`]; [`list`] and [`most_recent`] with the journals only, for a caller
+//! that can only open one of those.
+//!
 //! # Portable mode: entries without a drive letter
 //!
 //! In [portable mode](crate::app_dirs) the store travels on a USB stick that
@@ -49,6 +58,7 @@
 //!   history beyond recovery.
 
 use crate::app_dirs::AppDirs;
+use crate::locked_books::{has_protected_name, is_protected_file};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -105,6 +115,42 @@ impl RecentLocation {
     }
 }
 
+/// A remembered entry that is still there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recent {
+    /// A journal, to open as it is.
+    Journal(PathBuf),
+    /// A file that may need a password before there is a journal to open. It may
+    /// be unlocked already.
+    Protected(PathBuf),
+}
+
+impl Recent {
+    /// The file, for a label.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Journal(path) | Self::Protected(path) => path,
+        }
+    }
+
+    /// What `path` is now, or `None` if it isn't something that can be opened.
+    fn at(path: PathBuf) -> Option<Self> {
+        if has_protected_name(&path) {
+            is_protected_file(&path).then_some(Self::Protected(path))
+        } else {
+            is_regular_file(&path).then_some(Self::Journal(path))
+        }
+    }
+
+    fn journal(self) -> Option<PathBuf> {
+        match self {
+            Self::Journal(path) => Some(path),
+            Self::Protected(_) => None,
+        }
+    }
+}
+
 /// Record `location` as the most-recently-opened journal: move it to the front
 /// (deduplicating an earlier copy) and cap the list. Best-effort — any I/O
 /// error is logged, never propagated.
@@ -123,8 +169,8 @@ pub fn locations(dirs: &AppDirs) -> Vec<RecentLocation> {
         .unwrap_or_default()
 }
 
-/// Record the journal at `path` (the desktop form of [`record_location`]):
-/// canonicalize it so another spelling of the same file dedupes to one entry.
+/// Record the journal or protected file at `path` (the desktop form of
+/// [`record_location`]): canonicalize it so another spelling of the same file dedupes to one entry.
 pub fn record(dirs: &AppDirs, path: impl AsRef<Path>) {
     match RecentLocation::from_path(path.as_ref()) {
         Some(location) => record_location(dirs, stored_token(dirs, location)),
@@ -135,7 +181,25 @@ pub fn record(dirs: &AppDirs, path: impl AsRef<Path>) {
     }
 }
 
+/// Everything recently opened that is still there, most-recent-first: journals
+/// and protected files.
+#[must_use]
+pub fn entries(dirs: &AppDirs) -> Vec<Recent> {
+    dirs.config_file(RECENT_FILE)
+        .map(|file| usable_entries(&file, portable_drive(dirs)).collect())
+        .unwrap_or_default()
+}
+
+/// The first of [`entries`], looking no further than it has to (as
+/// [`most_recent`]): the books an app starts on.
+#[must_use]
+pub fn last(dirs: &AppDirs) -> Option<Recent> {
+    dirs.config_file(RECENT_FILE)
+        .and_then(|file| usable_entries(&file, portable_drive(dirs)).next())
+}
+
 /// The recently-opened journals that still exist on disk, most-recent-first.
+/// Not protected files: see [`entries`].
 #[must_use]
 pub fn list(dirs: &AppDirs) -> Vec<PathBuf> {
     dirs.config_file(RECENT_FILE)
@@ -152,7 +216,7 @@ pub fn list(dirs: &AppDirs) -> Vec<PathBuf> {
 #[must_use]
 pub fn most_recent(dirs: &AppDirs) -> Option<PathBuf> {
     dirs.config_file(RECENT_FILE)
-        .and_then(|file| usable_entries(&file, portable_drive(dirs)).next())
+        .and_then(|file| usable_entries(&file, portable_drive(dirs)).find_map(Recent::journal))
 }
 
 /// The drive letter of portable mode's `data` folder, uppercase; `None` for an
@@ -273,18 +337,19 @@ fn record_in(file: &Path, entry: RecentLocation) {
 
 /// Read the store at `file`, keeping only entries that are usable journals.
 fn list_in(file: &Path, drive: Option<char>) -> Vec<PathBuf> {
-    usable_entries(file, drive).collect()
+    usable_entries(file, drive)
+        .filter_map(Recent::journal)
+        .collect()
 }
 
-/// The stored entries, read as paths, that are usable journals — filtered
+/// The stored entries, read as paths, that can be opened — filtered
 /// **lazily** so a caller that needs only the first ([`most_recent`]) does not
 /// stat the whole list.
 /// `drive` resolves portable mode's drive-relative entries.
-fn usable_entries(file: &Path, drive: Option<char>) -> impl Iterator<Item = PathBuf> {
+fn usable_entries(file: &Path, drive: Option<char>) -> impl Iterator<Item = Recent> {
     read_raw(file)
         .into_iter()
-        .map(move |location| resolved_path(&location, drive))
-        .filter(|path| is_regular_file(path))
+        .filter_map(move |location| Recent::at(resolved_path(&location, drive)))
 }
 
 /// Whether `path` is something that can actually be opened as a journal.
@@ -543,7 +608,7 @@ mod tests {
         );
         assert_eq!(
             usable_entries(&store, None).next(),
-            Some(canonicalize(&journal)),
+            Some(Recent::Journal(canonicalize(&journal))),
             "most_recent's lazy filter must skip past it too"
         );
     }
@@ -667,6 +732,39 @@ mod tests {
             list_in(&store, None).is_empty(),
             "a bookmark id is not a file"
         );
+    }
+
+    /// A protected file is remembered as itself, a folder-shaped one too, and is
+    /// never handed to a caller that would read it as a journal.
+    #[test]
+    fn a_protected_file_is_kept_and_told_apart_from_a_journal() {
+        let dir = TempDir::new().expect("temp dir");
+        let dirs = AppDirs::under(dir.path());
+        let journal = touch(dir.path(), "main.journal");
+        let locked = touch(dir.path(), "Our Books.dmg");
+        let bundle = dir.path().join("Old Books.sparsebundle");
+        fs::create_dir(&bundle).expect("create bundle");
+        for path in [&journal, &bundle, &locked] {
+            record(&dirs, path);
+        }
+
+        let locked = Recent::Protected(canonicalize(&locked));
+        assert_eq!(
+            entries(&dirs),
+            [
+                locked.clone(),
+                Recent::Protected(canonicalize(&bundle)),
+                Recent::Journal(canonicalize(&journal)),
+            ]
+        );
+        assert_eq!(last(&dirs), Some(locked.clone()));
+        assert_eq!(list(&dirs), [canonicalize(&journal)]);
+        assert_eq!(most_recent(&dirs), Some(canonicalize(&journal)));
+
+        // Away on a drive that isn't plugged in: passed over, not forgotten.
+        fs::remove_file(locked.path()).expect("unplug");
+        assert_eq!(entries(&dirs).len(), 2);
+        assert_eq!(locations(&dirs).len(), 3);
     }
 
     /// The public entry points read the injected config dir, not the
