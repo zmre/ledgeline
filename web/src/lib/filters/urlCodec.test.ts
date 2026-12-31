@@ -174,3 +174,17 @@ describe("UNIT urlCodec", () => {
         });
     });
 });
+
+describe("UNIT urlCodec — the filter of the report the journal was opened from", () => {
+    it("round-trips beside the journal's own search", () => {
+        const search = filterToSearch(filter({within: "payee:'a|b'", query: "coffee"}), dflt);
+        expect(new URLSearchParams(search).get("within")).toBe("payee:'a|b'");
+        expect(searchToFilter(search, dflt)).toMatchObject({within: "payee:'a|b'", query: "coffee"});
+        expect(searchToFilter("preset=all&within=:js", dflt)).toMatchObject({preset: "all", within: ":js"});
+    });
+
+    it("is absent, not empty, without one", () => {
+        expect("within" in searchToFilter("q=coffee&within=", dflt)).toBe(false);
+        expect("within" in roundTrip(filter({}))).toBe(false);
+    });
+});

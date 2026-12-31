@@ -330,6 +330,8 @@ export interface JournalSummary {
     commodityOptions?: ReportCommodities;
     /** What no price reached under Home's choice, and the costs that stood in for prices. */
     meta?: ReportMeta;
+    /** Why the figures are as recorded though a commodity was asked for: nothing the report's filter picks can be shown in it. */
+    asRecorded?: string;
 }
 
 /** One pie slice: a display-boundary number and the exact amount, formatted. */

@@ -46,6 +46,32 @@ afterEach(() => {
     vi.useRealTimers();
 });
 
+describe("COMPONENT FilterBar — opened from a filtered report", () => {
+    const press = (key: string): void => keymap.handle(new KeyboardEvent("keydown", {key, cancelable: true}));
+
+    it("names the report's filter, and takes it away with one press, leaving the rest", async () => {
+        filters.replace({...filters.value, query: "coffee", within: ":js"});
+        render(FilterBar, {accountNames: ACCOUNTS});
+        expect(screen.getByTestId("report-filter-chip").textContent).toContain("From the report: :js");
+        screen.getByRole("button", {name: "Remove the report's filter :js"}).click();
+        await tick();
+        expect(screen.queryByTestId("report-filter-chip")).toBeNull();
+        expect({within: filters.value.within, query: filters.value.query}).toEqual({within: undefined, query: "coffee"});
+    });
+
+    it("takes it away with `\\` and with Reset all, and shows no chip without one", async () => {
+        render(FilterBar, {accountNames: ACCOUNTS});
+        expect(screen.queryByTestId("report-filter-chip")).toBeNull();
+        for (const undo of [() => press("\\"), () => screen.getByRole("button", {name: "Reset all"}).click()]) {
+            filters.replace({...filters.value, within: ":js"});
+            await tick();
+            undo();
+            await tick();
+            expect(filters.value.within).toBeUndefined();
+        }
+    });
+});
+
 describe("COMPONENT FilterBar account selection is debounced but never looks it", () => {
     it("shows the chip immediately and commits to the store only after the window", async () => {
         render(FilterBar, {accountNames: ACCOUNTS});

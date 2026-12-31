@@ -19,6 +19,13 @@ export interface JournalFilter {
     accounts: ReadonlySet<string>; // selected account subtree roots (empty = all)
     query: string; // the search: plain text (found in the engine's haystack) or an hledger query
     /**
+     * The filter of the report this view was opened from: the list, totals and
+     * charts hold only what that report counted, and `query` searches inside
+     * it. Set by a report's figure or a link, never by the filter bar, which
+     * only takes it away. Absent: the whole journal.
+     */
+    within?: string;
+    /**
      * Which preset produced from/to, or null for a hand-picked range. Presets
      * stay LIVE: the URL stores the preset name instead of frozen dates, so a
      * restored "ytd" recomputes against the current day rather than pinning
@@ -161,6 +168,10 @@ export const filters = {
     setQuery(q: string): void {
         commit({...value, query: q});
     },
+    /** Show the whole journal again, not just what a report counted. The reports' own filter stays. */
+    clearWithin(): void {
+        commit({...value, within: undefined});
+    },
     /** Pin `account`'s running balance, leaving the account filter as it is. `commodity` null: the engine's default. */
     pin(account: string, commodity: string | null = null): void {
         commit({...value, pin: {account, commodity}, calendar: false});
@@ -200,6 +211,7 @@ export const filters = {
             to: f.to,
             accounts: new Set(f.accounts),
             query: f.query,
+            ...(f.within === undefined ? {} : {within: f.within}),
             preset: f.preset ?? null,
             pin: pin === null ? null : {account: pin.account, commodity: pin.commodity},
             ...(f.calendar === true ? {calendar: true} : {}),

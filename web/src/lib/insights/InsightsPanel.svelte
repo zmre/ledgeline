@@ -297,6 +297,14 @@
                     {meta.fromCosts.map((entry) => `${commodityName(entry.commodity)} in ${commodityName(entry.target)}, paid ${entry.date}`).join("; ")}.
                 </p>
             {/if}
+            {#if settings.insightsTab === "activity" && summary?.asRecorded !== undefined}
+                <p class="text-xs text-muted" data-testid="insights-as-recorded">{summary.asRecorded}</p>
+            {/if}
+            {#if settings.insightsTab === "balances" && filters.value.within !== undefined}
+                <p class="text-xs text-muted" data-testid="insights-balances-whole">
+                    Balances are for all of your books, not just <code>{filters.value.within}</code>.
+                </p>
+            {/if}
             {#if settings.insightsTab === "balances"}
                 {#if balancesView !== null}
                     <BalancesView view={balancesView} trend={runningSeries.value} {trendError} />

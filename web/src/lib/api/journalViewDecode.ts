@@ -688,6 +688,7 @@ export function decodeJournalSummary(raw: unknown): JournalSummary {
         recognitionHidden: hiddenCount(body.recognitionHidden, "journal summary recognitionHidden"),
         recognitionGrouped: hiddenCount(body.recognitionGrouped, "journal summary recognitionGrouped"),
         ...decodeCommodityBlocks(body.meta, body.commodityOptions, "journal summary"),
+        ...(body.asRecorded === undefined ? {} : {asRecorded: str(body.asRecorded, "journal summary asRecorded")}),
     });
 }
 

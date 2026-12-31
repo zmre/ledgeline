@@ -2,7 +2,8 @@
     // Top filter bar: date range + account tree + search in a wrapping
     // row (single row on desktop; controls wrap/stack at 375px, with the
     // account tree in a compact dropdown popover). Removable chips appear when
-    // filters differ from the default. A pinned running balance gets
+    // filters differ from the default, the first for the filter of the report
+    // the journal was opened from. A pinned running balance gets
     // its own chip, and each account chip a ⚖ button that pins that account.
     import {accrual} from "#lib/accrual/store.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -114,12 +115,21 @@
                 enabled: () => pin !== null || accounts.size === 1,
                 run: togglePin,
             },
+            {
+                keys: "\\",
+                label: "Remove the report's filter",
+                group: "Filters",
+                enabled: () => within !== undefined,
+                run: () => filters.clearWithin(),
+            },
         ],
     });
 
     const dflt = defaultFilter();
     const rangeChanged = $derived(filters.value.from !== dflt.from || filters.value.to !== dflt.to);
-    const hasChips = $derived(rangeChanged || accounts.size > 0 || filters.value.query !== "" || pin !== null);
+    /** The filter of the report the journal was opened from. */
+    const within = $derived(filters.value.within);
+    const hasChips = $derived(within !== undefined || rangeChanged || accounts.size > 0 || filters.value.query !== "" || pin !== null);
     const rangeLabel = $derived(
         filters.value.from === null && filters.value.to === null ? "All dates" : `${filters.value.from ?? "…"} → ${filters.value.to ?? "…"}`
     );
@@ -171,6 +181,14 @@
     {/if}
     {#if hasChips}
         <div class="flex flex-wrap items-center gap-1">
+            {#if within !== undefined}
+                <span class="badge h-auto min-h-(--size) max-w-full gap-1 badge-primary" title="Only what the report counted" data-testid="report-filter-chip">
+                    <span class="min-w-0 [overflow-wrap:anywhere]">From the report: <code>{within}</code></span>
+                    <button type="button" class="cursor-pointer" aria-label="Remove the report's filter {within}" onclick={() => filters.clearWithin()}>
+                        ✕
+                    </button>
+                </span>
+            {/if}
             {#if rangeChanged}
                 <span class="badge h-auto min-h-(--size) max-w-full gap-1 badge-outline">
                     <span class="[overflow-wrap:anywhere]">{rangeLabel}</span>
