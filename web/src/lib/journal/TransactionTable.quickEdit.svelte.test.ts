@@ -492,4 +492,27 @@ describe("COMPONENT a quick edit when the books are locked", () => {
         await type(description(), "Bakery");
         expect(await unsavedNow()[0]?.save?.()).toBe(true);
     });
+
+    it("locks once the edit it asked about is saved, though one before it was not", async () => {
+        // Deleted elsewhere, though the list still shows it.
+        txns = txns.filter((txn) => txn.index !== 1);
+        await click(row(1).getByTestId("row-description"));
+        await type(description(), "The rent");
+        quickEdit.save();
+        quickEdit.open({txn: BAKERY, half: false, focus: "description", description: true, account: null});
+        await later();
+        quickEdit.description = "Bakery";
+        expect(await unsavedNow()[0]?.save?.()).toBe(true);
+        expect(batches).toHaveLength(1);
+    });
+
+    it("keeps the books open when an edit still being saved is lost", async () => {
+        txns = txns.filter((txn) => txn.index !== 1);
+        await click(row(1).getByTestId("row-description"));
+        await type(description(), "The rent");
+        quickEdit.save();
+        quickEdit.open({txn: BAKERY, half: false, focus: "description", description: true, account: null});
+        quickEdit.description = "Bakery";
+        expect(await unsavedNow()[0]?.save?.()).toBe(false);
+    });
 });

@@ -59,7 +59,7 @@ let waiting: QuickTarget | null = null;
 let entry: Promise<QueueItem> | null = null;
 /** The write under way, if one is, and whether it lands. */
 let writing: Promise<boolean> | null = null;
-/** A write failed, so what was typed is nowhere but in what the page said about it. Until the next edit. */
+/** The last write to settle failed, so what was typed is lost. Until the next edit. */
 let lost = false;
 
 async function fetchEntry(index: number): Promise<QueueItem> {
@@ -148,8 +148,10 @@ function save(): void {
     const pending = {before: from.txn, after: withChange(from.txn, made.change)};
     saving = pending;
     const done = write(from, made.form, made.change, opened).then((landed) => {
-        if (writing === done) writing = null;
-        if (!landed) lost = true;
+        if (writing === done) {
+            writing = null;
+            lost = !landed;
+        }
         if (landed || saving !== pending) return landed;
         saving = null;
         waiting = null;
@@ -237,9 +239,10 @@ holdUnsaved({
     what: "the transaction",
     dirty: () => quickEdit.changed || writing !== null,
     save: async () => {
+        const before = writing;
         save();
-        await writing;
-        return !lost;
+        const landed = await Promise.all([before, writing]);
+        return !lost && !landed.includes(false);
     },
     discard: () => quickEdit.cancel(),
 });
