@@ -193,6 +193,23 @@ fn the_journal_that_includes_the_others_is_the_main_one() {
 }
 
 #[test]
+fn what_ledgeline_keeps_beside_the_books_raises_no_question() {
+    let app = App::new();
+    let file = app.file(
+        "Our Books",
+        "",
+        &[
+            ("Books/shop.journal", ""),
+            ("Books/recognition.journal", ""),
+            ("Books/time.journal", ""),
+            ("Books/projection-hiring.journal", ""),
+        ],
+    );
+    assert_eq!(app.ask(&file), Ok(Page::Books));
+    assert!(app.is_open("Books/shop.journal"));
+}
+
+#[test]
 fn several_folders_in_one_file() {
     let app = App::new();
     let one = app.file(

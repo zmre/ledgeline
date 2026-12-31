@@ -727,7 +727,7 @@ pub fn is_journal_name(name: &str) -> bool {
 /// Whether `name` is one Ledgeline's Save As dialog would have written:
 /// `projection-<slug>.journal`. Display grouping only — a file without the
 /// prefix still loads and still saves.
-fn is_projection_name(name: &str) -> bool {
+pub(crate) fn is_projection_name(name: &str) -> bool {
     is_journal_name(name) && name.to_ascii_lowercase().starts_with(PROJECTION_PREFIX)
 }
 

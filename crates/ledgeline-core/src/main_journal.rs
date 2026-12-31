@@ -8,8 +8,11 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use crate::accrual;
 use crate::dirscan::list_books_files;
 use crate::parse::parse_journal_in;
+use crate::projections::is_projection_name;
+use crate::time;
 use crate::vault::{Vault, VaultPath};
 
 /// The file extensions hledger reads as journals.
@@ -95,6 +98,22 @@ pub fn main_journal(standalone: &[VaultPath]) -> Option<VaultPath> {
     }
 }
 
+/// Whether `path` is one of the files Ledgeline keeps beside the books and
+/// that nothing includes, on purpose: recognition schedules, time tracking and
+/// projections. Never the main journal.
+#[must_use]
+pub fn is_kept_beside_books(path: &VaultPath) -> bool {
+    path.file_name().is_some_and(|name| {
+        [
+            accrual::book::RECOGNITION_FILE,
+            time::book::DEFAULT_FILE,
+            time::book::DEFAULT_ACCOUNTS_FILE,
+        ]
+        .contains(&name)
+            || is_projection_name(name)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,5 +157,18 @@ mod tests {
         assert_eq!(main_of(&["x.journal"]), Some(vp("x.journal")));
         assert_eq!(main_of(&["a.journal", "b.journal"]), None);
         assert_eq!(main_of(&[]), None);
+    }
+
+    #[test]
+    fn what_ledgeline_keeps_beside_the_books() {
+        for name in [
+            "recognition.journal",
+            "Books/time.journal",
+            "time-accounts.journal",
+            "plans/projection-series-a.journal",
+        ] {
+            assert!(is_kept_beside_books(&vp(name)), "{name}");
+        }
+        assert!(!is_kept_beside_books(&vp("books.journal")));
     }
 }

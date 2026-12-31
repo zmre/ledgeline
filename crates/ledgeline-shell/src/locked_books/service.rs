@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use ledgeline_core::dirscan::list_books_files;
 use ledgeline_core::main_journal::{
-    SCAN_DEPTH, SCAN_FILES, is_journal_name, main_journal, standalone_journals,
+    SCAN_DEPTH, SCAN_FILES, is_journal_name, is_kept_beside_books, main_journal,
+    standalone_journals,
 };
 use ledgeline_core::vault::{LocalVault, VaultPath};
 use serde::Serialize;
@@ -1016,7 +1017,10 @@ fn candidates(folders: &[PathBuf]) -> Vec<Candidate> {
         .iter()
         .flat_map(|folder| {
             let standalone = standalone_journals(&LocalVault::new(folder));
-            let main = main_journal(&standalone);
+            let main = main_journal(&standalone).or_else(|| {
+                let mut books = standalone.iter().filter(|one| !is_kept_beside_books(one));
+                books.next().filter(|_| books.next().is_none()).cloned()
+            });
             standalone
                 .into_iter()
                 .map(|journal: VaultPath| {

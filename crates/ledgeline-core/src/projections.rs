@@ -107,6 +107,7 @@ pub use backtest::{
     reference_compared_income_statement, reference_compared_statements,
 };
 pub use declarations::Declarations;
+pub(crate) use discovery::is_projection_name;
 pub use discovery::{
     CreateRefusal, DiscoveredProjection, Discovery, ProjectionPath, default_conflict, discover,
     discover_in, is_journal_name, label_for, slug_filename,
