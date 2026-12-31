@@ -24,6 +24,7 @@
     import AccountReportView from "#lib/reports/ui/AccountReportView.svelte";
     import AccountMetricsChart from "#lib/reports/ui/AccountMetricsChart.svelte";
     import ChoiceNotKept from "#lib/components/ChoiceNotKept.svelte";
+    import Refreshing from "#lib/components/Refreshing.svelte";
     import {chartCommodity} from "#lib/reports/ui/accountMetrics.js";
     import {filterAccountReport} from "#lib/reports/ui/accountReportRows.js";
     import {choiceNote, choiceOffer, commodityQuery, offersChoice, shownChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
@@ -457,7 +458,7 @@
      * with the per-customer matrix, which the dashboard never asks for.
      */
     const saasExportable = $derived(
-        params.tab === "insights" && exportsStartup(saas.view, saas.query, saas.value, {start: params.insStart, end: params.insEnd})
+        params.tab === "insights" && exportsStartup(saas.view, saas.query, saas.value, {start: params.insStart, end: params.insEnd, ...reportFilter.param})
     );
 
     async function runSaasExport(): Promise<void> {
@@ -559,53 +560,55 @@
     {:else if params.tab === "custom"}
         <CustomReportPanel serverUrl={settings.serverUrl} />
     {:else}
-        <AsyncSection
-            {view}
-            value={shown}
-            error={reports.error}
-            testid="reports-error"
-            label="the report"
-            loadingLabel="Loading reports"
-            onRetry={() => void reports.load(settings.serverUrl ?? "", reportQuery)}
-        >
-            {#snippet children(current)}
-                <FilterNotes filter={current.filter} />
-                {#if "kind" in current}
-                    {#if current.kind === "balanceSheet" || current.kind === "balanceSheetColumns"}
-                        <BalanceSheetView report={current} {styles} depthSpec={conf?.effectiveDepth.balancesheet ?? null} />
-                    {:else if current.kind === "accounts"}
-                        {@const narrowed = accountsShown(current)}
-                        <div class="mb-2">
-                            <AccountReportControls report={current} bind:selected={accountFilter} bind:empty={params.empty} />
-                        </div>
-                        <!-- The chart sits above the table it draws. -->
-                        <AccountMetricsChart
-                            report={narrowed}
-                            commodity={chartCommodity(narrowed, accountsShownIn)}
-                            interval={params.interval}
-                            {styles}
-                            collapsed={accountsCollapsed}
-                        />
-                        <AccountReportView report={narrowed} {styles} bind:collapsed={accountsCollapsed} filtered={accountFilter.size > 0} />
-                    {:else if current.kind === "incomeStatement"}
-                        <IncomeStatementView report={current} {styles} flows={flowsPanel} depthSpec={conf?.effectiveDepth.incomestatement ?? null} />
+        <Refreshing busy={view === "data" && reports.refreshing} class="flex flex-col gap-3">
+            <AsyncSection
+                {view}
+                value={shown}
+                error={reports.error}
+                testid="reports-error"
+                label="the report"
+                loadingLabel="Loading reports"
+                onRetry={() => void reports.load(settings.serverUrl ?? "", reportQuery)}
+            >
+                {#snippet children(current)}
+                    <FilterNotes filter={current.filter} />
+                    {#if "kind" in current}
+                        {#if current.kind === "balanceSheet" || current.kind === "balanceSheetColumns"}
+                            <BalanceSheetView report={current} {styles} depthSpec={conf?.effectiveDepth.balancesheet ?? null} />
+                        {:else if current.kind === "accounts"}
+                            {@const narrowed = accountsShown(current)}
+                            <div class="mb-2">
+                                <AccountReportControls report={current} bind:selected={accountFilter} bind:empty={params.empty} />
+                            </div>
+                            <!-- The chart sits above the table it draws. -->
+                            <AccountMetricsChart
+                                report={narrowed}
+                                commodity={chartCommodity(narrowed, accountsShownIn)}
+                                interval={params.interval}
+                                {styles}
+                                collapsed={accountsCollapsed}
+                            />
+                            <AccountReportView report={narrowed} {styles} bind:collapsed={accountsCollapsed} filtered={accountFilter.size > 0} />
+                        {:else if current.kind === "incomeStatement"}
+                            <IncomeStatementView report={current} {styles} flows={flowsPanel} depthSpec={conf?.effectiveDepth.incomestatement ?? null} />
+                        {:else}
+                            <!-- The chart sits above the statement it draws. -->
+                            <CashFlowChart report={current} {styles} />
+                            <CashFlowStatementView report={current} {styles} base={current.base ?? journal.dominantCommodity} filtered={cfFiltered} />
+                        {/if}
                     {:else}
-                        <!-- The chart sits above the statement it draws. -->
-                        <CashFlowChart report={current} {styles} />
-                        <CashFlowStatementView report={current} {styles} base={current.base ?? journal.dominantCommodity} filtered={cfFiltered} />
-                    {/if}
-                {:else}
-                    <!-- The charts sit ABOVE the table they draw; the table is their
+                        <!-- The charts sit ABOVE the table they draw; the table is their
                          accessible twin. -->
-                    <!-- `"buckets" in current` narrows the untagged union to the
+                        <!-- `"buckets" in current` narrows the untagged union to the
                          PeriodReport both tabs hold (a SectionedReport has none). -->
-                    {#if params.tab === "nw" && "buckets" in current}
-                        <NetWorthChart report={current} {styles} />
+                        {#if params.tab === "nw" && "buckets" in current}
+                            <NetWorthChart report={current} {styles} />
+                        {/if}
+                        <ReportTable report={current} {styles} />
                     {/if}
-                    <ReportTable report={current} {styles} />
-                {/if}
-            {/snippet}
-        </AsyncSection>
+                {/snippet}
+            </AsyncSection>
+        </Refreshing>
     {/if}
 </div>
 

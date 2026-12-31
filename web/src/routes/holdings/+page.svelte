@@ -34,6 +34,7 @@
     import {onMount, untrack} from "svelte";
     import {choiceOffer, followRemembered, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import ChoiceNotKept from "#lib/components/ChoiceNotKept.svelte";
+    import Refreshing from "#lib/components/Refreshing.svelte";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import ErrorToast from "#ui/components/ErrorToast.svelte";
     import {formatAmount, toNumber, type Dec} from "#lib/domain/money.js";
@@ -328,6 +329,9 @@
         untrack(loadLots);
     });
 
+    /** The open tab's figures, or its lots, are still the last question's. */
+    const refreshing = $derived(openData.refreshing || (lotsView && holdingsTab.value === "stocks" && holdingsLots.refreshing));
+
     // "Track lots" (`T`): the `lots:` tag on a commodity's declaration.
     let trackFor = $state<string | null>(null);
     let trackSaving = $state(false);
@@ -400,7 +404,7 @@
          the ACTIVE tab's id (see HoldingsTabs.svelte), so a reader entering the
          panel hears which tab produced it. Same flex/gap as the parent, so the
          wrapper adds no visual change. -->
-    <div id="holdings-panel" role="tabpanel" aria-labelledby="holdings-tab-{holdingsTab.value}" class="flex flex-col gap-3">
+    <Refreshing busy={refreshing} id="holdings-panel" role="tabpanel" aria-labelledby="holdings-tab-{holdingsTab.value}" class="flex flex-col gap-3">
         {#if noFigures !== null}
             <FilterNotes filter={noFigures} />
         {:else if holdingsTab.value === "stocks"}
@@ -674,7 +678,7 @@
                 {/snippet}
             </AsyncSection>
         {/if}
-    </div>
+    </Refreshing>
 </div>
 
 {#if trackFor !== null}

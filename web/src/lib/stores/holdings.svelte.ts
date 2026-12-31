@@ -335,6 +335,10 @@ export const holdingsData = {
     get view(): DataView {
         return resource.view;
     },
+    /** The payload held is an older question's: a newer one is on its way. */
+    get refreshing(): boolean {
+        return resource.refreshing;
+    },
     /**
      * Fetch + decode the report and trend for `scope`; stale responses
      * (superseded by a newer load) are discarded. A holdings filter is sent
@@ -398,6 +402,9 @@ export const otherHoldingsData = {
     /** Which branch the page should render — error outranks stale data (FE-5). */
     get view(): DataView {
         return otherResource.view;
+    },
+    get refreshing(): boolean {
+        return otherResource.refreshing;
     },
     /** Fetch + decode the report and trend for `scope`; stale responses are discarded. A filter is sent only while Other is on screen. */
     load: (serverUrl: string, scope: HoldingsScope): Promise<void> => otherResource.load(serverUrl, scopeForTab(scope, "other")),

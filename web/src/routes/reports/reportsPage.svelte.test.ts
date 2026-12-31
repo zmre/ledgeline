@@ -5,7 +5,7 @@
 // the tab the link opened on, and follows the remembered choices when they
 // change under it. What it writes to the address bar is the observable.
 
-import {render} from "@testing-library/svelte";
+import {render, screen} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {replaceState} from "$app/navigation";
 import {settings} from "#lib/stores/settings.svelte.js";
@@ -30,11 +30,21 @@ afterEach(() => {
     window.history.replaceState(null, "", "/");
 });
 
+const HUNDRED = {$: {mantissa: "100", places: 0}};
 /** A small balance sheet in dollars, as the engine answers `value=main`. */
 const MAIN_SHEET = {
     asOf: "2026-06-30",
-    groups: [],
-    netWorth: {total: [{commodity: "$", quantity: {m: "100", p: 0}}], label: "Net worth"},
+    base: "$",
+    value: "market",
+    sections: [
+        {kind: "assets", title: "Assets", groups: [], subsections: [], total: HUNDRED},
+        {kind: "liabilities", title: "Liabilities", groups: [], subsections: [], total: {}},
+        {kind: "equity", title: "Equity", groups: [], subsections: [], total: HUNDRED},
+    ],
+    netWorth: HUNDRED,
+    check: {},
+    balanced: true,
+    meta: {unpriced: [], fromCosts: []},
     commodities: {present: ["$", "STK1", "STK2"], showIn: ["$"], hasCosts: false},
     mainMoney: "$",
 };
@@ -54,6 +64,8 @@ describe("COMPONENT Reports page — with no Commodities choice", () => {
         render(Page);
         await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
         await new Promise((resolve) => setTimeout(resolve, 400));
+        expect(screen.queryByTestId("reports-error")).toBeNull();
+        expect(screen.getByTestId("bs-section-assets")).toBeTruthy();
         return seen.map((url) => new URL(url).searchParams);
     }
 

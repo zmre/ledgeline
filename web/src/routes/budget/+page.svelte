@@ -24,6 +24,7 @@
     import ChoiceNotKept from "#lib/components/ChoiceNotKept.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
     import ConversionNotices from "#lib/components/ConversionNotices.svelte";
+    import Refreshing from "#lib/components/Refreshing.svelte";
     import {
         choiceLabel,
         choiceNote,
@@ -530,54 +531,58 @@
 
     <ChoiceNotKept />
     <ConversionNotices meta={held.value?.meta} />
-    <FilterNotes {filter} />
+    <Refreshing busy={held.refreshing || (gapsOpen && gaps.refreshing)} class="flex flex-col gap-6">
+        <FilterNotes {filter} />
 
-    {#if !noFigures}
-        <AsyncSection
-            view={reportView}
-            value={held.value}
-            error={held.error}
-            testid="budget-error"
-            label="the budget"
-            loadingLabel="Loading budget"
-            onRetry={() => void budgetStore.report.load(settings.serverUrl ?? "", reportQuery)}
-        >
-            {#snippet children(current)}
-                <BudgetTable
-                    report={current}
-                    {styles}
-                    from={span.from}
-                    to={span.to}
-                    {asOf}
-                    sort={params.sort}
-                    dir={params.dir}
-                    listing={budgetStore.available ? listing.value : null}
-                    goalsByAccount={tableGoals?.byAccount ?? NO_GOALS}
-                    busy={budgetStore.saving}
-                    {removing}
-                    onEdit={openEdit}
-                    onRemove={(journalId, goal) => (removing = {journalId, goal})}
-                    onRemoveCancel={() => (removing = null)}
-                    onRemoveConfirm={(journalId, goal) => void removeGoal(journalId, goal)}
-                />
-            {/snippet}
-        </AsyncSection>
+        {#if !noFigures}
+            <AsyncSection
+                view={reportView}
+                value={held.value}
+                error={held.error}
+                testid="budget-error"
+                label="the budget"
+                loadingLabel="Loading budget"
+                onRetry={() => void budgetStore.report.load(settings.serverUrl ?? "", reportQuery)}
+            >
+                {#snippet children(current)}
+                    <BudgetTable
+                        report={current}
+                        {styles}
+                        from={span.from}
+                        to={span.to}
+                        {asOf}
+                        sort={params.sort}
+                        dir={params.dir}
+                        listing={budgetStore.available ? listing.value : null}
+                        goalsByAccount={tableGoals?.byAccount ?? NO_GOALS}
+                        busy={budgetStore.saving}
+                        {removing}
+                        onEdit={openEdit}
+                        onRemove={(journalId, goal) => (removing = {journalId, goal})}
+                        onRemoveCancel={() => (removing = null)}
+                        onRemoveConfirm={(journalId, goal) => void removeGoal(journalId, goal)}
+                    />
+                {/snippet}
+            </AsyncSection>
 
-        <!-- What the bars are silent about. Below them and collapsed, because it is
+            <!-- What the bars are silent about. Below them and collapsed, because it is
          context for the chart rather than a second chart — and because the
          disclosure is what decides whether it is fetched at all. -->
-        <BudgetGaps
-            gaps={gaps.value}
-            view={gapsView}
-            error={gaps.error}
-            {styles}
-            from={span.from}
-            to={span.to}
-            open={gapsOpen}
-            onToggle={(open) => (settings.budgetGapsOpen = open)}
-            onRetry={() => void budgetStore.gaps.load(settings.serverUrl ?? "", reportQuery)}
-        />
+            <BudgetGaps
+                gaps={gaps.value}
+                view={gapsView}
+                error={gaps.error}
+                {styles}
+                from={span.from}
+                to={span.to}
+                open={gapsOpen}
+                onToggle={(open) => (settings.budgetGapsOpen = open)}
+                onRetry={() => void budgetStore.gaps.load(settings.serverUrl ?? "", reportQuery)}
+            />
+        {/if}
+    </Refreshing>
 
+    {#if !noFigures}
         <div class="divider my-0"></div>
 
         {#if budgetStore.available}

@@ -269,6 +269,10 @@ export const reports = {
     get error(): Error | null {
         return resource.error;
     },
+    /** A newer query is being answered while `report` is still the last one's. */
+    get refreshing(): boolean {
+        return resource.refreshing;
+    },
     /** Fetch + decode the report for `query`; stale responses (superseded by a newer load) are discarded. */
     load: resource.load,
 };

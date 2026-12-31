@@ -14,6 +14,7 @@
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
     import ConversionNotices from "#lib/components/ConversionNotices.svelte";
+    import Refreshing from "#lib/components/Refreshing.svelte";
     import {choiceOffer, commodityQuery, showsChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import FilterNotes from "#lib/filters/FilterNotes.svelte";
     import {commodityName} from "#lib/format/amounts.js";
@@ -76,8 +77,8 @@
      * Net Worth stays. Its failure gets its own banner below, so a broken
      * /api/saas never takes the rest of Insights down with it.
      */
-    // Only a saas report for the span the insights report answers counts: one
-    // still held from the previous span reads as "not loaded yet" (FE-1), so
+    // Only a saas report for the span and filter the insights report answers
+    // counts: one still held from the previous ones reads as "not loaded yet" (FE-1), so
     // it can neither draw old-span boxes nor keep a stale Runway on screen.
     const saasView = $derived(dataView(saas.status, saas.value !== null, sameSpan(saas.query, insights.query)));
     const startup = $derived(saasView === "data" ? saas.value : null);
@@ -125,11 +126,7 @@
     <!-- Error before data (FE-5) — ordered once, inside <AsyncSection>: with the
          data branch first, moving the period and hitting a failure left the
          PREVIOUS period's boxes on screen under the new period's dates. -->
-    <div
-        class={["flex flex-col gap-4 transition-opacity duration-200 motion-reduce:transition-none", insights.refreshing && "opacity-60"]}
-        aria-busy={insights.refreshing}
-        data-testid="insights-content"
-    >
+    <Refreshing busy={insights.refreshing} class="flex flex-col gap-4" data-testid="insights-content">
         <AsyncSection
             view={insights.view}
             value={insights.value}
@@ -294,5 +291,5 @@
                 </div>
             {/snippet}
         </AsyncSection>
-    </div>
+    </Refreshing>
 </div>
