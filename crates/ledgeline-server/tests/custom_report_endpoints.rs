@@ -456,7 +456,7 @@ async fn the_choice_is_kept_for_these_books_in_the_settings_file() {
     let document: toml_edit::DocumentMut = settings.parse().unwrap();
     let ledgers = document["ledgers"].as_table_like().unwrap();
     assert!(
-        ledgers.contains_key(dunce::simplified(&main).to_str().unwrap()),
+        ledgers.contains_key(&ledgeline_core::ui_prefs::ledger_key(&main)),
         "{settings}"
     );
     assert!(!books.root.join("ledgeline.toml").exists());
