@@ -123,6 +123,22 @@ impl Books {
         json!({ "index": index, "fingerprint": item["item"]["fingerprint"], "ops": ops })
     }
 
+    /// Import a QIF file, and answer what the import wrote.
+    async fn import(&self, qif: &'static str) -> Value {
+        let upload = Request::builder()
+            .method("POST")
+            .uri("/api/import/stage")
+            .header("x-ledgeline-filename", "bank.qif")
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(Body::from(qif))
+            .expect("request builds");
+        let (status, stage) = answer(&self.state, upload).await;
+        assert_eq!(status, StatusCode::OK, "{stage}");
+        let commit = json!({ "stageId": stage["stageId"] });
+        self.ok("POST", "/api/import/qb-journal/commit", Some(commit))
+            .await
+    }
+
     /// Undo the last change, which must be `what`, and check the files are
     /// `before` again.
     async fn undoes(&self, what: &str, before: &[Vec<u8>; 2]) -> Value {
@@ -381,20 +397,58 @@ async fn the_other_writes_to_the_journal_are_undone() {
 async fn an_import_written_as_journal_entries_is_undone_whole() {
     let books = Books::open();
     let before = books.files();
-    let upload = Request::builder()
-        .method("POST")
-        .uri("/api/import/stage")
-        .header("x-ledgeline-filename", "bank.qif")
-        .header(header::CONTENT_TYPE, "application/octet-stream")
-        .body(Body::from(QIF))
-        .expect("request builds");
-    let (status, stage) = answer(&books.state, upload).await;
-    assert_eq!(status, StatusCode::OK, "{stage}");
-    let commit = json!({ "stageId": stage["stageId"] });
-    let result = books
-        .ok("POST", "/api/import/qb-journal/commit", Some(commit))
-        .await;
+    let result = books.import(QIF).await;
     assert_eq!(result["imported"], 2);
+    books.undoes("2 transactions imported", &before).await;
+}
+
+/// An import into several files, each of which it also puts in date order, is
+/// one change: undoing it takes the entries out and the old order back.
+#[tokio::test]
+async fn an_import_that_sorts_the_files_it_touches_is_undone_whole() {
+    let main = format!(
+        "{MAIN}\n2026-12-04 By hand, out of order\n    expenses:groceries   $2.00\n    \
+         assets:checking\n"
+    );
+    let mut books = Books::with(&main);
+    // Last year's file, out of order too, with Windows line endings.
+    std::fs::write(
+        books.path("cards/visa.journal"),
+        "2025-06-09 Later\r\n    expenses:groceries  $4.50\r\n    assets:checking\r\n\r\n\
+         2025-06-02 Sooner\r\n    expenses:groceries  $1.50\r\n    assets:checking",
+    )
+    .expect("write");
+    std::fs::write(
+        books.path("ledgeline.toml"),
+        "[ui]\nautoSortJournal = true\n",
+    )
+    .expect("write");
+    books.state =
+        AppState::from_journal_path(books.path("main.journal")).expect("the books open again");
+    let before = books.files();
+
+    let qif = "!Account\nNChecking\nTBank\n^\n!Type:Bank\n\
+        D6/5'25\nT-4.50\nCX\nPHARBOR MARKET\nLFood\n^\n\
+        D12/6'26\nT-5.50\nPPIER 9\nLFood\n^\n";
+    let result = books.import(qif).await;
+    assert_eq!(result["imported"], 2, "{result}");
+    assert!(
+        result["ordering"]["sorted"].as_u64() > Some(1),
+        "both files are sorted: {result}"
+    );
+    let after = books.files();
+    assert_ne!(after[0], before[0], "the main file is written");
+    assert_ne!(after[1], before[1], "last year's file is written");
+    let dates = |text: &[u8]| -> Vec<String> {
+        String::from_utf8_lossy(text)
+            .lines()
+            .filter(|line| line.starts_with("20"))
+            .map(|line| line[..10].to_string())
+            .collect()
+    };
+    for text in &after {
+        assert!(dates(text).is_sorted(), "{}", String::from_utf8_lossy(text));
+    }
     books.undoes("2 transactions imported", &before).await;
 }
 

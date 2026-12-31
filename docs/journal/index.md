@@ -169,7 +169,7 @@ In a narrow window, where each transaction is a card, a tap opens its details in
 
 ### Undo
 
-After a change, a bar at the foot of the page says what was done, with **Undo** beside it. The bar goes after eight seconds, but <kbd>z</kbd> still works: each press takes back one more change, up to the last 20. That covers adding, editing, deleting and reviewing transactions, linking transfers, renaming an account, and the changes the AI assistant makes to transactions.
+After a change, a bar at the foot of the page says what was done, with **Undo** beside it. The bar goes after eight seconds, but <kbd>z</kbd> still works: each press takes back one more change, up to the last 20. That covers adding, editing, deleting and reviewing transactions, linking transfers, renaming an account, the changes the AI assistant makes to transactions, and an import of a [QuickBooks](../imports/quickbooks.md), [QIF](../imports/qif.md) or [other app's](../imports/other-apps.md) export. An import is one change, even when it puts files back in date order.
 
 Undo puts the file back exactly as it was. If something else has changed the file since, such as your text editor, Ledgeline leaves it alone and says so. It doesn't reach budgets, prices, rules files, settings, or the transactions a bank statement import adds. Ledgeline forgets the list when you quit.
 
