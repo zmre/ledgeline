@@ -3,7 +3,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {settings} from "#lib/stores/settings.svelte.js";
 import {CAPABILITIES, STAGE, upload} from "#lib/testing/importFixtures.js";
-import {qbStagedTxnWire, txnFixture} from "#lib/testing/reviewFixture.js";
 import {unsavedNow} from "#ui/lockedBooks/unsaved.js";
 import {importStore} from "./importStore.svelte";
 import {qbJournalStore} from "./qbJournalStore.svelte";
@@ -21,7 +20,7 @@ function engine(format: string): void {
         "/api/import/stage": {...STAGE, format},
         "/api/import/commit": {csvWritten: "bank.csv", journalWritten: "main.journal", imported: 1, ...ORDERED},
         "/api/import/save-csv": {csvWritten: "bank.csv", ...ORDERED},
-        "/api/import/qb-journal/stage-1": {
+        "/api/import/qb-journal/stage-1/preview": {
             stageId: STAGE.stageId,
             transactionCount: 1,
             postingCount: 2,
@@ -29,7 +28,7 @@ function engine(format: string): void {
             unmappedAccounts: [],
             sample: [],
             idMatches: {new: 1, unchanged: 0, conflicting: [], conflictingTotal: 0},
-            txns: [qbStagedTxnWire(txnFixture(1, "Rent"), "441")],
+            review: {all: 1, unknown: 0},
         },
         "/api/import/qb-journal/commit": {
             imported: 1,

@@ -102,12 +102,24 @@ async fn no_page_or_file_of_protected_books_may_be_kept() {
     let inside = app.world.root().join(".locked/Our Books/Books");
     std::fs::write(inside.join("about.md"), "# About us\n").expect("a file");
     std::fs::write(inside.join("receipt.pdf"), "%PDF-1.4\n").expect("a file");
+    let report = "---\ntype: report\ntitle: Rent\njournal: main.journal\n---\n\n\
+                  ```ledgeline-report\nbal expenses\n\nPie title=\"Rent\"\n```\n";
+    std::fs::write(inside.join("rent.md"), report).expect("a file");
     app.post("/api/open", json!({ "path": app.file })).await;
     app.unlock(PASSWORD).await;
     let folder = app.state.folder().expect("open");
     folder.mbr_server().repo().wait_for_scan().await;
-    for path in ["/", "/about/", "/receipt.pdf", "/app/", "/api/folder"] {
-        let (status, headers, _) = send(&app.router, request("GET", path, None, true)).await;
+    let export = Some(json!({ "path": "rent.md" }));
+    for (method, path, body) in [
+        ("GET", "/", None),
+        ("GET", "/about/", None),
+        ("GET", "/receipt.pdf", None),
+        ("GET", "/app/", None),
+        ("GET", "/api/folder", None),
+        ("GET", "/api/editor/ready", None),
+        ("POST", "/api/export/xlsx", export),
+    ] {
+        let (status, headers, _) = send(&app.router, request(method, path, body, true)).await;
         assert_eq!(status, StatusCode::OK, "{path}");
         assert_eq!(headers[header::CACHE_CONTROL], "no-store", "{path}");
     }
