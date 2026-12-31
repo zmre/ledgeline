@@ -27,11 +27,15 @@ The page says what the file holds, [whether all of it will arrive](#did-everythi
 
 QIF dates have no declared order, so Ledgeline reads every date in the file and picks month/day or day/month, whichever fits them. If both fit, because no day in the file is above 12, it says so, names the order it chose, and opens **What will be written**. Check a few dates there. If they are wrong, export a wider date range.
 
-Two-digit years are read as 1969–2068. Quicken's `1/ 5'98` style and `20190711` are understood, and so is an amount written `1'234.56`.
+Two-digit years are read as this century, up to 20 years from now, and as 19xx after that. Quicken's `1/ 5'98` style and `20190711` are understood, and so is an amount written `1'234.56`.
+
+Amounts may use a decimal point or a decimal comma. Ledgeline works out which from the whole file, so `1,250` is a thousand or one and a quarter depending on how the other amounts are written. When nothing in the file settles it, an amount that could be either is listed as one it can't read.
 
 ### Records it can't read
 
 A few bad records don't stop the rest. A record with no date, no amount, or a value that isn't a date or a number is listed with its line, its account and the text in the file, and is left out. So is one whose date only makes sense with the day and month the other way round from the rest. If more than one date in four is like that, the file is refused, because neither order fits.
+
+A record with two dates or two totals is usually two records whose `^` line between them is missing. It is listed and left out, with both values, so that neither is lost without a word. Put the `^` back in the file and read it again. The same goes for a record with two or more amounts that can't be read: one correction can't stand for both.
 
 The list comes first on the page. Each record says what leaving it out does to its account, such as "Without it, Checking will show 31.50 more than in the app it came from". You can:
 
@@ -97,11 +101,12 @@ A file exported from a single account, with no account list, takes its account n
 
 ## Did everything arrive?
 
-Before the import and after it, Ledgeline counts the file's own lines and looks for each transaction, note, check number and class in your journal, one by one. The count doesn't use anything the import itself worked out, so a mistake in how Ledgeline reads the file shows up as something missing.
+Before the import and after it, Ledgeline counts the file's own lines and looks for each transaction, note, check number and class in your journal, one by one. It also compares the date and total of each record with the entry written for it. The count doesn't use anything the import itself worked out, so a mistake in how Ledgeline reads the file shows up as something missing.
 
 - **Everything arrived** means just that. **How that was counted** has the figures, and accounts for the rest: a transfer that is in the file twice is one entry, and records left out are counted apart.
 - **3 things didn't arrive** lists each one with its line number in the file. That is a fault in Ledgeline, so please report it. The line numbers and the letter each line begins with are enough.
-- **How that was counted** also names the lines nothing uses, such as payees' addresses.
+- **How that was counted** also names the lines nothing uses, such as payees' addresses, and lists share splits first: the number of shares isn't changed, so you have to correct it yourself.
+- When the journal can't be read again after the import, the page says that it couldn't be checked. Nothing is known to be missing then.
 
 If you imported the file before with an older version, entries already in your journal may lack a note the file has. The page lists those and leaves the entries as they are.
 
@@ -179,11 +184,11 @@ hledger has no reconciled mark, so Ledgeline records what the file says is recon
     assets:bank:checking   $-200.00
     assets:bank:savings     $200.00
 
-2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, statement:800.00
+2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, statement:800.00, from-import:
     assets:bank:checking      $0.00  = $760.00
 ```
 
-Everything in checking through January 12 is reconciled, except the groceries. `statement:` is the total of what is reconciled, so it should be the balance on the statement you last reconciled. The `= $760.00` is the balance of the whole account, with the groceries in it. If someone later changes, adds or deletes an entry from before that day, hledger stops and reports the difference.
+Everything in checking through January 12 is reconciled, except the groceries. `statement:` is the total of what is reconciled, so it should be the balance on the statement you last reconciled. The `= $760.00` is the balance of the whole account, with the groceries in it. `from-import:` says that Ledgeline worked these figures out. If someone later changes, adds or deletes an entry from before that day by hand, hledger stops and reports the difference.
 
 To see an account's reconciled balance from a terminal, leave out what is outstanding:
 
@@ -202,6 +207,8 @@ Compare it with the statement, and answer **Yes** or **No**. Either way you can 
 - a reconciled record [can't be read](#records-it-cant-read) and is left out, which the panel tells you;
 - the account's opening balance was never reconciled in the source app;
 - the export starts after the account does, so what was reconciled before then isn't in the file.
+
+You can import one file per account, or per year, in any order. When a file adds entries from before a day that an earlier import closed, both figures for that day are worked out again and saved with the entries, and the panel says so. A statement you reconciled yourself is different: its balance came from your bank, so it stays, the new entries are marked as not on that statement, and only the balance of the whole account moves. An import stops, and writes nothing, when it would change an entry on a statement you reconciled, or when a balance you wrote in the journal wouldn't be true any more.
 
 Some accounts get their marks and no balance entry, and the panel says which:
 
@@ -242,7 +249,7 @@ A trade that moves shares is written with the shares as a commodity, the same wa
 | `ReinvDiv`, `ReinvInt`, `ReinvLg`, `ReinvSh` | Shares into `Account:Security`, paid from `Investment Income:…` |
 | `ShrsIn`, `ShrsOut` | Shares into or out of `Account:Security`, against `Equity:Opening Balances`, at the record's price (or total). With neither, the shares carry no cost (`@@ $0`) |
 | `Div`, `IntInc`, `CGLong`, `CGShort`, `MiscInc` | Cash in, from `Investment Income:…` |
-| `XIn`, `XOut`, `Cash` | Cash in or out, against the `L` account |
+| `XIn`, `XOut`, `ContribX`, `WithdrwX`, `Cash` | Cash in or out, against the `L` account |
 | `MargInt`, `MiscExp` | Cash out, to the `L` category or `Investment Expenses` |
 
 An action ending in `X` (`BuyX`, `SellX`, `DivX` …) moves the cash through the `L` account instead of the investment account's own cash.
