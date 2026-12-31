@@ -305,7 +305,7 @@ The command line adds them all, and says how many there are.
 
 ## What QIF can't carry
 
-- **Currencies.** QIF has no currency field. Every amount is written in your journal's default commodity (`D`), or in the currency it uses most, and never in the shares of an investment. For a second currency, import its file into a journal whose default is that currency, or edit the amounts afterwards.
+- **Currencies.** QIF has no currency field. Every amount is written in your journal's default commodity (`D`), or in the currency it uses most, and never in the shares of an investment. Something with a cost counts as an investment unless Ledgeline knows it is a currency or your journal spends it more often than it buys it. For a second currency, import its file into a journal whose default is that currency, or edit the amounts afterwards.
 - **Budgets, scheduled transactions and attachments.** Banktivity and Quicken don't export them.
 - **Past statements.** The file says which entries are [reconciled](#reconciled-entries), not on which statement, so each account is recorded as reconciled once, on its last reconciled day.
 - **Share lots and price history.** Shares come in with their cost (see [Investments](#investments)), but specific lots and stock splits don't, and a `!Type:Prices` list is skipped. hledger can still value holdings from the trade prices with `--infer-market-prices`.

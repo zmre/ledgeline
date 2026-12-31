@@ -2674,3 +2674,18 @@ async fn a_line_an_update_changes_is_off_the_statement_it_was_on() {
     );
     sound(&tree);
 }
+
+/// A currency whose sign Ledgeline doesn't know, and that has been spent in
+/// another.
+#[tokio::test]
+async fn a_currency_with_a_cost_is_still_the_journals_money() {
+    let books = "2025-12-01 Shop\n    expenses:food  R20.00\n    assets:bank:checking  R-20.00\n\n\
+        2025-12-02 Dollars\n    assets:bank:checking  R-180.00 @@ $10.00\n    \
+        assets:usd  $10.00\n\n";
+    let aliases = RECONCILE_ALIASES.replace("commodity $1000.00\n", "");
+    let tree = Tree::with_journal(&format!("{aliases}{books}"));
+    let checking = registers(&[("Checking", &record("1/5/26", "-7.00", "", "Market", "Food"))]);
+    import_all(&tree, &[&checking]).await;
+    let text = tree.journal_text();
+    assert!(text.contains("assets:bank:checking  R-7.00"), "{text}");
+}

@@ -90,7 +90,7 @@ use ledgeline_core::review::is_unknown;
 use ledgeline_core::sort;
 use ledgeline_core::source_names::{self, Choice, SourceNames};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -1697,9 +1697,11 @@ fn wire_id_matches(
 /// 1. The journal's own declared default (a `D AMOUNT` directive —
 ///    [`Journal::default_commodity`]).
 /// 2. The commodity used most often across the journal's own posting amounts
-///    already. Something other than a currency with a cost or a lot is an
-///    investment, so it is never the answer, and counts as what it cost: a brokerage's file has more lines of shares than of money. First-seen order breaking a tie (the same "first occurrence"
-///    precedent [`Journal::commodity_styles`]'s own docs name).
+///    already. Something other than a currency that has a cost or a lot, at
+///    least as often as it is spent or held as money, is an investment. It is
+///    never the answer, and counts as what it cost: a brokerage's file has more
+///    lines of shares than of money. First-seen order breaking a tie (the same
+///    "first occurrence" precedent [`Journal::commodity_styles`]'s own docs name).
 /// 3. The journal's ONE declared [`Journal::commodity_styles`] entry, if it
 ///    has exactly one — found necessary against a real, freshly-split
 ///    multi-file journal: a `commodity $1,000.00` line (hledger's DISPLAY-
@@ -1737,9 +1739,26 @@ pub(crate) fn commodity_for(journal: &Journal) -> Commodity {
     // Euros bought with dollars are still money.
     let is_unit =
         |amount: &Amount| amount.is_annotated() && !currencies.is_currency(&amount.commodity.0);
-    let investments: HashSet<&Commodity> = amounts()
-        .filter(|amount| is_unit(amount))
-        .map(|amount| &amount.commodity)
+    let types = AccountTypes::from_declared(declared);
+    let is_spent = |posting: &Posting| {
+        types.is_cash(&posting.account.0) || types.is_type(&posting.account.0, AccountType::Expense)
+    };
+    // How often each has a cost, and how often it is used as money.
+    let mut uses: HashMap<&Commodity, (usize, usize)> = HashMap::new();
+    for posting in journal.transactions.iter().flat_map(|txn| &txn.postings) {
+        for amount in &posting.amounts {
+            if is_unit(amount) {
+                uses.entry(&amount.commodity).or_default().0 += 1;
+                uses.entry(&paid_in(amount).commodity).or_default().1 += 1;
+            } else if is_spent(posting) {
+                uses.entry(&amount.commodity).or_default().1 += 1;
+            }
+        }
+    }
+    let uses = uses.into_iter();
+    let investments: HashSet<&Commodity> = uses
+        .filter(|(_, (costed, spent))| *costed > 0 && costed >= spent)
+        .map(|(commodity, _)| commodity)
         .collect();
     let mut counts: Vec<(&Commodity, usize)> = Vec::new();
     let money = amounts()
