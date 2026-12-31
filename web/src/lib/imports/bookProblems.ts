@@ -2,6 +2,7 @@
 // missing, what leaving it out does to an account, and the corrections made
 // here. Pure, as `bookMapping.ts` is.
 
+import {amountInputProblem, decToInput, parseAmountInput} from "#lib/api/editMapping.js";
 import {counted, groupDigits} from "./bookMapping";
 import type {BookFix, QbProblem} from "./importTypes";
 
@@ -60,12 +61,18 @@ export function problemsTitle(rows: readonly ProblemRow[], unlisted: number): st
     return left > 0 ? `${counted(left, "record")} left out` : "Every record can be read now";
 }
 
-/** A typed amount as a plain number, or null when it isn't one: `$1,234.5`, `(12.00)`. */
-export function readAmount(text: string): string | null {
-    const bare = text.replace(/[\s$€£,]/g, "");
+/**
+ * A typed amount as a plain number, or why it isn't one. It reads what the
+ * entry editor reads, `12,50` as well as `12.50`, and what people copy from a
+ * statement: `$1,234.5`, `(12.00)`.
+ */
+export function readAmount(text: string): {readonly amount: string} | {readonly problem: string} {
+    const bare = text.replace(/[\s$€£]/g, "").replace(/−/g, "-");
     const inside = /^\((.+)\)$/.exec(bare);
-    const signed = (inside === null ? bare : `-${inside[1]}`).replace(/^\+/, "").replace(/−/g, "-");
-    return /^-?(\d+\.?\d*|\.\d+)$/.test(signed) ? signed.replace(/\.$/, "").replace(/^(-?)\./, "$10.") : null;
+    const signed = inside === null ? bare : `-${inside[1]}`;
+    const read = parseAmountInput(signed);
+    if (read === null) return {problem: (/^-?[\d.,]+$/.test(signed) ? amountInputProblem(signed) : null) ?? "Type a number, such as -12.50."};
+    return {amount: decToInput(read, ".")};
 }
 
 /** What a correction says: `Dated 2025-11-20`, `Amount -90.00`. */

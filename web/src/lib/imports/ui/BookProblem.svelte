@@ -54,9 +54,9 @@
             else refused = "Choose the whole date.";
             return;
         }
-        const amount = readAmount(typed);
-        if (amount === null) refused = "Type a number, such as -12.50.";
-        else onSave({id: problem.id, amount});
+        const read = readAmount(typed);
+        if ("problem" in read) refused = read.problem;
+        else onSave({id: problem.id, amount: read.amount});
     }
 
     function onKeydown(event: KeyboardEvent): void {

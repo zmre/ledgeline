@@ -49,8 +49,16 @@ describe("UNIT bookProblems", () => {
     });
 
     it("reads an amount as people type one, and nothing else", () => {
-        expect(["$1,234.5", "(12.00)", "-7", "+7", ".50", "12."].map(readAmount)).toEqual(["1234.5", "-12.00", "-7", "7", "0.50", "12"]);
-        expect(["", "abc", "1.2.3", "--4", "1e5"].map(readAmount)).toEqual([null, null, null, null, null]);
+        const read = (text: string): string | null => {
+            const said = readAmount(text);
+            return "amount" in said ? said.amount : null;
+        };
+        expect(["$1,234.5", "(12.00)", "-7", "+7", ".50", "12.", "−3.20"].map(read)).toEqual(["1234.5", "-12.00", "-7", "7", "0.50", "12", "-3.20"]);
+        // A decimal comma is one, not thousands.
+        expect(["12,50", "1.234,56", "(1.234,56)", "1,234"].map(read)).toEqual(["12.50", "1234.56", "-1234.56", "1234"]);
+        expect(["", "abc", "1.2.3", "--4", "1e5", "12,34,56"].map(read)).toEqual([null, null, null, null, null, null]);
+        expect(readAmount("")).toEqual({problem: "Type a number, such as -12.50."});
+        expect(readAmount("12,34,56")).toMatchObject({problem: expect.stringContaining("two ways") as string});
     });
 
     it("says what a correction was, and writes the list out as text", () => {
