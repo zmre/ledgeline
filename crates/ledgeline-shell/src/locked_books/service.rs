@@ -1187,6 +1187,9 @@ fn id_of(books: &OpenBooks, store: &Path) -> Option<String> {
 /// Lock `books`, waiting for the tools this app runs and then stopping them.
 fn lock_patiently(books: &OpenBooks) -> Result<(), LockError> {
     let started = Instant::now();
+    // When a tool of ours was last seen, or told to stop. The disk is let go of a
+    // moment later.
+    let mut seen = started;
     let mut stopped = false;
     loop {
         let holders = match books.lock() {
@@ -1196,21 +1199,23 @@ fn lock_patiently(books: &OpenBooks) -> Result<(), LockError> {
         if holders.iter().any(Holder::is_in_the_way) {
             return Err(LockError::Busy(holders));
         }
+        let holders: Vec<Holder> = holders
+            .into_iter()
+            .filter(|holder| !holder.has_ended())
+            .collect();
+        // This process counts as ours, and may never let go.
+        if started.elapsed() < OUR_OWN_PROGRAMS && holders.iter().any(Holder::is_ours) {
+            seen = Instant::now();
+        }
         let only_ours = !holders.is_empty() && holders.iter().all(Holder::is_ours);
-        let patience = if only_ours {
-            OUR_OWN_PROGRAMS
-        } else {
-            NOBODY_KNOWN
-        };
-        if started.elapsed() >= patience {
-            if stopped || !only_ours {
-                return Err(LockError::Busy(holders));
+        if only_ours && !stopped {
+            if started.elapsed() >= OUR_OWN_PROGRAMS {
+                holders.iter().for_each(stop_our_tool);
+                stopped = true;
+                seen = Instant::now();
             }
-            holders.iter().for_each(stop_our_tool);
-            stopped = true;
-            // For the last tries.
-            std::thread::sleep(NOBODY_KNOWN);
-            continue;
+        } else if seen.elapsed() >= NOBODY_KNOWN {
+            return Err(LockError::Busy(holders));
         }
         std::thread::sleep(BETWEEN_TRIES);
     }

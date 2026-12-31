@@ -950,3 +950,24 @@ fn what_is_remembered_of_the_books_goes_only_once_they_are_left() {
     app.open_plain();
     assert_eq!(*lock(&forgot), before + 1);
 }
+
+/// The disk is let go of a moment after the tool that had it open has ended.
+#[cfg(unix)]
+#[test]
+fn a_tool_of_ours_that_ran_for_a_while_is_given_a_moment_too() {
+    let (app, file) = App::with_books_open();
+    let facts = std::fs::read_to_string(&file).expect("its facts");
+    let mut hledger = program_in_the_way(&file, "hledger");
+    let ours = ledgeline_core::own_programs::Running::new(hledger.id());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(NOBODY_KNOWN * 2);
+            hledger.kill().expect("stopped");
+            hledger.wait().expect("ended");
+            drop(ours);
+            std::thread::sleep(NOBODY_KNOWN / 2);
+            std::fs::write(&file, facts).expect("changed");
+        });
+        assert_eq!(app.protected.lock(&app), Outcome::Ok);
+    });
+}
