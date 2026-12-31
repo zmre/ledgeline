@@ -444,7 +444,7 @@ describe("UNIT reports/ui/params — the Accounts tab (2026-10-28)", () => {
     const dflt = defaultReportParams(now);
 
     it("is a tab after Net Worth, with cash flow's range-and-grain controls and a depth, plus daily and weekly", () => {
-        expect(TAB_ORDER).toEqual(["insights", "bs", "is", "cf", "nw", "accounts", "subs"]);
+        expect(TAB_ORDER).toEqual(["insights", "bs", "is", "cf", "nw", "accounts", "subs", "custom"]);
         expect(TAB_LABELS.accounts).toBe("Accounts");
         expect({...TAB_CONTROLS.accounts, intervals: []}).toEqual({...TAB_CONTROLS.cf, intervals: []});
         expect(TAB_CONTROLS.accounts.intervals).toEqual(["total", "daily", "weekly", "monthly", "quarterly", "yearly"]);

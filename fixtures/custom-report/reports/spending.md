@@ -29,11 +29,13 @@ Average
   id=average title="Groceries per month"
 ```
 
+## Last quarter
+
 ```ledgeline-report
 bal expenses -b 2026-10-01 -e 2027-01-01 -M
 
 Table
-  id=quarter title="Last quarter"
+  id=quarter
 ```
 
 ## Checking

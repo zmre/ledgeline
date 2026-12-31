@@ -37,7 +37,7 @@ import type {DepthCommand, DepthSpec} from "#lib/settings/hledgerConfTypes.js";
 import {bucketEnd, bucketStart, lastNBuckets, today} from "#lib/reports/periods.js";
 import {clampedInt, isIsoDate} from "#lib/url/params.js";
 
-export type ReportTab = "insights" | "bs" | "is" | "cf" | "nw" | "accounts" | "subs";
+export type ReportTab = "insights" | "bs" | "is" | "cf" | "nw" | "accounts" | "subs" | "custom";
 /** A bucketing grain: one column per month, quarter or year. */
 export type PeriodInterval = "monthly" | "quarterly" | "yearly";
 
@@ -93,7 +93,7 @@ const ACCOUNT_INTERVALS: readonly ReportInterval[] = ["total", "daily", "weekly"
 const PERIODIC_INTERVALS: readonly ReportInterval[] = ["monthly", "quarterly", "yearly"];
 
 // Insights is the first (default) tab — the dashboard shown when Reports opens.
-export const TAB_ORDER: ReportTab[] = ["insights", "bs", "is", "cf", "nw", "accounts", "subs"];
+export const TAB_ORDER: ReportTab[] = ["insights", "bs", "is", "cf", "nw", "accounts", "subs", "custom"];
 
 /**
  * The tabs with a Commodities control, each with a choice of its own.
@@ -141,6 +141,7 @@ export const TAB_LABELS: Record<ReportTab, string> = {
     nw: "Net Worth",
     accounts: "Accounts",
     subs: "Subscriptions",
+    custom: "Custom",
 };
 
 /** One flat parameter set shared by all tabs, so switching tabs keeps settings. */
@@ -247,6 +248,8 @@ export const TAB_CONTROLS: Record<ReportTab, ControlsConfig> = {
     accounts: {asOf: false, asOfFrom: false, range: true, end: false, intervals: ACCOUNT_INTERVALS, count: false, depth: true, budget: false},
     // Subscriptions scan a fixed trailing window, so they expose no controls.
     subs: {asOf: false, asOfFrom: false, range: false, end: false, intervals: [], count: false, depth: false, budget: false},
+    // A block of a Reporter report: its dates and depth are the report's own.
+    custom: {asOf: false, asOfFrom: false, range: false, end: false, intervals: [], count: false, depth: false, budget: false},
 };
 
 /**
@@ -316,6 +319,7 @@ export const TAB_DEFAULTS: Record<ReportTab, {interval: ReportInterval; count: n
     nw: {interval: "yearly", count: 5},
     accounts: {interval: "monthly", count: 12},
     subs: {interval: "monthly", count: 12}, // inert (subscriptions ignore interval/count)
+    custom: {interval: "monthly", count: 12}, // inert (the report says its own)
 };
 
 export const MAX_COUNT = 120;
@@ -411,7 +415,7 @@ export function defaultReportParams(now: ISODate = today()): ReportParams {
 type EndKey = "asOf" | "to" | "cfTo" | "end" | "insEnd";
 type StartKey = "from" | "cfFrom" | "bsFrom" | "insStart";
 
-/** Each tab's end-date param, or `null` for a tab with no date control (Subscriptions). */
+/** Each tab's end-date param, or `null` for a tab with no date control (Subscriptions, Custom). */
 const END_KEYS: Record<ReportTab, EndKey | null> = {
     insights: "insEnd",
     bs: "asOf",
@@ -420,6 +424,7 @@ const END_KEYS: Record<ReportTab, EndKey | null> = {
     nw: "end",
     accounts: "cfTo",
     subs: null,
+    custom: null,
 };
 
 /** The URL params that carry each tab's end (cash flow also reads its legacy `end`). */
@@ -431,6 +436,7 @@ const END_URL_PARAMS: Record<ReportTab, readonly string[]> = {
     nw: ["end"],
     accounts: ["to"],
     subs: [],
+    custom: [],
 };
 
 /**

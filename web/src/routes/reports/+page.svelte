@@ -18,6 +18,7 @@
         exportCashFlowXlsx,
         exportIncomeStatementXlsx,
         exportSaasXlsx,
+        exportTablesXlsx,
         exportXlsx,
     } from "#lib/export/xlsx.js";
     import AccountReportControls from "#lib/reports/ui/AccountReportControls.svelte";
@@ -37,6 +38,8 @@
     import ReportControls from "#lib/reports/ui/ReportControls.svelte";
     import ReportTable from "#lib/reports/ui/ReportTable.svelte";
     import ReportTabs from "#lib/reports/ui/ReportTabs.svelte";
+    import CustomReportPanel from "#lib/reports/ui/custom/CustomReportPanel.svelte";
+    import {customWorkbook, type ShownReport} from "#lib/reports/ui/custom/customReport.js";
     import SubscriptionsPanel from "#lib/reports/ui/subscriptions/SubscriptionsPanel.svelte";
     import {filteredNames} from "#lib/export/filtered.js";
     import FilterNotes from "#lib/filters/FilterNotes.svelte";
@@ -64,6 +67,7 @@
     import type {AccountReport, ReportCommodities} from "#lib/reports/types.js";
     import type {FlowsPanel} from "#lib/reports/ui/sankeyModel.js";
     import {reportsEnd} from "#lib/stores/reportsEnd.js";
+    import {customReport} from "#lib/stores/customReport.svelte.js";
     import {fetchSaasDetail, saas} from "#lib/stores/saas.svelte.js";
     import {exportsStartup} from "#lib/reports/ui/insights/startup.js";
     import {today} from "#lib/reports/periods.js";
@@ -228,7 +232,7 @@
 
     // Tabs that own their data + controls: they load from their own stores, so the
     // shared reports store, the controls bar, and the export button all sit out.
-    const SELF_HOSTED: ReportTab[] = ["insights", "subs"];
+    const SELF_HOSTED: ReportTab[] = ["insights", "subs", "custom"];
     const selfHosted = $derived(SELF_HOSTED.includes(params.tab));
 
     // Fetch the native report whenever the active tab's query changes, the server
@@ -399,8 +403,10 @@
         switch (params.tab) {
             case "insights":
             case "subs":
-                // Self-hosted: Insights' startup export builds its own name
-                // (`runSaasExport`), and Subscriptions has none.
+            case "custom":
+                // Self-hosted: Insights' startup export and Custom's build
+                // their own names (`runSaasExport`, `customWorkbook`), and
+                // Subscriptions has none.
                 return {title: TAB_LABELS[params.tab], params: "", filename: "report.xlsx"};
             case "bs":
                 // No depth: the tab has no such control and asks the engine for
@@ -464,6 +470,17 @@
         await exportSaasXlsx(report, names, names.filename);
     }
 
+    /** Custom exports the figures of the block on screen, when it has any (a template's text has none). */
+    const customExport = $derived.by(() => {
+        const block = params.tab === "custom" && customReport.view === "data" ? (customReport.value?.shown ?? null) : null;
+        return block === null || block.problem !== null || (block.block?.grid ?? null) === null ? null : block;
+    });
+
+    async function runCustomExport(current: ShownReport): Promise<void> {
+        const workbook = customWorkbook(current, new Date());
+        if (workbook !== null) await exportTablesXlsx(workbook.cover, workbook.sheets, workbook.filename);
+    }
+
     /** Export the current report — the tagged shapes own their builders; nw uses exportXlsx. */
     function runExport(current: Filtered<AnyReport>): Promise<void> {
         const {filename, ...meta} = filteredNames(exportInfo, current.filter?.query);
@@ -492,6 +509,9 @@
             <ExportButton run={() => runExport(current)} />
         {:else if saasExportable}
             <ExportButton run={runSaasExport} label="Export startup metrics as xlsx" />
+        {:else if customExport !== null}
+            {@const current = customExport}
+            <ExportButton run={() => runCustomExport(current)} />
         {/if}
     </div>
 
@@ -535,6 +555,8 @@
             choice={params.commodities.subs}
             onCommodities={(choice) => chooseInPanel("subs", choice)}
         />
+    {:else if params.tab === "custom"}
+        <CustomReportPanel serverUrl={settings.serverUrl} />
     {:else}
         <AsyncSection
             {view}

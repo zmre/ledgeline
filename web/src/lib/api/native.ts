@@ -2397,6 +2397,47 @@ export class LedgelineApi {
         return this.mutate<unknown>("POST", "/api/invoicer/open", 200, {});
     }
 
+    // --- Reports > Custom: a block of a Ledgeline Reporter report ------------
+
+    /** The block chosen for these books, drawn `width` px wide, or why it can't be (decode with `decodeCustomReport`). */
+    customReport(width: number): Promise<unknown> {
+        return this.getJson(`/api/custom-report${queryString({width})}`);
+    }
+
+    /** The reports in the books' folder, each with the id the other calls take (decode with `decodeReportList`). */
+    customReports(): Promise<unknown> {
+        return this.getJson("/api/custom-report/reports");
+    }
+
+    /**
+     * Show the desktop's file picker and wait for the user (decode with
+     * `decodeBrowsedReport`). Construct the client with a long `timeoutMs`:
+     * this waits on a person. 501 without the desktop app.
+     */
+    browseCustomReport(): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/custom-report/browse", 200, {});
+    }
+
+    /** What a report can show, by title (decode with `decodeReportBlocks`). */
+    customReportBlocks(report: string): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/custom-report/blocks", 200, {report});
+    }
+
+    /** One of a report's blocks, drawn (decode with `decodeReportBlock`). */
+    previewCustomReport(report: string, index: number, width: number): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/custom-report/preview", 200, {report, index, width});
+    }
+
+    /** Show that block from now on (decode with `decodeChosen`). */
+    chooseCustomReport(report: string, index: number): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/custom-report/choose", 200, {report, index});
+    }
+
+    /** Open Ledgeline Reporter at the chosen report. 501 without the desktop app; a 500 carries the host's sentence. */
+    openInReporter(): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/custom-report/open", 200, {});
+    }
+
     /** Every budget goal the journal declares (decode with `decodeBudgetListing`). */
     listBudgetLines(): Promise<unknown> {
         return this.getJson("/api/budget/lines");

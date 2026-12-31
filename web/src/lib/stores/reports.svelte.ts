@@ -49,11 +49,13 @@ export type AnyReport = SectionedReport | PeriodReport | BalanceSheetReport | Ba
 export type ReportQuery = TabQuery & ReportFilterQuery;
 
 type TabQuery =
-    // Insights and Subscriptions are served by their own stores
-    // (insights.svelte.ts / subscriptions.svelte.ts); these inert variants only
-    // keep the tab switches exhaustive — neither is ever fetched here.
+    // Insights, Subscriptions and Custom are served by their own stores
+    // (insights.svelte.ts / subscriptions.svelte.ts / customReport.svelte.ts);
+    // these inert variants only keep the tab switches exhaustive — none is
+    // ever fetched here.
     | {tab: "insights"}
     | {tab: "subs"}
+    | {tab: "custom"}
     | ({tab: "bs"; asOf: string} & CommodityQuery)
     // The multi-period sheet: one column per period end from `from`, the last
     // at `asOf`. A separate variant, not optional keys, so a single-date query
@@ -77,6 +79,8 @@ export function buildReportQuery(params: ReportParams): TabQuery {
             return {tab: "insights"};
         case "subs":
             return {tab: "subs"};
+        case "custom":
+            return {tab: "custom"};
         case "bs": {
             const choice = commodityQuery(params.commodities.bs);
             return isPeriodInterval(params.interval)
@@ -157,6 +161,7 @@ async function fetchReport(api: LedgelineApi, query: ReportQuery): Promise<Filte
     switch (query.tab) {
         case "insights":
         case "subs":
+        case "custom":
             // Unreachable: the reports page loads these from their own stores and
             // never calls this one for those tabs.
             throw new Error(`${query.tab} is served by its own store`);
