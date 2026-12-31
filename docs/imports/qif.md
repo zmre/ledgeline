@@ -218,7 +218,7 @@ Each account's row gives its last reconciled day and balance before you import, 
 
 > Checking: reconciled in the QIF file through Jan 12, 2026, balance $800.00. Does that match your last statement?
 
-Compare it with the statement, and answer **Yes** or **No**. Either way you can import: the answer is for you, and isn't written. When the file has a last statement of its own with another figure for that day, the row says so. The figure is lower or higher than the statement's when:
+That balance is what is reconciled, so it can be far from what the account holds now. The line under it is the [whole balance](#balances-that-differ), reconciled or not. Compare the reconciled one with the statement, and answer **Yes** or **No**. Either way you can import: the answer is for you, and isn't written. When the file has a last statement of its own with another figure for that day, the row says so. The figure is lower or higher than the statement's when:
 
 - a reconciled record [can't be read](#records-it-cant-read) and is left out, which the panel tells you;
 - the account's opening balance was never reconciled in the source app;

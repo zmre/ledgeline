@@ -46,6 +46,41 @@ fn opening(name: &str, amount: &str) -> String {
     )
 }
 
+/// What closes a statement moves no money. Neither the entries an import closes
+/// one with nor a person's own are a difference, nor is a later record of a day
+/// that a statement covers.
+#[tokio::test]
+async fn statements_are_no_difference() {
+    let checking = [
+        opening("Checking", "1000.00"),
+        record("1/8/26", "-40.00", "", "Groceries", "Food"),
+        record("1/12/26", "-200.00", "X", "To savings", "[Savings]"),
+    ]
+    .concat();
+    let savings = record("1/12/26", "200.00", "X", "To savings", "[Checking]");
+    let file = registers(&[("Checking", &checking), ("Savings", &savings)]);
+    let tree = Tree::with_journal(&aliases());
+    for sums in balances(&tree, &file).await {
+        assert_eq!(sums.len(), 2, "{sums:?}");
+        assert_eq!(off(&sums), Vec::<&Value>::new());
+    }
+    let text = tree.journal_text();
+    assert!(text.contains("statement:800.00, from-import:"), "{text}");
+
+    let theirs = Tree::with_journal(&text.replace(", from-import:", ""));
+    let late = record("1/9/26", "-7.00", "", "Late", "Food");
+    let more = registers(&[
+        ("Checking", &format!("{checking}{late}")),
+        ("Savings", &savings),
+    ]);
+    for sums in balances(&theirs, &more).await {
+        assert_eq!(off(&sums), Vec::<&Value>::new());
+        assert_eq!(sums[0]["inBooks"], "$753.00");
+    }
+    let text = theirs.journal_text();
+    assert!(text.contains("outstanding:2026-01-12"), "{text}");
+}
+
 /// A transfer whose two halves the file says differently is written twice. Both
 /// accounts are off by it, though every record is there.
 #[tokio::test]

@@ -87,6 +87,11 @@ describe("UNIT bookArrival", () => {
         expect(sameBalanceWords(sum(), "Quicken")).toBe("Its balance is the same as in Quicken: $1,800.00.");
         expect(sameBalanceWords(sum({fromStart: false}), "Quicken")).toBe("The file has the same for these days: $1,800.00.");
         expect(sameBalanceWords(sum({difference: "$1.00"}), "Quicken")).toBeNull();
+        // Beside what is reconciled, which is another figure.
+        expect(sameBalanceWords(sum(), "Quicken", true)).toBe("Counting everything, reconciled or not, its balance is the same as in Quicken: $1,800.00.");
+        expect(sameBalanceWords(sum({fromStart: false}), "Quicken", true)).toBe(
+            "Counting everything, reconciled or not, the file has the same for these days: $1,800.00."
+        );
         const odd = {line: 42, date: "1/5'25", payee: "Transfer", amount: "$-200.00", why: "twice"} as const;
         expect([oddPlace(odd), oddPlace({...odd, line: null})]).toEqual(["Line 42", "Yours"]);
     });
