@@ -34,6 +34,7 @@
     import {aliasListing, aliasStore} from "../aliasStore.svelte";
     import type {AliasFile} from "../importTypes";
     import {createRevealArm, reveal} from "#ui/ui/reveal.js";
+    import AliasesToAccounts from "./AliasesToAccounts.svelte";
 
     let selectedId = $state<string | null>(null);
     let baseFile = $state<AliasFile | null>(null);
@@ -317,6 +318,11 @@
                         <span>{serverError}</span>
                     </div>
                 {/if}
+            {/if}
+
+            {#if loaded.editable}
+                <!-- Not while a line is half edited: the lines this takes out renumber the rest. -->
+                <AliasesToAccounts disabled={dirty || !loaded.files.some((file) => file.aliases.length > 0)} />
             {/if}
         </div>
     {/snippet}

@@ -32,6 +32,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use ledgeline_core::accounts::tags::AccountChange;
 use ledgeline_core::accounts::{self, AccountEdit, AccountPlan};
 use ledgeline_core::convert;
 use ledgeline_core::edit::{JournalEditor, LineEdit};
@@ -41,9 +42,11 @@ use ledgeline_core::qb_accounts::{
 };
 use ledgeline_core::qb_journal::QbJournal;
 use ledgeline_core::reports::AccountType;
+use ledgeline_core::source_names::{NamePlan, ORIGINAL, SourceNames};
 use ledgeline_core::vault::VaultPath;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::AppState;
@@ -185,12 +188,12 @@ pub(crate) struct WireQbDeclareAccount {
 }
 
 /// What a declare wrote.
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireQbDeclared {
     /// Accounts declared.
     pub(crate) declared: Vec<String>,
-    /// Existing declarations that gained tags.
+    /// Existing declarations whose tags or note changed.
     pub(crate) tagged: Vec<String>,
     /// Accounts left alone, and why.
     pub(crate) skipped: Vec<WireQbSkipped>,
@@ -198,7 +201,7 @@ pub(crate) struct WireQbDeclared {
     pub(crate) files: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct WireQbSkipped {
     pub(crate) account: String,
     pub(crate) reason: String,
@@ -456,11 +459,50 @@ fn clip(value: &str) -> String {
 /// What a declare would write: new declarations, tags for existing ones, and
 /// what it leaves alone. Built by [`keep_batch`] or [`rename_batch`], written
 /// by [`write_batch`]; the command line's `--dry-run` reports one unwritten.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct DeclareBatch {
     pub(crate) declare: Vec<NewDeclaration>,
-    pub(crate) add_tags: Vec<(String, Vec<(String, String)>)>,
+    /// At most one for an account.
+    pub(crate) changes: Vec<AccountChange>,
     pub(crate) skipped: Vec<WireQbSkipped>,
+}
+
+impl DeclareBatch {
+    /// Whether there is nothing to write.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.declare.is_empty() && self.changes.is_empty()
+    }
+
+    /// This batch and what `plan` writes, which knows the same accounts by the
+    /// names in the file.
+    pub(crate) fn with_names(mut self, plan: NamePlan) -> Self {
+        for decl in plan.declare {
+            match self.declare.iter_mut().find(|have| have.name == decl.name) {
+                // Declared with the type and tags settled for it already.
+                Some(have) => {
+                    let more = decl.tags.into_iter().filter(|(name, _)| name == ORIGINAL);
+                    let more: Vec<_> = more.filter(|tag| !have.tags.contains(tag)).collect();
+                    have.tags.extend(more);
+                }
+                None => self.declare.push(decl),
+            }
+        }
+        for change in plan.changes {
+            let have = self
+                .changes
+                .iter_mut()
+                .find(|have| have.account == change.account);
+            match have {
+                Some(have) => {
+                    have.add.extend(change.add);
+                    have.remove.extend(change.remove);
+                    have.note = change.note;
+                }
+                None => self.changes.push(change),
+            }
+        }
+        self
+    }
 }
 
 /// Keep mode: declare each of `chosen` (export name, confirmed type) that is
@@ -500,9 +542,10 @@ pub(crate) fn keep_batch(
                 account: declared.name.clone(),
                 reason: format!("already declared and left as written: {why}"),
             }),
-            None if !declared.add_tags.is_empty() => batch
-                .add_tags
-                .push((declared.name.clone(), declared.add_tags.clone())),
+            None if !declared.add_tags.is_empty() => batch.changes.push(AccountChange {
+                set: declared.add_tags.clone(),
+                ..AccountChange::of(&declared.name)
+            }),
             None => {}
         }
     }
@@ -520,7 +563,7 @@ pub(crate) fn rename_batch(
     list: &AccountList,
     sources: &[String],
 ) -> DeclareBatch {
-    let aliases = ledgeline_core::qb_import::plain_aliases(journal);
+    let names = SourceNames::of(journal, parsed, NameMode::Rename);
     let exported = qb_accounts::export_accounts(parsed);
     let mut covered: Vec<String> = Vec::new();
     for source in sources {
@@ -538,7 +581,7 @@ pub(crate) fn rename_batch(
     let mut batch = DeclareBatch::default();
     let mut by_target: BTreeMap<String, Vec<(String, Option<NewDeclaration>)>> = BTreeMap::new();
     for source in covered {
-        let Some(target) = ledgeline_core::qb_import::resolve_account(&source, &aliases) else {
+        let Some(target) = names.resolve(&source) else {
             batch.skipped.push(WireQbSkipped {
                 account: source,
                 reason: "not mapped to an account yet".to_string(),
@@ -599,107 +642,16 @@ fn declare_renamed(
     write_batch(state, batch)
 }
 
-/// Write `batch` in one locked edit and one save; its skips are carried
-/// into the answer.
-pub(crate) fn write_batch(
-    state: &AppState,
-    batch: DeclareBatch,
-) -> Result<WireQbDeclared, AppError> {
-    let mut answer = write_declarations(state, batch.declare, &batch.add_tags)?;
-    answer.skipped.extend(batch.skipped);
-    Ok(answer)
-}
-
-/// Write `batch` (pruned of inherited tags) and `additions` (tags for
-/// existing declarations) in one locked edit and one save.
-fn write_declarations(
-    state: &AppState,
-    batch: Vec<NewDeclaration>,
-    additions: &[(String, Vec<(String, String)>)],
-) -> Result<WireQbDeclared, AppError> {
-    if batch.is_empty() && additions.is_empty() {
-        return Ok(WireQbDeclared::default());
+/// Write `batch` in one locked edit and one save.
+fn write_batch(state: &AppState, batch: DeclareBatch) -> Result<WireQbDeclared, AppError> {
+    if batch.is_empty() {
+        return Ok(WireQbDeclared {
+            skipped: batch.skipped,
+            ..WireQbDeclared::default()
+        });
     }
     let mut guard = lock_editor(state)?;
-    let editor = bound(&mut guard)?;
-    let result = (|| -> Result<WireQbDeclared, AppError> {
-        let journal = Arc::clone(editor.journal());
-        // A name declared since the plan was made is left alone, not
-        // declared twice.
-        let batch: Vec<NewDeclaration> = batch
-            .into_iter()
-            .filter(|decl| !accounts::is_declared(&journal, &decl.name))
-            .collect();
-        let batch = qb_accounts::without_inherited(&journal, batch);
-        let mut answer = WireQbDeclared::default();
-
-        // Tags first, on the lines as read: adding them never moves a line.
-        let mut tag_edits: Vec<(VaultPath, Vec<LineEdit>)> = Vec::new();
-        for (name, tags) in additions {
-            let Some(decl) = journal.accounts.iter().find(|decl| &decl.name.0 == name) else {
-                continue;
-            };
-            let Some(path) = inside(editor, &decl.source_file) else {
-                answer.skipped.push(WireQbSkipped {
-                    account: name.clone(),
-                    reason: "declared in a file outside the books' folder, so left as written"
-                        .to_string(),
-                });
-                continue;
-            };
-            let text = editor.source_text(&path)?;
-            let wanted: Vec<(&str, Option<&str>)> = tags
-                .iter()
-                .map(|(key, value)| (key.as_str(), Some(value.as_str())))
-                .collect();
-            let edits =
-                accounts::tags::directive_tag_edits(&text, decl.position.line as usize, &wanted);
-            if edits.is_empty() {
-                continue;
-            }
-            answer.tagged.push(name.clone());
-            match tag_edits.iter_mut().find(|(at, _)| *at == path) {
-                Some((_, list)) => list.extend(edits),
-                None => tag_edits.push((path, edits)),
-            }
-        }
-        for (path, edits) in &tag_edits {
-            editor.edit_lines(path, edits)?;
-        }
-
-        // Then the new declarations, grouped by the file each goes into.
-        let mut by_file: Vec<(VaultPath, Vec<AccountEdit>)> = Vec::new();
-        for decl in batch {
-            let key = accounts::declaration_file(editor.journal(), &decl.name, |key| {
-                inside(editor, key).is_some()
-            })
-            .or_else(|| journal.source_files.first().cloned())
-            .ok_or_else(|| AppError::Internal("the journal has no files".to_string()))?;
-            let path = editor
-                .source_path(&key)
-                .ok_or_else(|| AppError::Internal("a journal file has no place".to_string()))?;
-            answer.declared.push(decl.name.clone());
-            let edit = AccountEdit::Declare {
-                name: decl.name,
-                tags: decl.tags,
-                note: decl.note,
-            };
-            match by_file.iter_mut().find(|(at, _)| *at == path) {
-                Some((_, list)) => list.push(edit),
-                None => by_file.push((path, vec![edit])),
-            }
-        }
-        for (path, edits) in by_file {
-            editor.declare_accounts(&path, &AccountPlan { edits })?;
-        }
-        answer.files = editor
-            .dirty_files()
-            .into_iter()
-            .map(|path| crate::qb_journal_api::journal_handle(editor.journal(), path))
-            .collect();
-        Ok(answer)
-    })();
-    match result {
+    match apply_declarations(bound(&mut guard)?, batch) {
         Ok(answer) => {
             if !answer.files.is_empty() {
                 save_and_publish(state, &mut guard)?;
@@ -713,9 +665,160 @@ fn write_declarations(
     }
 }
 
+/// Make `batch`'s changes in memory: the edit half of [`write_batch`], and of
+/// an import's one save. Its skips are carried into the answer.
+///
+/// # Errors
+/// What the accounts editor refuses. The editor may hold part of the batch
+/// then, so the caller must drop what it holds.
+pub(crate) fn apply_declarations(
+    editor: &mut JournalEditor,
+    batch: DeclareBatch,
+) -> Result<WireQbDeclared, AppError> {
+    let mut answer = WireQbDeclared {
+        skipped: batch.skipped,
+        ..WireQbDeclared::default()
+    };
+    if batch.declare.is_empty() && batch.changes.is_empty() {
+        return Ok(answer);
+    }
+    let journal = Arc::clone(editor.journal());
+
+    // Changes first, on the lines as read: they never move a line.
+    let mut edits_by_file: Vec<(VaultPath, Vec<LineEdit>)> = Vec::new();
+    for change in &batch.changes {
+        let name = &change.account;
+        let edits = change_edits(editor, &journal, change)?;
+        answer.skipped.extend(edits.left_alone);
+        if edits.edits.is_empty() {
+            continue;
+        }
+        answer.tagged.push(name.clone());
+        for (path, edits) in edits.edits {
+            answer
+                .files
+                .push(crate::qb_journal_api::journal_handle(&journal, &path.0));
+            match edits_by_file.iter_mut().find(|(at, _)| *at == path.1) {
+                Some((_, list)) => list.extend(edits),
+                None => edits_by_file.push((path.1, edits)),
+            }
+        }
+    }
+    for (path, edits) in &edits_by_file {
+        editor.edit_lines(path, edits)?;
+    }
+
+    // Then the new declarations, grouped by the file each goes into. A name
+    // declared since the plan was made is left alone, not declared twice.
+    let declare: Vec<NewDeclaration> = batch
+        .declare
+        .into_iter()
+        .filter(|decl| !accounts::is_declared(&journal, &decl.name))
+        .collect();
+    let mut by_file: Vec<(VaultPath, Vec<AccountEdit>)> = Vec::new();
+    for decl in qb_accounts::without_inherited(&journal, declare) {
+        let key = accounts::declaration_file(editor.journal(), &decl.name, |key| {
+            inside(editor, key).is_some()
+        })
+        .or_else(|| journal.source_files.first().cloned())
+        .ok_or_else(|| AppError::Internal("the journal has no files".to_string()))?;
+        let path = editor
+            .source_path(&key)
+            .ok_or_else(|| AppError::Internal("a journal file has no place".to_string()))?;
+        answer
+            .files
+            .push(crate::qb_journal_api::journal_handle(&journal, &key));
+        answer.declared.push(decl.name.clone());
+        let edit = AccountEdit::Declare {
+            name: decl.name,
+            tags: decl.tags,
+            note: decl.note,
+        };
+        match by_file.iter_mut().find(|(at, _)| *at == path) {
+            Some((_, list)) => list.push(edit),
+            None => by_file.push((path, vec![edit])),
+        }
+    }
+    for (path, edits) in by_file {
+        editor.declare_accounts(&path, &AccountPlan { edits })?;
+    }
+    // An `alias` of the journal's own can rename what a new line declares.
+    if let Some(name) = answer
+        .declared
+        .iter()
+        .find(|name| !accounts::is_declared(editor.journal(), name))
+    {
+        return Err(AppError::BadRequest(format!(
+            "an alias in the journal renames {}, so it can't be declared there; choose the \
+             account the alias gives, or change the alias",
+            clip(name)
+        )));
+    }
+    answer.files.sort();
+    answer.files.dedup();
+    Ok(answer)
+}
+
+/// [`change_edits`]'s result.
+struct ChangeEdits {
+    /// By file: the parse's name for it, and its place.
+    edits: Vec<((PathBuf, VaultPath), Vec<LineEdit>)>,
+    left_alone: Option<WireQbSkipped>,
+}
+
+/// The line edits that make `change`: what it adds goes on the account's first
+/// declaration, and what it takes off comes off any of them.
+fn change_edits(
+    editor: &mut JournalEditor,
+    journal: &Journal,
+    change: &AccountChange,
+) -> Result<ChangeEdits, AppError> {
+    let mut found = ChangeEdits {
+        edits: Vec::new(),
+        left_alone: None,
+    };
+    let Some(decl) = journal
+        .accounts
+        .iter()
+        .find(|decl| decl.name.0 == change.account)
+    else {
+        return Ok(found);
+    };
+    for (at, directive) in decl.directives().enumerate() {
+        let change = if at == 0 {
+            change.clone()
+        } else {
+            AccountChange {
+                remove: change.remove.clone(),
+                ..AccountChange::of(&change.account)
+            }
+        };
+        if change.is_empty() {
+            continue;
+        }
+        let Some(path) = inside(editor, &directive.source_file) else {
+            found.left_alone = Some(WireQbSkipped {
+                account: change.account,
+                reason: "declared in a file outside the books' folder, so left as written"
+                    .to_string(),
+            });
+            continue;
+        };
+        let text = editor.source_text(&path)?;
+        let line = directive.position.line as usize;
+        let edits = accounts::tags::directive_change_edits(&text, line, &change);
+        if !edits.is_empty() {
+            found
+                .edits
+                .push(((directive.source_file.clone(), path), edits));
+        }
+    }
+    Ok(found)
+}
+
 /// The vault path of source key `key` when it is a journal file inside the
 /// books' folder: the only files an import writes declarations into.
-fn inside(editor: &JournalEditor, key: &std::path::Path) -> Option<VaultPath> {
+pub(crate) fn inside(editor: &JournalEditor, key: &std::path::Path) -> Option<VaultPath> {
     editor
         .source_path(key)
         .filter(|path| !editor.is_outside_folder(path))

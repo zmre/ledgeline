@@ -63,7 +63,7 @@ fn a_parent_alias_maps_every_real_account_in_simple_xlsx() {
     );
     let aliases = plain_aliases(&journal);
     assert_eq!(
-        unmapped_accounts(&aliases, &parsed.transactions),
+        unmapped_accounts(|name| resolve_account(name, &aliases), &parsed.transactions),
         Vec::<String>::new(),
         "every account in the fixture must resolve"
     );
@@ -85,7 +85,7 @@ fn the_many_postings_fixtures_sub_account_is_unmapped_without_a_parent_alias() {
     let parsed = qb_journal::parse(&qb_fixture("many-postings.xlsx")).expect("parses");
     let journal = journal("");
     let aliases = plain_aliases(&journal);
-    let unmapped = unmapped_accounts(&aliases, &parsed.transactions);
+    let unmapped = unmapped_accounts(|name| resolve_account(name, &aliases), &parsed.transactions);
     assert!(
         unmapped.iter().any(|account| account
             == "1520 Computer & Office Equipment:1521 Computer & Equipment - Accum Depr"),

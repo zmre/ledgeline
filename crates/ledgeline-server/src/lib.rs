@@ -77,6 +77,7 @@ mod location;
 mod lots_api;
 mod match_api;
 mod new_ledger_api;
+mod original_names_api;
 mod prefs;
 mod price_files;
 mod prices_api;
@@ -2111,6 +2112,12 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route(
             "/api/import/qb-journal/declare",
             post(qb_accounts_api::declare),
+        )
+        // The names an earlier import left in `alias` lines, moved onto the
+        // accounts they stand for. The POST rewrites the user's journal.
+        .route(
+            "/api/import/original-names",
+            get(original_names_api::preview).post(original_names_api::apply),
         )
         // The command-line-parity fix: install the journal's aliases into an
         // `hledger.conf` beside it. A THIRD write target, and the only one that

@@ -2680,8 +2680,14 @@ fn cli_import_qb_journal(
     });
 
     let scope = crate::qb_journal_api::UpdateScope::all_if(args.update_changed);
+    let naming = crate::qb_journal_api::Naming {
+        batch,
+        declaring,
+        list: list_ref,
+        ..Default::default()
+    };
     let report =
-        crate::qb_journal_api::classify_report(state, &parsed, Some(mode), &scope, &declaring)?;
+        crate::qb_journal_api::classify_report(state, &parsed, Some(mode), &naming, &scope)?;
     let transaction_count = parsed.transactions.len();
     let posting_count = parsed
         .transactions
@@ -2708,13 +2714,20 @@ fn cli_import_qb_journal(
             updatable: report.updatable,
             names: mode.as_str(),
             account_list,
-            declared: batch.declare.iter().map(|decl| decl.name.clone()).collect(),
-            tagged: batch
-                .add_tags
+            declared: naming
+                .batch
+                .declare
                 .iter()
-                .map(|(name, _)| name.clone())
+                .map(|decl| decl.name.clone())
                 .collect(),
-            left_alone: batch
+            tagged: naming
+                .batch
+                .changes
+                .iter()
+                .map(|change| change.account.clone())
+                .collect(),
+            left_alone: naming
+                .batch
                 .skipped
                 .iter()
                 .map(|skip| (skip.account.clone(), skip.reason.clone()))
@@ -2723,11 +2736,11 @@ fn cli_import_qb_journal(
         });
     }
 
-    let declared = crate::qb_accounts_api::write_batch(state, batch)?;
     let commit = crate::qb_journal_api::commit_journal(
         state,
         &parsed,
         Some(mode),
+        &naming,
         args.update_changed,
         &crate::qb_journal_api::QbReview::default(),
     )?;
@@ -2778,9 +2791,10 @@ fn cli_import_qb_journal(
         updatable: report.updatable,
         names: mode.as_str(),
         account_list,
-        declared: declared.declared,
-        tagged: declared.tagged,
-        left_alone: declared
+        declared: commit.declared.declared,
+        tagged: commit.declared.tagged,
+        left_alone: commit
+            .declared
             .skipped
             .into_iter()
             .map(|skip| (skip.account, skip.reason))

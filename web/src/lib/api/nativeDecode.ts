@@ -93,6 +93,7 @@ import type {
     AliasFile,
     AliasListing,
     AliasLock,
+    AliasMove,
     AliasRefusal,
     AliasRename,
     BalanceCheck,
@@ -111,6 +112,7 @@ import type {
     IdMatches,
     ImportCapabilities,
     JournalTarget,
+    MovedAlias,
     OrderingReport,
     Prefs,
     ProposedTxn,
@@ -4860,6 +4862,25 @@ export function decodeAliasListing(raw: unknown): AliasListing {
 /** `PUT /api/aliases/{*id}` → the file it just wrote, at its new revision. */
 export function decodeAliasFileResponse(raw: unknown): AliasFile {
     return decodeAliasFile(raw as RawAliasFile, "alias save");
+}
+
+interface RawAliasMove {
+    moved?: {name?: unknown; account?: unknown}[];
+    kept?: {name?: unknown; account?: unknown; message?: unknown}[];
+}
+
+/** `GET`/`POST /api/import/original-names` → which alias names move onto their accounts, and which stay. */
+export function decodeAliasMove(raw: unknown): AliasMove {
+    const move = raw as RawAliasMove | null;
+    if (!Array.isArray(move?.moved) || !Array.isArray(move.kept)) throw new ApiShapeError("alias move: expected moved and kept arrays");
+    const named = (alias: {name?: unknown; account?: unknown}, context: string): MovedAlias => ({
+        name: str(alias.name, `${context} name`),
+        account: str(alias.account, `${context} account`),
+    });
+    return Object.freeze({
+        moved: frozen(move.moved.map((alias, i) => named(alias, `alias move moved[${i}]`))),
+        kept: frozen(move.kept.map((alias, i) => ({...named(alias, `alias move kept[${i}]`), message: str(alias.message, `alias move kept[${i}] message`)}))),
+    });
 }
 
 // The account editor's decoders are shared with Ledgeline Reporter.

@@ -102,6 +102,24 @@ export interface AliasListing {
     readonly files: readonly AliasFile[];
 }
 
+/** An alias whose name moves, or moved, onto its account. */
+export interface MovedAlias {
+    readonly name: string;
+    readonly account: string;
+}
+
+/** An alias that stays, and why. */
+export interface KeptAlias extends MovedAlias {
+    /** A sentence. */
+    readonly message: string;
+}
+
+/** `GET`/`POST /api/import/original-names`: names kept on the accounts instead of in aliases. */
+export interface AliasMove {
+    readonly moved: readonly MovedAlias[];
+    readonly kept: readonly KeptAlias[];
+}
+
 /** `GET /api/import/capabilities` — what this screen may offer at all. */
 /** The engine imports run on: Ledgeline's own rules engine, or hledger when the hidden `engine` preference asks for it. */
 export type ImportEngine = "native" | "hledger";

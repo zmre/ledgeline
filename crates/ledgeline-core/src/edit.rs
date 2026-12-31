@@ -1553,6 +1553,96 @@ impl JournalEditor {
         self.apply(&key, Rope::from_str(&declared), expected)
     }
 
+    /// Whether every account in the journal keeps its name, and every entry
+    /// what it says, with `aliases` taken out of their files. Changes nothing.
+    ///
+    /// # Errors
+    /// As [`remove_aliases`](Self::remove_aliases), but for a journal that
+    /// would not parse, which is `false`.
+    pub fn reads_same_without(
+        &mut self,
+        aliases: &[&crate::model::AliasDirective],
+    ) -> Result<bool, EditError> {
+        match self.without_aliases(aliases) {
+            Ok((_, reparsed)) => Ok(same_reading(&self.journal, &reparsed)),
+            Err(EditError::ParseInvalidAfterEdit(_)) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Take the lines of `aliases` out of their files, when that leaves the
+    /// journal reading the same. In memory like every edit, written by
+    /// [`save`](Self::save).
+    ///
+    /// # Errors
+    /// [`EditError::Unsupported`] when an account would get another name, or a
+    /// line is not the alias it was; [`EditError::Internal`] for a file that
+    /// isn't one of the journal's; [`EditError::ExternalChange`] when a file
+    /// changed since the parse; [`EditError::ParseInvalidAfterEdit`] when the
+    /// journal would not parse. On any error `self` is unchanged.
+    pub fn remove_aliases(
+        &mut self,
+        aliases: &[&crate::model::AliasDirective],
+    ) -> Result<(), EditError> {
+        let (texts, reparsed) = self.without_aliases(aliases)?;
+        if !same_reading(&self.journal, &reparsed) {
+            return Err(EditError::Unsupported(
+                "the journal would read differently without those aliases".to_string(),
+            ));
+        }
+        for (key, text) in texts {
+            if let Some(file) = self.files.get_mut(&key) {
+                file.rope = Rope::from_str(&text);
+                file.dirty = true;
+            }
+        }
+        self.journal = Arc::new(reparsed);
+        Ok(())
+    }
+
+    /// Each file's text without the lines of `aliases`, and the journal it all
+    /// reads as then.
+    fn without_aliases(
+        &mut self,
+        aliases: &[&crate::model::AliasDirective],
+    ) -> Result<(Vec<(PathBuf, String)>, Journal), EditError> {
+        let mut lines: HashMap<&Path, Vec<u32>> = HashMap::new();
+        for alias in aliases {
+            lines
+                .entry(&alias.source_file)
+                .or_default()
+                .push(alias.position.line);
+        }
+        let mut edited = Vec::new();
+        for (file, lines) in lines {
+            let path = self.source_path(file).ok_or_else(|| self.no_buffer(file))?;
+            let key = self.buffer(&path)?;
+            let doc = crate::aliases::AliasDoc::parse(&self.rope_for(&key)?.to_string());
+            let refused =
+                |error: crate::aliases::AliasError| EditError::Unsupported(error.to_string());
+            let edits = lines
+                .iter()
+                .map(|line| {
+                    let at = doc.lines().iter().find(|alias| alias.line == *line);
+                    at.map(|alias| crate::aliases::AliasEdit::Delete { index: alias.index })
+                })
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| {
+                    EditError::Unsupported("that line is no longer an alias".to_string())
+                })?;
+            let plan = crate::aliases::AliasPlan { edits };
+            let text = doc.apply(&plan).map_err(refused)?;
+            doc.verify(&plan, &text).map_err(refused)?;
+            edited.push((key, text));
+        }
+        let mut texts = self.rope_texts();
+        for (key, text) in &edited {
+            texts.insert(self.vault_path_of(key)?, text.clone());
+        }
+        let reparsed = self.reparse(&texts)?;
+        Ok((edited, reparsed))
+    }
+
     /// Track `commodity`'s lots by `method` (`FIFO`, …), or stop tracking them
     /// (`None`): the `lots:` tag on its `commodity` directive, which is how
     /// hledger 2 turns lot tracking on ([`crate::lots::track`]).
@@ -6847,7 +6937,7 @@ fn with_tag_value(segments: &[&str], at: usize, value: &str) -> String {
 /// `segments` (a comment split on `,`) rejoined without the tag in
 /// segment `at`, and its separating comma. Free text that shared its segment
 /// (`groceries reviewed:x`) stays.
-fn without_tag_segment(segments: &[&str], at: usize) -> String {
+pub(crate) fn without_tag_segment(segments: &[&str], at: usize) -> String {
     let segment = segments[at];
     let mut rebuilt: Vec<String> = segments.iter().map(|s| (*s).to_string()).collect();
     let prefix = tag_name_span(segment).map_or("", |name| &segment[..name.start]);
@@ -7210,6 +7300,53 @@ pub fn render_dec(value: Dec, mark: char) -> String {
 /// One transaction's identity for the before/after comparison: the file it lives
 /// in, and its exact source text.
 type TxnSource<'a> = (&'a Path, &'a str);
+
+/// Whether two readings of a journal give every entry, rule and declaration the
+/// same account names, and say the same otherwise.
+fn same_reading(before: &Journal, after: &Journal) -> bool {
+    fn postings(postings: &[crate::model::Posting]) -> Vec<(&str, &str)> {
+        postings
+            .iter()
+            .map(|posting| (posting.account.0.as_str(), posting.comment.as_str()))
+            .collect()
+    }
+    let transactions = |journal: &Journal| -> Vec<_> {
+        let said = journal.transactions.iter().map(|txn| {
+            (
+                txn.date.clone(),
+                txn.description.clone(),
+                txn.comment.clone(),
+                txn.postings.len(),
+            )
+        });
+        said.collect()
+    };
+    let names = |journal: &Journal| -> Vec<String> {
+        let declared = journal.accounts.iter().map(|decl| decl.name.0.clone());
+        declared.collect()
+    };
+    let same_postings =
+        |a: &[crate::model::Posting], b: &[crate::model::Posting]| postings(a) == postings(b);
+    transactions(before) == transactions(after)
+        && names(before) == names(after)
+        && before
+            .transactions
+            .iter()
+            .zip(&after.transactions)
+            .all(|(a, b)| same_postings(&a.postings, &b.postings))
+        && before.periodic_transactions.len() == after.periodic_transactions.len()
+        && before
+            .periodic_transactions
+            .iter()
+            .zip(&after.periodic_transactions)
+            .all(|(a, b)| same_postings(&a.postings, &b.postings))
+        && before.auto_rules.len() == after.auto_rules.len()
+        && before
+            .auto_rules
+            .iter()
+            .zip(&after.auto_rules)
+            .all(|(a, b)| a.raw == b.raw && a.postings == b.postings)
+}
 
 /// Every transaction's exact source text, in journal order, read out of `texts`
 /// (resolved absolute path → whole file contents) using the LF-only line

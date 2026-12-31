@@ -17,10 +17,10 @@
 
 import {classify, type EditFailure} from "#lib/api/editFailure.js";
 import {LedgelineApi, NativeApiUnavailableError, type SaveAliasesBody} from "#lib/api/native.js";
-import {decodeAliasFileResponse, decodeAliasListing} from "#lib/api/nativeDecode.js";
+import {decodeAliasFileResponse, decodeAliasListing, decodeAliasMove} from "#lib/api/nativeDecode.js";
 import {createResource} from "#lib/stores/resource.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
-import type {AliasFile, AliasListing} from "./importTypes";
+import type {AliasFile, AliasListing, AliasMove} from "./importTypes";
 
 export const aliasListing = createResource<string, AliasListing>(async (serverUrl) => decodeAliasListing(await new LedgelineApi(serverUrl).listAliases()));
 
@@ -33,6 +33,9 @@ let listingKey: string | null = null;
 
 /** A save either lands (handing back the file the engine wrote) or fails with a classified reason. */
 export type AliasSaveOutcome = {ok: true; file: AliasFile} | {ok: false; failure: EditFailure};
+
+/** What `keepOnAccounts` found or did, or why it could not. */
+export type AliasMoveOutcome = {ok: true; move: AliasMove} | {ok: false; failure: EditFailure};
 
 export const aliasStore = {
     /** False once the engine has answered 404 for `/api/aliases` — an older engine. */
@@ -93,6 +96,27 @@ export const aliasStore = {
             // reports as `editable: false`. Conflating the two would make one
             // read-only server remove the whole screen.
             return {ok: false, failure};
+        } finally {
+            saving = false;
+        }
+    },
+
+    /**
+     * Which names could be kept on the accounts instead of in aliases, or, with
+     * `write`, keep them there: the engine declares, tags and takes the alias
+     * lines out in one save.
+     */
+    async keepOnAccounts(write: boolean): Promise<AliasMoveOutcome> {
+        const url = settings.serverUrl;
+        if (url === null) return {ok: false, failure: {kind: "unavailable", message: "No server is configured."}};
+        saving = true;
+        try {
+            const api = new LedgelineApi(url);
+            const move = decodeAliasMove(await (write ? api.keepOriginalNames() : api.originalNames()));
+            if (write) await this.reload(url);
+            return {ok: true, move};
+        } catch (error) {
+            return {ok: false, failure: classify(error)};
         } finally {
             saving = false;
         }

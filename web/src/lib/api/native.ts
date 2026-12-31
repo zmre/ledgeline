@@ -2169,6 +2169,16 @@ export class LedgelineApi {
         return this.mutate<unknown>("PUT", `/api/aliases/${encodeRulesId(journalId)}`, 200, body);
     }
 
+    /** Which alias names an import could keep on the accounts instead, and why the rest stay (decode with `decodeAliasMove`). */
+    originalNames(): Promise<unknown> {
+        return this.getJson("/api/import/original-names");
+    }
+
+    /** Move those names onto the accounts, in one save. → 200, as `originalNames`; 409 when a file moved underneath the editor. */
+    keepOriginalNames(): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/import/original-names", 200);
+    }
+
     /** The `hledger.conf` in force and what Ledgeline reads from it (decode with `decodeHledgerConf`). */
     hledgerConf(): Promise<unknown> {
         return this.getJson("/api/hledger-conf");

@@ -35,6 +35,8 @@ Statement conversion handles CSV/TSV/SSV, OFX/QFX/QBO, and xls/xlsx/xlsm/xlsb/od
 | `crates/ledgeline-core/src/sort.rs` | Format-preserving date sort of a journal file |
 | `crates/ledgeline-core/src/reconcile/` | Reconciled periods: the tags, reading and writing the `Statement balance` entry, and working both out from an export's marks |
 | `crates/ledgeline-server/src/import_marks.rs` | Lining an export's marks up with the journal, and saying the result in words |
+| `crates/ledgeline-core/src/source_names.rs` | What an imported file calls each account: looking a name up, and the `original:` tags that remember it |
+| `crates/ledgeline-server/src/original_names_api.rs` | `/api/import/original-names`: moving names out of `alias` lines onto accounts |
 | `crates/ledgeline-core/src/journals.rs` | Ranking candidate target journals, by content only |
 | `crates/ledgeline-core/src/aliases.rs` | `alias` directives: forwarding them to `--alias`, and the one-line-wide span editor |
 | `crates/ledgeline-core/src/hledger_conf.rs` | `hledger.conf`: reading its `--alias` options, and the escaping rule for writing one |
@@ -944,6 +946,74 @@ panel. The same file also works from the command line
 How to export the report and map accounts is on the user page, [Importing from QuickBooks](../imports/quickbooks.md).
 
 Re-imports are deduplicated by QuickBooks' own Trans #, which every imported transaction carries as an `id:` tag. The commit uses the same id index as the CSV/OFX path's [re-download matching](#matching-a-re-download-by-row-id): a transaction whose id is already in the journal is left alone, and one whose id is present but whose content differs is reported as a conflict and never overwritten. That is why re-running "All dates" every time is safe, and it is the recommended practice.
+
+## What a source calls each account
+
+Quicken, QuickBooks and the rest name accounts their own way. `ledgeline_core::source_names` finds the journal account a name stands for, and says how to remember an answer. It looks in this order:
+
+1. The answer the user just gave, then an `original:` tag for that name.
+2. For the nearest name above it (`Auto` for `Auto:Fuel`) that has an answer, a tag or a plain alias: that account, and the rest of the name. A tag wins over an alias for the same name.
+3. An account declared under that very name.
+
+Names two accounts both claim have no answer. Only an account's own tag counts: hledger passes tags down to sub-accounts, where each would claim the name again. A category is never read as a child of an account with the same name.
+
+The commit request's `mapping` holds the answers, by the file's name for each account:
+
+```json
+{
+    "stageId": "f3a1…",
+    "mapping": {
+        "Checking": {"account": "assets:bank:joint"},
+        "Food": {"account": "expenses:food"},
+        "Old Loan": {"account": "liabilities:loan", "kind": "other-liability", "type": "L"}
+    }
+}
+```
+
+`kind` and `type` are only needed to overrule what the preview said a name is. Everything is written in one save: declarations, tags, then entries. `ImportWrite` carries all of it, so when any part is refused, every file stays as it was.
+
+- An account nothing declares is declared, with a type, `clearing:` when it is where transfers pass through, and the source's description of it as the note. The note comes first, so that it reads as text: `account assets:bank:joint  ; Joint account, type: C, original: Checking`.
+- A tag is written only when the journal would not already read the name that way. A name moved to another account loses its old tag.
+- An account already declared keeps what is written there. It gets the source's description only when it has no note.
+
+A tag's value ends at a comma, so commas become spaces, and names are compared after the same change. When that makes two names of one file the same and they belong to different accounts, the one with the comma is escaped: `original: Meals%2C Travel`. The response lists names that could still not be remembered in `notRemembered`, and what was written on accounts in `declared`:
+
+```json
+{
+    "imported": 1204,
+    "declared": {
+        "declared": ["assets:bank:joint", "liabilities:loan"],
+        "tagged": ["expenses:food"],
+        "skipped": [],
+        "files": ["accounts.journal"]
+    },
+    "notRemembered": []
+}
+```
+
+### Moving names out of aliases
+
+`GET /api/import/original-names` says which `alias` lines only a whole-book import uses, and `POST` moves them:
+
+```json
+{
+    "moved": [{"name": "Checking", "account": "assets:bank:joint", "journalId": "main.journal", "line": 2}],
+    "kept": [
+        {
+            "name": "Dining",
+            "account": "expenses:dining",
+            "journalId": "main.journal",
+            "line": 5,
+            "reason": "rules",
+            "message": "Bank imports may need it: bank.csv.rules can use this name."
+        }
+    ],
+    "declared": ["assets:bank:joint"],
+    "tagged": []
+}
+```
+
+`reason` is `pattern`, `entries`, `rules`, `outside`, `account` or `clash`. The journal is parsed without the lines and every account name compared, so an alias goes only when nothing reads differently. A rules file is taken to use a name when any account it assigns could be that name: `account2 %category`, a `fields` list with an account column, or an `include` of a file that can't be found could be any name, and keep every alias.
 
 ## Reconciled marks from an export
 

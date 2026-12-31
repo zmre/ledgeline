@@ -111,4 +111,23 @@ The [QuickBooks Journal import](../imports/quickbooks.md) asks you to map each Q
 
 A QuickBooks Journal export can't go through `hledger import`, so the import applies these aliases itself as it writes the transactions. It only uses plain aliases there. A regular expression alias never maps a QuickBooks account, and the import reports the account as unmapped instead.
 
+### Keeping the names on the accounts instead
+
+An alias renames everything in your journal that comes after it, not only what you import. If an account of your own happens to be spelled like one in the export, the alias renames it too. An import can remember a name on the account instead, with an `original:` tag that nothing else reads:
+
+```journal
+account assets:bank:Checking  ; type: C, original: Checking
+```
+
+**Keep these names on the accounts instead**, at the bottom of the tab, moves the names from an earlier import there. It first lists what would move and what has to stay. When you confirm, Ledgeline declares each account that isn't declared yet, adds the tags and takes the alias lines out, in one save. An alias stays when:
+
+- your journal is written with that name, so it would read differently without the alias
+- a rules file can file bank lines under that name. hledger applies aliases to a statement it imports, but doesn't know about the tag
+- it is a regular expression
+- it, or its account, is in a file outside your books' folder
+
+You don't have to do this. Imports keep reading your aliases, and Ledgeline changes none of them unless you ask. When an account's tag and an alias both answer for a name, the tag wins.
+
+In a tag, a comma ends the value, so `Meals, Travel` is kept as `original: Meals Travel`. An account can have several `original:` tags, one for each name. A tag counts for its own account and, like an alias, for the categories under that name: `original: Food` on `expenses:food` makes `Food:Groceries` into `expenses:food:Groceries`.
+
 For the full reasoning behind these rules, and the hledger behaviour each one was checked against, see [Account aliases](../development/imports-internals.md#account-aliases) in the import internals.
