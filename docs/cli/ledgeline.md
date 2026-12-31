@@ -61,7 +61,8 @@ You don't have to write the command by hand. Set the import up on the New Transa
 | `--statement N`             | Which account to import from a file that holds several, counting from 1. Default: the first.                                                |
 | `--balance AMOUNT`          | The statement's closing balance. If the journal wouldn't match it, nothing is written. Needs `--balance-account`.                           |
 | `--balance-account ACCOUNT` | The account that balance is for.                                                                                                            |
-| `--write-assertion`         | Also write the balance into the journal as a balance assertion.                                                                             |
+| `--balance-date DATE`       | The day that balance is for. Left out, it is the date the file gives for its balance, or that of its newest row.                            |
+| `--write-assertion`         | Also record the statement in the journal: a `Statement balance` entry, with what the bank hadn't seen by then tagged `outstanding:`.        |
 | `--sort`                    | Put the journal back in date order if the import left it out of order.                                                                      |
 | `--into-reconciled`         | Import even when it changes a period you have [reconciled](../journal/reconciling.md). Without it, nothing is written and it says which.    |
 | `--dry-run`                 | Say what would be imported, and write nothing.                                                                                              |

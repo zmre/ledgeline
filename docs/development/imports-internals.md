@@ -194,23 +194,39 @@ The flag does not lose either of these, both checked against the 1.52 and 2.0 bi
   that import exits 1 and writes nothing (`--dry-run` exits 1 too). With the flag, 2.0 behaves as
   1.52 does, and the generated assertions are checked at the root once written, as above.
 
-The flag goes on **that one invocation and no other**, the same rule `--alias` follows. Two unit
-tests check both directions. One asserts the import carries it ahead of the subcommand, and the
-other asserts no balance invocation does.
+The flag goes on **that one invocation and no other**, the same rule `--alias` follows. A unit
+test asserts the import carries it ahead of the subcommand.
 
-### Why the balance verifications read the root
+### How the statement balance is checked
 
-`verify_balance` and `check_assertion` send `include <ROOT>` plus the proposed entries down one
-pipe. They never use two `-f` flags, and never read the target. `include <root>` plus the
-proposed entries is *what the tree will look like once this import lands*. The proposed entries
-are hledger's own dry-run stdout, which is not in the target yet, and the target is reached through
-the root's own `include`, so nothing is counted twice.
+`import/statement.rs` asks the Reconcile page's question of the books *as the import will leave
+them*: the whole tree read from the root, with the proposed entries on the end of the target
+(`JournalEditor::open_with`). hledger isn't run for it, whichever engine imports. It opens a
+`reconcile::Session` for the account on the statement's day and tries these sets of entries:
+
+1. everything the rule for a statement says is on it, which leaves out what is tagged
+   `outstanding:`;
+2. if that doesn't match, the entries that are cleared or came from the bank, the new ones among
+   them, when that is the only such set that matches (`reconcile::explain`'s `exact`) and nothing
+   looks entered twice.
+
+When neither matches, the difference is that of the first set, and the first of `explain`'s ideas
+is the note under it. When one does, `reconcile::finish` is run on the copy, so the preview knows
+whether the statement can be recorded. The commit does the same before it writes anything, and
+refuses a balance that doesn't match. After the append it runs once more on the real editor and
+saves. A balance that matches but can't be recorded (a later statement exists, or no place in the
+file holds the right balance) doesn't stop the import. The preview says why.
+
+The day is the request's `balanceDate`, else the one the file gives (OFX `DTASOF`), else that of
+its newest row.
+
+### Why it reads the root
 
 Reading the target instead caused two failures, and the second is worse:
 
 | | what the user saw |
 | --- | --- |
-| target holds an assertion | `computed: ""` and a **refused commit**, quoting hledger's complaint about a start-of-year line the user never typed |
+| target holds an assertion | no computed balance and a **refused commit**, quoting hledger's complaint about a start-of-year line the user never typed |
 | target holds none | a plausible balance that is silently wrong by whatever the other files hold: `$2043.55` where the truth is `$2038.55`, `matches: false`, and no error anywhere |
 
 `import_endpoints.rs` tests both against the committed
@@ -218,12 +234,8 @@ Reading the target instead caused two failures, and the second is worse:
 number. Equality with the wrong one is the bug, so a test that only checked the right one would
 pass whenever the two coincided.
 
-Two reads deliberately stay on the target:
-
-- **The assertion's date.** It is appended to the target, so it is dated after the target's own
-  last entry. The root of a split layout holds no transactions at all and could not supply a date.
-- **The post-import ordering check.** Date order is a per-file property, and `sort::plan` is our
-  own pure pass over the file's text. It runs no subprocess, so an assertion cannot make it fail.
+The post-import ordering check stays on the target. Date order is a per-file property, and
+`sort::plan` is our own pure pass over the file's text.
 
 ## Keeping a rules file's `skip` count correct
 
@@ -439,7 +451,7 @@ If it fails after the append, the journal would hold the entries while the marke
 the previous import, and the **next** import of that statement would propose them again. So a
 failed catch-up **rolls the journal back** to the bytes read moments earlier under the write mutex
 and reports the whole commit as failed. That is the same all-or-nothing property
-`preflight_assertion` gives a mistyped balance. If the roll-back itself fails, the error says so
+`statement::require_match` gives a mistyped balance. If the roll-back itself fails, the error says so
 explicitly and names the duplication risk, because the user has to know about that state.
 
 ### Byte compatibility with hledger's own append

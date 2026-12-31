@@ -50,9 +50,20 @@ Ledgeline always checks balances against the whole journal you opened, not only 
 
 ## Check the statement balance
 
-The **Statement balance** box is optional. Type the closing balance from your statement and the account it belongs to. OFX files often include the balance, and then Ledgeline fills it in for you.
+The **Statement balance** box is optional. Type the closing balance from your statement, its date and the account it belongs to. OFX files often include the balance and the date, and then Ledgeline fills them in for you. Leave the date empty to use the newest date in the file.
 
-Ledgeline checks the balance against your journal plus the new transactions. It reports "The balance reconciles" or says how far off it is. The account is matched by its full name, and money in its subaccounts is not counted. An account your journal doesn't have is refused, with the likely name when there is one. Tick **Write it into the journal as a balance assertion** if you want hledger to re-check that balance every time it reads the file.
+Ledgeline adds up the account on that day with the new transactions in it, and says "Everything matches" or how far off it is. This is the same check the [Reconcile page](../journal/reconciling.md) makes:
+
+- An entry the bank hasn't seen yet, such as an uncashed check, doesn't make a correct statement look wrong. Ledgeline can tell when the entry is tagged `outstanding:`, or when it is unmarked and the rest are marked cleared (`*`) or came from the bank. The preview names the entries it left out.
+- When it can't tell, it doesn't guess. If one entry is exactly the difference, the preview asks about it by name.
+- Entries dated after the statement don't count.
+- Money in subaccounts counts if that is what makes it match. Otherwise the account is checked by itself.
+
+An account your journal doesn't have is refused, with the likely name when there is one.
+
+**Record it in the journal once it matches** is ticked to begin with. The import then adds the same `Statement balance` entry that finishing a statement on the Reconcile page does, and tags what the bank hadn't seen as `outstanding:`. The account is [reconciled](../journal/reconciling.md) through that day, and hledger checks the balance whenever it reads your journal. To take it back, remove that statement on the Reconcile page. While the balance is off, nothing is imported with this ticked. To import anyway, untick it, then use Reconcile to find the difference.
+
+Nothing is recorded twice, and nothing is recorded behind a later statement. The preview says so when it applies.
 
 ## Preview before writing
 
