@@ -147,6 +147,8 @@ When you're sure, clear out the old copies:
 
 **If your books can't be locked,** another program is still using a file in them. Ledgeline names it, for example "Microsoft Excel still has march.xlsx open." Close that file and click **Try again**. **Leave unlocked** goes back to your books. If you quit Ledgeline while the file is still open, look in Finder. If the *My Books* disk is still there after half a minute, close the file and click the eject button.
 
+**If Ledgeline says your books are in use,** another program is using the *My Books* file, such as a cloud drive or a backup that is copying it. Wait a moment and click **Try again**. If you unlocked the file in Finder and then renamed or moved it, eject the *My Books* disk in Finder first.
+
 **Always open the file from Ledgeline,** not by double-clicking it in Finder. If you unlock it in Finder, Ledgeline uses it without asking for the password, and leaves it unlocked when you quit. To lock it then, choose **File → Lock Books** or click the eject button in Finder.
 
 ### With Invoicer and Reporter
@@ -159,7 +161,7 @@ All three apps open protected books. Choose the same *My Books* file, in Reporte
 | Ledgeline Invoicer | **File → Open Books…**    |
 | Ledgeline Reporter | **File → Open Folder…**   |
 
-While your books are unlocked in one app, the others open them without asking for the password. The books are locked when you quit the last one.
+While your books are unlocked in one app, the others open them without asking for the password. If one of them is asking for it already, click its window and your books open. The books are locked when you quit the last one.
 
 **Lock Books** doesn't work while another of the three has the same books open. It says, for example, "Ledgeline Invoicer still has these books open." Quit that app and click **Try again**.
 
