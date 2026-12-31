@@ -229,12 +229,14 @@ exception is a statement that doesn't match and does with the new rows: they sta
 they are on it.
 
 The balance check of that day, and each later one the rows change, is corrected when it passed
-before. One that failed before is never moved, even when the same import corrects another. Only the
+before. One that failed before is never moved, even when the same import corrects another. It is
+set to what the books hold once a person makes the statement match again, by setting an entry aside
+(`set_aside`) or by changing or deleting one (`settle`). Only the
 figure changes (`EditOp::SetAssertedQuantity`), in the number style it had. When that can't be read
 back, the amount is written as a new one would be.
 
-`corrected` on the dry run and the commit lists each such account, the statement's date and a
-sentence to show, worked out from the tags that were written. `ledgeline import` prints the
+`corrected` on the dry run and the commit lists each such statement, with its account, its date and
+a sentence to show, worked out from the tags that were written. `ledgeline import` prints the
 sentence.
 
 Three things refuse the import, because hledger wouldn't read the journal afterwards. The dry run
@@ -248,7 +250,10 @@ gives the reason in `refused`, and `ledgeline import --dry-run` fails with it:
 
 An unattended sync has nobody to tell, so these don't stop it: the rows go in, tagged, and the
 balance that is wrong is logged. It does stop, before it writes, when a statement's own check
-can't be corrected.
+can't be corrected: the check is in a file Ledgeline doesn't change, automatic posting rules add to
+the account, or an entry on the statement takes its amount from a balance (`KeepError::Assigned`).
+Once the rows are in, an error is only logged, because the import state has to be saved or the next
+sync would add them again.
 
 Any error after the journal is locked reads the files from disk again before it returns.
 

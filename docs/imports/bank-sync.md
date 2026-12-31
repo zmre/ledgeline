@@ -307,7 +307,7 @@ After each sync, Ledgeline compares the balance SimpleFIN reports with your ledg
 
 ### Late transactions in a reconciled month
 
-A bank can send a transaction dated in a month you have already [reconciled](../journal/reconciling.md). A sync handles it [as an import does](new-transactions.md#write-the-changes): it is tagged `outstanding:`, the balance recorded for that statement is corrected, and it waits for the next statement. If that balance can't be corrected, for example because it is in a file outside your journal's folder that Ledgeline doesn't change, the sync leaves that account's new transactions out and says why. A balance you wrote yourself never stops a sync, so if a late transaction makes one wrong, [Problems](../journal/problems.md) lists it.
+A bank can send a transaction dated in a month you have already [reconciled](../journal/reconciling.md). A sync handles it [as an import does](new-transactions.md#write-the-changes): it is tagged `outstanding:`, the balance recorded for that statement is corrected, and it waits for the next statement. If that balance can't be corrected, for example because it is in a file outside your journal's folder that Ledgeline doesn't change, the sync leaves that account's new transactions out and says why, and what to change if you can. A balance you wrote yourself never stops a sync, so if a late transaction makes one wrong, [Problems](../journal/problems.md) lists it.
 
 ## Manual downloads
 
