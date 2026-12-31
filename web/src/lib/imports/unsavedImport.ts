@@ -9,7 +9,11 @@ import {qbJournalStore} from "./qbJournalStore.svelte";
 /** The staged file is in the journal, or its CSV is kept. */
 function isWritten(): boolean {
     return isBookImportStage(importStore.staged)
-        ? qbJournalStore.commitRequested && !qbJournalStore.committing && qbJournalStore.commitError === null && qbJournalStore.commitResult !== null
+        ? qbJournalStore.commitRequested &&
+              !qbJournalStore.committing &&
+              qbJournalStore.commitError === null &&
+              qbJournalStore.commitResult !== null &&
+              !qbJournalStore.changedSinceWrite
         : importStore.writeRequested && !importStore.writeInFlight && importStore.committedError === null && importStore.committed !== null;
 }
 

@@ -139,6 +139,10 @@ let listError = $state<string | null>(null);
 let starting = $state(false);
 /** `Import` was pressed, so a commit exists or is running. */
 let commitRequested = $state(false);
+/** The user's choices as the last write had them: null before one, and once the file was replaced. */
+let writtenChoices = $state.raw<readonly unknown[] | null>(null);
+/** Each is replaced, never changed, when the user chooses again. */
+const choicesNow = (): readonly unknown[] => [requestedMode, answers, typePicks, fixes, skipped, statementAnswers, addPicks, fillPick];
 
 /**
  * The conflicting ids to replace with the export's version: the per-row
@@ -360,6 +364,7 @@ function resetForNewStage(): void {
     listBusy = false;
     listError = null;
     commitRequested = false;
+    writtenChoices = null;
     updateIds = new Set();
     sortingJournalId = null;
     sortMoved = {};
@@ -446,6 +451,7 @@ async function writeStage(serverUrl: string, stageId: string): Promise<void> {
         ...(qbJournalStore.filling ? {fillDetails: true} : {}),
         ...(same.length === 0 ? {} : {same}),
     };
+    const choices = choicesNow();
     const {generation} = followed ?? {};
     await commit.load(serverUrl, body);
     // Another file is open by now: what is held is about that one.
@@ -453,6 +459,7 @@ async function writeStage(serverUrl: string, stageId: string): Promise<void> {
     if (commit.error === null && commit.query === body) {
         edits.clear();
         updateIds = new Set();
+        writtenChoices = choices;
         // The write moved the journal on: the conflicts (and their indices) are re-read.
         const written = commit.value;
         if (written !== null && (written.imported + written.updated + written.journalEdited + written.same > 0 || canFill(written.filled)))
@@ -794,6 +801,7 @@ export const qbJournalStore = {
         try {
             await new LedgelineApi(serverUrl).qbJournalReread(stageId, headerFilename(file.name), bytes);
             taken = true;
+            writtenChoices = null;
             examples = {};
             morePages = [];
             seenProblems = seenProblems.filter((problem) => fixes.has(problem.id));
@@ -972,6 +980,10 @@ export const qbJournalStore = {
     // --- commit ---------------------------------------------------------------
     get commitRequested(): boolean {
         return commitRequested;
+    },
+    /** The user went back after a write, and chose something else. */
+    get changedSinceWrite(): boolean {
+        return updateIds.size > 0 || writtenChoices === null || choicesNow().some((choice, at) => choice !== writtenChoices?.[at]);
     },
     get commitResult(): QbCommitResult | null {
         return commit.value;

@@ -6,11 +6,24 @@ import {CAPABILITIES, STAGE, upload} from "#lib/testing/importFixtures.js";
 import {unsavedNow} from "#ui/lockedBooks/unsaved.js";
 import {importStore} from "./importStore.svelte";
 import {qbJournalStore} from "./qbJournalStore.svelte";
+import type {SimilarEntry} from "./importTypes";
 import "./unsavedImport";
 
 const ENGINE = "http://engine.test";
 const EDIT = {index: 40, fingerprint: "j40", ops: [{op: "setDescription", description: "Rent"} as const]};
 const ORDERED = {ordering: {inOrder: true, moves: [], files: []}};
+
+/** One the import lists beside an entry the journal has. */
+const HELD: SimilarEntry = {
+    id: "441",
+    date: "2026-03-02",
+    description: "To savings",
+    amount: "$50.00",
+    account: "Checking",
+    existing: {index: 4, date: "2026-03-02", description: "From checking", amount: "$50.00"},
+    same: ["transfer"],
+    replaces: false,
+};
 
 /** An engine that stages a file of `format`, and writes it. */
 function engine(format: string): void {
@@ -77,6 +90,20 @@ describe("UNIT what of an import would be lost", () => {
         expect(qbJournalStore.commitError).toBeNull();
         expect(unsaved()).toEqual([]);
         qbJournalStore.reviewSink.stage({overrides: [], journalEdits: [EDIT]});
+        expect(unsaved()).toEqual(ASKED);
+    });
+
+    it.each([
+        ["a transfer that may be there", () => qbJournalStore.setAddedAnyway(HELD, false)],
+        ["whether the statement matches", () => qbJournalStore.setMatchesStatement("Checking", true)],
+        ["whose version of an entry to take", () => qbJournalStore.setUpdate("441", true)],
+    ])("is a book again once this is changed after it was written: %s", async (_what, change) => {
+        engine("quickbooks-journal");
+        await importStore.offerFile(upload("book.csv"));
+        await qbJournalStore.ensurePreview(ENGINE, STAGE.stageId);
+        await qbJournalStore.commitStage(ENGINE, STAGE.stageId);
+        expect(unsaved()).toEqual([]);
+        change();
         expect(unsaved()).toEqual(ASKED);
     });
 });
