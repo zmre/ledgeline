@@ -29,7 +29,7 @@
     import {untrack} from "svelte";
     import ChoiceNotKept from "#lib/components/ChoiceNotKept.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
-    import {choiceOffer, commodityQuery, isAsRecorded, type CommodityChoice, type CommodityQuery} from "#lib/components/commodityChoice.js";
+    import {choiceOffer, commodityQuery, isAsRecorded, type CommodityChoice, type ChosenQuery} from "#lib/components/commodityChoice.js";
     import {formatAmount} from "#lib/domain/money.js";
     import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import {commodityName, DEFAULT_AMOUNT_STYLE, EM_DASH, shownSign, ZERO} from "#lib/format/amounts.js";
@@ -62,9 +62,9 @@
     // null as recorded, so those requests name none.
     const choice = $derived(settings.reportCommodities.home);
     const converting = $derived(!isAsRecorded(choice));
-    const commodity = $derived<CommodityQuery | null>(converting ? commodityQuery(choice) : null);
+    const commodity = $derived<ChosenQuery | null>(converting ? commodityQuery(choice) : null);
     const choose = (next: CommodityChoice): void => settings.setReportCommodities("home", next);
-    const sameCommodity = (a: CommodityQuery | null | undefined, b: CommodityQuery | null): boolean => JSON.stringify(a ?? null) === JSON.stringify(b);
+    const sameCommodity = (a: ChosenQuery | null | undefined, b: ChosenQuery | null): boolean => JSON.stringify(a ?? null) === JSON.stringify(b);
 
     // Under a choice, Activity's own summary for the journal view's filter,
     // asked again only when the question changes (not on a pin or a scroll),

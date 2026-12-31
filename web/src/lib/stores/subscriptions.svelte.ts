@@ -10,14 +10,14 @@
 import {withFilter} from "#lib/api/filterDecode.js";
 import {LedgelineApi, type ReportFilterQuery} from "#lib/api/native.js";
 import {decodeSubscriptionsReport} from "#lib/api/nativeDecode.js";
-import type {CommodityQuery} from "#lib/components/commodityChoice.js";
+import type {ChosenQuery} from "#lib/components/commodityChoice.js";
 import type {Filtered} from "#lib/filters/types.js";
 import type {SubscriptionsReport} from "#lib/reports/insightsTypes.js";
 import {commodityApiParams} from "./reports.svelte";
 import {createResource} from "./resource.svelte";
 
 /** The trailing window's end date, and the tab's Commodities choice. */
-export interface SubscriptionsQuery extends CommodityQuery, ReportFilterQuery {
+export interface SubscriptionsQuery extends ChosenQuery, ReportFilterQuery {
     readonly asOf: string;
 }
 

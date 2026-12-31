@@ -1036,13 +1036,18 @@ export interface BalanceSheetQuery {
  * - `only` / `except`: keep only, or drop, amounts in these commodities,
  *   before any conversion. Never both.
  */
-export interface CommodityParams {
-    /** `main`: the money the books mostly use, which the answer names (`mainMoney`). */
-    value?: "market" | "cost" | "none" | "main";
+export interface ChosenParams {
+    value?: "market" | "cost" | "none";
     valueIn?: string;
     atCost?: boolean;
     only?: readonly string[];
     except?: readonly string[];
+}
+
+/** The same for a report that opens in the books' main money. Every other route refuses `main`. */
+export interface CommodityParams extends Omit<ChosenParams, "value"> {
+    /** `main`: the money the books mostly use, which the answer names (`mainMoney`). */
+    value?: ChosenParams["value"] | "main";
 }
 
 /**
@@ -1155,7 +1160,7 @@ export interface NetWorthQuery extends Omit<CommodityParams, "value">, ReportFil
     depth?: number;
     value?: "market" | "cost";
 }
-export interface BudgetQuery extends CommodityParams, ReportFilterQuery {
+export interface BudgetQuery extends ChosenParams, ReportFilterQuery {
     end?: string;
     interval?: string;
     count?: number;
@@ -1175,7 +1180,7 @@ export interface BudgetQuery extends CommodityParams, ReportFilterQuery {
  * a description filter over the rules cannot narrow "what does my budget not
  * mention".
  */
-export interface BudgetGapsQuery extends CommodityParams, ReportFilterQuery {
+export interface BudgetGapsQuery extends ChosenParams, ReportFilterQuery {
     end?: string;
     interval?: string;
     count?: number;
@@ -1445,7 +1450,7 @@ export interface SaasQuery extends ReportFilterQuery {
      */
     asOf?: string;
 }
-export interface SubscriptionsQuery extends CommodityParams, ReportFilterQuery {
+export interface SubscriptionsQuery extends ChosenParams, ReportFilterQuery {
     asOf?: string;
     /** Months of history to scan (default 24). */
     lookback?: number;
@@ -1460,7 +1465,7 @@ export interface SubscriptionsQuery extends CommodityParams, ReportFilterQuery {
  * is quoted in) unless `valueIn` names one to convert everything to, and
  * `only`/`except` keep holdings by that currency. `atCost` is never sent.
  */
-export interface HoldingsQuery extends CommodityParams, ReportFilterQuery {
+export interface HoldingsQuery extends ChosenParams, ReportFilterQuery {
     asOf?: string;
     /** Comma-separated subtree roots; empty = all accounts. */
     accounts?: string;
@@ -1663,7 +1668,7 @@ export class LedgelineApi {
      * date), every commodity at once (decode with `decodeCashBalances`). The
      * whole journal, ignoring the filter bar — a balance is cumulative.
      */
-    cashBalances(asOf: string, commodity: CommodityParams = {}): Promise<unknown> {
+    cashBalances(asOf: string, commodity: ChosenParams = {}): Promise<unknown> {
         return this.getJson(`/api/balances/cash${queryString({asOf, ...commodityParams(commodity)}, COMMODITY_LIST_KEYS)}`);
     }
 
@@ -1784,7 +1789,7 @@ export class LedgelineApi {
         filter: JournalQueryFilter,
         review?: ReviewWindowQuery,
         recognition: RecognitionRowsQuery | null = null,
-        commodity: CommodityParams = {}
+        commodity: ChosenParams = {}
     ): Promise<unknown> {
         const window = review === undefined ? {} : {today: review.today, reviewLimit: review.limit, reviewMaxDays: review.maxDays};
         return this.getJson(
@@ -1805,7 +1810,7 @@ export class LedgelineApi {
             group?: ChartGroupBy;
             similar?: "1";
         },
-        commodity: CommodityParams = {}
+        commodity: ChosenParams = {}
     ): Promise<unknown> {
         return this.getJson(
             `/api/journal/chart${queryString({...filterParams(filter), ...chart, ...commodityParams(commodity)}, ["commodity", ...COMMODITY_LIST_KEYS])}`

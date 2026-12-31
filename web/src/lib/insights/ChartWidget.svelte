@@ -22,7 +22,7 @@
     import {decodeNarrowed} from "#lib/api/filterDecode.js";
     import {decodeChart} from "#lib/api/journalViewDecode.js";
     import {LedgelineApi} from "#lib/api/native.js";
-    import type {CommodityQuery} from "#lib/components/commodityChoice.js";
+    import type {ChosenQuery} from "#lib/components/commodityChoice.js";
     import {axisTickLabelProps, fittedTicks, labelFormatter, remPadding} from "#lib/components/periodAxis.js";
     import {rootPx} from "#ui/theme/scale.js";
     import {commodityName, DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
@@ -47,7 +47,7 @@
         scope: ChartScope;
         depth: number;
         /** Home's Commodities choice, or null as recorded. */
-        conversion?: CommodityQuery | null;
+        conversion?: ChosenQuery | null;
         /** Whether Show in can draw everything in one commodity, so the not-drawn line says how. */
         drawHint?: boolean;
     } = $props();

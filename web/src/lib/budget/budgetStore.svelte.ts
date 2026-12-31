@@ -27,7 +27,7 @@ import {
     decodeBudgetReport,
     decodeCreatedBudgetFile,
 } from "#lib/api/nativeDecode.js";
-import type {CommodityQuery} from "#lib/components/commodityChoice.js";
+import type {ChosenQuery} from "#lib/components/commodityChoice.js";
 import type {Filtered} from "#lib/filters/types.js";
 import type {BudgetGaps, BudgetReport} from "#lib/reports/types.js";
 import {commodityApiParams} from "#lib/stores/reports.svelte.js";
@@ -36,7 +36,7 @@ import {settings} from "#lib/stores/settings.svelte.js";
 import type {AccountReference, BudgetFile, BudgetListing, BudgetPeriod, CreatedBudgetFile} from "./types";
 
 /** The exact query the budget report is fetched for — always monthly buckets, under the page's Commodities choice. */
-export interface BudgetReportQuery extends CommodityQuery, ReportFilterQuery {
+export interface BudgetReportQuery extends ChosenQuery, ReportFilterQuery {
     /** Carried so `sameBudgetQuery` can tell one span from another; the fetch uses `end`+`count`. */
     from: string;
     end: string;

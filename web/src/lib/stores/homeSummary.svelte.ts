@@ -8,7 +8,7 @@
 
 import {LedgelineApi, type JournalQueryFilter} from "#lib/api/native.js";
 import {decodeJournalSummary} from "#lib/api/journalViewDecode.js";
-import type {CommodityQuery} from "#lib/components/commodityChoice.js";
+import type {ChosenQuery} from "#lib/components/commodityChoice.js";
 import type {JournalSummary} from "#lib/journalView/types.js";
 import {commodityApiParams} from "./reports.svelte";
 import {createResource} from "./resource.svelte";
@@ -19,7 +19,7 @@ export interface HomeSummaryQuery {
     /** The journal view's filter. */
     filter: JournalQueryFilter;
     /** Home's Commodities choice. */
-    commodity: CommodityQuery;
+    commodity: ChosenQuery;
 }
 
 export const homeSummary = createResource<HomeSummaryQuery, JournalSummary>(async (serverUrl, query) =>

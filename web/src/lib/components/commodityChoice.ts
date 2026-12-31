@@ -289,7 +289,17 @@ export interface CommodityQuery {
     readonly except: string | null;
 }
 
+/**
+ * What a view that always has a choice asks for. Never the main money, which
+ * only the reports that open in it take: every other route refuses it.
+ */
+export interface ChosenQuery extends CommodityQuery {
+    readonly value: "none" | null;
+}
+
 /** The engine query for `choice`; for nothing chosen (null), the main money. */
+export function commodityQuery(choice: CommodityChoice): ChosenQuery;
+export function commodityQuery(choice: CommodityChoice | null): CommodityQuery;
 export function commodityQuery(choice: CommodityChoice | null): CommodityQuery {
     if (choice === null) return {value: "main", valueIn: null, atCost: false, only: null, except: null};
     return {

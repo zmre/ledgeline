@@ -28,6 +28,7 @@ import {
     showsChoice,
     shownChoice,
     chosenIn,
+    type ChosenQuery,
     storedChoice,
     toggleIncluded,
     withAtCost,
@@ -257,6 +258,14 @@ describe("UNIT commodityChoice — nothing chosen", () => {
 describe("UNIT commodityChoice — the engine query", () => {
     it("asks for the main money while nothing is chosen, leaving which to the engine", () => {
         expect(commodityQuery(null)).toEqual({value: "main", valueIn: null, atCost: false, only: null, except: null});
+    });
+
+    it("asks for the main money only where nothing chosen is possible: the other routes refuse it", () => {
+        const chosen: ChosenQuery = commodityQuery(AS_RECORDED);
+        expect(chosen.value).toBe("none");
+        // @ts-expect-error -- a budget, a holding or a projection can't be asked for in it
+        const refused: ChosenQuery = commodityQuery(null);
+        expect(refused.value).toBe("main");
     });
 
     it("says value=none when nothing is converted, valueIn otherwise", () => {
