@@ -9,6 +9,8 @@ import {editing} from "#lib/stores/editing.svelte.js";
 import {lastChange} from "#lib/stores/lastChange.svelte.js";
 import {connectFakeEngine, FAKE_JOURNAL_INFO} from "#lib/testing/fakeEngine.js";
 import ChangeBar from "./ChangeBar.svelte";
+import {quickEdit} from "./quickEdit.svelte";
+import {txnFixture} from "#lib/testing/reviewFixture.js";
 
 let kept: {id: number; what: string}[] = [];
 let undos: number[] = [];
@@ -67,6 +69,18 @@ describe("COMPONENT ChangeBar", () => {
         expect(undos).toEqual([12]);
         expect(lastChange.restored?.txnIndex).toBe(7);
         expect(screen.getByTestId("change-undo").title).toBe("Renamed to Bakery");
+    });
+
+    it("steps aside while a row's fields are open, and is there again after", async () => {
+        render(ChangeBar);
+        await editing.remove(3);
+        await tick();
+        quickEdit.open({txn: txnFixture(5, "Rent"), half: false, focus: "description", description: true, account: null});
+        await tick();
+        expect(text()).toBeUndefined();
+        quickEdit.cancel();
+        await tick();
+        expect(text()).toBe("Deleted Corner Shop");
     });
 
     it("undoes with z after the bar has gone, one change per press, until none are left", async () => {

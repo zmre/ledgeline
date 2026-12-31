@@ -2,27 +2,30 @@
     // What just changed in the journal, with Undo beside it, and what might
     // follow ("Always do this for Blue Bottle"). It floats over the foot of the
     // list for a few seconds, never takes the focus, and every button on it has
-    // a key. While the pointer or the focus is on it, it waits.
+    // a key. While the pointer or the focus is on it, it waits; while a row's
+    // fields are open it steps aside, since it may lie over them.
     import {editing} from "#lib/stores/editing.svelte.js";
     import {lastChange} from "#lib/stores/lastChange.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
+    import {quickEdit} from "./quickEdit.svelte";
 
     /** How long the bar stays, in milliseconds. */
     const SHOWN_FOR = 8000;
 
     const notice = $derived(lastChange.notice);
+    const aside = $derived(quickEdit.target !== null);
     let hovered = $state(false);
     let focused = $state(false);
 
     $effect(() => {
-        if (notice === null || hovered || focused) return;
+        if (notice === null || hovered || focused || aside) return;
         const timer = setTimeout(() => lastChange.clear(), SHOWN_FOR);
         return () => clearTimeout(timer);
     });
     // The bar can go while the pointer is on it, and no leave event follows.
     $effect(() => {
-        if (notice === null) hovered = focused = false;
+        if (notice === null || aside) hovered = focused = false;
     });
 
     const offerFor = (keys: string) => notice?.offers.find((offer) => offer.keys === keys);
@@ -49,8 +52,8 @@
 </script>
 
 <!-- Always in the page, so a screen reader hears each new message in it. -->
-<div class="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-[calc(3.5rem+env(safe-area-inset-bottom))]" role="status">
-    {#if notice !== null}
+<div class="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))]" role="status">
+    {#if notice !== null && !aside}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
             class={[

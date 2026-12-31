@@ -114,6 +114,15 @@ export function accountFlow(txn: Transaction): AccountFlow {
     return {kind: "list", accounts};
 }
 
+/**
+ * The account a row's category field changes when none was pointed at: where
+ * the money went, or the first account of an N-way split.
+ */
+export function categoryOf(txn: Transaction): string | null {
+    const flow = accountFlow(txn);
+    return flow.kind === "flow" ? flow.dest : (flow.accounts[0] ?? null);
+}
+
 function sumWhere(txn: Transaction, pick: (qty: Dec) => boolean, negate: boolean): Amount[] {
     const sums = new Map<string, {qty: Dec; style: AmountStyle}>();
     for (const posting of writtenPostings(txn)) {

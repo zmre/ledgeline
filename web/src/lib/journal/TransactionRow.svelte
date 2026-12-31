@@ -5,9 +5,11 @@
     // severity dot with a tooltip; `pulse` briefly highlights the row after
     // problems-drawer navigation.
     //
-    // Editing (native engine only): clicking the description edits it inline
-    // (PATCH {description}); a hover pencil opens the whole-transaction popup
-    // (edit-all → PUT). Account/category inline editing lives in AccountsCell.
+    // Editing (native engine only): clicking the description or an account opens
+    // both as fields in the row, with a strip of buttons under it (quickEdit.ts
+    // keeps what is typed and saves it). The selected row carries "Edit
+    // details", which opens the whole transaction. The table hears the clicks
+    // and keys that are not a control's own.
     //
     // Transfers: a collapsed linked pair (`transfer`) shows its
     // anchoring half's own description followed by ⇄, "→ Jan 2" when the
@@ -26,7 +28,6 @@
     // count is the engine's: more rows end in `+N more`, fewer are
     // padded, so the band is exactly the height the window was laid out
     // with. `lines` = 0 draws today's one-line row unchanged.
-    import {descriptionPatch} from "#lib/api/editMapping.js";
     import {textMeasurer} from "#lib/components/textWidth.js";
     import {uniformAccountLabels} from "#lib/domain/accounts.js";
     import {styleOf} from "#lib/format/amounts.js";
@@ -55,8 +56,9 @@
     import type {SwipeAction} from "#ui/components/swipe/swipe.js";
     import {txnModal} from "./edit/modalState.svelte";
     import {untrack} from "svelte";
-    import {rowActions} from "./rowAction.svelte";
-    import {ENTRY_MOVED, sameEntry} from "./sameEntry";
+    import AccountInput from "#ui/components/AccountInput.svelte";
+    import {TYPING_ATTRIBUTE} from "#ui/ui/typing.js";
+    import {quickEdit, quickFields, type QuickField} from "./quickEdit.svelte";
     import {formatAmount} from "#lib/domain/money.js";
     import {localToday} from "#lib/stores/filters.svelte.js";
     import {accountFlow, cardDate, csvNote, generatedPostings, txnFlowAmounts} from "./rowModel";
@@ -225,30 +227,68 @@
     const canEdit = $derived(editing.canEdit && txn.csv === undefined);
     const origin = $derived(csvNote(txn));
 
-    let editingDesc = $state(false);
-    let draft = $state("");
-    /** The transaction the open field was opened on. */
-    let draftOf: Transaction | null = null;
+    /** What this row reads: the entry, or what is being saved over it. */
+    const view = $derived(quickEdit.shown(txn));
+    const beingSaved = $derived(view !== txn);
+    /** The fields open on this row. */
+    const quick = $derived(mode === "row" ? quickEdit.on(txn, nested) : null);
+    /** Its fields have the room, so the selected row offers the editor only while they are closed. */
+    const offersDetails = $derived(mode === "row" && cursor && canEdit && quick === null);
 
     // A refresh can put another transaction under this row; the draft is not its.
     $effect(() => {
         const now = txn;
-        untrack(() => {
-            if (!editingDesc || draftOf === null || sameEntry(draftOf, now)) return;
-            editingDesc = false;
-            editing.reportFailure({kind: "conflict", message: ENTRY_MOVED});
-        });
+        const half = nested;
+        untrack(() => quickEdit.arrived(now, half));
+    });
+    // Scrolled out of the list, or another page: what was typed is saved.
+    $effect(() => {
+        const open = quick;
+        if (open === null) return;
+        // A microtask later: a teardown reads state as it was before the change
+        // that caused it, and these fields may just have been closed.
+        return () => queueMicrotask(() => quickEdit.target === open && quickEdit.save());
     });
 
-    // Answer `e` from the keyboard. The table cannot reach this state directly:
-    // the list is virtualized, so this row may not have been mounted when the key
-    // was pressed. See rowAction.svelte.ts.
-    $effect(() => {
-        const request = rowActions.request;
-        if (request === null || request.txnIndex !== txn.index || request.action !== "description") return;
-        rowActions.consume(request.nonce);
-        startEditDesc();
-    });
+    function openQuick(focus: QuickField, account?: string): void {
+        const fields = quickFields(view, columns, !expandedRow && transfer === undefined);
+        quickEdit.open({...fields, account: account ?? fields.account, txn, half: nested, focus});
+    }
+
+    /** A field lost the focus: unless another of this row's has it now, the edit is done. */
+    function leftField(): void {
+        const open = quick;
+        setTimeout(() => {
+            const inside = document.activeElement?.closest("[data-quick-edit]") ?? null;
+            if (inside === null && open !== null && quickEdit.target === open) quickEdit.save();
+        }, 0);
+    }
+
+    /** Put the focus in a field that was opened for it, its text selected so that typing replaces it. */
+    const takesFocus =
+        (field: QuickField) =>
+        (node: HTMLElement): void => {
+            if (untrack(() => quick?.focus) !== field) return;
+            const input = node.querySelector("input");
+            input?.focus();
+            input?.select();
+        };
+
+    /** The strip hangs under the row, or over it where the list or the window ends. */
+    let stripAbove = $state(false);
+    function placeStrip(node: HTMLElement): void {
+        const row = node.closest("tr")?.getBoundingClientRect();
+        const list = node.closest("[data-journal-list]")?.getBoundingClientRect();
+        if (row === undefined) return;
+        const end = Math.min(list?.bottom ?? Infinity, window.innerHeight);
+        stripAbove = row.bottom + 2.5 * rootPx() > end;
+    }
+
+    function editDetails(): void {
+        const index = txn.index;
+        quickEdit.save();
+        quickEdit.afterSave(() => txnModal.openEdit(index));
+    }
 
     /** A card's tap: the detail sheet (read-only journals too), else the editor. */
     function openCard(): void {
@@ -270,37 +310,6 @@
         const text = flow.kind === "flow" ? `${flow.source} → ${flow.dest}` : flow.accounts.join(" · ");
         return auto > 0 ? `${text} · +${auto} auto` : text;
     });
-
-    function startEditDesc(): void {
-        if (!canEdit) return;
-        draft = txn.description;
-        draftOf = txn;
-        editingDesc = true;
-    }
-
-    async function commitDesc(): Promise<void> {
-        if (!editingDesc) return;
-        const next = draft.trim();
-        editingDesc = false;
-        if (next === txn.description) return;
-        const result = await editing.patch(txn.index, descriptionPatch(next));
-        if (!result.ok && result.failure.kind !== "conflict") editing.reportFailure(result.failure);
-    }
-
-    function onDescKeydown(event: KeyboardEvent): void {
-        if (event.key === "Enter") {
-            event.preventDefault();
-            void commitDesc();
-        } else if (event.key === "Escape") {
-            event.preventDefault();
-            editingDesc = false;
-        }
-    }
-
-    function descAutofocus(node: HTMLInputElement): void {
-        node.focus();
-        node.select();
-    }
 </script>
 
 {#snippet descriptionContent()}
@@ -331,44 +340,40 @@
             <!-- The code before the description, muted. -->
             <span class="shrink-0 text-muted" data-testid="txn-code">({legHead.code})</span>
         {/if}
-        {#if editingDesc}
-            <input
-                type="text"
-                class="input w-full min-w-0 input-xs"
-                bind:value={draft}
-                aria-label="Edit description"
-                autocomplete="off"
-                onkeydown={onDescKeydown}
-                onblur={commitDesc}
-                use:descAutofocus
-            />
+        {#if quick?.description}
+            <!-- With nothing before it, the field's own padding hangs to the left, so the text stays where it was. -->
+            <div
+                class={["relative min-w-0 grow", flags.length === 0 && (legHead === null || legHead.code === "") && "-ml-3"]}
+                data-quick-edit
+                {@attach takesFocus("description")}
+            >
+                <input
+                    type="text"
+                    class="input w-full min-w-0 text-xs input-xs"
+                    bind:value={quickEdit.description}
+                    aria-label="Edit description"
+                    autocomplete="off"
+                    onblur={leftField}
+                />
+                {#if quick.account === null}{@render quickStrip()}{/if}
+            </div>
         {:else if canEdit}
             <!-- A card (narrow) opens the transaction's detail sheet:
                  an inline field in a card on a phone is too small to work in. -->
             <button
                 type="button"
-                class="min-w-0 truncate text-left"
-                title={mode === "card" ? txn.description : `Click to edit · ${txn.description}`}
-                onclick={mode === "card" ? openCard : startEditDesc}
+                class={["min-w-0 truncate text-left", mode === "row" && "cursor-text", beingSaved && "opacity-60"]}
+                title={mode === "card" ? view.description : `Click to edit · ${view.description}`}
+                onclick={mode === "card" ? openCard : () => openQuick("description")}
+                data-quick-open={mode === "row" ? "" : undefined}
                 data-testid="row-description"
             >
-                {txn.description || "(no description)"}
+                {view.description || "(no description)"}
             </button>
             {@render linkIcon()}
             {@render partnerDate()}
             <CommentIndicator {txn} />
             {@render rejectionChips()}
-            {#if mode === "row"}
-                <button
-                    type="button"
-                    class="btn btn-square shrink-0 btn-ghost opacity-0 btn-xs group-hover/desc:opacity-100 focus:opacity-100"
-                    title="Edit whole transaction"
-                    aria-label="Edit whole transaction"
-                    onclick={() => txnModal.openEdit(txn.index)}
-                >
-                    ✎
-                </button>
-            {/if}
             {#if findable}
                 <button
                     type="button"
@@ -425,7 +430,66 @@
                 ≡
             </button>
         {/if}
+        {#if offersDetails}{@render detailsButton()}{/if}
     </div>
+{/snippet}
+
+{#snippet detailsButton()}
+    <button
+        type="button"
+        class="btn ml-auto shrink-0 gap-1.5 btn-primary btn-xs"
+        title={hint("Edit details", "↵")}
+        aria-label="Edit details"
+        onclick={editDetails}
+        data-testid="edit-details"
+    >
+        <span>Edit<span class="hidden lg:inline">&nbsp;details</span></span>
+        <kbd class="hidden font-sans opacity-80 lg:inline" aria-hidden="true">↵</kbd>
+    </button>
+{/snippet}
+
+{#snippet quickStrip()}
+    <!-- After the last field, so Tab goes description, category, buttons, out.
+         It hangs over the next row rather than making this one taller, and a
+         press on it leaves the focus where it was. Under the category it sits
+         to the left of the field, clear of the list of accounts. -->
+    <div
+        class={[
+            "absolute z-[5] flex items-center gap-1 rounded-box border border-base-300 bg-base-100 p-1 whitespace-nowrap shadow-md",
+            stripAbove ? "bottom-full mb-1.5" : "top-full mt-1.5",
+            quick?.description && quick.account !== null ? "right-full mr-1" : "left-0",
+        ]}
+        role="group"
+        aria-label="Edit"
+        data-quick-strip
+        data-testid="quick-strip"
+        {...{[TYPING_ATTRIBUTE]: ""}}
+        {@attach placeStrip}
+    >
+        <button type="button" class="btn btn-ghost btn-xs" onclick={editDetails} onblur={leftField} data-testid="quick-details">Edit details</button>
+        <button type="button" class="btn gap-1.5 btn-primary btn-xs" onclick={() => quickEdit.save()} onblur={leftField} data-testid="quick-save">
+            Save <kbd class="font-sans opacity-80" aria-hidden="true">↵</kbd>
+        </button>
+        <button type="button" class="btn gap-1.5 btn-ghost btn-xs" onclick={() => quickEdit.cancel()} onblur={leftField} data-testid="quick-cancel">
+            Cancel <kbd class="font-sans text-[0.65rem] opacity-70" aria-hidden="true">esc</kbd>
+        </button>
+    </div>
+{/snippet}
+
+{#snippet categoryField()}
+    {#key quick?.account}
+        <div class="min-w-0 grow" data-quick-edit {@attach takesFocus("category")}>
+            <AccountInput
+                bind:value={quickEdit.account}
+                accountNames={journal.openAccountNames}
+                size="xs"
+                label="Edit category"
+                placeholder={quick?.account ?? ""}
+                onCommit={leftField}
+            />
+            {@render quickStrip()}
+        </div>
+    {/key}
 {/snippet}
 
 {#snippet linkIcon()}
@@ -466,7 +530,19 @@
             <AccountsCell {txn} transferEnds={ends} compact={mode === "card"} />
         </div>
     {:else}
-        <AccountsCell {txn} compact={mode === "card"} />
+        <div class={["flex min-w-0 items-center gap-1.5", beingSaved && "opacity-60"]}>
+            <!-- `relative`: the strip lines up with this column's edge, not with the field in it. -->
+            <div class="relative min-w-0 grow">
+                <AccountsCell
+                    txn={view}
+                    compact={mode === "card"}
+                    onEdit={canEdit && mode === "row" ? (account) => openQuick("category", account) : undefined}
+                    edited={quick?.account ?? null}
+                    field={categoryField}
+                />
+            </div>
+            {#if offersDetails && !columns.description}{@render detailsButton()}{/if}
+        </div>
     {/if}
 {/snippet}
 
@@ -484,6 +560,7 @@
         data-transfer={transfer?.matchId}
         data-review-marker={marker ?? undefined}
         data-expanded=""
+        data-quick-editing={quick !== null ? "" : undefined}
     >
         {#if columns.date}
             <td class="py-1 font-mono text-xs whitespace-nowrap text-base-content/80">{txn.date}</td>
@@ -559,6 +636,7 @@
         data-slot={at}
         data-transfer={transfer?.matchId}
         data-review-marker={marker ?? undefined}
+        data-quick-editing={quick !== null ? "" : undefined}
     >
         {#if columns.date}
             <td class="py-1 font-mono text-xs whitespace-nowrap text-base-content/80">{txn.date}</td>

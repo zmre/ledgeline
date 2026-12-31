@@ -21,7 +21,7 @@ import {settings} from "#lib/stores/settings.svelte.js";
 import {connectFakeEngine, FAKE_ENGINE, FAKE_JOURNAL_INFO} from "#lib/testing/fakeEngine.js";
 import {summaryBody, VIEW_GENERATION, wireRow} from "#lib/testing/journalViewFixture.js";
 import {txnModal} from "./edit/modalState.svelte";
-import {rowActions} from "./rowAction.svelte";
+import {quickEdit} from "./quickEdit.svelte";
 import TransactionTable from "./TransactionTable.svelte";
 
 const DOLLARS: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
@@ -204,7 +204,7 @@ afterEach(() => {
     vi.restoreAllMocks();
     Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
     keymap.reset();
-    rowActions.reset();
+    quickEdit.reset();
     resetJournalView();
 });
 
@@ -396,24 +396,26 @@ describe("COMPONENT TransactionTable detail keys", () => {
         expect(notice()).toBe("Showing every posting");
     });
 
-    it("e opens the editor on an expanded transaction and edits the description inline on a one-line one; c only on one-line rows", async () => {
+    it("e edits the description in place, whether the postings show or not; c only on one-line rows", async () => {
         await show();
         await mount();
         expect(editing.canEdit).toBe(true);
         const openEdit = vi.spyOn(txnModal, "openEdit").mockImplementation(() => {});
-        const open = vi.spyOn(rowActions, "open");
 
         await press("j");
         expect(keymap.active.some((binding) => binding.keys === "c")).toBe(false);
         await press("e");
-        expect(openEdit).toHaveBeenCalledWith(PAYROLL.index);
-        expect(open).not.toHaveBeenCalled();
+        const header = within(rowOf(PAYROLL.index));
+        expect(header.getByLabelText<HTMLInputElement>("Edit description").value).toBe(PAYROLL.description);
+        expect(header.queryByLabelText("Edit category")).toBeNull();
+        quickEdit.cancel();
 
         await press("j");
         expect(keymap.active.some((binding) => binding.keys === "c")).toBe(true);
         await press("e");
-        expect(open).toHaveBeenCalledWith(COFFEE.index, "description");
-        expect(openEdit).toHaveBeenCalledTimes(1);
+        expect(within(rowOf(COFFEE.index)).getByLabelText("Edit description")).toBe(document.activeElement);
+        expect(within(rowOf(COFFEE.index)).getByLabelText("Edit category")).toBeTruthy();
+        expect(openEdit).not.toHaveBeenCalled();
     });
 
     it("the help sheet says what l, L, d, e and c do now", async () => {
@@ -424,7 +426,7 @@ describe("COMPONENT TransactionTable detail keys", () => {
         const label = (keys: string): string | undefined => keymap.active.find((binding) => binding.keys === keys)?.label;
         expect(label("d")).toBe("Show every posting");
         expect(label("l")).toContain("postings");
-        expect(label("e")).toContain("whole transaction");
+        expect(label("e")).toBe("Edit description");
     });
 
     it("forgets l and L when the filter changes", async () => {

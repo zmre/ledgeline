@@ -49,9 +49,9 @@ let nonce = 0;
 /** Undos wait for one another, so `z` pressed twice takes back two changes. */
 let queue: Promise<void> = Promise.resolve();
 
-function show(next: Omit<ChangeNotice, "nonce" | "offers">): void {
+function show(next: Omit<ChangeNotice, "nonce" | "offers">, offers: Offer[] = []): void {
     nonce += 1;
-    notice = {...next, nonce, offers: []};
+    notice = {...next, nonce, offers};
 }
 
 async function undoOne(): Promise<void> {
@@ -91,6 +91,10 @@ export const lastChange = {
     /** A write landed: say so. */
     made(change: UndoableChange): void {
         show({text: change.what, tone: "done", undo: change, undone: false});
+    },
+    /** Something was saved that is not a journal change, so there is nothing to undo; `offers` still stand. */
+    say(text: string, offers: Offer[] = []): void {
+        show({text, tone: "done", undo: null, undone: false}, offers);
     },
     /** Add an offer to the notice for change `id`; dropped when the bar has moved on. */
     offer(id: number, offer: Offer): void {

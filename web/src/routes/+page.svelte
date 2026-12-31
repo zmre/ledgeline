@@ -11,6 +11,8 @@
     import ExportMenu from "#lib/journal/ExportMenu.svelte";
     import {LedgelineApi} from "#lib/api/native.js";
     import ChangeBar from "#lib/journal/ChangeBar.svelte";
+    import RuleFromEdit from "#lib/journal/RuleFromEdit.svelte";
+    import {followUps} from "#lib/journal/followUps.svelte.js";
     import FilterBar from "#lib/filters/FilterBar.svelte";
     import {startUrlSync} from "#lib/filters/urlSync.js";
     import InsightsPanel from "#lib/insights/InsightsPanel.svelte";
@@ -245,6 +247,9 @@
 {/if}
 
 <ChangeBar />
+{#if followUps.rule !== null}
+    <RuleFromEdit draft={followUps.rule} onClose={() => followUps.closeRule()} />
+{/if}
 
 {#if editing.conflict}
     <div class="toast toast-center toast-top z-40">
