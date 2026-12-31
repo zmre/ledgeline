@@ -54,6 +54,7 @@ use crate::model::{
     Anchor, Journal, PeriodExpr, PeriodKind, PeriodSpec, PeriodicTransaction, Posting, Transaction,
 };
 use crate::report_options::ReportInterval;
+use crate::scope::Entries;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -115,6 +116,55 @@ pub struct BudgetOpts<'a> {
     /// `--budget=DESCPAT`: keep only rules whose description contains this
     /// (case-insensitive) substring. `None` selects all rules.
     pub budget_desc: Option<&'a str>,
+}
+
+/// The goals a budget report measures against: every goal of the journal's `~`
+/// rules, or those of the accounts a filter keeps ([`Self::only`]).
+///
+/// Which accounts have a goal at all is read off every rule either way: an
+/// account under a goal the filter leaves out is still budgeted, by a goal that
+/// isn't shown.
+pub struct Goals<'a> {
+    rules: &'a [PeriodicTransaction],
+    keeps: Option<Keeps<'a>>,
+}
+
+/// Whether the account named is one whose goals are counted.
+type Keeps<'a> = Box<dyn Fn(&str) -> bool + 'a>;
+
+impl<'a> Goals<'a> {
+    /// The goals of the accounts `keeps` accepts.
+    #[must_use]
+    pub fn only(rules: &'a [PeriodicTransaction], keeps: impl Fn(&str) -> bool + 'a) -> Self {
+        Self {
+            rules,
+            keeps: Some(Box::new(keeps)),
+        }
+    }
+
+    fn keeps(&self, posting: &Posting) -> bool {
+        self.keeps
+            .as_ref()
+            .is_none_or(|keeps| keeps(&posting.account.0))
+    }
+}
+
+impl<'a> From<&'a [PeriodicTransaction]> for Goals<'a> {
+    fn from(rules: &'a [PeriodicTransaction]) -> Self {
+        Self { rules, keeps: None }
+    }
+}
+
+impl<'a> From<&'a Vec<PeriodicTransaction>> for Goals<'a> {
+    fn from(rules: &'a Vec<PeriodicTransaction>) -> Self {
+        rules.as_slice().into()
+    }
+}
+
+impl<'a, const N: usize> From<&'a [PeriodicTransaction; N]> for Goals<'a> {
+    fn from(rules: &'a [PeriodicTransaction; N]) -> Self {
+        rules.as_slice().into()
+    }
 }
 
 /// Map a rule's fixed-interval UNIT to the report [`Interval`] its occurrences
@@ -740,9 +790,9 @@ pub fn first_date(txns: &[Transaction]) -> Option<&str> {
 /// account, clipped to `depth` segments. With a converter, each posting is
 /// filtered and valued at the firing's date first, as hledger's
 /// `bal --budget --value=then,X` values a goal on the day its rule fires.
-fn accumulate_goal(
+fn accumulate_goal<'p>(
     goals: &mut BTreeMap<String, MixedAmount>,
-    postings: &[Posting],
+    postings: impl IntoIterator<Item = &'p Posting>,
     depth: usize,
     mut valued_at: Option<(&mut Converter<'_>, &str)>,
 ) -> Result<(), ReportError> {
@@ -916,7 +966,7 @@ pub fn budget_report(
     let prices = ReportPrices::none();
     let conversion = Conversion::default();
     let mut converter = Converter::new(&conversion, &prices);
-    Ok(budget_with(txns, rules, opts, &mut converter, None)?.report)
+    Ok(budget_with(txns.into(), &rules.into(), opts, &mut converter, None)?.report)
 }
 
 /// [`budget_report`] with its amounts filtered and shown as `conversion`
@@ -933,20 +983,30 @@ pub fn budget_report(
 /// Amounts nothing converts stay as their own commodity in the cell, as
 /// `hledger -X` keeps them, and are named in [`BudgetReport::meta`].
 ///
+/// Over a filter's [`Entries`], the actuals are the postings it picks, each on
+/// the budgeted account it always counted towards, and `goals` should be the
+/// ones it keeps ([`Goals::only`]).
+///
 /// # Errors
 /// [`ReportError::Unconvertible`] when `conversion` names a target nothing in
 /// the report converts into; [`ReportError`] on decimal overflow or bucket
 /// math.
-pub fn budget_report_converted(
-    txns: &[Transaction],
-    rules: &[PeriodicTransaction],
+pub fn budget_report_converted<'a>(
+    txns: impl Into<Entries<'a>>,
+    goals: impl Into<Goals<'a>>,
     prices: &ReportPrices,
     conversion: &Conversion,
     opts: &BudgetOpts,
 ) -> Result<Converted<BudgetReport>, ReportError> {
     let mut converter = Converter::new(conversion, prices);
     let mut tally = CommodityTally::default();
-    let built = budget_with(txns, rules, opts, &mut converter, Some(&mut tally))?;
+    let built = budget_with(
+        txns.into(),
+        &goals.into(),
+        opts,
+        &mut converter,
+        Some(&mut tally),
+    )?;
     let dates: Vec<&str> = built.ends.iter().map(String::as_str).collect();
     admit(&tally, conversion, prices, &dates)?;
     Ok(Converted {
@@ -973,8 +1033,8 @@ struct BuiltBudget {
 /// so a goal netting to zero keeps its zero), and every amount read counted
 /// into `tally` when there is one.
 fn budget_with(
-    txns: &[Transaction],
-    rules: &[PeriodicTransaction],
+    txns: Entries<'_>,
+    goals: &Goals<'_>,
     opts: &BudgetOpts,
     converter: &mut Converter<'_>,
     mut tally: Option<&mut CommodityTally>,
@@ -982,7 +1042,7 @@ fn budget_with(
     let conversion = converter.conversion();
     // A `recognition:` rule is a schedule, never a goal,
     // even in a recognition file included by mistake.
-    let rules = &*crate::accrual::without_recognition_rules(rules);
+    let rules = &*crate::accrual::without_recognition_rules(goals.rules);
     let buckets = last_n_buckets(opts.end, opts.interval, opts.count)?;
 
     // `last_n_buckets` documents an empty vec for `count == 0`. With no buckets
@@ -1019,6 +1079,7 @@ fn budget_with(
     let goal_accts: BTreeSet<String> = selected
         .iter()
         .flat_map(|rule| &rule.postings)
+        .filter(|posting| goals.keeps(posting))
         .flat_map(|posting| posting.account.self_and_ancestors())
         .collect();
 
@@ -1043,9 +1104,9 @@ fn budget_with(
     // dropped before the merge and so cannot widen the merged scale.
     let mut per_bucket_direct: Vec<BTreeMap<&str, MixedAmount>> =
         vec![BTreeMap::new(); ranges.len()];
-    for txn in txns {
-        for posting in &txn.postings {
-            let date = posting.date.as_deref().unwrap_or(&txn.date);
+    for entry in txns {
+        for posting in entry.postings() {
+            let date = posting.date.as_deref().unwrap_or(&entry.txn.date);
             let index = ranges.partition_point(|(_, to)| to.as_str() < date);
             let Some((start, _)) = ranges.get(index) else {
                 continue; // after the last bucket
@@ -1102,17 +1163,20 @@ fn budget_with(
         (0..buckets.len()).map(|_| BTreeMap::new()).collect();
     // As written, a goal is left exactly as its rules sum it, zeros and all.
     let converting = !conversion.filter.is_all() || conversion.show_in != ShowIn::AsRecorded;
-    for (date, postings) in goal_entries(&selected, &report_start, opts.end, first_date(txns))? {
+    for (date, postings) in
+        goal_entries(&selected, &report_start, opts.end, first_date(txns.books()))?
+    {
         let Some(&index) = bucket_index.get(bucket_key(&date, opts.interval).as_str()) else {
             continue;
         };
+        let postings = || postings.iter().filter(|posting| goals.keeps(posting));
         if let Some(tally) = tally.as_deref_mut() {
-            for posting in postings.iter() {
+            for posting in postings() {
                 tally.note(posting, conversion)?;
             }
         }
         let valued_at = converting.then_some((&mut *converter, date.as_str()));
-        accumulate_goal(&mut goal_own[index], &postings, opts.depth, valued_at)?;
+        accumulate_goal(&mut goal_own[index], postings(), opts.depth, valued_at)?;
     }
     // A converted goal is a sum of valued firings: drop what nets to zero, as
     // valuing the sum would.
@@ -1349,7 +1413,7 @@ pub fn budget_gaps(
     let prices = ReportPrices::none();
     let conversion = Conversion::default();
     budget_gaps_with(
-        txns,
+        txns.into(),
         rules,
         declared,
         opts,
@@ -1369,8 +1433,8 @@ pub fn budget_gaps(
 ///
 /// # Errors
 /// Returns [`ReportError`] on decimal overflow or unrecognized bucket math.
-pub fn budget_gaps_converted(
-    txns: &[Transaction],
+pub fn budget_gaps_converted<'a>(
+    txns: impl Into<Entries<'a>>,
     rules: &[PeriodicTransaction],
     declared: &BTreeMap<String, AccountType>,
     prices: &ReportPrices,
@@ -1378,7 +1442,7 @@ pub fn budget_gaps_converted(
     opts: &BudgetOpts,
 ) -> Result<BudgetGaps, ReportError> {
     let mut converter = Converter::new(conversion, prices);
-    let gaps = budget_gaps_with(txns, rules, declared, opts, &mut converter)?;
+    let gaps = budget_gaps_with(txns.into(), rules, declared, opts, &mut converter)?;
     Ok(BudgetGaps {
         meta: converter.meta(),
         ..gaps
@@ -1387,7 +1451,7 @@ pub fn budget_gaps_converted(
 
 /// The one gaps pass behind [`budget_gaps`] and [`budget_gaps_converted`].
 fn budget_gaps_with(
-    txns: &[Transaction],
+    txns: Entries<'_>,
     rules: &[PeriodicTransaction],
     declared: &BTreeMap<String, AccountType>,
     opts: &BudgetOpts,
@@ -1417,9 +1481,9 @@ fn budget_gaps_with(
     // Per FULL account name, exactly as `budget_report`'s first pass does, so the
     // two agree about what a posting's date and amount mean.
     let mut direct: BTreeMap<&str, MixedAmount> = BTreeMap::new();
-    for txn in txns {
-        for posting in &txn.postings {
-            let date = posting.date.as_deref().unwrap_or(&txn.date);
+    for entry in txns {
+        for posting in entry.postings() {
+            let date = posting.date.as_deref().unwrap_or(&entry.txn.date);
             if compare_iso(date, &from) == Ordering::Less
                 || compare_iso(date, &to) == Ordering::Greater
             {

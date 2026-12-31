@@ -86,9 +86,9 @@ pub use balance_sheet::{
     balance_sheet_grouped, pivot_balance_sheets,
 };
 pub use budget::{
-    BudgetCell, BudgetGaps, BudgetOpts, BudgetReport, BudgetRow, GapRow, RangeGoals, UNBUDGETED,
-    budget_gaps, budget_gaps_converted, budget_report, budget_report_converted, first_date,
-    range_goals,
+    BudgetCell, BudgetGaps, BudgetOpts, BudgetReport, BudgetRow, GapRow, Goals, RangeGoals,
+    UNBUDGETED, budget_gaps, budget_gaps_converted, budget_report, budget_report_converted,
+    first_date, range_goals,
 };
 pub use budget_summary::{
     BarLabel, BudgetBar, BudgetHealth, BudgetLine, BudgetSection, BudgetSectionKind, BudgetSummary,
