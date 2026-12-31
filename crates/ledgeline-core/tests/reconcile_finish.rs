@@ -378,6 +378,32 @@ fn an_account_with_nothing_in_it_has_no_statement() {
         let error = open(&books.editor, &ask(account, date), None).expect_err("nothing there");
         assert!(matches!(error, ReconcileError::Empty { .. }), "{error}");
     }
+
+    // Nor under a parent whose statement would take it in.
+    let mut books = Folder::one(MARCH);
+    let bank = Ask {
+        inclusive: Some(true),
+        ..ask("assets:bank", "2026-03-31")
+    };
+    let session = open(&books.editor, &bank, None).expect("a session");
+    let ticked = session.suggested();
+    let short = session.difference(Dec::zero(), &ticked).expect("adds up");
+    let request = Finish {
+        ask: bank,
+        reopen: None,
+        statement: Dec::zero().sub(short).expect("negated"),
+        ticked,
+        revision: session.revision,
+        mark_cleared: false,
+    };
+    finish(&mut books.editor, &request, PLAIN).expect("finishes");
+    for account in [
+        "assets:bank:chequing",
+        "assets:bank:x\nP 2026-01-01 $ 2 EUR",
+    ] {
+        let error = open(&books.editor, &ask(account, "2026-04-30"), None).expect_err("nothing");
+        assert!(matches!(error, ReconcileError::Empty { .. }), "{error}");
+    }
 }
 
 #[test]

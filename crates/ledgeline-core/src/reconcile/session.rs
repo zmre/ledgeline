@@ -219,8 +219,9 @@ impl Session {
             revision: String::new(),
             date,
         };
-        session.collect(journal, &checkpoints, previous, locked)?;
-        if previous.is_none() && session.rows.iter().all(|row| row.group == Group::After) {
+        let any = session.collect(journal, &checkpoints, previous, locked)?;
+        // A parent's statement says nothing of whether this one exists.
+        if !any && previous.is_none_or(|previous| previous.account.0 != account) {
             return Err(ReconcileError::Empty {
                 account: session.account,
                 date: session.date,
@@ -230,13 +231,16 @@ impl Session {
         Ok(session)
     }
 
+    /// Fill in the rows and the opening balance, and say whether anything is
+    /// in the account by the statement's day.
     fn collect(
         &mut self,
         journal: &Journal,
         checkpoints: &Checkpoints,
         previous: Option<&Checkpoint>,
         locked: &dyn Fn(&Transaction) -> Option<Locked>,
-    ) -> Result<(), ReconcileError> {
+    ) -> Result<bool, ReconcileError> {
+        let mut any = false;
         let last = add_days(&self.date, DAYS_AFTER);
         let mut seen: HashMap<String, usize> = HashMap::new();
         for (position, txn) in journal.transactions.iter().enumerate() {
@@ -267,6 +271,7 @@ impl Session {
                 });
                 if reconciled {
                     self.opening = self.opening.add(quantity)?;
+                    any = true;
                     continue;
                 }
                 let own = OwnTag::of(posting);
@@ -286,6 +291,7 @@ impl Session {
                 if group == Group::After && date > last.as_str() {
                     continue;
                 }
+                any |= group != Group::After;
                 let status = status(txn, posting);
                 self.rows.push(Row {
                     id: row_id(txn, posting, date, quantity, &mut seen),
@@ -308,7 +314,7 @@ impl Session {
         }
         self.rows
             .sort_by(|a, b| a.date.cmp(&b.date).then(a.position.cmp(&b.position)));
-        Ok(())
+        Ok(any)
     }
 
     /// The rows that begin ticked.
