@@ -11,11 +11,13 @@
 // - Save, then go on; a save that fails keeps the dialog open with why. A
 //   save that asks something else first (a sent invoice's re-book) closes it:
 //   that dialog takes over, and the user goes on from there.
+// - Lock Books asks about them too, in a dialog of its own.
 // - Discard, then go on. The step the guard itself carries out (its own
 //   `goto`) is never asked about again.
 import {onMount} from "svelte";
 import {beforeNavigate, goto} from "$app/navigation";
 import {page} from "$app/state";
+import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
 
 /** A save's outcome: done, refused (say why), or waiting on another question. */
 export type SaveOutcome = "saved" | "failed" | "asked";
@@ -154,7 +156,16 @@ export function unsavedGuard(options: GuardOptions): UnsavedGuard {
     onMount(() => {
         const warn = (event: BeforeUnloadEvent): void => guard.beforeUnload(event);
         window.addEventListener("beforeunload", warn);
-        return () => window.removeEventListener("beforeunload", warn);
+        const release = holdUnsaved({
+            what: `the ${options.noun}`,
+            dirty: options.dirty,
+            save: async () => (await options.save()) === "saved",
+            discard: options.discard,
+        });
+        return () => {
+            window.removeEventListener("beforeunload", warn);
+            release();
+        };
     });
     return guard;
 }

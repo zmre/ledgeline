@@ -41,6 +41,7 @@
         settings = null,
         groups = [],
         lamp,
+        lock,
     }: {
         links: SidebarLink[];
         books: BooksInfo | null;
@@ -49,6 +50,8 @@
         groups?: SidebarGroup[];
         /** Pinned above the links on every screen: time tracking's lamp. */
         lamp?: Snippet;
+        /** Beside the books' name: locks them, when they are protected. */
+        lock?: Snippet;
     } = $props();
 
     const booksName = $derived(books === null ? null : (books.title ?? "").trim() || books.journal || "Books");
@@ -115,7 +118,10 @@
     <div class="flex flex-wrap items-center gap-x-3 gap-y-3 px-4 pt-3 pb-1 md:pt-4 md:pb-2">
         <span class="text-lg font-semibold tracking-tight whitespace-nowrap">Ledgeline Invoicer</span>
         {#if booksName !== null}
-            <span class="min-w-0 flex-1 truncate text-sm text-base-content/70 md:hidden" title={books?.journal ?? ""}>{booksName}</span>
+            <span class="flex min-w-0 flex-1 items-center gap-1 text-sm text-base-content/70 md:hidden">
+                <span class="truncate" title={books?.journal ?? ""}>{booksName}</span>
+                {@render lock?.()}
+            </span>
         {/if}
         {#if newChoices.length > 0}
             <div class="ml-auto md:ml-0 md:w-full"><NewMenu choices={newChoices} /></div>
@@ -181,7 +187,10 @@
         {#if books === null}
             <span>No books open</span>
         {:else}
-            <div class="truncate text-sm font-medium text-base-content" title={booksName ?? ""} data-testid="sidebar-books-name">{booksName}</div>
+            <div class="flex items-center gap-1 text-sm font-medium text-base-content">
+                <span class="truncate" title={booksName ?? ""} data-testid="sidebar-books-name">{booksName}</span>
+                {@render lock?.()}
+            </div>
             <div class="mt-0.5 truncate">
                 {#if books.journal !== null && books.journal !== booksName}<span title="The main journal">{books.journal}</span> ·
                 {/if}<span data-testid="sidebar-basis">{books.basis === "cash" ? "Cash basis" : "Accrual basis"}</span>
