@@ -76,7 +76,7 @@ The cutoff is saved as `ignore-problems-through` in the ledger's [`ledgeline.tom
 
 [Customer name variants](#customer-name-variants) and [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred) each sum up many transactions in one finding. A hidden transaction is left out before they are counted, so the finding's count and names change, or it goes away when fewer than two spellings (or no transactions) are left.
 
-The [Unknowns](review.md) review queue leaves out a transaction whose Uncategorized finding is hidden, by the tag or the date, so it counts the same transactions as the drawer.
+The [**Categorize**](review.md) queue leaves out a transaction whose Uncategorized finding is hidden, by the tag or the date, so it counts the same transactions as the drawer.
 
 ### Seeing what is hidden
 

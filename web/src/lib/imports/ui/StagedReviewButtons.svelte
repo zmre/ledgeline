@@ -47,7 +47,7 @@
         id: "staged-review",
         priority: PRIORITY.widget,
         bindings: [
-            {keys: "u", label: "Review this import's unknowns", group: "Imports", enabled: () => unknowns > 0 && !busy, run: () => launch("unknowns")},
+            {keys: "u", label: "Categorize this import", group: "Imports", enabled: () => unknowns > 0 && !busy, run: () => launch("unknowns")},
             {keys: "r", label: "Review all of this import", group: "Imports", enabled: () => all > 0 && !busy, run: () => launch("all")},
         ],
     });

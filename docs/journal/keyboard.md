@@ -318,7 +318,7 @@ On the Balance Sheet and P&L, <kbd>Enter</kbd> on a group row expands it and on 
 | <kbd>K</kbd>                 | Move the rule up                         |
 | <kbd>Enter</kbd>             | Open or close the rule                   |
 | <kbd>Esc</kbd>               | Close the open rule, or clear the cursor |
-| <kbd>u</kbd>                 | Review this import's unknowns            |
+| <kbd>u</kbd>                 | Categorize this import                   |
 | <kbd>r</kbd>                 | Review all of this import                |
 
 The rule keys work in the rules list on the Edit Rules tab. <kbd>u</kbd> and <kbd>r</kbd> work once a dry run is ready on New Transactions. See [Review before writing](../imports/new-transactions.md#review-before-writing).
