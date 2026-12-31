@@ -777,7 +777,8 @@ fn stamp_sources(sources: &[PathBuf]) -> Vec<FileStamp> {
 /// event, then keeps draining until [`WATCH_DEBOUNCE`] passes with nothing new —
 /// so a burst of events from one save collapses into one wake-up. It then
 /// compares the source files' stamps against the last reload's and returns
-/// without doing anything when the bytes are unchanged, which is what makes a
+/// without doing anything when the bytes are unchanged and the app has written
+/// nothing since, which is what makes a
 /// no-op save, a `touch`, and a rewrite with identical content all free.
 ///
 /// Before the fix this was one full reparse + snapshot rebuild PER EVENT.
@@ -792,14 +793,16 @@ fn watch_loop(
     // Nothing to compare the first event with: a stamp taken here could already
     // hold a save made since the journal was read, and so miss it.
     // `reload_journal` checks the files against what was read.
-    let mut last: Option<Vec<FileStamp>> = None;
+    let mut last: Option<(String, Vec<FileStamp>)> = None;
     while events.recv().is_ok() {
         // Drain the rest of the burst: keep extending the window until the
         // filesystem has been quiet for a full debounce interval.
         while events.recv_timeout(WATCH_DEBOUNCE).is_ok() {}
 
         let sources = current_sources(state, target);
-        let current = stamp_sources(&sources);
+        // The generation too: the app may have saved since, and the file been
+        // put back, so that only the app has the save.
+        let current = (state.generation(), stamp_sources(&sources));
         if last.as_ref() == Some(&current) {
             continue;
         }
@@ -815,8 +818,10 @@ fn watch_loop(
         drop(watcher);
         // Re-stamp AFTER the reload: reloading can change the source set (an
         // `include` added or removed), and a save that lands during the reload
-        // must still be seen as a change by the next round.
-        last = Some(stamp_sources(&current_sources(state, target)));
+        // must still be seen as a change by the next round. The generation
+        // first, for a save between the two.
+        let generation = state.generation();
+        last = Some((generation, stamp_sources(&current_sources(state, target))));
     }
 }
 
@@ -1486,6 +1491,38 @@ mod tests {
         // Returns once the event is handled: nothing holds the watcher.
         watch_loop(&receiver, &main, &state, &Weak::new(), Vec::new());
         assert_eq!(state.source_files().len(), 2);
+    }
+
+    /// The app saved after the watcher last looked, and something else put the
+    /// file back before it looked again: the files are as the watcher last saw
+    /// them, and not as the app has them.
+    #[test]
+    fn a_file_put_back_right_after_a_save_is_loaded() {
+        let dir = temp_dir("put_back");
+        let main = dir.path().join("main.journal");
+        let opening = "2024-01-01 x\n    expenses:a  $1\n    assets:b\n";
+        std::fs::write(&main, opening).unwrap();
+        let state = AppState::from_journal_path(&main).unwrap();
+        let watcher = Arc::new(Mutex::new(
+            notify::recommended_watcher(|_: notify::Result<notify::Event>| {}).unwrap(),
+        ));
+        let (sender, receiver) = mpsc::channel();
+        let watching = {
+            let (main, state, watcher) = (main.clone(), state.clone(), Arc::downgrade(&watcher));
+            std::thread::spawn(move || watch_loop(&receiver, &main, &state, &watcher, Vec::new()))
+        };
+        sender.send(()).unwrap();
+        // Past the debounce and the stamp taken after it.
+        std::thread::sleep(WATCH_DEBOUNCE * 4);
+
+        std::fs::write(&main, opening.replace("$1", "$2")).unwrap();
+        assert_eq!(state.refresh().unwrap(), ledgeline::Refreshed::Reloaded);
+        std::fs::write(&main, opening).unwrap();
+        sender.send(()).unwrap();
+        drop(sender);
+        // Returns once the event is handled.
+        watching.join().unwrap();
+        assert_eq!(state.refresh().unwrap(), ledgeline::Refreshed::Unchanged);
     }
 
     /// A folder nothing was read from at startup is watched once a reload
