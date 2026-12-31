@@ -177,14 +177,14 @@ export default defineConfig({
             ? [
                   {
                       command:
-                          "../scripts/stage-locked-books.sh ../target/e2e-locked ../fixtures/sample.journal && exec ../target/debug/ledgeline --server '../target/e2e-locked/Our Books.dmg' --port 5087 --allow-origin http://localhost:4173",
+                          "../scripts/stage-locked-books.sh ../target/e2e-locked ../fixtures/sample.journal && exec ../target/debug/ledgeline --server '../target/e2e-locked/Our Books.dmg' --port 5085 --allow-origin http://localhost:4173",
                       env: {
                           ...ENGINE_ENV,
                           LEDGELINE_LOCKED_BOOKS_FAKE: "../target/e2e-locked",
                           LEDGELINE_CONFIG_DIR: "../target/e2e-locked/config",
                           LEDGELINE_FEED_FAKE: "../fixtures/feeds/fake-bridge",
                       },
-                      url: "http://127.0.0.1:5087/",
+                      url: "http://127.0.0.1:5085/",
                       reuseExistingServer: false,
                   },
               ]
