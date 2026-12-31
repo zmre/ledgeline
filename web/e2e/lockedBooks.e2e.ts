@@ -1,4 +1,4 @@
-// Books in a protected file, end to end against :5088, whose world is made up
+// Books in a protected file, end to end against :5087, whose world is made up
 // (target/e2e-locked/, scripts/stage-locked-books.sh, staged fresh per run):
 // unlock, a wrong password, Lock Books with something unsaved and with another
 // program in the way, and a drive that goes away under typed text.
@@ -18,7 +18,7 @@ test.describe.configure({mode: "serial"});
 test.beforeEach(async ({page}) => {
     await page.addInitScript(
         ([url, token]) => localStorage.setItem("ledgeline.settings.v1", JSON.stringify({serverUrl: url, serverToken: token})),
-        ["http://127.0.0.1:5088", API_TOKEN]
+        ["http://127.0.0.1:5087", API_TOKEN]
     );
 });
 

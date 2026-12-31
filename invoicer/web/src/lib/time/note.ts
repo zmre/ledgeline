@@ -12,15 +12,9 @@ export interface NoteProblem {
     suggestion: string | null;
 }
 
-/** The tag hledger reads in one comma-separated piece: the word before its first colon. */
+/** The tag hledger reads in one comma-separated piece: the text touching its first colon, so `re : x` has none. */
 function tagIn(segment: string): string | null {
-    const colon = segment.indexOf(":");
-    if (colon === -1) return null;
-    const words = segment
-        .slice(0, colon)
-        .split(/\s+/)
-        .filter((w) => w !== "");
-    return words.length === 0 ? null : words[words.length - 1];
+    return /([^\s:]+):/.exec(segment)?.[1] ?? null;
 }
 
 function firstTag(note: string): string | null {

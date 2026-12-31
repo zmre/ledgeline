@@ -778,6 +778,21 @@ export interface QbPreview {
     readonly idMatches: QbIdMatches | null;
     /** Every built transaction as a review card, keyed by Trans #. Empty while any account is unmapped. */
     readonly txns: readonly StagedTxn[];
+    /** How many records of the file can't be read, and so are left out. */
+    readonly problemCount: number;
+    /** The first of them, in file order. */
+    readonly problems: readonly QbProblem[];
+}
+
+/** One record of a whole-book export that can't be read. */
+export interface QbProblem {
+    /** 1-based, in the file. */
+    readonly line: number;
+    readonly account: string | null;
+    /** The record as the file has it, a field per line. */
+    readonly text: string;
+    /** What is wrong, as a phrase: `no date`. */
+    readonly reason: string;
 }
 
 /** One `include`d file a commit touched, and whether it is still in date order after the write. */
@@ -805,6 +820,10 @@ export interface QbCommitResult {
     readonly updatedIds: readonly string[];
     readonly idMatches: QbIdMatches;
     readonly ordering: QbOrdering;
+    /** How many records of the file can't be read, and so are left out. */
+    readonly problemCount: number;
+    /** The first of them, in file order. */
+    readonly problems: readonly QbProblem[];
     /** Review overrides applied to the written transactions. */
     readonly overrides: number;
     /** Existing journal transactions edited in the same write. */

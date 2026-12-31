@@ -96,6 +96,7 @@ mod sync;
 mod tickers;
 mod ui_prefs;
 mod ui_prefs_api;
+mod undo_api;
 mod update_api;
 mod workbook_sandbox;
 mod yahoo;
@@ -537,6 +538,8 @@ pub struct AppState {
     /// report editing disabled). Held behind an `Arc<Mutex<…>>` so every clone
     /// shares one editor and writers serialize on it.
     editor: Arc<Mutex<Option<JournalEditor>>>,
+    /// The last few saved changes, for taking them back (see [`undo_api`]).
+    undo: Arc<undo_api::UndoLog>,
     /// Why the last re-read of the journal failed, until one succeeds. The
     /// snapshot is then still the last good one.
     reload_problem: Arc<Mutex<Option<reload_problem::ReloadProblem>>>,
@@ -692,6 +695,7 @@ impl AppState {
                 &book_cache,
             ))),
             editor: Arc::new(Mutex::new(None)),
+            undo: Arc::default(),
             reload_problem: Arc::default(),
             rules_writes: Arc::new(tokio::sync::Mutex::new(())),
             stages: Arc::new(stage::StageArea::new(app_dirs.temp_dir.clone())),
@@ -759,6 +763,7 @@ impl AppState {
         Self {
             inner: Arc::new(ArcSwap::from_pointee(snapshot)),
             editor: Arc::new(Mutex::new(Some(editor))),
+            undo: Arc::default(),
             reload_problem: Arc::default(),
             rules_writes: Arc::new(tokio::sync::Mutex::new(())),
             stages: Arc::new(stage::StageArea::new(app_dirs.temp_dir.clone())),
@@ -1962,6 +1967,9 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // wins over `{index}` above; it writes the journal, so it stays above
         // the `route_layer` with the rest of the write path.
         .route("/api/transactions/batch", post(review_api::batch))
+        // Taking the last changes back: what there is to undo, and undoing
+        // one. It writes the journal, so it stays above the `route_layer`.
+        .route("/api/edit/undo", get(undo_api::list).post(undo_api::undo))
         // The review queues, similar transactions, and the payee and
         // tag completions (see `review_api`).
         .route("/api/review/queue", get(review_api::queue))

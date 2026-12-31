@@ -1,10 +1,11 @@
 <!-- Chart widget: LayerChart pie/line for the filtered period.
-     - mode toggle (pie | line), interval select (line only), commodity select when >1 in use
+     - what it shows (mode, interval, commodity, category) is `scope`; the controls are ChartControls
      - one commodity at a time; never sums across commodities
      - colors: the theme's categorical chart tokens (`chartColors`) + muted gray for
        "(other)". That module documents the validator run and the slot order.
        Secondary encoding, required by the skill at this CVD separation, is the
-       always-on legend, pad-angle gaps between pie slices, and full tooltips.
+       always-on legend (SelectableLegend, in a box of its own beside or under
+       the plot, so it never covers it), pad-angle gaps between pie slices, and full tooltips.
      - one shared magnitude ranking (the engine's, crates/ledgeline-core/src/view/
        series.rs) drives the colours AND whichever dataset is on screen, so an
        account keeps its hue across modes and only the active mode is computed;
@@ -12,31 +13,34 @@
      - the commodities it does not draw, among those with activity in the
        category on screen, are named under it: never dropped silently.
      - `conversion` is Home's Commodities choice (null as recorded), read the
-       same way as the summary the selectors come from. -->
+       same way as the summary the selectors come from.
+     - from `md` the plot is `--ll-insights-body` tall (InsightsPanel), which
+       follows the window's height. -->
 <script lang="ts">
-    import {LineChart, PieChart, Tooltip} from "layerchart";
+    import {LineChart, PieChart, Tooltip, type ChartState} from "layerchart";
     import {decodeChart} from "#lib/api/journalViewDecode.js";
     import {LedgelineApi} from "#lib/api/native.js";
     import type {CommodityQuery} from "#lib/components/commodityChoice.js";
-    import ChartLegend from "#ui/components/ChartLegend.svelte";
     import {axisTickLabelProps, fittedTicks, labelFormatter, remPadding} from "#lib/components/periodAxis.js";
     import {rootPx} from "#ui/theme/scale.js";
-    import type {RootCategory} from "#lib/domain/accounts.js";
     import {commodityName, DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
     import {chartColors} from "#lib/format/chartColors.svelte.js";
     import type {ChartData, JournalSummary, PieDatum} from "#lib/journalView/types.js";
-    import {journal} from "#lib/stores/journal.svelte.js";
     import {journalView} from "#lib/stores/journalView.svelte.js";
     import {commodityApiParams} from "#lib/stores/reports.svelte.js";
-    import {formatChartValue, formatCompactChartValue, leadOf, OTHER, type Interval} from "./series";
+    import type {ChartScope} from "./chartScope.svelte.js";
+    import SelectableLegend from "./SelectableLegend.svelte";
+    import {formatChartValue, formatCompactChartValue, OTHER} from "./series";
 
     let {
         summary,
+        scope,
         depth,
         conversion = null,
         drawHint = false,
     }: {
         summary: JournalSummary | null;
+        scope: ChartScope;
         depth: number;
         /** Home's Commodities choice, or null as recorded. */
         conversion?: CommodityQuery | null;
@@ -46,37 +50,12 @@
 
     const MAX_GROUPS = 6;
 
-    // Human labels for the category scope selector (root account groups).
-    const GROUP_LABELS: Record<RootCategory, string> = {
-        expense: "Expenses",
-        revenue: "Income",
-        asset: "Assets",
-        liability: "Liabilities",
-        equity: "Equity",
-        other: "Other",
-    };
-
-    let mode = $state<"pie" | "line">("pie");
-    let interval = $state<Interval>("monthly");
-    let chosenCommodity = $state<string | null>(null);
-    // Category scope: null = follow the default, which prefers "expenses" (the
-    // most useful journal view) when present. "all" shows every category.
-    let chosenGroup = $state<RootCategory | "all" | null>(null);
-
-    const commodities = $derived(summary?.commodities ?? []);
-    const commodity = $derived(
-        chosenCommodity !== null && commodities.includes(chosenCommodity) ? chosenCommodity : (leadOf(summary)?.commodity ?? journal.dominantCommodity)
-    );
-    const entry = $derived(summary?.perCommodity.find((candidate) => candidate.commodity === commodity) ?? null);
-    const style = $derived(entry?.style ?? DEFAULT_AMOUNT_STYLE);
-
-    const groups = $derived(entry?.categories ?? []);
-    // Resolve the active scope: honor an explicit pick that's still available,
-    // otherwise default to expenses when present (else all categories).
-    const group = $derived.by<RootCategory | "all">(() => {
-        if (chosenGroup !== null && (chosenGroup === "all" || groups.includes(chosenGroup))) return chosenGroup;
-        return groups.includes("expense") ? "expense" : "all";
-    });
+    const mode = $derived(scope.mode);
+    const interval = $derived(scope.interval);
+    const commodities = $derived(scope.commodities);
+    const commodity = $derived(scope.commodity);
+    const group = $derived(scope.group);
+    const style = $derived(scope.entry?.style ?? DEFAULT_AMOUNT_STYLE);
 
     // The other commodities with activity in the category on screen: what
     // this chart of one commodity leaves out, named under it.
@@ -185,83 +164,80 @@
     const root = $derived(rootPx());
     const xTicks = $derived(fittedTicks(bucketLabels, root));
     const tickLabelProps = $derived(axisTickLabelProps(root));
-    /** In rem (8/8/56/56px at 100 %); the bottom holds the axis and the legend. */
-    const padding = $derived(remPadding({top: 0.5, right: 0.5, bottom: 3.5, left: 3.5}, root));
+    /** In rem (8/28/28/56px at 100 %); the right is half an x label, which is centred on the last point. */
+    const padding = $derived(remPadding({top: 0.5, right: 1.75, bottom: 1.75, left: 3.5}, root));
+    /** Drops the x labels clear of the lowest y label, which the first one is centred under. */
+    const X_TICK_REM = 0.5;
     const bucketLabel = $derived(labelFormatter(bucketLabels));
+
+    // The chart on screen, for the legend to pick accounts out of.
+    let pieContext = $state<ChartState<PieDatum>>();
+    let lineContext = $state<ChartState<Row>>();
+    const context = $derived(mode === "pie" ? pieContext : lineContext);
+    const selected = $derived((context?.series.selectedKeys.current ?? []).map(String));
+    function highlight(key: string | null): void {
+        if (context !== undefined) context.series.highlightKey = key;
+    }
+
+    const legend = $derived(
+        mode === "pie"
+            ? pieSlices.map((d) => ({key: d.account, color: colorOf[d.account] ?? chartColors.other, amount: d.formatted}))
+            : lineSeries.map((s) => ({key: s.key, color: s.color}))
+    );
+
+    /** A sentence where the plot would be. */
+    const MESSAGE = "flex items-center justify-center py-10 text-center text-sm md:min-h-(--ll-insights-body) md:py-0";
 </script>
 
-<div class="w-full">
-    <div class="mb-2 flex flex-wrap items-center gap-2">
-        <div class="join" role="group" aria-label="Chart mode">
-            <button
-                type="button"
-                class="btn join-item btn-xs {mode === 'pie' ? 'btn-active' : ''}"
-                aria-pressed={mode === "pie"}
-                onclick={() => (mode = "pie")}
-            >
-                Pie
-            </button>
-            <button
-                type="button"
-                class="btn join-item btn-xs {mode === 'line' ? 'btn-active' : ''}"
-                aria-pressed={mode === "line"}
-                onclick={() => (mode = "line")}
-            >
-                Line
-            </button>
-        </div>
-        {#if mode === "line"}
-            <select class="select w-28 select-xs" bind:value={interval} aria-label="Interval">
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-            </select>
-        {/if}
-        {#if commodities.length > 1}
-            <select class="select w-24 select-xs" value={commodity} onchange={(e) => (chosenCommodity = e.currentTarget.value)} aria-label="Commodity">
-                {#each commodities as c (c)}
-                    <option value={c}>{c}</option>
-                {/each}
-            </select>
-        {/if}
-        {#if groups.length > 1}
-            <select
-                class="select w-32 select-xs"
-                value={group}
-                onchange={(e) => (chosenGroup = e.currentTarget.value as RootCategory | "all")}
-                aria-label="Category"
-            >
-                <option value="all">All categories</option>
-                {#each groups as g (g)}
-                    <option value={g}>{GROUP_LABELS[g]}</option>
-                {/each}
-            </select>
-        {/if}
+<!-- Beside or under the plot: the legend, then what the plot leaves out. -->
+{#snippet aside(width: string, column: string)}
+    <div class={["flex w-full min-w-0 flex-col gap-1", width]}>
+        <SelectableLegend
+            entries={legend}
+            {selected}
+            {column}
+            swatch={mode === "pie" ? "dot" : "line"}
+            onToggle={(key) => context?.series.selectedKeys.toggle(key)}
+            onHighlight={highlight}
+        />
+        <!-- Categories that net to a credit have no area in a pie; name them instead of drawing them positive. -->
+        {#if pieCredits.length > 0}{@render credits()}{/if}
+        {#if notDrawn.length > 0}{@render omitted()}{/if}
     </div>
+{/snippet}
 
+{#snippet credits()}
+    <p class="px-1 text-xs text-muted" data-testid="insights-pie-credits">
+        Not shown (net credit in this period): {pieCredits.map((d) => `${d.account} ${d.formatted}`).join(", ")}.
+    </p>
+{/snippet}
+
+{#snippet omitted()}
+    <p class="px-1 text-xs text-muted" data-testid="insights-not-drawn">
+        Drawn in {commodityName(commodity)}. Not drawn: {notDrawn.join(", ")}.
+        {#if drawHint}
+            To draw everything, pick a commodity under <strong>Show in</strong> on the Commodities button
+            <span class="whitespace-nowrap">(<kbd class="kbd kbd-xs">C</kbd>).</span>
+        {/if}
+    </p>
+{/snippet}
+
+<div class="w-full min-w-0">
     {#if loading}
-        <div class="flex justify-center py-10" aria-label="Loading chart"><span class="loading loading-spinner"></span></div>
+        <div class={MESSAGE} aria-label="Loading chart"><span class="loading loading-spinner"></span></div>
     {:else if chartError !== null}
-        <p class="py-10 text-center text-sm text-error-text">Couldn't draw the chart: {chartError}</p>
-    {:else if mode === "pie"}
-        {#if pieSlices.length === 0}
-            <p class="py-10 text-center text-sm text-muted">
-                {#if pieCredits.length === 0}
-                    No {commodity} activity in the filtered period.
-                {:else}
-                    Every {commodity} category nets to a credit in this period, so there is nothing for a pie to divide.
-                {/if}
-            </p>
-        {:else}
-            <div class="h-64 w-full sm:h-72" data-testid="insights-pie">
+        <p class={[MESSAGE, "text-error-text"]}>Couldn't draw the chart: {chartError}</p>
+    {:else if mode === "pie" && pieSlices.length > 0}
+        <div class="flex flex-col items-center gap-x-8 gap-y-2 sm:flex-row sm:justify-center">
+            <div class="h-64 w-full shrink-0 sm:h-72 sm:w-72 md:h-(--ll-insights-body) md:w-(--ll-insights-body)" data-testid="insights-pie">
                 <PieChart
+                    bind:context={pieContext}
                     data={pieSlices}
                     key="account"
                     label="account"
                     value={(d) => d.value}
                     cRange={pieSlices.map((d) => colorOf[d.account] ?? chartColors.other)}
                     padAngle={0.02}
-                    legend={{placement: "right", orientation: "vertical", classes: {root: "hidden sm:block"}}}
                 >
                     {#snippet tooltip()}
                         <Tooltip.Root>
@@ -277,48 +253,42 @@
                     {/snippet}
                 </PieChart>
             </div>
-            <!-- legend fallback for narrow screens (identity is never color-alone) -->
-            <ChartLegend
-                entries={pieSlices.map((d) => ({key: d.account, label: d.account, color: colorOf[d.account] ?? chartColors.other}))}
-                class="mt-1 sm:hidden"
-            />
-        {/if}
-        <!-- Categories that net to a credit have no area in a pie; name them instead of drawing them positive. -->
-        {#if pieCredits.length > 0}
-            <p class="mt-1 px-1 text-xs text-muted" data-testid="insights-pie-credits">
-                Not shown (net credit in this period): {pieCredits.map((d) => `${d.account} ${d.formatted}`).join(", ")}.
-            </p>
-        {/if}
-    {:else if rows.length === 0}
-        <p class="py-10 text-center text-sm text-muted">No {commodity} activity in the filtered period.</p>
-    {:else}
-        <div class="h-64 w-full sm:h-72" data-testid="insights-line">
-            <LineChart
-                data={rows}
-                x={(d) => d.i}
-                series={lineSeries}
-                legend
-                brush={false}
-                points={rows.length <= 31}
-                {padding}
-                props={{
-                    xAxis: {format: bucketLabel, ticks: xTicks, tickLabelProps},
-                    yAxis: {format: (v: number) => formatCompactChartValue(v, commodity, style), tickLabelProps},
-                    spline: {class: "stroke-2"},
-                    tooltip: {
-                        header: {format: bucketLabel},
-                        item: {format: (v: number) => formatChartValue(v, commodity, style)},
-                    },
-                }}
-            />
+            {@render aside("sm:max-w-md sm:flex-1", "sm:grid-cols-1")}
         </div>
-    {/if}
-    {#if !loading && chartError === null && notDrawn.length > 0}
-        <p class="mt-1 px-1 text-xs text-muted" data-testid="insights-not-drawn">
-            Drawn in {commodityName(commodity)}. Not drawn: {notDrawn.join(", ")}.
-            {#if drawHint}
-                To draw everything, pick a commodity under <strong>Show in</strong> on the Commodities button (<kbd class="kbd kbd-xs">C</kbd>).
+    {:else if mode === "line" && rows.length > 0}
+        <!-- The legend goes beside it only from `lg`: a line needs the width more. -->
+        <div class="flex flex-col gap-x-6 gap-y-2 lg:flex-row lg:items-center">
+            <div class="h-64 w-full min-w-0 sm:h-72 md:h-(--ll-insights-body) lg:flex-1" data-testid="insights-line">
+                <LineChart
+                    bind:context={lineContext}
+                    data={rows}
+                    x={(d) => d.i}
+                    series={lineSeries}
+                    brush={false}
+                    points={rows.length <= 31}
+                    {padding}
+                    props={{
+                        xAxis: {format: bucketLabel, ticks: xTicks, tickLabelProps, tickLength: X_TICK_REM * root},
+                        yAxis: {format: (v: number) => formatCompactChartValue(v, commodity, style), tickLabelProps},
+                        spline: {class: "stroke-2"},
+                        tooltip: {
+                            header: {format: bucketLabel},
+                            item: {format: (v: number) => formatChartValue(v, commodity, style)},
+                        },
+                    }}
+                />
+            </div>
+            {@render aside("lg:w-64 lg:shrink-0", "lg:grid-cols-1")}
+        </div>
+    {:else}
+        <p class={[MESSAGE, "text-muted"]}>
+            {#if pieCredits.length > 0}
+                Every {commodity} category nets to a credit in this period, so there is nothing for a pie to divide.
+            {:else}
+                No {commodity} activity in the filtered period.
             {/if}
         </p>
+        {#if pieCredits.length > 0}{@render credits()}{/if}
+        {#if notDrawn.length > 0}{@render omitted()}{/if}
     {/if}
 </div>

@@ -1648,6 +1648,9 @@ interface RawQbPreview {
     idMatches?: RawQbIdMatches | null;
     // Every built transaction as a review card, keyed by Trans #.
     txns?: unknown;
+    // Absent from an engine that refused a file with an unreadable record.
+    problemCount?: number;
+    problems?: unknown;
 }
 
 interface RawQbFileOrdering {
@@ -1669,6 +1672,8 @@ interface RawQbCommitResult {
     updatedIds?: unknown[];
     idMatches?: RawQbIdMatches;
     ordering?: RawQbOrdering;
+    problemCount?: number;
+    problems?: unknown;
     overrides?: number;
     journalEdited?: number;
 }
@@ -5482,6 +5487,24 @@ export function decodeQbDeclareResult(raw: unknown): QbDeclareResult {
     });
 }
 
+/** The records an export holds that can't be read: on the preview and on the commit's answer. */
+function decodeQbProblems(raw: {problemCount?: number; problems?: unknown}, context: string): Pick<QbPreview, "problemCount" | "problems"> {
+    return {
+        problemCount: optNum(raw.problemCount, `${context} problemCount`) ?? 0,
+        problems: frozen(
+            (raw.problems === undefined ? [] : qbArray(raw.problems, `${context} problems`)).map((item, i) => {
+                const problem = qbObject(item, `${context} problems[${i}]`);
+                return Object.freeze({
+                    line: num(problem.line, `${context} problems[${i}] line`),
+                    account: optStr(problem.account, `${context} problems[${i}] account`),
+                    text: str(problem.text, `${context} problems[${i}] text`),
+                    reason: str(problem.reason, `${context} problems[${i}] reason`),
+                });
+            })
+        ),
+    };
+}
+
 /** `GET /api/import/qb-journal/{stageId}` → the parsed groups and which accounts are still unmapped. */
 export function decodeQbPreview(raw: unknown): QbPreview {
     const preview = raw as RawQbPreview;
@@ -5504,6 +5527,7 @@ export function decodeQbPreview(raw: unknown): QbPreview {
         sample: frozen((preview.sample ?? []).map((txn, i) => decodeQbSample(txn, `qb preview sample[${i}]`))),
         idMatches: decodeOptQbIdMatches(preview.idMatches, "qb preview idMatches"),
         txns: decodeStagedTxns(preview.txns, "qb preview txns", decodeQbStagedTxn),
+        ...decodeQbProblems(preview, "qb preview"),
     });
 }
 
@@ -5535,6 +5559,7 @@ export function decodeQbCommitResult(raw: unknown): QbCommitResult {
         updatedIds: frozen(result.updatedIds === undefined ? [] : decodeStrings(result.updatedIds, "qb commit result updatedIds")),
         idMatches: decodeQbIdMatches(result.idMatches, "qb commit result idMatches"),
         ordering: decodeQbOrdering(result.ordering, "qb commit result ordering"),
+        ...decodeQbProblems(result, "qb commit result"),
         overrides: optNum(result.overrides, "qb commit result overrides") ?? 0,
         journalEdited: optNum(result.journalEdited, "qb commit result journalEdited") ?? 0,
     });

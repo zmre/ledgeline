@@ -1473,20 +1473,43 @@ export interface HoldingsBenchmarksQuery extends HoldingsSeriesQuery {
     symbols: string;
 }
 
+/** A saved change to the journal that `undoChange` can take back. */
+export interface UndoableChange {
+    id: number;
+    /** What it did, in the engine's words: "Deleted Corner Shop". */
+    what: string;
+}
+
+/** `POST /api/edit/undo`'s answer. */
+export interface UndoneChange {
+    what: string;
+    /** The transaction as it is again; absent when undoing took one away. */
+    index?: number;
+    /** What the next undo would take back. */
+    next?: UndoableChange;
+}
+
 /** Cancellation + deadline for one client's requests; see `REQUEST_TIMEOUT_MS`. */
 export interface LedgelineApiOptions {
     signal?: AbortSignal;
     timeoutMs?: number;
+    /**
+     * Hears of each change a write made that can be undone (its answer's
+     * `undo`), whichever route made it.
+     */
+    onUndoable?: (change: UndoableChange) => void;
 }
 
 export class LedgelineApi {
     readonly baseUrl: string;
     private readonly signal?: AbortSignal;
     private readonly timeoutMs: number;
+    private readonly onUndoable?: (change: UndoableChange) => void;
 
     constructor(baseUrl: string, options?: LedgelineApiOptions) {
         this.baseUrl = baseUrl.replace(/\/+$/, "");
         this.signal = options?.signal;
+        this.onUndoable = options?.onUndoable;
         this.timeoutMs = options?.timeoutMs ?? REQUEST_TIMEOUT_MS;
     }
 
@@ -2388,6 +2411,20 @@ export class LedgelineApi {
         return this.mutate<unknown>("POST", "/api/transactions/batch", 200, body);
     }
 
+    /** The changes the engine can still undo, newest first. */
+    async undoableChanges(): Promise<UndoableChange[]> {
+        return ((await this.getJson("/api/edit/undo")) as {changes: UndoableChange[]}).changes;
+    }
+
+    /**
+     * Take back change `id`. A 409 (`ConflictError`) says which file has
+     * changed since; a 404, that the change is no longer kept. Nothing is
+     * written on either.
+     */
+    undoChange(id: number): Promise<UndoneChange> {
+        return this.mutate<UndoneChange>("POST", "/api/edit/undo", 200, {id});
+    }
+
     /**
      * The proposed transfer pairs (decode with `decodeMatches`),
      * earliest first, each half a review row with its fingerprint and
@@ -3153,7 +3190,10 @@ export class LedgelineApi {
         extraStatuses: Record<number, (message: string, raw: string) => Error> = {}
     ): Promise<T> {
         const headers = authHeaders(body === undefined ? {Accept: "application/json"} : {Accept: "application/json", "Content-Type": "application/json"});
-        return this.send<T>(method, route, okStatus, headers, body === undefined ? undefined : JSON.stringify(body), extraStatuses);
+        const answer = await this.send<T>(method, route, okStatus, headers, body === undefined ? undefined : JSON.stringify(body), extraStatuses);
+        const undo = (answer as {undo?: UndoableChange} | null)?.undo;
+        if (undo !== undefined) this.onUndoable?.(undo);
+        return answer;
     }
 
     /**

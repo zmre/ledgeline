@@ -3,7 +3,7 @@
 // on the way to the wire. Display arithmetic only — the engine computes every
 // schedule, due set, tie and restatement; nothing here decides what is due.
 
-import {decToInput} from "#lib/api/editMapping.js";
+import {decToInput, tagName} from "#lib/api/editMapping.js";
 import type {WireScheduleSpecIn} from "#lib/api/native.js";
 import type {ISODate} from "#lib/domain/types.js";
 import type {Dec} from "#lib/domain/money.js";
@@ -179,18 +179,11 @@ function segments(line: string): string[] {
         .filter((segment) => segment !== "");
 }
 
-function tagName(segment: string): string | null {
-    const colon = segment.indexOf(":");
-    if (colon <= 0) return null;
-    const words = segment.slice(0, colon).trim().split(/\s+/);
-    return words[words.length - 1] ?? null;
-}
-
 /** The value of tag `name` in a posting comment, or null. */
 export function commentTag(comment: string, name: string): string | null {
     for (const line of comment.split("\n")) {
         for (const segment of segments(line)) {
-            if (tagName(segment) === name) return segment.slice(segment.indexOf(":") + 1).trim();
+            if (tagName(segment) === name) return segment.slice(segment.indexOf(`${name}:`) + name.length + 1).trim();
         }
     }
     return null;

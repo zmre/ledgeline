@@ -6,11 +6,19 @@
 // conflict banner (409 ⇒ the file changed on disk) and a transient toast for
 // inline-edit failures.
 
-import {LedgelineApi, type AddTransactionBody, type PatchTransactionBody, type ReplaceTransactionBody, type WireBatchEdit} from "#lib/api/native.js";
+import {
+    LedgelineApi,
+    type AddTransactionBody,
+    type PatchTransactionBody,
+    type ReplaceTransactionBody,
+    type UndoableChange,
+    type WireBatchEdit,
+} from "#lib/api/native.js";
 import {decodeBatchResult} from "#lib/api/reviewDecode.js";
 import type {BatchResult} from "#lib/review/types.js";
 import {classify, type EditFailure, type EditResult} from "#lib/api/editFailure.js";
 import {journal} from "./journal.svelte";
+import {lastChange} from "./lastChange.svelte";
 import {settings} from "./settings.svelte";
 
 // The taxonomy itself lives in `api/editFailure.ts` so the rules editor can
@@ -32,9 +40,9 @@ let conflict = $state(false);
 /** Transient failure from an INLINE edit (no modal to host the message) → a toast. */
 let notice = $state<EditFailure | null>(null);
 
-function client(): LedgelineApi | null {
+function client(onUndoable?: (change: UndoableChange) => void): LedgelineApi | null {
     const url = settings.serverUrl;
-    return url === null ? null : new LedgelineApi(url);
+    return url === null ? null : new LedgelineApi(url, {onUndoable});
 }
 
 /**
@@ -50,7 +58,8 @@ async function run(action: (api: LedgelineApi) => Promise<unknown>): Promise<Edi
 
 /** `run`, keeping what the write answered (the new transaction's index, a batch's result). */
 async function runFor<T>(action: (api: LedgelineApi) => Promise<T>): Promise<WriteResult<T>> {
-    const api = client();
+    const made: UndoableChange[] = [];
+    const api = client((change) => made.push(change));
     if (api === null) return {ok: false, failure: {kind: "unavailable", message: "No server is configured."}};
     busy = true;
     try {
@@ -61,6 +70,8 @@ async function runFor<T>(action: (api: LedgelineApi) => Promise<T>): Promise<Wri
         // swap for the correct data when it does arrive (FE-5e).
         await journal.refresh({force: true});
         conflict = false;
+        // Announced once the page shows it, so the bar and the row agree.
+        for (const change of made) lastChange.made(change);
         return {ok: true, value};
     } catch (error) {
         const failure = classify(error);

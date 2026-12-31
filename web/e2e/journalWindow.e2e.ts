@@ -17,10 +17,7 @@ test.beforeEach(async ({page}) => {
     await page.clock.setFixedTime(FIXED_NOW);
     await page.addInitScript(
         ([url, token]) => {
-            // `insightsOpen: false` for the reason keys.e2e.ts gives: at 1280x720
-            // the open charts panel squeezes the table to a sliver below the
-            // fold, and these assertions are about the table.
-            localStorage.setItem("ledgeline.settings.v1", JSON.stringify({serverUrl: url, serverToken: token, insightsOpen: false}));
+            localStorage.setItem("ledgeline.settings.v1", JSON.stringify({serverUrl: url, serverToken: token}));
         },
         [API_URL, API_TOKEN]
     );

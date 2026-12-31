@@ -99,6 +99,7 @@ pub mod holdings;
 pub mod implied_costs;
 pub mod import;
 pub mod journal_meta;
+pub mod journal_text;
 pub mod journals;
 pub mod ledger_file;
 pub mod location;
@@ -144,8 +145,8 @@ pub mod wire;
 
 pub use decimal::{Dec, DecError};
 pub use edit::{
-    EditError, EditOp, Fingerprint, InsertPosition, JournalEditor, LineEdit, format_transaction,
-    render_amount, upsert_tag,
+    EditError, EditOp, Fingerprint, InsertPosition, JournalEditor, LineEdit, SavedChange,
+    UndoError, format_transaction, render_amount, upsert_tag,
 };
 pub use model::Journal;
 pub use parse::{ParseError, parse_journal};

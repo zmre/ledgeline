@@ -30,20 +30,42 @@
 //! - `!Account` records list accounts. Between `!Option:AutoSwitch` and
 //!   `!Clear:AutoSwitch` they are only a list and do not choose the register's
 //!   account.
-//! - `!Type:Cat` and `!Type:Class` list categories and classes.
-//! - Every other header (`!Type:Memorized`, `!Type:Security`, `!Type:Prices`,
-//!   QMTF's `!Type:Tag` …) is skipped, record by record.
+//! - `!Type:Cat`, `!Type:Class` and `!Type:Tag` list categories, classes and
+//!   Quicken's tags; `!Type:Security` lists what an investment register holds.
+//! - Every other header (`!Type:Memorized`, `!Type:Prices` …) is skipped,
+//!   record by record.
 //!
 //! Banktivity writes one file per currency and repeats the whole account and
 //! category list in each; a list entry seen twice is kept once.
+//!
+//! # A bad record is a problem, not a refusal
+//!
+//! A record with no date, or an amount that is no number, goes into
+//! [`QifFile::problems`] with its line and its text, and the rest of the file
+//! is read. Only a file that is no QIF at all, or whose dates contradict each
+//! other, is refused.
+//!
+//! # No line goes quietly
+//!
+//! Every line is read, or is part of a listed problem, or is counted in
+//! [`QifFile::ignored`] under its code. Notes get more care than that, because
+//! a lost one is not noticed until it is needed years later. Besides the first
+//! `M` line, a note can be
+//!
+//! - a second `M` line, or an `m`;
+//! - a line that starts with an invisible character, such as a byte order mark
+//!   left where two files were joined;
+//! - a line that wrapped: one below a note that is no field of its own (see
+//!   [`read_record`]);
+//! - the sixth address line, which QIF keeps for a message.
+//!
+//! Those are [`QifRecord::more_notes`], apart from [`QifRecord::memo`].
 //!
 //! # Never a panic, never unbounded
 //!
 //! Input is capped at [`MAX_INPUT_BYTES`], decoded as UTF-8 or else
 //! Windows-1252 (what Quicken for Windows writes), and every number is parsed
-//! exactly into [`Dec`] with overflow refused rather than wrapped. A record
-//! with no fields, an unknown field code or a field outside any register is
-//! ignored, because QIF writers disagree about all three.
+//! exactly into [`Dec`] with overflow refused rather than wrapped.
 //!
 //! # Dates
 //!
@@ -51,14 +73,16 @@
 //! `1998-01-05` all occur, and `01/02/2026` is January or February depending on
 //! the writer's locale. [`resolve_dates`] answers that once for the whole file:
 //! month-first and day-first are each tried against every date, and the
-//! reading that fits them all wins. When both fit, the
-//! [`DateFormatGuess::ambiguous`] flag is set so the user is warned, exactly as
-//! for a QuickBooks export.
+//! reading that fits nearly all of them wins; the few it doesn't fit become
+//! problems. When both fit every date, the [`DateFormatGuess::ambiguous`] flag
+//! is set so the user is warned, exactly as for a QuickBooks export.
 
 use crate::convert::MAX_INPUT_BYTES;
 use crate::decimal::Dec;
+use crate::qb_journal::{IgnoredLines, ImportProblem, ProblemReason};
 use crate::rules::generate::DateFormatGuess;
 use serde::{Deserialize, Serialize};
+use std::ops::Range;
 use thiserror::Error;
 
 /// The file extensions that mean QIF.
@@ -66,6 +90,13 @@ pub const EXTENSIONS: [&str; 2] = ["qif", "qmtf"];
 
 /// How much of a value from the file an error message may quote.
 const QUOTE_LIMIT: usize = 40;
+
+/// How much of a record a problem may quote.
+const RECORD_QUOTE_LIMIT: usize = 1000;
+
+/// How many dates must fit only the file's order for each one that fits only
+/// the other, for the file to have an order at all.
+const DATE_ORDER_MAJORITY: usize = 3;
 
 // ---------------------------------------------------------------------------
 // Output
@@ -98,11 +129,25 @@ pub struct QifCategory {
     pub description: Option<String>,
     /// `I` was present: an income category.
     pub income: bool,
+    /// `E` was present: an expense category.
+    pub expense: bool,
+    /// `T` was present: the category is tax-related.
+    pub tax_related: bool,
+    /// The `R` line: the tax schedule line it belongs on, as written.
+    pub tax_schedule: Option<String>,
 }
 
 /// One `!Type:Class` record.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct QifClass {
+    pub name: String,
+    pub description: Option<String>,
+}
+
+/// One `!Type:Tag` record: a tag as Quicken means it, which it writes where
+/// other programs write a class.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct QifTag {
     pub name: String,
     pub description: Option<String>,
 }
@@ -125,6 +170,8 @@ pub struct QifSplit {
     /// Raw `S` text, class included: `Food:Groceries/Household`, `[Savings]`.
     pub category: Option<String>,
     pub memo: Option<String>,
+    /// The rest of a memo that wrapped onto lines of its own.
+    pub more_notes: Vec<String>,
     /// Same sign convention as the record's total: the splits add up to it.
     pub amount: Option<Dec>,
 }
@@ -139,7 +186,11 @@ pub struct QifRecord {
     /// `T`, or `U` when there is no `T`.
     pub amount: Option<Dec>,
     pub payee: Option<String>,
+    /// The first `M` line.
     pub memo: Option<String>,
+    /// Every other note the record holds. Apart from `memo`, which describes
+    /// a transaction with no payee.
+    pub more_notes: Vec<String>,
     /// `N` in a non-investment register: a check or reference number.
     pub number: Option<String>,
     /// The `C` line's first character, if any.
@@ -159,6 +210,8 @@ pub struct QifRecord {
     pub commission: Option<Dec>,
     /// `$` in an investment register: the amount moved to or from `L`.
     pub transfer_amount: Option<Dec>,
+    /// Where the record is in [`QifFile::text`].
+    pub span: Range<usize>,
 }
 
 /// One register: the account it belongs to (when the file named one) and its
@@ -166,6 +219,11 @@ pub struct QifRecord {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QifRegister {
     pub account: Option<QifAccount>,
+    /// The account the register's first record says it opens: Quicken starts a
+    /// single-account export with `POpening Balance` and `L[Checking]`. Known
+    /// even when the rest of that record can't be read, since it decides the
+    /// name (and so the ids) of every other record.
+    pub opens: Option<String>,
     pub kind: RegisterKind,
     pub records: Vec<QifRecord>,
 }
@@ -177,11 +235,44 @@ pub struct QifFile {
     pub accounts: Vec<QifAccount>,
     pub categories: Vec<QifCategory>,
     pub classes: Vec<QifClass>,
+    pub tags: Vec<QifTag>,
     /// Every `!Type:Security` record, first occurrence of each name only.
     pub securities: Vec<QifSecurity>,
     pub registers: Vec<QifRegister>,
     /// Headers whose records were skipped (`!Type:Memorized` …), once each.
     pub skipped_sections: Vec<String>,
+    /// The records that could not be read, in file order.
+    pub problems: Vec<ImportProblem>,
+    /// The lines nothing here uses, those of skipped sections included.
+    pub ignored: Vec<IgnoredLines>,
+    /// The whole file, decoded.
+    pub text: String,
+}
+
+impl QifFile {
+    /// `record`, which was read but can't be imported, as a problem.
+    #[must_use]
+    pub fn problem(
+        &self,
+        account: &str,
+        record: &QifRecord,
+        reason: ProblemReason,
+    ) -> ImportProblem {
+        ImportProblem {
+            line: record.line,
+            account: Some(account.to_string()),
+            text: record_text(&self.text, record.span.clone()),
+            reason,
+            amount: record.amount,
+            reconciled: record.status.is_some_and(is_reconciled),
+        }
+    }
+}
+
+/// Whether a `C` line's mark means reconciled, and not only cleared.
+#[must_use]
+pub fn is_reconciled(mark: char) -> bool {
+    matches!(mark, 'x' | 'X' | 'r' | 'R')
 }
 
 /// Why a file was refused.
@@ -195,18 +286,10 @@ pub enum QifError {
     NotQif,
     #[error("the QIF file holds no transactions")]
     NoTransactions,
-    #[error("the QIF record at line {line} has no date (D line)")]
-    MissingDate { line: usize },
-    #[error("line {line}: {value:?} is not a date")]
-    UnreadableDate { line: usize, value: String },
     #[error(
         "the dates in this QIF file fit neither month/day nor day/month order (line {line}: {value:?})"
     )]
     InconsistentDates { line: usize, value: String },
-    #[error("line {line}: {value:?} is not an amount")]
-    UnreadableAmount { line: usize, value: String },
-    #[error("the QIF record at line {line} has amounts too large to add up")]
-    AmountOverflow { line: usize },
 }
 
 // ---------------------------------------------------------------------------
@@ -249,29 +332,46 @@ pub fn sniff(bytes: &[u8]) -> bool {
 // ---------------------------------------------------------------------------
 
 /// Which section the lines being read belong to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Section {
     /// Before any header.
+    #[default]
     None,
     AccountList,
     Categories,
     Classes,
+    Tags,
     Securities,
     Register(RegisterKind),
     Skipped,
 }
 
-/// One field line: its code, its value, and its line number.
-type Field = (char, String, usize);
+/// One field line.
+#[derive(Debug, Clone, Copy)]
+struct Field<'a> {
+    /// Its first character, which says what it is.
+    code: char,
+    /// The rest of it, trimmed.
+    value: &'a str,
+    /// All of it, trimmed.
+    text: &'a str,
+    /// 1-based.
+    line: usize,
+    /// Where the line starts in the file's text.
+    at: usize,
+    /// Something invisible stood in front of the code.
+    hidden: bool,
+}
 
 /// Parse `bytes` as QIF.
 ///
+/// A file with no register records parses; refusing it is the importer's
+/// decision.
+///
 /// # Errors
 ///
-/// [`QifError::Empty`], [`QifError::TooLarge`], [`QifError::NotQif`] when no
-/// QIF header is found, or [`QifError::UnreadableAmount`] for a number that is
-/// not one. A file with no register records parses; refusing it is the
-/// importer's decision.
+/// [`QifError::Empty`], [`QifError::TooLarge`], or [`QifError::NotQif`] when no
+/// QIF header is found.
 pub fn parse(bytes: &[u8]) -> Result<QifFile, QifError> {
     if bytes.is_empty() {
         return Err(QifError::Empty);
@@ -282,15 +382,19 @@ pub fn parse(bytes: &[u8]) -> Result<QifFile, QifError> {
         });
     }
     let text = decode(bytes);
-    let mut reader = Reader::default();
-    for (at, raw) in text.trim_start_matches('\u{feff}').lines().enumerate() {
-        reader.line(at + 1, raw)?;
+    let mut reader = Reader::new(&text);
+    let mut at = 0;
+    for (index, raw) in text.split_inclusive('\n').enumerate() {
+        reader.line(index + 1, at, raw);
+        at += raw.len();
     }
-    reader.flush()?;
+    reader.flush();
     if !reader.saw_header {
         return Err(QifError::NotQif);
     }
-    Ok(reader.file)
+    let mut file = reader.file;
+    file.text = text;
+    Ok(file)
 }
 
 /// UTF-8 when the bytes are valid UTF-8, otherwise Windows-1252, which every
@@ -302,55 +406,96 @@ fn decode(bytes: &[u8]) -> String {
     }
 }
 
-#[derive(Default)]
-struct Reader {
-    file: QifFile,
-    section: Option<Section>,
-    autoswitch: bool,
-    current_account: Option<QifAccount>,
-    fields: Vec<Field>,
-    saw_header: bool,
+/// Characters that take no space on screen and mean nothing in front of a
+/// field: control characters, soft hyphens, zero-width and direction marks,
+/// byte order marks.
+fn is_invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{feff}'
+        )
 }
 
-impl Reader {
-    fn section(&self) -> Section {
-        self.section.unwrap_or(Section::None)
+/// The headers QIF defines, as they start.
+const HEADERS: [&str; 4] = ["!type:", "!account", "!option:", "!clear:"];
+
+struct Reader<'a> {
+    text: &'a str,
+    file: QifFile,
+    section: Section,
+    /// The header line that opened the section.
+    header: String,
+    autoswitch: bool,
+    current_account: Option<QifAccount>,
+    fields: Vec<Field<'a>>,
+    saw_header: bool,
+    /// The current register has had no record yet, good or bad.
+    register_is_new: bool,
+}
+
+impl<'a> Reader<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            file: QifFile::default(),
+            section: Section::None,
+            header: String::new(),
+            autoswitch: false,
+            current_account: None,
+            fields: Vec::new(),
+            saw_header: false,
+            register_is_new: false,
+        }
     }
 
-    fn line(&mut self, number: usize, raw: &str) -> Result<(), QifError> {
-        let line = raw.trim_end();
-        let trimmed = line.trim_start();
-        if trimmed.is_empty() {
-            return Ok(());
+    fn line(&mut self, number: usize, at: usize, raw: &'a str) {
+        let line = raw.trim();
+        let text = line.trim_start_matches(|c: char| c.is_whitespace() || is_invisible(c));
+        let mut chars = text.chars();
+        let Some(code) = chars.next() else {
+            return;
+        };
+        if code == '!' {
+            let key: String = text
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>()
+                .to_ascii_lowercase();
+            let known = HEADERS.iter().any(|header| key.starts_with(header));
+            // `!` in the middle of a record that opens no section is a note
+            // that wrapped (`!Important`), not the end of the register.
+            if known || self.fields.is_empty() {
+                self.saw_header |= known;
+                // A header with fields still pending ends that record: some
+                // writers omit the final `^` before the next section.
+                self.flush();
+                self.open(text, &key);
+                return;
+            }
         }
-        if trimmed.starts_with('!') {
-            // A header with fields still pending ends that record: some
-            // writers omit the final `^` before the next section.
-            self.flush()?;
-            self.header(trimmed);
-            return Ok(());
+        if text == "^" {
+            self.flush();
+            return;
         }
-        if trimmed == "^" {
-            return self.flush();
-        }
-        let mut chars = trimmed.chars();
-        if let Some(code) = chars.next() {
-            self.fields
-                .push((code, chars.as_str().trim().to_string(), number));
-        }
-        Ok(())
+        self.fields.push(Field {
+            code,
+            value: chars.as_str().trim(),
+            text,
+            line: number,
+            at,
+            hidden: text.len() != line.len(),
+        });
     }
 
-    fn header(&mut self, line: &str) {
-        let lower: String = line
-            .to_ascii_lowercase()
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
-        self.saw_header |= ["!type:", "!account", "!option:", "!clear:"]
-            .iter()
-            .any(|prefix| lower.starts_with(prefix));
-        let section = match lower.as_str() {
+    /// Open the section `line` heads. `key` is `line` in lower case with no
+    /// spaces.
+    fn open(&mut self, line: &str, key: &str) {
+        let section = match key {
             "!option:autoswitch" => {
                 self.autoswitch = true;
                 return;
@@ -362,6 +507,7 @@ impl Reader {
             "!account" => Section::AccountList,
             "!type:cat" => Section::Categories,
             "!type:class" => Section::Classes,
+            "!type:tag" => Section::Tags,
             "!type:security" => Section::Securities,
             "!type:bank" => Section::Register(RegisterKind::Bank),
             "!type:cash" => Section::Register(RegisterKind::Cash),
@@ -380,44 +526,94 @@ impl Reader {
         if let Section::Register(kind) = section {
             self.file.registers.push(QifRegister {
                 account: self.current_account.clone(),
+                opens: None,
                 kind,
                 records: Vec::new(),
             });
+            self.register_is_new = true;
         }
-        self.section = Some(section);
+        self.section = section;
+        self.header = clip(line);
     }
 
     /// End the record whose fields are pending.
-    fn flush(&mut self) -> Result<(), QifError> {
-        let fields = std::mem::take(&mut self.fields);
+    fn flush(&mut self) {
+        let mut fields = std::mem::take(&mut self.fields);
         if fields.is_empty() {
-            return Ok(());
+            return;
         }
-        match self.section() {
-            Section::None | Section::Skipped => {}
+        match self.section {
+            Section::None | Section::Skipped => {
+                fields.iter().for_each(|field| self.ignore(field));
+            }
             Section::AccountList => self.account(&fields),
             Section::Categories => self.category(&fields),
             Section::Classes => self.class(&fields),
+            Section::Tags => self.tag(&fields),
             Section::Securities => self.security(&fields),
-            Section::Register(kind) => {
-                let record = record(kind, &fields)?;
-                if let Some(register) = self.file.registers.last_mut() {
-                    register.records.push(record);
-                }
-            }
+            Section::Register(kind) => self.record(kind, &fields),
         }
-        Ok(())
+        fields.clear();
+        self.fields = fields;
     }
 
-    fn account(&mut self, fields: &[Field]) {
-        let account = QifAccount {
-            name: text_of(fields, 'N').unwrap_or_default(),
-            kind: text_of(fields, 'T'),
-            description: text_of(fields, 'D'),
-        };
-        if account.name.is_empty() {
-            return;
+    /// Count a line nothing reads.
+    fn ignore(&mut self, field: &Field<'_>) {
+        let known = self
+            .file
+            .ignored
+            .iter_mut()
+            .find(|lines| lines.code == field.code && lines.section == self.header);
+        match known {
+            Some(lines) => lines.lines.push(field.line),
+            None => self.file.ignored.push(IgnoredLines {
+                section: self.header.clone(),
+                code: field.code,
+                lines: vec![field.line],
+                example: clip(field.text),
+            }),
         }
+    }
+
+    /// One list record's value for each of `codes`: the first that isn't
+    /// empty, or `""` for a code that is only there as a flag. Every other
+    /// line is counted as ignored, and so is the whole record when `codes[0]`,
+    /// the name, is missing.
+    fn pick<const N: usize>(
+        &mut self,
+        fields: &[Field<'a>],
+        codes: [char; N],
+    ) -> Option<[Option<&'a str>; N]> {
+        let mut picked = [None; N];
+        let mut spare: Vec<&Field<'_>> = Vec::new();
+        for field in fields {
+            match codes.iter().position(|code| *code == field.code) {
+                Some(slot) if picked[slot].is_none_or(str::is_empty) => {
+                    picked[slot] = Some(field.value);
+                }
+                Some(slot) if field.value.is_empty() || picked[slot] == Some(field.value) => {}
+                _ => spare.push(field),
+            }
+        }
+        let named = picked[0].is_some_and(|name| !name.is_empty());
+        if named {
+            spare.into_iter().for_each(|field| self.ignore(field));
+            Some(picked)
+        } else {
+            fields.iter().for_each(|field| self.ignore(field));
+            None
+        }
+    }
+
+    fn account(&mut self, fields: &[Field<'a>]) {
+        let Some([name, kind, description]) = self.pick(fields, ['N', 'T', 'D']) else {
+            return;
+        };
+        let account = QifAccount {
+            name: name.unwrap_or_default().to_string(),
+            kind: kind.and_then(non_empty),
+            description: description.and_then(non_empty),
+        };
         if !self.autoswitch {
             self.current_account = Some(account.clone());
         }
@@ -426,148 +622,532 @@ impl Reader {
         }
     }
 
-    fn category(&mut self, fields: &[Field]) {
-        let category = QifCategory {
-            name: text_of(fields, 'N').unwrap_or_default(),
-            description: text_of(fields, 'D'),
-            income: fields.iter().any(|(code, ..)| *code == 'I'),
+    fn category(&mut self, fields: &[Field<'a>]) {
+        let codes = ['N', 'D', 'I', 'E', 'T', 'R'];
+        let Some([name, description, income, expense, tax, schedule]) = self.pick(fields, codes)
+        else {
+            return;
         };
-        if !category.name.is_empty()
-            && !self.file.categories.iter().any(|c| c.name == category.name)
-        {
+        let category = QifCategory {
+            name: name.unwrap_or_default().to_string(),
+            description: description.and_then(non_empty),
+            income: income.is_some(),
+            expense: expense.is_some(),
+            tax_related: tax.is_some(),
+            tax_schedule: schedule.and_then(non_empty),
+        };
+        if !self.file.categories.iter().any(|c| c.name == category.name) {
             self.file.categories.push(category);
         }
     }
 
-    fn class(&mut self, fields: &[Field]) {
-        let class = QifClass {
-            name: text_of(fields, 'N').unwrap_or_default(),
-            description: text_of(fields, 'D'),
+    fn class(&mut self, fields: &[Field<'a>]) {
+        let Some([name, description]) = self.pick(fields, ['N', 'D']) else {
+            return;
         };
-        if !class.name.is_empty() && !self.file.classes.iter().any(|c| c.name == class.name) {
+        let class = QifClass {
+            name: name.unwrap_or_default().to_string(),
+            description: description.and_then(non_empty),
+        };
+        if !self.file.classes.iter().any(|c| c.name == class.name) {
             self.file.classes.push(class);
         }
     }
 
-    fn security(&mut self, fields: &[Field]) {
-        let security = QifSecurity {
-            name: text_of(fields, 'N').unwrap_or_default(),
-            symbol: text_of(fields, 'S'),
-            kind: text_of(fields, 'T'),
+    fn tag(&mut self, fields: &[Field<'a>]) {
+        let Some([name, description]) = self.pick(fields, ['N', 'D']) else {
+            return;
         };
-        let known = self.file.securities.iter().any(|s| s.name == security.name);
-        if !security.name.is_empty() && !known {
+        let tag = QifTag {
+            name: name.unwrap_or_default().to_string(),
+            description: description.and_then(non_empty),
+        };
+        if !self.file.tags.iter().any(|t| t.name == tag.name) {
+            self.file.tags.push(tag);
+        }
+    }
+
+    fn security(&mut self, fields: &[Field<'a>]) {
+        let Some([name, symbol, kind]) = self.pick(fields, ['N', 'S', 'T']) else {
+            return;
+        };
+        let security = QifSecurity {
+            name: name.unwrap_or_default().to_string(),
+            symbol: symbol.and_then(non_empty),
+            kind: kind.and_then(non_empty),
+        };
+        if !self.file.securities.iter().any(|s| s.name == security.name) {
             self.file.securities.push(security);
+        }
+    }
+
+    /// One register record: into its register, or the problem list.
+    fn record(&mut self, kind: RegisterKind, fields: &[Field<'a>]) {
+        let read = read_record(kind, fields);
+        let first_of_register = std::mem::take(&mut self.register_is_new);
+        let Some(register) = self.file.registers.last_mut() else {
+            return;
+        };
+        if first_of_register {
+            register.opens = opened_account(&read.record);
+        }
+        match read.problem {
+            None => {
+                register.records.push(read.record);
+                read.unused.iter().for_each(|at| self.ignore(&fields[*at]));
+            }
+            Some((line, reason)) => {
+                let account = register
+                    .account
+                    .as_ref()
+                    .map(|account| account.name.clone());
+                let problem = ImportProblem {
+                    line,
+                    account: account.or_else(|| register.opens.clone()),
+                    text: record_text(self.text, read.record.span.clone()),
+                    reason,
+                    amount: read.record.amount,
+                    reconciled: read.record.status.is_some_and(is_reconciled),
+                };
+                self.file.problems.push(problem);
+            }
         }
     }
 }
 
-/// The first non-empty value of `code` among `fields`.
-fn text_of(fields: &[Field], code: char) -> Option<String> {
-    fields
-        .iter()
-        .find(|(c, value, _)| *c == code && !value.is_empty())
-        .map(|(_, value, _)| value.clone())
+/// The account `record` opens, when it is an opening balance: `L[Checking]`.
+fn opened_account(record: &QifRecord) -> Option<String> {
+    let payee = record.payee.as_deref()?.trim();
+    if !payee.eq_ignore_ascii_case(OPENING_BALANCE) {
+        return None;
+    }
+    let name = record
+        .category
+        .as_deref()?
+        .split('/')
+        .next()?
+        .trim()
+        .strip_prefix('[')?
+        .strip_suffix(']')?;
+    non_empty(name.trim())
 }
+
+/// The payee Quicken gives the record that opens an account.
+pub(crate) const OPENING_BALANCE: &str = "Opening Balance";
 
 /// `Some(value)` unless it is empty.
 fn non_empty(value: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_string())
 }
 
-/// Build one register record from its fields.
-fn record(kind: RegisterKind, fields: &[Field]) -> Result<QifRecord, QifError> {
-    let investment = kind == RegisterKind::Investment;
-    let mut record = QifRecord {
-        line: fields.first().map_or(0, |(_, _, line)| *line),
-        ..QifRecord::default()
-    };
-    let mut total_u = None;
-    for (code, value, line) in fields {
-        let number = || amount(value, *line);
-        match code {
-            'D' => record.date = record.date.take().or_else(|| non_empty(value)),
-            'T' => record.amount = record.amount.or(number()?),
-            'U' => total_u = total_u.or(number()?),
-            'P' => record.payee = record.payee.take().or_else(|| non_empty(value)),
-            'M' => record.memo = record.memo.take().or_else(|| non_empty(value)),
-            'N' if investment => record.action = non_empty(value),
-            'N' => record.number = non_empty(value),
-            'C' => record.status = value.chars().next(),
-            'L' => record.category = non_empty(value),
-            'S' => record.splits.push(QifSplit {
-                category: non_empty(value),
-                ..QifSplit::default()
-            }),
-            'E' => {
-                let split = open_split(&mut record.splits, |split| split.memo.is_some());
-                split.memo = non_empty(value);
-            }
-            '$' if investment => record.transfer_amount = number()?,
-            '$' => {
-                let parsed = number()?;
-                let split = open_split(&mut record.splits, |split| split.amount.is_some());
-                split.amount = parsed;
-            }
-            'Y' if investment => record.security = non_empty(value),
-            'I' if investment => record.price = number()?,
-            'Q' if investment => record.quantity = number()?,
-            'O' if investment => record.commission = number()?,
-            // `A` address lines, `%` split percentages, `F` flags, `X`
-            // invoice fields, `1`–`7` loan fields and anything else: kept by
-            // no importer here, and QIF writers vary too much to refuse them.
-            _ => {}
-        }
-    }
-    record.amount = record.amount.or(total_u);
-    Ok(record)
+/// Which note a line belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Note {
+    /// The record's own.
+    Record,
+    /// The split's at this index.
+    Split(usize),
 }
 
-/// The split an `E` or `$` line belongs to: the last one, unless it already
-/// has that field (or there is none), in which case a new one is opened. Some
-/// writers put `$` before `S`; this keeps them paired.
-fn open_split(splits: &mut Vec<QifSplit>, taken: impl Fn(&QifSplit) -> bool) -> &mut QifSplit {
+/// What became of one line.
+enum Use {
+    Read,
+    /// It is a note, so the line below may be the rest of it.
+    Note(Note),
+    /// No field of this record.
+    Spare,
+    /// Read, in place of an earlier line, which is spare now.
+    Instead(Spare),
+    /// A field QIF defines and nothing here uses.
+    Unused,
+}
+
+/// A line that is no field of the record.
+#[derive(Clone, Copy)]
+struct Spare {
+    /// Its index among the record's lines.
+    at: usize,
+    /// The note right above it, which it is then the rest of.
+    wraps: Option<Note>,
+}
+
+/// One field's value, and the line it came from.
+struct Slot<T> {
+    held: Option<(T, Spare)>,
+}
+
+impl<T: PartialEq + Copy> Slot<T> {
+    const EMPTY: Self = Self { held: None };
+
+    fn get(&self) -> Option<T> {
+        self.held.map(|(value, _)| value)
+    }
+
+    /// Is a value held whose line can't be the rest of a note?
+    fn is_settled(&self) -> bool {
+        self.held.is_some_and(|(_, from)| from.wraps.is_none())
+    }
+
+    /// Hold `value` unless a value is held already.
+    fn first(&mut self, value: T, from: Spare) -> Use {
+        match self.held {
+            Some((held, _)) if held != value => Use::Spare,
+            Some(_) => Use::Read,
+            None => {
+                self.held = Some((value, from));
+                Use::Read
+            }
+        }
+    }
+
+    /// Hold `value` in place of what is held.
+    fn last(&mut self, value: T, from: Spare) -> Use {
+        match self.held.replace((value, from)) {
+            Some((held, old)) if held != value => Use::Instead(old),
+            _ => Use::Read,
+        }
+    }
+}
+
+/// [`read_record`]'s answer.
+struct ReadRecord {
+    /// As far as it could be read, even when there is a problem.
+    record: QifRecord,
+    /// Indices of the lines nothing used.
+    unused: Vec<usize>,
+    /// Why the record can't be imported, and the line that is wrong.
+    problem: Option<(usize, ProblemReason)>,
+}
+
+/// Build one register record from its lines.
+///
+/// # Lines that wrapped
+///
+/// QIF has no way to continue a line, but some programs write a long or
+/// two-line note over several, so a line below a note can start with any
+/// letter at all. It is taken for the rest of the note when it can't be a
+/// field of its own:
+///
+/// - its code means nothing here (`and Bob`);
+/// - its field was already filled, or is filled again further down (`Lunch
+///   with Ann`, then `LDining`);
+/// - its value isn't what the code needs (`Tom paid`, `Coffee`);
+/// - it would start a split (`Sent by post`) in a record with no split
+///   amounts.
+///
+/// A line that could be either is read as the field.
+fn read_record(kind: RegisterKind, fields: &[Field<'_>]) -> ReadRecord {
+    let investment = kind == RegisterKind::Investment;
+    let has_split_amounts = !investment && fields.iter().any(|field| field.code == '$');
+    let mut record = QifRecord {
+        line: fields.first().map_or(0, |field| field.line),
+        span: fields.first().map_or(0, |field| field.at)
+            ..fields.last().map_or(0, |field| field.at + field.text.len()),
+        ..QifRecord::default()
+    };
+    let mut problem: Option<(usize, ProblemReason)> = None;
+    let mut spare: Vec<Spare> = Vec::new();
+    let mut unused: Vec<usize> = Vec::new();
+    // Notes other than the first `M` and each split's first `E`.
+    let mut notes: Vec<(usize, Note, &str)> = Vec::new();
+
+    let mut date = Slot::EMPTY;
+    let (mut total, mut total_u) = (Slot::EMPTY, Slot::EMPTY);
+    // A `T` or `U` that is no number, settled once the record is read.
+    let mut not_a_total: Option<Spare> = None;
+    let mut payee = Slot::EMPTY;
+    let mut number = Slot::EMPTY;
+    let mut status = Slot::EMPTY;
+    let mut category = Slot::EMPTY;
+    let mut security = Slot::EMPTY;
+    let mut price = Slot::EMPTY;
+    let mut quantity = Slot::EMPTY;
+    let mut commission = Slot::EMPTY;
+    let mut moved = Slot::EMPTY;
+    let mut address_lines = 0;
+
+    let mut above: Option<Note> = None;
+    for (at, field) in fields.iter().enumerate() {
+        let wraps = above.take();
+        let here = Spare { at, wraps };
+        let value = field.value;
+        let mut numeric = |slot: &mut Slot<Dec>| match amount(value) {
+            Ok(None) => Use::Read,
+            Ok(Some(number)) => slot.last(number, here),
+            Err(NotAnAmount) if wraps.is_some() => Use::Spare,
+            Err(NotAnAmount) => {
+                problem.get_or_insert((
+                    field.line,
+                    ProblemReason::UnreadableAmount { value: clip(value) },
+                ));
+                Use::Read
+            }
+        };
+        let used = match field.code {
+            'D' | 'P' | 'N' | 'L' if value.is_empty() => Use::Read,
+            'D' => date.first(value, here),
+            'P' => payee.first(value, here),
+            'N' if wraps.is_some() && number.is_settled() => Use::Spare,
+            'N' => number.last(value, here),
+            'L' if wraps.is_some() && category.is_settled() => Use::Spare,
+            'L' => category.last(value, here),
+            'T' | 'U' => match amount(value) {
+                Ok(None) => Use::Read,
+                Ok(Some(number)) if field.code == 'T' => total.first(number, here),
+                Ok(Some(number)) => total_u.first(number, here),
+                Err(NotAnAmount) if not_a_total.is_some() => Use::Spare,
+                Err(NotAnAmount) => {
+                    not_a_total = Some(here);
+                    Use::Read
+                }
+            },
+            'C' => match status_mark(value) {
+                Some(mark) => status.last(mark, here),
+                None if value.is_empty() => Use::Read,
+                None => Use::Spare,
+            },
+            'M' | 'm' => {
+                if field.code == 'M' && !field.hidden && record.memo.is_none() {
+                    record.memo = non_empty(value);
+                } else {
+                    notes.push((at, Note::Record, value));
+                }
+                Use::Note(Note::Record)
+            }
+            'S' | 'E' if wraps == Some(Note::Record) && !has_split_amounts => Use::Spare,
+            'S' => {
+                record.splits.push(QifSplit {
+                    category: non_empty(value),
+                    ..QifSplit::default()
+                });
+                Use::Read
+            }
+            'E' => {
+                let split = open_split(&mut record.splits, |split| split.memo.is_some());
+                record.splits[split].memo = non_empty(value);
+                Use::Note(Note::Split(split))
+            }
+            '$' if investment => numeric(&mut moved),
+            '$' => match amount(value) {
+                Err(NotAnAmount) if wraps.is_some() => Use::Spare,
+                Err(NotAnAmount) => {
+                    problem.get_or_insert((
+                        field.line,
+                        ProblemReason::UnreadableAmount { value: clip(value) },
+                    ));
+                    Use::Read
+                }
+                Ok(parsed) => {
+                    let split = open_split(&mut record.splits, |split| split.amount.is_some());
+                    record.splits[split].amount = parsed;
+                    Use::Read
+                }
+            },
+            'Y' if investment => match value {
+                "" => Use::Read,
+                _ => security.last(value, here),
+            },
+            'I' if investment => numeric(&mut price),
+            'Q' if investment => numeric(&mut quantity),
+            'O' if investment => numeric(&mut commission),
+            // Five lines of address, then one for a message.
+            'A' => {
+                address_lines += 1;
+                match (value, address_lines) {
+                    ("", _) => Use::Read,
+                    (_, 6) => {
+                        notes.push((at, Note::Record, value));
+                        Use::Note(Note::Record)
+                    }
+                    _ => Use::Unused,
+                }
+            }
+            code if is_unused_field(code, value) => Use::Unused,
+            _ => Use::Spare,
+        };
+        match used {
+            Use::Read => {}
+            Use::Note(note) => above = Some(note),
+            Use::Spare => {
+                spare.push(here);
+                above = wraps;
+            }
+            Use::Instead(old) => spare.push(old),
+            Use::Unused => unused.push(at),
+        }
+        // Whether one of these was the note going on is known only if the
+        // field turns up again, so a third line may still belong to the note.
+        if matches!(field.code, 'L' | 'N') {
+            above = wraps;
+        }
+    }
+
+    // The amount is `T`, or `U` when there is no `T`; they are meant to agree.
+    match (&total.held, &total_u.held) {
+        (Some((t, _)), Some((u, from))) if t != u => spare.push(*from),
+        _ => {}
+    }
+    record.amount = total.get().or(total_u.get());
+    if let Some(bad) = not_a_total {
+        if total.held.is_some() || (record.amount.is_some() && bad.wraps.is_some()) {
+            spare.push(bad);
+        } else {
+            let field = &fields[bad.at];
+            problem = Some((
+                field.line,
+                ProblemReason::UnreadableAmount {
+                    value: clip(field.value),
+                },
+            ));
+        }
+    }
+
+    for Spare { at, wraps } in spare {
+        match wraps {
+            Some(note) => notes.push((at, note, fields[at].text)),
+            None => unused.push(at),
+        }
+    }
+    notes.sort_by_key(|(at, ..)| *at);
+    for (_, note, text) in notes {
+        let (memo, more) = match note {
+            Note::Record => (&record.memo, &mut record.more_notes),
+            Note::Split(split) => {
+                let split = &mut record.splits[split];
+                (&split.memo, &mut split.more_notes)
+            }
+        };
+        if !text.is_empty() && memo.as_deref() != Some(text) && !more.iter().any(|m| m == text) {
+            more.push(text.to_string());
+        }
+    }
+
+    let owned = |slot: &Slot<&str>| slot.get().map(str::to_string);
+    record.date = owned(&date);
+    record.payee = owned(&payee);
+    record.category = owned(&category);
+    record.security = owned(&security);
+    if investment {
+        record.action = owned(&number);
+    } else {
+        record.number = owned(&number);
+    }
+    record.status = status.get();
+    record.price = price.get();
+    record.quantity = quantity.get();
+    record.commission = commission.get();
+    record.transfer_amount = moved.get();
+
+    let no_amount = !investment
+        && record.amount.is_none()
+        && record.splits.iter().all(|split| split.amount.is_none());
+    let problem = match date.held {
+        None => Some((record.line, ProblemReason::MissingDate)),
+        Some((raw, from)) if !is_date(raw) => Some((
+            fields[from.at].line,
+            ProblemReason::UnreadableDate { value: clip(raw) },
+        )),
+        Some(_) => {
+            problem.or_else(|| no_amount.then_some((record.line, ProblemReason::MissingAmount)))
+        }
+    };
+    ReadRecord {
+        record,
+        unused,
+        problem,
+    }
+}
+
+/// The index of the split an `E` or `$` line belongs to: the last one, unless
+/// it already has that field (or there is none), in which case a new one is
+/// opened. Some writers put `$` before `S`; this keeps them paired.
+fn open_split(splits: &mut Vec<QifSplit>, taken: impl Fn(&QifSplit) -> bool) -> usize {
     if splits.last().is_none_or(&taken) {
         splits.push(QifSplit::default());
     }
-    let last = splits.len() - 1;
-    &mut splits[last]
+    splits.len() - 1
 }
+
+/// The mark a `C` line carries: one character, or a word for it.
+fn status_mark(value: &str) -> Option<char> {
+    let mark = value.chars().next()?;
+    let known = matches!(mark, '*' | '!' | 'c' | 'C' | 'x' | 'X' | 'r' | 'R');
+    let whole = value.len() == mark.len_utf8()
+        || ["cleared", "reconciled"]
+            .iter()
+            .any(|word| value.eq_ignore_ascii_case(word));
+    (known && whole).then_some(mark)
+}
+
+/// A field QIF defines for a transaction that nothing here uses: a split's
+/// percentage (`%`), the reimbursable flag (`F`), an invoice's fields (`XI`,
+/// `X$` …) and a loan's (`1` to `7`).
+fn is_unused_field(code: char, value: &str) -> bool {
+    match code {
+        '%' => true,
+        'F' => value.chars().count() <= 1,
+        'X' => value.starts_with(|c: char| !c.is_lowercase()),
+        '1'..='7' => amount(value).is_ok() || is_date(value),
+        _ => false,
+    }
+}
+
+/// A value that should be a number and isn't.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct NotAnAmount;
 
 /// An amount field, exactly. `Ok(None)` for an empty value.
 ///
 /// QIF writers use `1,234.56` almost everywhere, but European locales write
 /// `1.234,56`. The decimal mark is the last of `.`/`,` when both appear, a
 /// lone `,` followed by one or two digits, or a lone `.`; any other `.`/`,` is
-/// a digit-group separator.
-fn amount(value: &str, line: usize) -> Result<Option<Dec>, QifError> {
-    let unreadable = || QifError::UnreadableAmount {
-        line,
-        value: clip(value),
-    };
-    let cleaned: String = value
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != '$' && *c != '\u{a0}')
-        .collect();
+/// a digit-group separator. So is the apostrophe of `1'234.56`, as Swiss
+/// books write it.
+fn amount(value: &str) -> Result<Option<Dec>, NotAnAmount> {
+    let mut cleaned = String::with_capacity(value.len());
+    cleaned.extend(value.chars().filter(|c| !c.is_whitespace() && *c != '$'));
     if cleaned.is_empty() {
         return Ok(None);
+    }
+    if cleaned.contains(APOSTROPHES) {
+        cleaned = ungrouped(&cleaned).ok_or(NotAnAmount)?;
     }
     let (sign, digits) = match cleaned.strip_prefix('-') {
         Some(rest) => ("-", rest),
         None => ("", cleaned.strip_prefix('+').unwrap_or(&cleaned)),
     };
-    if digits.is_empty()
-        || !digits
-            .chars()
-            .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+    if !digits
+        .chars()
+        .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
         || !digits.chars().any(|c| c.is_ascii_digit())
     {
-        return Err(unreadable());
+        return Err(NotAnAmount);
     }
     let mark = decimal_mark(digits);
     Dec::parse_with_mark(&format!("{sign}{digits}"), mark)
         .map(Some)
-        .map_err(|_| unreadable())
+        .map_err(|_| NotAnAmount)
+}
+
+const APOSTROPHES: [char; 2] = ['\'', '\u{2019}'];
+
+/// `number` without the apostrophes that group its digits, or `None` when one
+/// isn't between a digit and a group of three.
+fn ungrouped(number: &str) -> Option<String> {
+    let groups: Vec<&str> = number.split(APOSTROPHES).collect();
+    let last = groups.len() - 1;
+    if !groups[0].ends_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    groups
+        .iter()
+        .enumerate()
+        .skip(1)
+        .all(|(at, group)| {
+            let digits = group.bytes().take_while(u8::is_ascii_digit).count();
+            digits == 3 && (at == last || group.len() == 3)
+        })
+        .then(|| groups.concat())
 }
 
 fn decimal_mark(digits: &str) -> Option<char> {
@@ -594,12 +1174,21 @@ fn decimal_mark(digits: &str) -> Option<char> {
 
 /// `value`, cut short for an error message.
 fn clip(value: &str) -> String {
-    let clipped: String = value.chars().take(QUOTE_LIMIT).collect();
-    if clipped.len() < value.len() {
-        format!("{clipped}…")
-    } else {
-        clipped
+    clip_to(value, QUOTE_LIMIT)
+}
+
+fn clip_to(value: &str, limit: usize) -> String {
+    match value.char_indices().nth(limit) {
+        Some((end, _)) => format!("{}…", &value[..end]),
+        None => value.to_string(),
     }
+}
+
+/// The record at `span` as a problem quotes it: its lines, trimmed.
+fn record_text(text: &str, span: Range<usize>) -> String {
+    let record = text.get(span).unwrap_or_default();
+    let lines: Vec<&str> = record.lines().map(str::trim).collect();
+    clip_to(&lines.join("\n"), RECORD_QUOTE_LIMIT)
 }
 
 // ---------------------------------------------------------------------------
@@ -623,15 +1212,17 @@ struct DateParts {
     year_first: bool,
     /// The last number had four digits (or the first, when `year_first`).
     long_year: bool,
-    /// The separators, in order, with padding spaces dropped.
-    separators: [char; 2],
+    /// The separators, in order, with padding spaces dropped. `None` for
+    /// `19980105`, which has none.
+    separators: Option<[char; 2]>,
 }
 
 /// Split a QIF date into its three numbers.
 ///
 /// Separators are any of `/ - . '`; spaces are padding (Quicken writes
-/// `1/ 5'98`). Anything else, or a count of numbers other than three, is not
-/// a date.
+/// `1/ 5'98`). Eight digits with no separator are a year, a month and a day,
+/// if the first four can be a year. Anything else, or a count of numbers other
+/// than three, is not a date.
 fn date_parts(raw: &str) -> Option<DateParts> {
     let mut runs: Vec<&str> = Vec::with_capacity(3);
     let mut separators: Vec<char> = Vec::with_capacity(2);
@@ -653,6 +1244,20 @@ fn date_parts(raw: &str) -> Option<DateParts> {
     if let Some(from) = start {
         runs.push(&raw[from..]);
     }
+    let number = |run: &str| run.parse::<u32>().ok();
+    if let ([run], []) = (&runs[..], &separators[..])
+        && run.len() == 8
+        && (run.starts_with("19") || run.starts_with("20"))
+    {
+        return Some(DateParts {
+            first: number(&run[..4])?,
+            second: number(&run[4..6])?,
+            third: number(&run[6..])?,
+            year_first: true,
+            long_year: true,
+            separators: None,
+        });
+    }
     let [a, b, c] = runs[..] else { return None };
     let [s1, s2] = separators[..] else {
         return None;
@@ -660,7 +1265,6 @@ fn date_parts(raw: &str) -> Option<DateParts> {
     if [a, b, c].iter().any(|run| run.len() > 4) {
         return None;
     }
-    let number = |run: &str| run.parse::<u32>().ok();
     let year_first = a.len() >= 3;
     Some(DateParts {
         first: number(a)?,
@@ -672,13 +1276,16 @@ fn date_parts(raw: &str) -> Option<DateParts> {
         } else {
             c.len() >= 3
         },
-        separators: [s1, s2],
+        separators: Some([s1, s2]),
     })
 }
 
+/// A year, a month and a day.
+type Ymd = (u32, u32, u32);
+
 impl DateParts {
-    /// `(year, month, day)` under `order`, when that is a real calendar date.
-    fn read(&self, order: DateOrder) -> Option<(u32, u32, u32)> {
+    /// The date under `order`, when that is a real calendar date.
+    fn read(&self, order: DateOrder) -> Option<Ymd> {
         let (year, month, day) = if self.year_first {
             (self.first, self.second, self.third)
         } else {
@@ -713,16 +1320,26 @@ fn days_in(year: u32, month: u32) -> u32 {
     }
 }
 
+/// Is `raw` a real date, in either order?
+fn is_date(raw: &str) -> bool {
+    date_parts(raw).is_some_and(|parts| {
+        [DateOrder::MonthFirst, DateOrder::DayFirst]
+            .into_iter()
+            .any(|order| parts.read(order).is_some())
+    })
+}
+
 /// The whole file's dates, read under one order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedDates {
-    /// `YYYY-MM-DD`, one per input, in input order.
-    pub iso: Vec<String>,
+    /// `YYYY-MM-DD`, one per input, in input order. `None` for one that is no
+    /// date in [`ResolvedDates::order`].
+    pub iso: Vec<Option<String>>,
     pub guess: DateFormatGuess,
     pub order: DateOrder,
 }
 
-/// Read every date in a file under the one order that fits them all.
+/// Read every date in a file under the one order that fits nearly all of them.
 ///
 /// `dates` pairs each raw `D` value with its line, for error messages. When
 /// month-first and day-first both read every date, month-first wins unless
@@ -731,61 +1348,56 @@ pub struct ResolvedDates {
 ///
 /// # Errors
 ///
-/// [`QifError::UnreadableDate`] for a value that is not a date under any
-/// order; [`QifError::InconsistentDates`] when each order fails on some date.
+/// [`QifError::InconsistentDates`] when neither order fits nearly all of them:
+/// picking one would misread the dates that fit both.
 pub fn resolve_dates(dates: &[(&str, usize)]) -> Result<ResolvedDates, QifError> {
-    let parts: Vec<DateParts> = dates
-        .iter()
-        .map(|(raw, line)| {
-            date_parts(raw).ok_or_else(|| QifError::UnreadableDate {
-                line: *line,
-                value: clip(raw),
-            })
-        })
-        .collect::<Result<_, _>>()?;
-
-    let reads = |order: DateOrder| -> Option<Vec<(u32, u32, u32)>> {
-        parts.iter().map(|part| part.read(order)).collect()
-    };
-    let month_first = reads(DateOrder::MonthFirst);
-    let day_first = reads(DateOrder::DayFirst);
-    let order_questioned = parts.iter().any(|part| !part.year_first);
-
-    let (order, read, ambiguous) = match (month_first, day_first) {
-        (Some(m), Some(d)) if order_questioned && m != d => {
-            if in_order_count(&d) > in_order_count(&m) {
-                (DateOrder::DayFirst, d, true)
-            } else {
-                (DateOrder::MonthFirst, m, true)
-            }
-        }
-        (Some(m), _) => (DateOrder::MonthFirst, m, false),
-        (None, Some(d)) => (DateOrder::DayFirst, d, false),
-        (None, None) => {
-            // Name the first date month-first cannot read: that is the
-            // reading most QIF writers use, so it is the likeliest culprit.
-            let at = parts
-                .iter()
-                .position(|part| part.read(DateOrder::MonthFirst).is_none())
-                .unwrap_or(0);
-            let (raw, line) = dates.get(at).copied().unwrap_or(("", 0));
-            return Err(QifError::InconsistentDates {
-                line,
-                value: clip(raw),
-            });
-        }
-    };
-
-    Ok(ResolvedDates {
-        iso: read
+    let parts: Vec<Option<DateParts>> = dates.iter().map(|(raw, _)| date_parts(raw)).collect();
+    let read = |order: DateOrder| -> Vec<Option<Ymd>> {
+        parts
             .iter()
-            .map(|(y, m, d)| format!("{y:04}-{m:02}-{d:02}"))
-            .collect(),
+            .map(|part| part.as_ref().and_then(|part| part.read(order)))
+            .collect()
+    };
+    let month_first = read(DateOrder::MonthFirst);
+    let day_first = read(DateOrder::DayFirst);
+    let pairs = || month_first.iter().zip(&day_first);
+    let month_only = pairs().filter(|(m, d)| m.is_some() && d.is_none()).count();
+    let day_only = pairs().filter(|(m, d)| m.is_none() && d.is_some()).count();
+    if month_only.min(day_only) * DATE_ORDER_MAJORITY > month_only.max(day_only) {
+        // Name the first date month-first cannot read: that is the reading
+        // most QIF writers use, so it is the likeliest culprit.
+        let at = pairs()
+            .position(|(m, d)| m.is_none() && d.is_some())
+            .unwrap_or(0);
+        let (raw, line) = dates.get(at).copied().unwrap_or(("", 0));
+        return Err(QifError::InconsistentDates {
+            line,
+            value: clip(raw),
+        });
+    }
+
+    let ambiguous = month_only == 0 && day_only == 0 && month_first != day_first;
+    let order = if day_only > month_only
+        || (ambiguous && in_order_count(&day_first) > in_order_count(&month_first))
+    {
+        DateOrder::DayFirst
+    } else {
+        DateOrder::MonthFirst
+    };
+    let iso = match order {
+        DateOrder::MonthFirst => &month_first,
+        DateOrder::DayFirst => &day_first,
+    }
+    .iter()
+    .map(|date| date.map(|(y, m, d)| format!("{y:04}-{m:02}-{d:02}")))
+    .collect();
+    let known = || parts.iter().flatten();
+    Ok(ResolvedDates {
+        iso,
         guess: DateFormatGuess {
-            format: parts
-                .iter()
+            format: known()
                 .find(|part| !part.year_first)
-                .or_else(|| parts.first())
+                .or_else(|| known().next())
                 .map_or_else(|| "%Y-%m-%d".to_string(), |part| format_of(part, order)),
             confidence: if ambiguous { 0.5 } else { 1.0 },
             ambiguous,
@@ -795,14 +1407,13 @@ pub fn resolve_dates(dates: &[(&str, usize)]) -> Result<ResolvedDates, QifError>
 }
 
 /// How many dates are on or after the one before them.
-fn in_order_count(dates: &[(u32, u32, u32)]) -> usize {
+fn in_order_count(dates: &[Option<Ymd>]) -> usize {
     dates.windows(2).filter(|pair| pair[0] <= pair[1]).count()
 }
 
 /// A `date-format`-style description of how `part` was read, e.g. `%m/%d'%y`.
 fn format_of(part: &DateParts, order: DateOrder) -> String {
     let year = if part.long_year { "%Y" } else { "%y" };
-    let [s1, s2] = part.separators;
     let (a, b, c) = if part.year_first {
         (year, "%m", "%d")
     } else {
@@ -811,7 +1422,10 @@ fn format_of(part: &DateParts, order: DateOrder) -> String {
             DateOrder::DayFirst => ("%d", "%m", year),
         }
     };
-    format!("{a}{s1}{b}{s2}{c}")
+    match part.separators {
+        Some([s1, s2]) => format!("{a}{s1}{b}{s2}{c}"),
+        None => format!("{a}{b}{c}"),
+    }
 }
 
 #[cfg(test)]
@@ -924,6 +1538,13 @@ mod tests {
             .expect("parses");
         assert_eq!(file.registers[0].records.len(), 1);
         assert_eq!(file.skipped_sections, vec!["!Type:Memorized".to_string()]);
+        assert_eq!(
+            ignored(&file),
+            [
+                ("!Type:Memorized", 'P', vec![2]),
+                ("!Type:Memorized", 'T', vec![3])
+            ]
+        );
     }
 
     #[test]
@@ -948,27 +1569,34 @@ mod tests {
     fn refusals() {
         assert_eq!(parse(b""), Err(QifError::Empty));
         assert_eq!(parse(b"Date,Amount\n1/5/26,1\n"), Err(QifError::NotQif));
-        assert!(matches!(
-            parse(b"!Type:Bank\nD1/5/26\nTabc\n^\n"),
-            Err(QifError::UnreadableAmount { line: 3, .. })
-        ));
         let big = vec![b' '; MAX_INPUT_BYTES + 1];
         assert!(matches!(parse(&big), Err(QifError::TooLarge { .. })));
     }
 
     #[test]
     fn amounts_in_either_locale() {
-        let read = |value: &str| amount(value, 1).expect("reads").expect("present");
+        let read = |value: &str| amount(value).expect("reads").expect("present");
         assert_eq!(read("1,234.56"), dec("1234.56"));
         assert_eq!(read("-1.234,56"), dec("-1234.56"));
         assert_eq!(read("12,5"), dec("12.5"));
         assert_eq!(read("1,234"), dec("1234"));
         assert_eq!(read("$ 12.00"), dec("12"));
         assert_eq!(read("+3"), dec("3"));
-        assert_eq!(amount("", 1), Ok(None));
-        assert!(amount("1e5", 1).is_err());
-        assert!(amount("-", 1).is_err());
-        assert!(amount("99999999999999999999999999999999999999999", 1).is_err());
+        assert_eq!(read("1'234.56"), dec("1234.56"));
+        assert_eq!(read("-1\u{2019}234\u{2019}567,80"), dec("-1234567.80"));
+        assert_eq!(amount(""), Ok(None));
+        for bad in [
+            "1e5",
+            "-",
+            "1O.00",
+            "1'0.00",
+            "'100",
+            "1'2345",
+            "1'000.0'000",
+            "99999999999999999999999999999999999999999",
+        ] {
+            assert_eq!(amount(bad), Err(NotAnAmount), "{bad}");
+        }
     }
 
     #[test]
@@ -989,10 +1617,15 @@ mod tests {
         resolve_dates(&dates)
     }
 
+    fn iso(dates: &ResolvedDates) -> Vec<&str> {
+        let read = dates.iso.iter();
+        read.map(|date| date.as_deref().unwrap_or("-")).collect()
+    }
+
     #[test]
     fn month_first_wins_when_a_day_is_above_twelve() {
         let dates = resolve(&["1/5/2026", "1/17/2026"]).expect("reads");
-        assert_eq!(dates.iso, vec!["2026-01-05", "2026-01-17"]);
+        assert_eq!(iso(&dates), vec!["2026-01-05", "2026-01-17"]);
         assert_eq!(dates.order, DateOrder::MonthFirst);
         assert!(!dates.guess.ambiguous);
         assert_eq!(dates.guess.format, "%m/%d/%Y");
@@ -1001,7 +1634,7 @@ mod tests {
     #[test]
     fn day_first_wins_when_the_first_number_is_above_twelve() {
         let dates = resolve(&["5.1.98", "17.1.98"]).expect("reads");
-        assert_eq!(dates.iso, vec!["1998-01-05", "1998-01-17"]);
+        assert_eq!(iso(&dates), vec!["1998-01-05", "1998-01-17"]);
         assert_eq!(dates.order, DateOrder::DayFirst);
         assert!(!dates.guess.ambiguous);
         assert_eq!(dates.guess.format, "%d.%m.%y");
@@ -1010,14 +1643,14 @@ mod tests {
     #[test]
     fn quicken_apostrophe_years_and_padding() {
         let dates = resolve(&["1/ 5'98", "12/31'04", "2/29'24"]).expect("reads");
-        assert_eq!(dates.iso, vec!["1998-01-05", "2004-12-31", "2024-02-29"]);
+        assert_eq!(iso(&dates), vec!["1998-01-05", "2004-12-31", "2024-02-29"]);
         assert_eq!(dates.guess.format, "%m/%d'%y");
     }
 
     #[test]
     fn iso_dates_need_no_order() {
         let dates = resolve(&["2026-01-05", "2026-02-01"]).expect("reads");
-        assert_eq!(dates.iso, vec!["2026-01-05", "2026-02-01"]);
+        assert_eq!(iso(&dates), vec!["2026-01-05", "2026-02-01"]);
         assert!(!dates.guess.ambiguous);
     }
 
@@ -1032,7 +1665,7 @@ mod tests {
         let dates = resolve(&["02/01/2026", "01/02/2026", "01/03/2026"]).expect("reads");
         assert!(dates.guess.ambiguous);
         assert_eq!(dates.order, DateOrder::DayFirst);
-        assert_eq!(dates.iso, vec!["2026-01-02", "2026-02-01", "2026-03-01"]);
+        assert_eq!(iso(&dates), vec!["2026-01-02", "2026-02-01", "2026-03-01"]);
     }
 
     #[test]
@@ -1042,23 +1675,310 @@ mod tests {
     }
 
     #[test]
-    fn dates_neither_order_reads_are_refused() {
-        assert!(matches!(
-            resolve(&["1/13/2026", "13/1/2026"]),
-            Err(QifError::InconsistentDates { .. })
-        ));
-        assert!(matches!(
-            resolve(&["yesterday"]),
-            Err(QifError::UnreadableDate { .. })
-        ));
-        assert!(matches!(
-            resolve(&["2/30/2026"]),
-            Err(QifError::InconsistentDates { .. })
-        ));
-        assert!(matches!(
-            resolve(&["1/2/3/4"]),
-            Err(QifError::UnreadableDate { .. })
-        ));
+    fn a_few_dates_in_the_other_order_are_left_out() {
+        let dates =
+            resolve(&["1/13/26", "1/14/26", "1/15/26", "2/3/26", "16/1/26"]).expect("reads");
+        assert_eq!(
+            iso(&dates),
+            ["2026-01-13", "2026-01-14", "2026-01-15", "2026-02-03", "-"]
+        );
+        assert!(!dates.guess.ambiguous);
+    }
+
+    #[test]
+    fn dates_that_contradict_each_other_are_refused() {
+        // `2/3/26` could be either, and nothing says which.
+        assert_eq!(
+            resolve(&["1/13/26", "2/3/26", "14/1/26"]),
+            Err(QifError::InconsistentDates {
+                line: 1,
+                value: "14/1/26".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn what_is_and_is_not_a_date() {
+        for good in ["1/ 5'98", "20190711", "1998-1-5", "29.2.2024"] {
+            assert!(is_date(good), "{good}");
+        }
+        for bad in [
+            "yesterday",
+            "13/32/19",
+            "2/30/2026",
+            "1/2/3/4",
+            "20191332",
+            "07112019",
+            "1/5",
+            "",
+        ] {
+            assert!(!is_date(bad), "{bad}");
+        }
+        let dates = resolve(&["20190711"]).expect("reads");
+        assert_eq!(iso(&dates), ["2019-07-11"]);
+        assert_eq!(dates.guess.format, "%Y%m%d");
+    }
+
+    // -----------------------------------------------------------------------
+    // Problems, ignored lines and notes
+    // -----------------------------------------------------------------------
+
+    fn read(text: &str) -> QifFile {
+        parse(text.as_bytes()).expect("parses")
+    }
+
+    fn ignored(file: &QifFile) -> Vec<(&str, char, Vec<usize>)> {
+        let lines = file.ignored.iter();
+        lines
+            .map(|i| (i.section.as_str(), i.code, i.lines.clone()))
+            .collect()
+    }
+
+    /// The one record of a bank register holding `fields`, and the lines it
+    /// ignored.
+    fn bank(fields: &str) -> (QifRecord, Vec<String>) {
+        let file = read(&format!("!Type:Bank\n{fields}^\n"));
+        assert_eq!(file.problems, [], "{fields}");
+        let record = file.registers[0].records[0].clone();
+        let lines: Vec<&str> = file.text.lines().collect();
+        let ignored = file.ignored.iter().flat_map(|i| &i.lines);
+        (
+            record,
+            ignored.map(|at| lines[at - 1].to_string()).collect(),
+        )
+    }
+
+    #[test]
+    fn one_bad_record_of_each_kind_leaves_the_rest() {
+        let good = "D1/13/26\nT-1\nPGood\n^\n";
+        for (fields, line, reason) in [
+            ("T-41.10\nPNo date\n", 5, ProblemReason::MissingDate),
+            (
+                "PStore\nD13/32/19\nT-12\n",
+                6,
+                ProblemReason::UnreadableDate {
+                    value: "13/32/19".to_string(),
+                },
+            ),
+            ("D7/2/19\nPNo amount\n", 5, ProblemReason::MissingAmount),
+            (
+                "D7/2/19\nT1O.00\n",
+                6,
+                ProblemReason::UnreadableAmount {
+                    value: "1O.00".to_string(),
+                },
+            ),
+            (
+                "D7/2/19\nT10.00\nSFood\n$1O.00\n",
+                8,
+                ProblemReason::UnreadableAmount {
+                    value: "1O.00".to_string(),
+                },
+            ),
+        ] {
+            let file = read(&format!(
+                "!Account\nNVisa\n^\n!Type:CCard\n{fields}^\n{good}{good}"
+            ));
+            assert_eq!(file.registers[0].records.len(), 2, "{fields}");
+            let [problem] = &file.problems[..] else {
+                panic!("{fields}: {:?}", file.problems);
+            };
+            assert_eq!((problem.line, &problem.reason), (line, &reason), "{fields}");
+            assert_eq!(problem.account.as_deref(), Some("Visa"));
+            assert_eq!(problem.text, fields.trim_end(), "the record as written");
+        }
+    }
+
+    #[test]
+    fn a_problem_says_what_leaving_it_out_changes() {
+        let file = read("!Type:Bank\nT-41.10\nCX\n^\nT1\nC*\n^\n");
+        let said: Vec<_> = file
+            .problems
+            .iter()
+            .map(|p| (p.amount, p.reconciled))
+            .collect();
+        assert_eq!(said, [(Some(dec("-41.10")), true), (Some(dec("1")), false)]);
+    }
+
+    #[test]
+    fn a_long_record_is_cut_short() {
+        let file = read(&format!("!Type:Bank\nT1\nM{}\n^\n", "é".repeat(5000)));
+        let text = &file.problems[0].text;
+        assert_eq!(text.chars().count(), RECORD_QUOTE_LIMIT + 1);
+        assert!(text.ends_with('…'));
+    }
+
+    /// Every way a note has been seen to go missing.
+    #[test]
+    fn no_shape_of_note_is_lost() {
+        let base = "D1/5/26\nT-1\nN7\nPStore\n";
+        for (shape, memo, more) in [
+            ("MGift for Ann\n", Some("Gift for Ann"), vec![]),
+            ("mGift for Ann\n", None, vec!["Gift for Ann"]),
+            ("\u{feff}MGift\n", None, vec!["Gift"]),
+            ("\u{200b}\u{a0} MGift\n", None, vec!["Gift"]),
+            ("\u{1}MGift\n", None, vec!["Gift"]),
+            ("MGift\nMfor Ann\n", Some("Gift"), vec!["for Ann"]),
+            // Said twice, kept once.
+            ("MGift\nMGift\n", Some("Gift"), vec![]),
+            // A second line that is no field, one that starts like a field
+            // already filled, and one whose value isn't what the code needs.
+            ("MGift\nand card\n", Some("Gift"), vec!["and card"]),
+            ("MGift\nPaid by Bob\n", Some("Gift"), vec!["Paid by Bob"]),
+            ("MGift\nTom chose it\n", Some("Gift"), vec!["Tom chose it"]),
+            ("MGift\nCoffee\n", Some("Gift"), vec!["Coffee"]),
+            ("MGift\nNice card\n", Some("Gift"), vec!["Nice card"]),
+            ("MGift\nSent by post\n", Some("Gift"), vec!["Sent by post"]),
+            ("MGift\nEarly\n", Some("Gift"), vec!["Early"]),
+            (
+                "MGift\n$20 with card\n",
+                Some("Gift"),
+                vec!["$20 with card"],
+            ),
+            ("MGift\n!Important\n", Some("Gift"), vec!["!Important"]),
+            ("MGift\n3 of us\n", Some("Gift"), vec!["3 of us"]),
+            ("MGift\n\nand card\n", Some("Gift"), vec!["and card"]),
+            // The category that follows shows `Lunch …` was none.
+            ("MGift\nLunch too\n", Some("Gift"), vec!["Lunch too"]),
+            (
+                "MGift\nLunch too\nwith Ann\nTom came\n",
+                Some("Gift"),
+                vec!["Lunch too", "with Ann", "Tom came"],
+            ),
+            // The sixth line of the address block is a message.
+            (
+                "MGift\nAAnn\nA1 Pine St\nA\nA\nA\nAThank you\n",
+                Some("Gift"),
+                vec!["Thank you"],
+            ),
+        ] {
+            let (record, _) = bank(&format!("{base}{shape}LFood\n"));
+            assert_eq!(record.memo.as_deref(), memo, "{shape:?}");
+            assert_eq!(record.more_notes, more, "{shape:?}");
+            // And nothing else is changed by it.
+            assert_eq!(
+                (
+                    record.payee.as_deref(),
+                    record.number.as_deref(),
+                    record.category.as_deref(),
+                    record.amount,
+                    record.splits.len()
+                ),
+                (Some("Store"), Some("7"), Some("Food"), Some(dec("-1")), 0),
+                "{shape:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_split_keeps_all_of_its_note() {
+        let (record, ignored) =
+            bank("D1/5/26\nT-10\nMWhole\nSFood\nEBread\nand milk\n$-6\n%60\nSHome\n$-4\n%40\n");
+        let notes: Vec<_> = record
+            .splits
+            .iter()
+            .map(|split| (split.memo.as_deref(), split.more_notes.clone()))
+            .collect();
+        assert_eq!(
+            notes,
+            [
+                (Some("Bread"), vec!["and milk".to_string()]),
+                (None, vec![])
+            ]
+        );
+        assert_eq!(ignored, ["%60", "%40"]);
+    }
+
+    #[test]
+    fn a_line_nothing_reads_is_counted_with_its_code() {
+        let file = read(
+            "stray\n!Type:Cat\nNFood\nE\nB100\n^\nDno name\n^\n\
+             !Type:Bank\nD1/5/26\nT1\nU2\nPStore\nKwhat\nAAnn\nA\nF\nXI3\n1 5\nLOld\nLFood\nN1\nN2\nCq\n^\n",
+        );
+        assert_eq!(file.problems, []);
+        assert_eq!(
+            ignored(&file),
+            [
+                ("", 's', vec![1]),
+                ("!Type:Cat", 'B', vec![5]),
+                ("!Type:Cat", 'D', vec![7]),
+                ("!Type:Bank", 'A', vec![15]),
+                ("!Type:Bank", 'F', vec![17]),
+                ("!Type:Bank", 'X', vec![18]),
+                ("!Type:Bank", '1', vec![19]),
+                ("!Type:Bank", 'K', vec![14]),
+                ("!Type:Bank", 'L', vec![20]),
+                ("!Type:Bank", 'N', vec![22]),
+                ("!Type:Bank", 'C', vec![24]),
+                ("!Type:Bank", 'U', vec![12]),
+            ]
+        );
+        let k = file
+            .ignored
+            .iter()
+            .find(|i| i.code == 'K')
+            .expect("counted");
+        assert_eq!(k.example, "Kwhat");
+        // The later of two lines is the one read, as it always was.
+        let record = &file.registers[0].records[0];
+        assert_eq!(record.category.as_deref(), Some("Food"));
+        assert_eq!(record.number.as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn a_header_after_an_invisible_character_is_a_header() {
+        let file = read(
+            "!Account\nNA\n^\n!Type:Bank\nD1/5/26\nT1\n^\n\u{feff}!Account\nNB\n^\n!Type:Bank\nD1/6/26\nT2\n^\n",
+        );
+        let names = file.registers.iter().map(|r| r.account.as_ref());
+        let names: Vec<_> = names.map(|a| a.map(|a| a.name.as_str())).collect();
+        assert_eq!(names, [Some("A"), Some("B")]);
+    }
+
+    #[test]
+    fn category_flags_tax_lines_and_tags_are_read() {
+        let file = read(
+            "!Type:Cat\nNGifts\nDTo charity\nT\nE\nRSchedule A:Cash charity\n^\nNPay\nI\nT\n^\nNFun\n^\n\
+             !Type:Tag\nNLake house\nDThe cabin\n^\n",
+        );
+        assert_eq!(
+            file.categories,
+            [
+                QifCategory {
+                    name: "Gifts".to_string(),
+                    description: Some("To charity".to_string()),
+                    income: false,
+                    expense: true,
+                    tax_related: true,
+                    tax_schedule: Some("Schedule A:Cash charity".to_string()),
+                },
+                QifCategory {
+                    name: "Pay".to_string(),
+                    income: true,
+                    tax_related: true,
+                    ..QifCategory::default()
+                },
+                QifCategory {
+                    name: "Fun".to_string(),
+                    ..QifCategory::default()
+                },
+            ]
+        );
+        assert_eq!(
+            file.tags,
+            [QifTag {
+                name: "Lake house".to_string(),
+                description: Some("The cabin".to_string()),
+            }]
+        );
+        assert_eq!((file.ignored, file.skipped_sections), (vec![], vec![]));
+    }
+
+    #[test]
+    fn a_register_is_named_even_by_an_opening_record_that_cannot_be_read() {
+        let file = read("!Type:Bank\nDnever\nT5\nPOpening Balance\nL[Joint]\n^\nD1/5/26\nT1\n^\n");
+        assert_eq!(file.registers[0].opens.as_deref(), Some("Joint"));
+        assert_eq!(file.problems[0].account.as_deref(), Some("Joint"));
     }
 
     proptest::proptest! {
@@ -1077,6 +1997,33 @@ mod tests {
         ) {
             let text = format!("!Type:Invst\n{}\n!Type:Bank\n{}\n", lines.join("\n"), lines.join("\n"));
             let _ = parse(text.as_bytes());
+        }
+
+        /// No line goes quietly: each one's text is in the record, in a
+        /// problem, or counted, whatever order the lines come in.
+        #[test]
+        fn every_line_is_accounted_for(
+            lines in proptest::collection::vec("[DTUPMmNCLSEAXK$%Fz][a-zA-Z0-9 .]{1,6}", 1..14)
+        ) {
+            let file = parse(format!("!Type:Bank\nD1/5/26\nT1\n{}\n^\n", lines.join("\n")).as_bytes())
+                .expect("parses");
+            let ignored: Vec<usize> = file.ignored.iter().flat_map(|i| i.lines.clone()).collect();
+            let kept: String = file.registers[0]
+                .records
+                .iter()
+                .map(|record| format!("{record:?}"))
+                .chain(file.problems.iter().map(|problem| problem.text.clone()))
+                .collect();
+            for (at, line) in lines.iter().enumerate() {
+                let (code, value) = line.split_at(1);
+                let value = value.trim();
+                // Numbers and marks are kept as what they mean.
+                let as_value = amount(value).is_ok() || (code == "C" && status_mark(value).is_some());
+                proptest::prop_assert!(
+                    value.is_empty() || as_value || ignored.contains(&(at + 4)) || kept.contains(value),
+                    "{line:?} is nowhere in {file:?}"
+                );
+            }
         }
 
         /// Arbitrary date-ish strings never panic.

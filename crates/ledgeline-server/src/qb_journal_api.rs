@@ -62,6 +62,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::response::Response;
 use ledgeline_core::edit::InsertPosition;
+use ledgeline_core::journal_text;
 use ledgeline_core::model::{
     AccountName, AliasDirective, Amount, Commodity, Cost, CostKind, Journal, Posting, PostingType,
     SourcePos, Status, Tindex, Transaction,
@@ -255,11 +256,62 @@ pub(crate) struct WireQbPreview {
     /// journal. `null` while any account is unmapped: nothing can be built
     /// (and therefore nothing classified) without a resolved account.
     id_matches: Option<WireQbIdMatches>,
+    /// The records of the file that can't be read, and so are in nothing
+    /// above: a commit leaves them out.
+    #[serde(flatten)]
+    problems: WireProblems,
     /// Every built transaction, in export order, in the review queue's row
     /// shape — keyed by Trans # (`id`), with its
     /// `classification` and the fingerprint an override must echo. Empty
     /// while any account is unmapped.
     txns: Vec<WireStagedTxn>,
+}
+
+/// The most unreadable records one response lists. The count is always exact.
+const MAX_PROBLEMS: usize = 200;
+
+/// The records an export holds that could not be read, in file order.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireProblems {
+    /// How many there are.
+    problem_count: usize,
+    /// The first [`MAX_PROBLEMS`] of them.
+    problems: Vec<WireProblem>,
+}
+
+/// One record that is not imported.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireProblem {
+    /// 1-based, in the file.
+    line: usize,
+    account: Option<String>,
+    /// The record as the file has it, a field per line, already cut short by
+    /// the reader.
+    text: String,
+    /// What is wrong, as a phrase: `no date`.
+    reason: String,
+}
+
+impl WireProblems {
+    fn of(parsed: &QbJournal, redactor: &Redactor) -> Self {
+        let listed = parsed.problems.iter().take(MAX_PROBLEMS);
+        Self {
+            problem_count: parsed.problems.len(),
+            problems: listed
+                .map(|problem| WireProblem {
+                    line: problem.line,
+                    account: problem
+                        .account
+                        .as_deref()
+                        .map(|account| reported(redactor, account)),
+                    text: redactor.apply(&problem.text),
+                    reason: reported(redactor, &problem.reason.to_string()),
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -284,10 +336,9 @@ struct WireQbSample {
 /// the QuickBooks-import analogue of `import_api::WireIdMatches`. No
 /// `statusChanged` list: [`reimport::classify`] is always asked with
 /// `status_mapped: false`, so it never answers
-/// [`RowClassification::StatusOnly`] here, and a status difference is folded
-/// into `conflicting`. A QuickBooks export carries no status at all; a QIF
-/// file's does, but a journal transaction marked `*` by hand after
-/// import is still the user's edit, so it is reported, never synced.
+/// [`RowClassification::StatusOnly`] here. A QuickBooks export carries no
+/// status at all, so a difference in one is folded into `conflicting`. For any
+/// other source a mark is not compared: see [`classify`].
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireQbIdMatches {
@@ -352,6 +403,9 @@ pub(crate) struct WireQbCommit {
     pub(crate) overrides: usize,
     /// How many existing journal transactions `journalEdits` changed.
     pub(crate) journal_edited: usize,
+    /// What was left out because it can't be read.
+    #[serde(flatten)]
+    problems: WireProblems,
 }
 
 /// Whether the journal is still in date order after the import, and what a
@@ -632,6 +686,9 @@ fn preview_of(
     let journal = &snapshot.raw;
     let mode = mode_for(parsed, journal, requested)?;
     let aliases = plain_aliases(journal);
+    let index = reimport::build_index(journal, reimport::ID_TAG);
+    let parsed = &*qb_import::under_earlier_names(parsed, &aliases, &index);
+    let redactor = Redactor::for_journal(journal);
     let (unmapped, suggested_accounts, keep, list_types) = match mode {
         NameMode::Rename => {
             let unmapped = qb_import::unmapped_accounts(&aliases, &parsed.transactions);
@@ -656,20 +713,13 @@ fn preview_of(
     let account_list = list.map(|list| crate::qb_accounts_api::wire_list(parsed, list));
 
     let (id_matches, txns) = if unmapped.is_empty() {
-        let built = build_and_classify(journal, Names::of(mode, &aliases), parsed)?;
+        let built = build_and_classify(journal, &index, Names::of(mode, &aliases), parsed)?;
         let staged = staged_text(&built)?;
         let txns = crate::import_review::wire_txns(&snapshot.review_view(), &staged, None, |at| {
             let row = &built[at];
             StagedPlace::Qb(row.id.clone(), classification_word(&row.classification))
         });
-        (
-            Some(wire_id_matches(
-                journal,
-                &built,
-                &Redactor::for_journal(journal),
-            )),
-            txns,
-        )
+        (Some(wire_id_matches(&index, &built, &redactor)), txns)
     } else {
         (None, Vec::new())
     };
@@ -706,6 +756,7 @@ fn preview_of(
         suggested_accounts,
         sample,
         id_matches,
+        problems: WireProblems::of(parsed, &redactor),
         txns,
     })
 }
@@ -921,28 +972,37 @@ struct Classified {
 /// refuse.
 fn build_and_classify(
     journal: &Journal,
+    index: &reimport::IdIndex<'_>,
     names: Names<'_>,
     parsed: &QbJournal,
 ) -> Result<Vec<Classified>, AppError> {
-    let index = reimport::build_index(journal, reimport::ID_TAG);
     let commodity = commodity_for(journal);
     let customer_lines = CustomerLines::new(journal);
+    let build = |qb_txn: &QbTransaction| {
+        build_transaction(
+            journal,
+            qb_txn,
+            parsed.source,
+            names,
+            &commodity,
+            &customer_lines,
+        )
+    };
     parsed
         .transactions
         .iter()
         .map(|qb_txn| {
-            let transaction = build_transaction(
-                journal,
-                qb_txn,
-                parsed.source,
-                names,
-                &commodity,
-                &customer_lines,
-            )?;
-            // `status_mapped` is always `false` (see `WireQbIdMatches`'s
-            // docs): any status difference from a hand-marked transaction is
-            // a conflict, never a silent "status-only" sync.
-            let classification = reimport::classify(&index, &qb_txn.id, &transaction, false);
+            let transaction = build(qb_txn)?;
+            let mut classification = classify(index, &qb_txn.id, &transaction, parsed.source);
+            // Lines of one account are kept apart by marks and notes that
+            // earlier versions didn't read, and so wrote as one line.
+            if matches!(classification, RowClassification::Conflicting { .. })
+                && let Some(earlier) = as_earlier_versions_read(qb_txn)
+                && classify(index, &qb_txn.id, &build(&earlier)?, parsed.source)
+                    == RowClassification::Unchanged
+            {
+                classification = RowClassification::Unchanged;
+            }
             Ok(Classified {
                 id: qb_txn.id.clone(),
                 transaction,
@@ -952,12 +1012,71 @@ fn build_and_classify(
         .collect()
 }
 
+/// `reimport::classify`, for an entry of `source`.
+///
+/// `status_mapped` is always `false`: a clearing mark is never synced from an
+/// export. Nor, except for QuickBooks, whose export has none, is it compared.
+/// The user marks entries as they reconcile, and what these exports say about
+/// the two sides of a transfer goes on its lines, so a difference in marks says
+/// nothing about the entry having changed.
+fn classify(
+    index: &reimport::IdIndex<'_>,
+    id: &str,
+    transaction: &Transaction,
+    source: ImportSource,
+) -> RowClassification {
+    match reimport::classify(index, id, transaction, false) {
+        RowClassification::Conflicting { index, mut diffs }
+            if source != ImportSource::QuickBooks =>
+        {
+            diffs.retain(|diff| diff.field != "status");
+            if diffs.is_empty() {
+                RowClassification::Unchanged
+            } else {
+                RowClassification::Conflicting { index, diffs }
+            }
+        }
+        other => other,
+    }
+}
+
+/// `qb_txn` with only what earlier versions read of it, or `None` when that
+/// is all there is.
+fn as_earlier_versions_read(qb_txn: &QbTransaction) -> Option<QbTransaction> {
+    let read_more = |posting: &QbPosting| {
+        posting.status.is_some()
+            || posting.reconciled
+            || !posting.more_notes.is_empty()
+            || !posting.more_classes.is_empty()
+    };
+    qb_txn.postings.iter().any(read_more).then(|| {
+        let postings = qb_txn.postings.iter().cloned();
+        QbTransaction {
+            postings: postings
+                .map(|posting| {
+                    // Several classes were read as one: `A:B`.
+                    let classes = posting.class.into_iter().chain(posting.more_classes);
+                    let classes: Vec<String> = classes.collect();
+                    QbPosting {
+                        class: (!classes.is_empty()).then(|| classes.join(":")),
+                        more_classes: Vec::new(),
+                        more_notes: Vec::new(),
+                        status: None,
+                        reconciled: false,
+                        ..posting
+                    }
+                })
+                .collect(),
+            ..qb_txn.clone()
+        }
+    })
+}
+
 fn wire_id_matches(
-    journal: &Journal,
+    index: &reimport::IdIndex<'_>,
     built: &[Classified],
     redactor: &Redactor,
 ) -> WireQbIdMatches {
-    let index = reimport::build_index(journal, reimport::ID_TAG);
     let mut new = 0;
     let mut unchanged = 0;
     let mut conflicting = Vec::new();
@@ -982,7 +1101,7 @@ fn wire_id_matches(
                     description: held
                         .map(|txn| reported(redactor, &txn.description))
                         .unwrap_or_default(),
-                    updatable: replacement_for(&index, &row.id, &row.transaction).is_some(),
+                    updatable: replacement_for(index, &row.id, &row.transaction).is_some(),
                     diffs: diffs
                         .iter()
                         .map(|diff| WireQbFieldDiff {
@@ -1110,6 +1229,14 @@ impl CustomerLines {
     }
 }
 
+fn journal_status(status: ImportStatus) -> Status {
+    match status {
+        ImportStatus::Unmarked => Status::Unmarked,
+        ImportStatus::Pending => Status::Pending,
+        ImportStatus::Cleared => Status::Cleared,
+    }
+}
+
 fn build_transaction(
     journal: &Journal,
     qb_txn: &QbTransaction,
@@ -1118,11 +1245,22 @@ fn build_transaction(
     commodity: &Commodity,
     customer_lines: &CustomerLines,
 ) -> Result<Transaction, AppError> {
-    let postings: Vec<Posting> = qb_txn
+    let postings: Vec<(Posting, bool)> = qb_txn
         .postings
         .iter()
-        .map(|posting| build_posting(journal, posting, names, commodity, customer_lines))
-        .collect::<Result<_, _>>()?;
+        .map(|posting| {
+            let built = build_posting(
+                journal,
+                qb_txn,
+                posting,
+                source,
+                names,
+                commodity,
+                customer_lines,
+            )?;
+            Ok((built, posting.reconciled))
+        })
+        .collect::<Result<_, AppError>>()?;
     let postings = merge_same_account_postings(&qb_txn.id, postings)?;
     Ok(Transaction {
         account_prefix: None,
@@ -1131,11 +1269,7 @@ fn build_transaction(
         index: Tindex(0),
         date: qb_txn.date.clone(),
         date2: None,
-        status: match qb_txn.status {
-            ImportStatus::Unmarked => Status::Unmarked,
-            ImportStatus::Pending => Status::Pending,
-            ImportStatus::Cleared => Status::Cleared,
-        },
+        status: journal_status(qb_txn.status),
         code: code_for(qb_txn, source),
         description: qb_import::description_for(qb_txn),
         // The re-import tag convention `reimport::ID_TAG` already reads.
@@ -1164,12 +1298,7 @@ fn code_for(qb_txn: &QbTransaction, source: ImportSource) -> String {
     qb_txn
         .num
         .as_deref()
-        .map(|num| {
-            qb_import::journal_safe(num)
-                .replace(['(', ')'], "")
-                .trim()
-                .to_string()
-        })
+        .map(journal_text::code)
         .unwrap_or_default()
 }
 
@@ -1203,24 +1332,33 @@ fn code_for(qb_txn: &QbTransaction, source: ImportSource) -> String {
 /// it is written into the comment before this runs, so two revenue lines for
 /// different customers can never be summed into one.
 ///
+/// Each posting comes with whether the source says it is reconciled. Lines on
+/// which that or the clearing mark differs are not summed either: what is left
+/// could say neither.
+///
 /// # Errors
 /// [`AppError::BadRequest`], naming `id`, if summing two real QuickBooks
 /// amounts overflows `Dec`'s `i128` mantissa — not reachable by any
 /// real-world dollar figure, but every other arithmetic step in this
 /// pipeline (`qb_journal::close`'s own balance sum chief among them) refuses
 /// rather than panics on the same, so this does too.
-fn merge_same_account_postings(id: &str, postings: Vec<Posting>) -> Result<Vec<Posting>, AppError> {
-    let mut merged: Vec<Posting> = Vec::with_capacity(postings.len());
-    for posting in postings {
-        let existing = merged.iter_mut().find(|other| {
+fn merge_same_account_postings(
+    id: &str,
+    postings: Vec<(Posting, bool)>,
+) -> Result<Vec<Posting>, AppError> {
+    let mut merged: Vec<(Posting, bool)> = Vec::with_capacity(postings.len());
+    for (posting, reconciled) in postings {
+        let existing = merged.iter_mut().find(|(other, other_reconciled)| {
             other.account == posting.account
                     && other.comment == posting.comment
+                    && other.status == posting.status
+                    && *other_reconciled == reconciled
                     // Units at a price are a trade each: never summed.
                     && is_plain_money(other)
                     && is_plain_money(&posting)
         });
         match existing {
-            Some(target) => {
+            Some((target, _)) => {
                 let summed = target.amounts[0]
                     .quantity
                     .add(posting.amounts[0].quantity)
@@ -1232,15 +1370,17 @@ fn merge_same_account_postings(id: &str, postings: Vec<Posting>) -> Result<Vec<P
                     })?;
                 target.amounts[0].quantity = summed;
             }
-            None => merged.push(posting),
+            None => merged.push((posting, reconciled)),
         }
     }
-    Ok(merged)
+    Ok(merged.into_iter().map(|(posting, _)| posting).collect())
 }
 
 fn build_posting(
     journal: &Journal,
+    qb_txn: &QbTransaction,
     posting: &QbPosting,
+    source: ImportSource,
     names: Names<'_>,
     commodity: &Commodity,
     customer_lines: &CustomerLines,
@@ -1267,16 +1407,18 @@ fn build_posting(
         Some(units) => units_amount(journal, units, money),
         None => money,
     };
+    let comment = posting_comment(posting, source, name_is_customer);
+    let (date, date2) = journal_text::posting_dates(&comment, &qb_txn.date);
     Ok(Posting {
         account_as_written: None,
-        status: Status::Unmarked,
+        status: posting.status.map_or(Status::Unmarked, journal_status),
         ptype: PostingType::Regular,
         account: AccountName(account),
         amounts: vec![amount],
         balance_assertion: None,
-        date: None,
-        date2: None,
-        comment: posting_comment(posting, name_is_customer),
+        date,
+        date2,
+        comment,
         tags: Vec::new(),
         generated: None,
         elided: false,
@@ -1336,14 +1478,6 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
 /// rather than discarded even though hledger has no equivalent field for any
 /// of the three.
 ///
-/// Each value goes through [`qb_import::journal_safe`] first. A `;` here is
-/// harmless to the comment boundary itself (this text always lands after the
-/// line's OWN leading `; `, so the first `;` `split_comment` finds is already
-/// spent) but a raw newline is not — it would still split this posting's one
-/// line into two — so the same sanitizer used for the description is reused
-/// rather than reasoning about which of its two replacements this call site
-/// still needs.
-///
 /// The row's own `memo` (QuickBooks' per-line Description) leads the comment
 /// as plain note text, ahead of the tags. It was once left out entirely, and
 /// that was a real data-loss bug, not a style choice: a nine-line revenue
@@ -1354,42 +1488,49 @@ fn units_amount(journal: &Journal, units: &Units, money: Amount) -> Amount {
 /// part of the total. With the memo in the comment, rows with different memos
 /// can never merge.
 ///
-/// Every TAG value is made safe twice over: [`qb_import::journal_safe`] for
-/// the line itself, then [`tag_value`] because hledger ends a tag value at a
-/// comma (`customer: Acme, Inc.` reads as `Acme`).
+/// The memo is someone's prose, so it is written as [`journal_text::comment`]
+/// makes it: a memo of `8841: Harbor` or `due [12/31]` must not become a tag or
+/// a posting date. The exception is hledger's own CSV, whose memo column is a
+/// journal comment already: its tags and dates are meant. Each tag's value goes
+/// through [`journal_text::tag_value`], since hledger ends one at a comma
+/// (`customer: Acme, Inc.` reads as `Acme`).
+///
+/// Any further notes ([`QbPosting::more_notes`]) follow the memo, after a
+/// slash: `Roof repair / second half`. A line with several classes gets a
+/// `class:` tag for each.
 ///
 /// `name_is_customer` (see [`CustomerLines`]): the line posts to a revenue,
 /// deferred-revenue or receivable account, so when it has no Customer column
 /// value its own `Name` cell is written as `customer:` instead. A Customer
 /// column value always wins.
-/// A QuickBooks value made safe as an hledger TAG value: journal-safe, with
-/// every comma turned into a space and runs of spaces collapsed, so
-/// `Acme, Inc.` is written (and read back by hledger) as `Acme Inc.`.
-fn tag_value(value: &str) -> String {
-    qb_import::journal_safe(value)
-        .replace(',', " ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn posting_comment(posting: &QbPosting, name_is_customer: bool) -> String {
-    let memo = posting
+fn posting_comment(posting: &QbPosting, source: ImportSource, name_is_customer: bool) -> String {
+    let notes: Vec<&str> = posting
         .memo
-        .as_deref()
-        .filter(|memo| !memo.trim().is_empty())
-        .map(|memo| qb_import::journal_safe(memo.trim()));
+        .iter()
+        .chain(&posting.more_notes)
+        .map(|note| note.trim())
+        .filter(|note| !note.is_empty())
+        .collect();
+    let notes = notes.join(" / ");
+    let memo = Some(match source {
+        ImportSource::HledgerCsv => journal_text::single_line(&notes).trim().to_string(),
+        _ => journal_text::comment(&notes),
+    })
+    .filter(|memo| !memo.is_empty());
     let customer = posting
         .customer
         .as_deref()
         .or_else(|| posting.name.as_deref().filter(|_| name_is_customer));
-    let tags = [
-        ("class", posting.class.as_deref()),
-        ("customer", customer),
-        ("vendor", posting.vendor.as_deref()),
-    ]
-    .into_iter()
-    .filter_map(|(name, value)| value.map(|value| format!("{name}: {}", tag_value(value))));
+    let classes = posting.class.iter().chain(&posting.more_classes);
+    let tags = classes
+        .map(|class| ("class", Some(class.as_str())))
+        .chain([
+            ("customer", customer),
+            ("vendor", posting.vendor.as_deref()),
+        ])
+        .filter_map(|(name, value)| {
+            value.map(|value| format!("{name}: {}", journal_text::tag_value(value)))
+        });
     let segments: Vec<String> = memo.into_iter().chain(tags).collect();
     if segments.is_empty() {
         String::new()
@@ -1456,7 +1597,13 @@ fn commit_scoped(
     crate::review_api::check_edits(review.journal_edits)?;
     let (snapshot, mut built) = classify_parsed(state, parsed, mode, &[])?;
     scope.check(&built, parsed.source)?;
-    let id_matches = wire_id_matches(&snapshot.raw, &built, &Redactor::for_journal(&snapshot.raw));
+    let redactor = Redactor::for_journal(&snapshot.raw);
+    let id_matches = wire_id_matches(
+        &reimport::build_index(&snapshot.raw, reimport::ID_TAG),
+        &built,
+        &redactor,
+    );
+    let problems = WireProblems::of(parsed, &redactor);
     apply_overrides(
         &snapshot.raw,
         &mut built,
@@ -1502,6 +1649,7 @@ fn commit_scoped(
             ordering: qb_ordering(&snapshot, &[], 0),
             overrides: 0,
             journal_edited: 0,
+            problems,
         });
     }
 
@@ -1538,6 +1686,7 @@ fn commit_scoped(
         ordering,
         overrides: review.overrides.len(),
         journal_edited: review.journal_edits.len(),
+        problems,
     })
 }
 
@@ -1547,9 +1696,9 @@ fn commit_scoped(
 /// The export's version wins on everything QuickBooks owns: date,
 /// description, postings, accounts, amounts, memos. Four fields it never
 /// exports are kept from the journal's copy instead, so updating cannot
-/// wipe them: the status (`*`/`!` from reconciling), the code, the secondary
-/// date, and the header comment (which carries the `id:` tag and any note
-/// written beside it).
+/// wipe them: the status (`*`/`!` from reconciling, on the entry and on each of
+/// its lines), the code, the secondary date, and the header comment (which
+/// carries the `id:` tag and any note written beside it).
 ///
 /// An id carried by more than one transaction is skipped; there is no way to
 /// say which copy the export meant. So is one whose only difference was in
@@ -1598,6 +1747,7 @@ fn replacement_for(
         code: existing.code.clone(),
         date2: existing.date2.clone(),
         comment: existing.comment.clone(),
+        postings: with_marks_of(&existing.postings, &incoming.postings),
         ..incoming.clone()
     };
     matches!(
@@ -1609,6 +1759,23 @@ fn replacement_for(
         label: format!("{id} — {} {}", transaction.date, transaction.description),
         transaction,
     })
+}
+
+/// `incoming`, each line with the mark of the line of `existing` it replaces:
+/// the next one for the same account. A line for an account the entry didn't
+/// have keeps its own.
+fn with_marks_of(existing: &[Posting], incoming: &[Posting]) -> Vec<Posting> {
+    let mut left: Vec<&Posting> = existing.iter().collect();
+    incoming
+        .iter()
+        .map(|posting| {
+            let was = left.iter().position(|was| was.account == posting.account);
+            Posting {
+                status: was.map_or(posting.status, |at| left.remove(at).status),
+                ..posting.clone()
+            }
+        })
+        .collect()
 }
 
 /// [`classify_report`]'s result: the three id-match counts, plus every
@@ -1655,7 +1822,11 @@ pub(crate) fn classify_report(
     declaring: &[String],
 ) -> Result<QbClassifyReport, AppError> {
     let (snapshot, built) = classify_parsed(state, parsed, mode, declaring)?;
-    let matches = wire_id_matches(&snapshot.raw, &built, &Redactor::default());
+    let matches = wire_id_matches(
+        &reimport::build_index(&snapshot.raw, reimport::ID_TAG),
+        &built,
+        &Redactor::default(),
+    );
     let changed: Vec<(String, Transaction)> = built
         .iter()
         .filter(|row| matches!(row.classification, RowClassification::Conflicting { .. }))
@@ -1697,6 +1868,8 @@ fn classify_parsed(
     let snapshot = state.snapshot();
     let mode = mode_for(parsed, &snapshot.raw, mode)?;
     let aliases = plain_aliases(&snapshot.raw);
+    let index = reimport::build_index(&snapshot.raw, reimport::ID_TAG);
+    let parsed = &*qb_import::under_earlier_names(parsed, &aliases, &index);
     match mode {
         NameMode::Rename => {
             let unmapped = qb_import::unmapped_accounts(&aliases, &parsed.transactions);
@@ -1713,7 +1886,7 @@ fn classify_parsed(
             }
         }
     }
-    let built = build_and_classify(&snapshot.raw, Names::of(mode, &aliases), parsed)?;
+    let built = build_and_classify(&snapshot.raw, &index, Names::of(mode, &aliases), parsed)?;
     Ok((snapshot, built))
 }
 
@@ -1863,16 +2036,7 @@ mod tests {
 
     #[test]
     fn a_sample_amount_renders_through_the_clamped_renderer() {
-        let posting = |amount| QbPosting {
-            account: "1000 Checking".to_string(),
-            amount,
-            memo: None,
-            class: None,
-            customer: None,
-            vendor: None,
-            name: None,
-            units: None,
-        };
+        let posting = |amount| QbPosting::new("1000 Checking", amount);
         let txn = QbTransaction {
             id: "1".to_string(),
             date: "2026-01-01".to_string(),
@@ -2006,6 +2170,11 @@ mod tests {
         }
     }
 
+    /// `postings` as lines the source says nothing about.
+    fn unreconciled(postings: Vec<Posting>) -> Vec<(Posting, bool)> {
+        postings.into_iter().map(|line| (line, false)).collect()
+    }
+
     fn cents_of(posting: &Posting) -> i128 {
         posting.amounts[0].quantity.mantissa
     }
@@ -2018,7 +2187,8 @@ mod tests {
             posting("expenses:benefits", "", 0),
             posting("expenses:benefits", "", 13451),
         ];
-        let merged = merge_same_account_postings("913", postings).expect("no overflow");
+        let merged =
+            merge_same_account_postings("913", unreconciled(postings)).expect("no overflow");
         assert_eq!(merged.len(), 1, "all three collapse into one posting");
         assert_eq!(cents_of(&merged[0]), 622153);
     }
@@ -2029,7 +2199,7 @@ mod tests {
             posting("expenses:benefits", "vendor: Acme", 10000),
             posting("expenses:benefits", "vendor: Beta", 5000),
         ];
-        let merged = merge_same_account_postings("1", postings).expect("no overflow");
+        let merged = merge_same_account_postings("1", unreconciled(postings)).expect("no overflow");
         assert_eq!(
             merged.len(),
             2,
@@ -2043,7 +2213,7 @@ mod tests {
             posting("expenses:payroll-tax", "", 216795),
             posting("expenses:payroll-tax", "", -216795),
         ];
-        let merged = merge_same_account_postings("1", postings).expect("no overflow");
+        let merged = merge_same_account_postings("1", unreconciled(postings)).expect("no overflow");
         assert_eq!(merged.len(), 1);
         assert_eq!(
             cents_of(&merged[0]),
@@ -2066,7 +2236,8 @@ mod tests {
             posting("expenses:wages", "", 90443),
             posting("expenses:benefits", "", 13451),
         ];
-        let merged = merge_same_account_postings("913", postings).expect("no overflow");
+        let merged =
+            merge_same_account_postings("913", unreconciled(postings)).expect("no overflow");
         let accounts: Vec<&str> = merged.iter().map(|p| p.account.0.as_str()).collect();
         assert_eq!(
             accounts,
@@ -2099,14 +2270,8 @@ mod tests {
 
     fn qb_posting(account: &str, cents: i128, memo: Option<&str>) -> QbPosting {
         QbPosting {
-            account: account.to_string(),
-            amount: Dec::new(cents, 2),
             memo: memo.map(str::to_string),
-            class: None,
-            customer: None,
-            vendor: None,
-            name: None,
-            units: None,
+            ..QbPosting::new(account, Dec::new(cents, 2))
         }
     }
 
@@ -2118,7 +2283,7 @@ mod tests {
             Some("Recognized Zephyr Revenue"),
         );
         assert_eq!(
-            posting_comment(&posting, false),
+            posting_comment(&posting, ImportSource::QuickBooks, false),
             "Recognized Zephyr Revenue\n"
         );
     }
@@ -2129,7 +2294,7 @@ mod tests {
         posting.customer = Some("Acme".to_string());
         posting.class = Some("Enterprise".to_string());
         assert_eq!(
-            posting_comment(&posting, false),
+            posting_comment(&posting, ImportSource::QuickBooks, false),
             "Annual license, class: Enterprise, customer: Acme\n"
         );
     }
@@ -2137,11 +2302,19 @@ mod tests {
     #[test]
     fn a_blank_memo_writes_no_comment() {
         assert_eq!(
-            posting_comment(&qb_posting("1000 Checking", 100, Some("  ")), false),
+            posting_comment(
+                &qb_posting("1000 Checking", 100, Some("  ")),
+                ImportSource::QuickBooks,
+                false
+            ),
             ""
         );
         assert_eq!(
-            posting_comment(&qb_posting("1000 Checking", 100, None), false),
+            posting_comment(
+                &qb_posting("1000 Checking", 100, None),
+                ImportSource::QuickBooks,
+                false
+            ),
             ""
         );
     }
@@ -2149,7 +2322,24 @@ mod tests {
     #[test]
     fn a_memo_is_made_journal_safe() {
         let posting = qb_posting("1000 Checking", 100, Some("Smith; Jones\nretainer"));
-        assert_eq!(posting_comment(&posting, false), "Smith, Jones retainer\n");
+        assert_eq!(
+            posting_comment(&posting, ImportSource::QuickBooks, false),
+            "Smith, Jones retainer\n"
+        );
+    }
+
+    #[test]
+    fn a_memo_makes_no_tag_unless_it_is_hledger_s_own_comment() {
+        let posting = qb_posting("1000 Checking", 100, Some("8841: Harbor [1/2]"));
+        assert_eq!(
+            posting_comment(&posting, ImportSource::Qif, false),
+            "8841 : Harbor [ 1/2]\n"
+        );
+        let posting = qb_posting("assets:bank", 100, Some("trip: sf, date:2026-01-09"));
+        assert_eq!(
+            posting_comment(&posting, ImportSource::HledgerCsv, false),
+            "trip: sf, date:2026-01-09\n"
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -2164,23 +2354,35 @@ mod tests {
         posting.vendor = Some("Hooli ,LLC".to_string());
         // The memo is free text, not a tag: its comma stays.
         assert_eq!(
-            posting_comment(&posting, false),
+            posting_comment(&posting, ImportSource::QuickBooks, false),
             "Smith, Jones, class: East North, customer: Acme Inc., vendor: Hooli LLC\n"
         );
         posting.customer = None;
         posting.name = Some("Globex, Ltd.".to_string());
-        assert!(posting_comment(&posting, true).contains("customer: Globex Ltd.,"));
+        assert!(
+            posting_comment(&posting, ImportSource::QuickBooks, true)
+                .contains("customer: Globex Ltd.,")
+        );
     }
 
     #[test]
     fn a_name_becomes_the_customer_only_when_the_line_takes_one() {
         let mut posting = qb_posting("4000 Sales", -100, None);
         posting.name = Some("Acme; Corp".to_string());
-        assert_eq!(posting_comment(&posting, true), "customer: Acme Corp\n");
-        assert_eq!(posting_comment(&posting, false), "");
+        assert_eq!(
+            posting_comment(&posting, ImportSource::QuickBooks, true),
+            "customer: Acme Corp\n"
+        );
+        assert_eq!(
+            posting_comment(&posting, ImportSource::QuickBooks, false),
+            ""
+        );
         // A Customer column value always wins over the Name cell.
         posting.customer = Some("Globex".to_string());
-        assert_eq!(posting_comment(&posting, true), "customer: Globex\n");
+        assert_eq!(
+            posting_comment(&posting, ImportSource::QuickBooks, true),
+            "customer: Globex\n"
+        );
     }
 
     #[test]
@@ -2361,8 +2563,82 @@ mod tests {
             posting("expenses:benefits", "March payroll\n", 0),
             posting("expenses:benefits", "March payroll\n", 13451),
         ];
-        let merged = merge_same_account_postings("913", postings).expect("no overflow");
+        let merged =
+            merge_same_account_postings("913", unreconciled(postings)).expect("no overflow");
         assert_eq!(merged.len(), 1);
         assert_eq!(cents_of(&merged[0]), 622153);
+    }
+
+    #[test]
+    fn lines_marked_differently_stay_separate_postings() {
+        let line = |cents| posting("assets:savings", "", cents);
+        let cleared = |cents| Posting {
+            status: Status::Cleared,
+            ..line(cents)
+        };
+        let merged = merge_same_account_postings(
+            "1",
+            vec![
+                (cleared(100), true),
+                (cleared(200), false),
+                (line(400), false),
+                (cleared(800), true),
+                (line(1600), false),
+            ],
+        )
+        .expect("no overflow");
+        let cents: Vec<i128> = merged.iter().map(cents_of).collect();
+        assert_eq!(cents, [900, 200, 2000]);
+    }
+
+    #[test]
+    fn every_note_and_class_of_a_line_is_written() {
+        let mut posting = qb_posting("Savings", 100, Some("Roof: half"));
+        posting.more_notes = vec![
+            " and [1/2] ".to_string(),
+            String::new(),
+            "No. 88".to_string(),
+        ];
+        posting.class = Some("Ann".to_string());
+        posting.more_classes = vec!["Lake, house".to_string()];
+        assert_eq!(
+            posting_comment(&posting, ImportSource::Qif, false),
+            "Roof : half / and [ 1/2] / No. 88, class: Ann, class: Lake house\n"
+        );
+        posting.memo = None;
+        assert_eq!(
+            posting_comment(&posting, ImportSource::Qif, false),
+            "and [ 1/2] / No. 88, class: Ann, class: Lake house\n"
+        );
+    }
+
+    #[test]
+    fn a_replaced_entry_keeps_each_lines_mark() {
+        let marked = |account, cents, status| Posting {
+            status,
+            ..posting(account, "", cents)
+        };
+        let existing = [
+            marked("a", 1, Status::Cleared),
+            marked("b", 1, Status::Pending),
+            marked("a", 1, Status::Unmarked),
+        ];
+        let incoming = [
+            marked("new", 2, Status::Cleared),
+            marked("a", 2, Status::Unmarked),
+            marked("a", 2, Status::Cleared),
+            marked("b", 2, Status::Unmarked),
+        ];
+        let kept = with_marks_of(&existing, &incoming);
+        let marks: Vec<Status> = kept.iter().map(|line| line.status).collect();
+        assert_eq!(
+            marks,
+            [
+                Status::Cleared,
+                Status::Cleared,
+                Status::Unmarked,
+                Status::Pending
+            ]
+        );
     }
 }

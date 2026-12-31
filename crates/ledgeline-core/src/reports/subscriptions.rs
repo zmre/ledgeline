@@ -244,9 +244,10 @@ const ANNUAL_DOMINANCE_PCT: usize = 80;
 /// The payee part of a description: everything before the first `|`, trimmed.
 /// Descriptions are stored whole in the model; this splits only for grouping.
 ///
-/// `pub(crate)` for [`crate::review`]'s similarity key, which must split a
+/// Shared with [`crate::review`]'s similarity key, which must split a
 /// description into payee and note exactly as this detector does.
-pub(crate) fn payee_of(description: &str) -> &str {
+#[must_use]
+pub fn payee_of(description: &str) -> &str {
     description
         .split('|')
         .next()

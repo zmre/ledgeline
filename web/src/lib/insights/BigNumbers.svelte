@@ -3,16 +3,18 @@
      other commodities listed small.
      Every figure is the engine's exact Dec (`/api/journal/summary`, sign-adjusted
      per the journal's detected conventions), formatted with formatAmount — no
-     float accumulation anywhere. -->
+     float accumulation anywhere.
+     A row of tiles, or (`column`) the narrow statement beside the chart. -->
 <script lang="ts">
     import {formatAmount, type Dec} from "#lib/domain/money.js";
     import {DEFAULT_AMOUNT_STYLE, shownSign, ZERO} from "#lib/format/amounts.js";
     import {signClass} from "#lib/format/sign.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import type {CommoditySummary, JournalSummary} from "#lib/journalView/types.js";
+    import FigureColumn, {type Figure} from "./FigureColumn.svelte";
     import {leadOf} from "./series";
 
-    let {summary}: {summary: JournalSummary | null} = $props();
+    let {summary, column = false}: {summary: JournalSummary | null; column?: boolean} = $props();
 
     /**
      * An empty view reads as zeros in the journal's own commodity: dollars for
@@ -34,10 +36,7 @@
 
     const fmt = (entry: CommoditySummary, qty: Dec): string => (summary === null ? "…" : formatAmount({commodity: entry.commodity, qty, style: entry.style}));
 
-    interface Stat {
-        label: string;
-        value: string;
-        valueClass: string;
+    interface Stat extends Figure {
         extras: string[];
     }
 
@@ -52,14 +51,18 @@
     });
 </script>
 
-<div class="stats w-full stats-vertical bg-base-200 shadow-none sm:stats-horizontal">
-    {#each stats as stat (stat.label)}
-        <div class="stat px-4 py-3">
-            <div class="stat-title text-xs">{stat.label}</div>
-            <div class="stat-value text-2xl md:text-3xl {stat.valueClass}">{stat.value}</div>
-            {#if stat.extras.length > 0}
-                <div class="stat-desc">{stat.extras.join(" · ")}</div>
-            {/if}
-        </div>
-    {/each}
-</div>
+{#if column}
+    <FigureColumn figures={stats} />
+{:else}
+    <div class="stats w-full stats-vertical bg-base-200 shadow-none sm:stats-horizontal">
+        {#each stats as stat (stat.label)}
+            <div class="stat px-4 py-3">
+                <div class="stat-title text-xs">{stat.label}</div>
+                <div class="stat-value text-2xl md:text-3xl {stat.valueClass}">{stat.value}</div>
+                {#if stat.extras.length > 0}
+                    <div class="stat-desc">{stat.extras.join(" · ")}</div>
+                {/if}
+            </div>
+        {/each}
+    </div>
+{/if}

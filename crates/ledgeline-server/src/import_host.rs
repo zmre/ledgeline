@@ -60,7 +60,8 @@ impl ImportHost for AppState {
     }
 
     fn save_and_publish(&self, slot: &mut Option<JournalEditor>) -> Result<(), ImportError> {
-        Ok(edit_api::save_and_publish(self, slot)?)
+        edit_api::save_change(self, slot, "Entries changed by an import".to_string())?;
+        Ok(())
     }
 
     fn resync_from_disk(&self, slot: &mut Option<JournalEditor>) -> Result<(), ImportError> {

@@ -165,8 +165,8 @@ describe("COMPONENT TransactionTable transfer rows", () => {
         expect(screen.getByTestId("transfer-toggle").getAttribute("aria-expanded")).toBe("true");
 
         // The keyboard: the cursor walks the halves, and `l` on one folds them back.
-        // Slots: Whole Foods, the transfer row, its two halves.
-        for (let step = 0; step < 4; step += 1) await press("j");
+        // The click put the cursor on the transfer row; its two halves follow.
+        for (let step = 0; step < 2; step += 1) await press("j");
         expect(document.querySelector("[aria-current='true']")?.getAttribute("data-txn")).toBe("11");
         await press("l");
         expect(rowTexts()).toHaveLength(3);

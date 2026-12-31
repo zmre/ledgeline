@@ -38,8 +38,9 @@ use crate::model::{Commodity, Journal, Posting, Tindex, Transaction};
 use crate::projections::is_generated;
 use crate::reports::AccountType;
 use crate::reports::periods::add_days;
+pub use crate::reports::subscriptions::payee_of;
 use crate::reports::subscriptions::{
-    Subscription, SubscriptionOpts, day_distance, detect_subscriptions, payee_of,
+    Subscription, SubscriptionOpts, day_distance, detect_subscriptions,
 };
 use crate::rules::{HledgerField, NumberedField, RulesDoc};
 use crate::view::Classes;

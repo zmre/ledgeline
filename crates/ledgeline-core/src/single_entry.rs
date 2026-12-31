@@ -78,7 +78,10 @@ use crate::grouped_csv::{
     Draft, GroupedCsvError, Header, ImportReport, Parsed, Table, cell, column_cells, day_number,
     decimal_mark, finish, header_of, money_at, owned, posting, prefix_of,
 };
-use crate::qb_journal::{ImportSource, ImportStatus, QbJournal, SourceAccountKind};
+use crate::qb_journal::{
+    CheckReason, ImportSource, ImportStatus, QbJournal, SourceAccount, SourceAccountKind,
+    SourceRole,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -202,11 +205,14 @@ fn parse_table(preset: Preset, table: &Table) -> Result<Parsed, GroupedCsvError>
         Preset::Monarch | Preset::Copilot => assemble_paired(lines, &mut report),
     };
     let mut journal = finish(drafts, guess, preset.source(), prefix_of(preset.source()))?;
-    journal.account_kinds.extend(
-        tracked
-            .into_iter()
-            .map(|account| (account, SourceAccountKind::Tracked)),
-    );
+    journal.sources.extend(tracked.into_iter().map(|account| {
+        let source = SourceAccount::new(
+            SourceRole::Account,
+            SourceAccountKind::Tracked,
+            Some(CheckReason::TypeUnknown),
+        );
+        (account, source)
+    }));
     crate::qb_import::classify_remaining_by_sign(&mut journal);
     Ok(Parsed { journal, report })
 }

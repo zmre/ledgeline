@@ -24,6 +24,7 @@ describe("UNIT the note check, as the server makes it", () => {
 
     it("finds a tag wherever it sits, as Entries did", () => {
         expect(noteProblem("call with Fred")).toBeNull();
+        expect(noteProblem("re : K-1")).toBeNull();
         expect(noteProblem("re: K-1")?.offending).toBe("re:");
         expect(noteProblem("see https://example.com")?.offending).toBe("https:");
         expect(noteProblem("call re: K-1")?.message).toContain("“re:” would be read as a tag");
