@@ -38,6 +38,8 @@
         const question = wizard.locked;
         return untrack(() => question?.start());
     });
+    /** The books are going into a protected file, so nothing need be said about choosing one. */
+    const inProtected = $derived((wizard.folder?.protected ?? null) !== null);
     let pickButton = $state<HTMLButtonElement | null>(null);
     let insideField = $state<HTMLInputElement | null>(null);
     let asked = false;
@@ -286,10 +288,10 @@
                             </span>
                         {/if}
                     </div>
-                    <p class="text-sm text-muted">
-                        Choose an empty folder, or make a new one in the picker. Ledgeline writes <code>main.journal</code> and <code>accounts.journal</code>
-                        there and never overwrites a file.
-                        {#if files}
+                    <p class="text-sm text-muted" data-testid="new-ledger-place-help">
+                        {#if !inProtected}Choose an empty folder, or make a new one in the picker.{/if}
+                        Ledgeline writes <code>main.journal</code> and <code>accounts.journal</code> there and never overwrites a file.
+                        {#if files && !inProtected}
                             To put a password on the books, choose a protected file instead.
                             <a class="link" href={HELP_URL} target="_blank" rel="noopener noreferrer external">How to make one ↗</a>
                         {/if}

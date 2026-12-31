@@ -93,6 +93,7 @@ describe("COMPONENT NewLedgerWizard — a protected file", () => {
     it("asks for the password, keeps the import that is under way, and makes the books in it", async () => {
         const sent = await engine();
         const {onDone} = await toTheFolder(QIF);
+        expect(screen.getByTestId("new-ledger-place-help").textContent).toContain("choose a protected file instead");
         await fireEvent.click(button("new-ledger-pick-folder"));
         const field = await screen.findByTestId("unlock-password");
         expect(screen.getByRole("heading", {name: "My Books is locked"})).toBeDefined();
@@ -105,6 +106,7 @@ describe("COMPONENT NewLedgerWizard — a protected file", () => {
         expect(screen.queryByTestId("unlock-page")).toBeNull();
         expect(document.activeElement).toBe(screen.getByTestId("new-ledger-inside"));
         expect(screen.getByTestId<HTMLInputElement>("new-ledger-title").value).toBe("My Books");
+        expect(screen.getByTestId("new-ledger-place-help").textContent).not.toContain("hoose");
 
         await fireEvent.click(button("new-ledger-create"));
         await waitFor(() => expect(onDone).toHaveBeenCalledWith("import"));
