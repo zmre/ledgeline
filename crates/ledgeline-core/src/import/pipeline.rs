@@ -3085,7 +3085,7 @@ pub fn run_commit(
         }
     }
     if !request.journal_edits.is_empty() {
-        preflight_journal_edits(state, &request.journal_edits)?;
+        preflight_journal_edits(state, &request.journal_edits, asks)?;
     }
 
     // A broken import state stops the import here, before the CSV is written.
@@ -3380,10 +3380,13 @@ fn preflight(
 }
 
 /// The commit's journal-edit check, before anything is written: every
-/// fingerprint still current, every index there. Cheap — no op is built.
+/// fingerprint still current, every index there. When the commit `asks` about
+/// reconciled periods, the edits are made to a copy to see whether they change
+/// one; otherwise no op is built.
 pub fn preflight_journal_edits(
     state: &dyn ImportHost,
     edits: &[BatchEditIn],
+    asks: bool,
 ) -> Result<(), ImportError> {
     let guard = state.lock_editor()?;
     let editor = guard.as_ref().ok_or_else(crate::import::editing_disabled)?;
@@ -3391,7 +3394,17 @@ pub fn preflight_journal_edits(
     for (edit, current) in edits.iter().zip(editor.transaction_fingerprints(&indices)) {
         crate::edit_wire::check_fingerprint(edit, current.as_ref())?;
     }
-    Ok(())
+    if !asks {
+        return Ok(());
+    }
+    let mut edited = editor.clone();
+    crate::edit_wire::apply_edits(&mut edited, edits)?;
+    let affected = reconcile::affected(editor.journal(), edited.journal())
+        .map_err(|error| ImportError::BadRequest(error.to_string()))?;
+    match reconcile::changes_reconciled(&affected) {
+        Some(question) => Err(ImportError::IntoReconciled(question)),
+        None => Ok(()),
+    }
 }
 
 /// The review edits a commit saved, and what it takes to take them back: the
@@ -3401,6 +3414,8 @@ pub struct HeldEdits<'a> {
     pub guard: EditorGuard<'a>,
     pub undo: Vec<(VaultPath, Vec<u8>)>,
     pub vault: Arc<dyn Vault>,
+    /// What the host keeps of the save, for a person to undo.
+    kept: Option<u64>,
 }
 
 impl HeldEdits<'_> {
@@ -3434,6 +3449,11 @@ impl HeldEdits<'_> {
                     .map(|error| format!("{} ({})", path, error.kind()))
             })
             .collect();
+        // Left there it could never be undone, and trying would take every
+        // earlier change to the same files with it.
+        if let Some(kept) = self.kept {
+            state.forget_save(kept);
+        }
         let _ = state.resync_from_disk(&mut self.guard);
         failed
     }
@@ -3471,8 +3491,13 @@ pub fn save_journal_edits<'a>(
         }
     };
     // Re-syncs from disk itself on a failed save, which writes nothing.
-    state.save_and_publish(&mut guard)?;
-    Ok(HeldEdits { guard, undo, vault })
+    let kept = state.save_and_publish(&mut guard)?;
+    Ok(HeldEdits {
+        guard,
+        undo,
+        vault,
+        kept,
+    })
 }
 
 /// `error`, after putting back any review edits `held` saved — saying so when
@@ -4129,7 +4154,10 @@ mod staging_tests {
         fn lock_editor(&self) -> Result<EditorGuard<'_>, ImportError> {
             Err(crate::import::editing_disabled())
         }
-        fn save_and_publish(&self, _: &mut Option<JournalEditor>) -> Result<(), ImportError> {
+        fn save_and_publish(
+            &self,
+            _: &mut Option<JournalEditor>,
+        ) -> Result<Option<u64>, ImportError> {
             Err(crate::import::editing_disabled())
         }
         fn resync_from_disk(&self, _: &mut Option<JournalEditor>) -> Result<(), ImportError> {

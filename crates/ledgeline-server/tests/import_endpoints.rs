@@ -2557,6 +2557,102 @@ async fn the_balance_is_tried_with_subaccounts_and_without() {
     assert_eq!(balance["computed"], json!("$7.00"), "{balance}");
 }
 
+/// The books' figure and the amounts in the note are in one sign, on a card too.
+#[tokio::test]
+async fn a_cards_note_has_the_sign_of_the_figures_beside_it() {
+    let tree = tree_of(&format!(
+        "{OPENING}\n2026-01-02 Owed\n    liabilities:visa  $-100.00\n    equity:opening\n\n\
+         2026-01-10 Bookshop\n    expenses:books  $20.00\n    liabilities:visa\n"
+    ));
+    let mut body = with_balance(&tree, "-100.00").await;
+    body["balanceAccount"] = json!("liabilities:visa");
+    let balance = balance_of_dry_run(&tree, &body).await;
+    assert_eq!(balance["computed"], json!("$-120.00"), "{balance}");
+    assert!(
+        as_text(&balance["note"]).contains("“Bookshop” on January 10, 2026, for $-20.00,"),
+        "{balance}"
+    );
+}
+
+/// An account that only has subaccounts holds what they hold.
+#[tokio::test]
+async fn a_parent_account_holds_what_its_subaccounts_do() {
+    let closed = format!(
+        "{OPENING}\n2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, \
+         statement:1000.00\n    assets:bank:checking  $0.00 = $1000.00\n"
+    );
+    for (books, note) in [
+        (OPENING, None),
+        (
+            closed.as_str(),
+            Some("The balance can't be recorded: checking has statements of its own."),
+        ),
+    ] {
+        let tree = tree_of(&format!("account assets:bank\n\n{books}"));
+        for (typed, matches) in [("0.00", false), ("5.00", false), ("2143.55", true)] {
+            let mut body = with_balance(&tree, typed).await;
+            body["balanceAccount"] = json!("assets:bank");
+            let balance = balance_of_dry_run(&tree, &body).await;
+            assert_eq!(
+                balance["computed"],
+                json!("$2143.55"),
+                "{typed}: {balance}\n{books}"
+            );
+            assert_eq!(balance["matches"], json!(matches), "{typed}: {balance}");
+            if let (Some(note), true) = (note, matches) {
+                assert_eq!(balance["note"], json!(note), "{balance}");
+            }
+        }
+    }
+}
+
+/// An entry marked as waiting that the statement only adds up with is named
+/// before it is recorded as on it.
+#[tokio::test]
+async fn a_waiting_entry_the_statement_includes_is_named() {
+    let waiting = WITH_A_CHECK
+        .replace("2026-01-10 City", "2026-01-10 * City")
+        .replace("$-50.00\n", "$-50.00  ; outstanding:\n");
+    let tree = tree_of(&format!(
+        "{waiting}\n2026-01-05 * Statement balance  ; assert:, reconciled:2026-01-05, \
+         statement:1000.00\n    assets:bank:checking  $0.00 = $1000.00\n"
+    ));
+    let body = with_balance(&tree, "2093.55").await;
+    let balance = balance_of_dry_run(&tree, &body).await;
+    assert_eq!(balance["matches"], json!(true), "{balance}");
+    assert_eq!(
+        balance["note"],
+        json!(
+            "“City Water” on Jan 10, 2026 is marked outstanding, but your statement only adds up \
+             with it. Recording the balance marks it as on this statement."
+        )
+    );
+    let journal = recorded(&tree, &body).await;
+    assert!(journal.contains("; reconciled:2026-01-20"), "{journal}");
+}
+
+/// A mistyped year would close every month until then.
+#[tokio::test]
+async fn a_statement_of_a_day_to_come_is_refused() {
+    let tree = tree_of(OPENING);
+    let mut body = with_balance(&tree, "2143.55").await;
+    body["balanceDate"] = json!("2062-01-20");
+    let before = tree.snapshot();
+    for route in ["/api/import/dry-run", "/api/import/commit"] {
+        let mut body = body.clone();
+        if route.ends_with("commit") {
+            body["writeAssertion"] = json!(true);
+        }
+        let (status, response) = post(&tree, route, body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
+        assert!(
+            as_text(&response).contains("Jan 20, 2062 hasn't come yet"),
+            "{response}"
+        );
+    }
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+}
+
 /// An OFX statement says what day its balance is of.
 #[tokio::test]
 async fn an_ofx_statement_is_checked_on_its_own_day() {
@@ -5485,6 +5581,111 @@ async fn journal_edits_and_the_append_land_together() {
     .await;
     assert_eq!(status, StatusCode::OK, "{queue}");
     assert_eq!(queue["total"], json!(3), "{queue}");
+}
+
+/// An edit to an entry that is on a reconciled statement is asked about as the
+/// rows of the file are, before anything is written.
+#[tokio::test]
+async fn journal_edits_that_change_a_reconciled_month_are_asked_about_first() {
+    let tree = tree_of(&format!(
+        "{OPENING}\n2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, \
+         statement:1000.00\n    assets:bank:checking  $0.00 = $1000.00\n"
+    ));
+    let (id, _) = review_dry_run(&tree, REVIEW_STATEMENT).await;
+    // It is reconciled, so the review queue doesn't have it.
+    let (_, item) = get(&tree, "/api/review/item/1").await;
+    let (index, fingerprint) = (1, item["item"]["fingerprint"].clone());
+    let mut body = dry_run_body(&id, "import/bank.csv.rules");
+    body["writeAssertion"] = json!(false);
+    let edit = |op: Value| json!([{"index": index, "fingerprint": fingerprint, "ops": [op]}]);
+    body["journalEdits"] = edit(json!({"op": "setDate", "date": "2026-01-14"}));
+    let before = tree.snapshot();
+    let (status, question) = post(&tree, "/api/import/commit", body.clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{question}");
+    assert!(
+        as_text(&question).contains("already reconciled: checking through Jan 12, 2026"),
+        "{question}"
+    );
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+
+    body["intoReconciled"] = json!(true);
+    let (status, response) = post(&tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+
+    // One that leaves the statement right is not asked about.
+    let tree = tree_of(&format!(
+        "{OPENING}\n2026-01-12 * Statement balance  ; assert:, reconciled:2026-01-12, \
+         statement:1000.00\n    assets:bank:checking  $0.00 = $1000.00\n"
+    ));
+    let (id, _) = review_dry_run(&tree, REVIEW_STATEMENT).await;
+    let mut body = dry_run_body(&id, "import/bank.csv.rules");
+    body["writeAssertion"] = json!(false);
+    body["journalEdits"] = edit(json!({"op": "setTxnTag", "name": "reviewed", "value": "x"}));
+    let (status, response) = post(&tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+}
+
+/// An import that fails puts its edits back, and there is nothing of it to
+/// undo: undoing what was done before still works.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_failed_import_leaves_the_earlier_changes_to_undo() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let tree = Tree::with_rules();
+    std::fs::create_dir(tree.path("old")).expect("folder");
+    std::fs::write(
+        tree.path("old/2025.journal"),
+        OPENING.replace("2026", "2025"),
+    )
+    .expect("write");
+    std::fs::write(tree.path("main.journal"), "include old/2025.journal\n").expect("write");
+    let tree = Tree {
+        state: open_journal(tree.path("main.journal")).expect("reopens"),
+        dir: tree.dir,
+    };
+    let (index, fingerprint) = opening_fingerprint(&tree).await;
+    let named = |fingerprint: &str, to: &str| {
+        json!([{
+            "index": index,
+            "fingerprint": fingerprint,
+            "ops": [{"op": "setTxnTag", "name": "note", "value": to}],
+        }])
+    };
+    let body = json!({"edits": named(&fingerprint, "mine")});
+    let (status, edited) = post(&tree, "/api/transactions/batch", body).await;
+    assert_eq!(status, StatusCode::OK, "{edited}");
+    let mine = std::fs::read(tree.path("old/2025.journal")).expect("read");
+
+    let (id, _) = review_dry_run(&tree, REVIEW_STATEMENT).await;
+    let (_, fingerprint) = opening_fingerprint(&tree).await;
+    let mut body = dry_run_body(&id, "import/bank.csv.rules");
+    body["writeAssertion"] = json!(false);
+    body["journalEdits"] = named(&fingerprint, "the import's");
+    // The edits' file can be written, and the one the rows go to can't.
+    let folder = |mode| {
+        std::fs::set_permissions(tree.dir.path(), std::fs::Permissions::from_mode(mode))
+            .expect("chmod");
+    };
+    folder(0o555);
+    let (status, response) = post(&tree, "/api/import/commit", body).await;
+    folder(0o755);
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{response}");
+    assert!(as_text(&response).contains("were undone too"), "{response}");
+    assert_eq!(
+        std::fs::read(tree.path("old/2025.journal")).expect("read"),
+        mine
+    );
+
+    let (_, waiting) = get(&tree, "/api/edit/undo").await;
+    let changes = waiting["changes"].as_array().expect("changes");
+    assert_eq!(changes.len(), 1, "{waiting}");
+    let undo = json!({"id": changes[0]["id"]});
+    let (status, response) = post(&tree, "/api/edit/undo", undo).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(
+        std::fs::read_to_string(tree.path("old/2025.journal")).expect("read"),
+        OPENING.replace("2026", "2025")
+    );
 }
 
 /// A cancelled import writes nothing: reviewing (dry runs with overrides, rule

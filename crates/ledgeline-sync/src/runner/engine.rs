@@ -1896,7 +1896,7 @@ fn mark_duplicate<H: SyncHost>(
             }],
         )])
         .map_err(|error| SyncError::BadRequest(error.to_string()))?;
-    state.save_and_publish(&mut guard)
+    state.save_and_publish(&mut guard).map(drop)
 }
 
 /// Drop a resolved held row and note the outcome.
