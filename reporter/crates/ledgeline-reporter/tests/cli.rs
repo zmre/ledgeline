@@ -74,7 +74,7 @@ fn ready_made_blocks_pass_check_and_run() {
                        home:costs:lodging  $80.00\n    home:costs:food  $20.00\n    home:bank\n";
     std::fs::write(dir.path().join("books.journal"), journal).expect("the journal");
     let parsed = ledgeline_core::parse_journal(journal, "books.journal").expect("parses");
-    let ready = ready_blocks(&Spending::read(&parsed));
+    let ready = ready_blocks(&Spending::read(&[&parsed]));
     let tags: Vec<&str> = ready.tags.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(tags, ["class", "c++", "o'brien", "trip"]);
     let bodies = ready.blocks.iter().filter_map(|b| b.body.as_ref());

@@ -12,6 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ledgeline_core::commands::load::join;
 use ledgeline_core::model::Journal;
 use ledgeline_core::reports::{AccountType, AccountTypes, ReportPrices, account_decls, main_money};
 use ledgeline_core::suggest::tags_to_group_by;
@@ -34,9 +35,29 @@ pub struct Spending {
 }
 
 impl Spending {
-    /// Read a journal's.
+    /// Read what a report over `journals` reads: all of them together.
     #[must_use]
-    pub fn read(journal: &Journal) -> Self {
+    pub fn read(journals: &[&Journal]) -> Self {
+        let mut all = journals.iter().map(|journal| Self::of(journal)).fold(
+            Self::default(),
+            |mut all, one| {
+                all.depth = all.depth.into_iter().chain(one.depth).min();
+                for (name, uses) in one.tags {
+                    *all.tags.entry(name).or_default() += uses;
+                }
+                all.commodities.extend(one.commodities);
+                all
+            },
+        );
+        // Reading every price is slow in some books, so only when it matters.
+        if all.commodities.len() > 1 {
+            all.main = main_of(journals);
+        }
+        all
+    }
+
+    /// One journal's, but for the main money.
+    fn of(journal: &Journal) -> Self {
         let types = AccountTypes::new(&account_decls(journal));
         let is_expense = |name: &str| types.resolve(name) == Some(AccountType::Expense);
         let spent = || {
@@ -54,33 +75,32 @@ impl Spending {
                 top.split(':').count() + 1
             })
             .min();
-        let commodities: BTreeSet<String> = spent()
+        let commodities = spent()
             .flat_map(|posting| &posting.amounts)
             .map(|amount| amount.commodity.0.clone())
             .collect();
-        // Reading every price is slow in some books, so only when it matters.
-        let main = (commodities.len() > 1)
-            .then(|| main_money(journal, &ReportPrices::of(journal).ok()?).ok()?)
-            .flatten();
         Self {
             depth,
             commodities,
-            main: main.map(|money| money.0),
+            main: None,
             tags: tags_to_group_by(journal, is_expense).into_iter().collect(),
         }
     }
+}
 
-    /// Several journals' together.
-    #[must_use]
-    pub fn join(mut self, other: Self) -> Self {
-        self.depth = self.depth.into_iter().chain(other.depth).min();
-        for (name, uses) in other.tags {
-            *self.tags.entry(name).or_default() += uses;
+/// The main money of `journals` together.
+fn main_of(journals: &[&Journal]) -> Option<String> {
+    let joined;
+    let books = match journals {
+        [only] => only,
+        _ => {
+            let each = journals.iter().map(|journal| (*journal).clone());
+            joined = each.reduce(join)?;
+            &joined
         }
-        self.commodities.extend(other.commodities);
-        self.main = self.main.or(other.main);
-        self
-    }
+    };
+    let main = main_money(books, &ReportPrices::of(books).ok()?).ok()??;
+    Some(main.0)
 }
 
 /// A block to add in one go.
@@ -214,7 +234,15 @@ mod tests {
     use crate::grammar::{BlockBody, NoArgsFiles};
 
     fn spending(journal: &str) -> Spending {
-        Spending::read(&ledgeline_core::parse_journal(journal, "x.journal").expect("parses"))
+        spending_of(&[journal])
+    }
+
+    fn spending_of(journals: &[&str]) -> Spending {
+        let parsed: Vec<Journal> = journals
+            .iter()
+            .map(|text| ledgeline_core::parse_journal(text, "x.journal").expect("parses"))
+            .collect();
+        Spending::read(&parsed.iter().collect::<Vec<_>>())
     }
 
     fn body<'a>(ready: &'a Ready, id: &str) -> &'a str {
@@ -283,6 +311,24 @@ mod tests {
         assert!(!body(&ready(one), "top-payees").contains("--value"));
     }
 
+    /// One journal in dollars and one in euros: neither has two moneys, and the
+    /// report, which reads both, does.
+    #[test]
+    fn journals_each_in_their_own_money_are_shown_in_the_main_one_of_all() {
+        let us = "P 2026-01-01 EUR $1.10\n\n\
+                  2026-01-01 Shop\n    expenses:food  $5\n    assets:bank\n\n\
+                  2026-01-02 Shop\n    expenses:fun  $5\n    assets:bank\n";
+        let eu = "2026-01-03 Café\n    expenses:food  9 EUR\n    assets:eu\n";
+        for journals in [[us, eu], [eu, us]] {
+            let both = spending_of(&journals);
+            let body = body(&ready_blocks(&both), "top-payees").to_string();
+            assert!(body.contains(" --value=then,$ "), "{body}");
+        }
+        // Two in one money need nothing converted.
+        let both = spending_of(&[us, us]);
+        assert!(!body(&ready_blocks(&both), "top-payees").contains("--value"));
+    }
+
     #[test]
     fn categories_start_below_where_the_expenses_do() {
         let depth = |journal: &str| spending(journal).depth;
@@ -301,12 +347,12 @@ mod tests {
 
     #[test]
     fn books_with_no_spending_offer_none_and_two_journals_add_up() {
-        let money = spending("2026-01-01 a  ; trip:x\n    expenses:food  $5\n    assets:bank\n");
-        let runs = spending("2026-01-01 run  ; route:hill\n    (fit:run)  3 mi\n");
-        assert_eq!(ready_blocks(&runs), Ready::default());
-        for joined in [money.clone().join(runs.clone()), runs.join(money.clone())] {
-            assert_eq!(joined, money);
+        let money = "2026-01-01 a  ; trip:x\n    expenses:food  $5\n    assets:bank\n";
+        let runs = "2026-01-01 run  ; route:hill\n    (fit:run)  3 mi\n";
+        assert_eq!(ready_blocks(&spending(runs)), Ready::default());
+        for journals in [[money, runs], [runs, money]] {
+            assert_eq!(spending_of(&journals), spending(money));
         }
-        assert_eq!(money.clone().join(money).tags["trip"], 2);
+        assert_eq!(spending_of(&[money, money]).tags["trip"], 2);
     }
 }

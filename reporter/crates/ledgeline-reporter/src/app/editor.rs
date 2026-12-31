@@ -37,6 +37,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use ledgeline_core::model::Journal;
 use ledgeline_core::suggest::is_app_tag;
 use ledgeline_core::vault::{Revision, VaultPath};
 use ledgeline_shell::security::no_store_json;
@@ -1188,12 +1189,12 @@ async fn ready(State(state): State<AppState>, Query(query): Query<PathQuery>) ->
     let context = query.path.as_deref().map(blocks::report_path).transpose()?;
     blocking(move || {
         let inputs = folder.inputs(&journals(&folder, context.as_ref())).ok();
-        let spending = inputs
+        let books: Vec<&Journal> = inputs
             .iter()
             .flat_map(|inputs| inputs.parsed())
-            .map(|parsed| Spending::read(&parsed.journal))
-            .fold(Spending::default(), Spending::join);
-        Ok(no_store_json(json!(ready_blocks(&spending))))
+            .map(|parsed| &parsed.journal)
+            .collect();
+        Ok(no_store_json(json!(ready_blocks(&Spending::read(&books)))))
     })
     .await
 }
