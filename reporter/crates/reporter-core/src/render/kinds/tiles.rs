@@ -280,6 +280,7 @@ pub(super) fn value(
     };
     Drawn {
         canvas: Some(c),
+        chart: None,
         figure: Ok(data::Shape::Value(shown)),
         html: None,
         title: chart_title(common.title.as_deref(), || s.label.clone()),
@@ -496,6 +497,7 @@ pub(super) fn change(
     };
     Drawn {
         canvas: Some(c),
+        chart: None,
         figure: Ok(data::Shape::Change(shown)),
         html: None,
         title: chart_title(common.title.as_deref(), || format!("{} change", s.label)),
@@ -664,6 +666,7 @@ pub(super) fn average(
     };
     Drawn {
         canvas: Some(c),
+        chart: None,
         figure: Ok(data::Shape::Average(shown)),
         html: None,
         title: chart_title(common.title.as_deref(), || format!("{} average", s.label)),

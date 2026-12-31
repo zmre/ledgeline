@@ -21,7 +21,7 @@ include = [
     "Cargo.toml",
 ]
 
-# Every dependency below is already in Cargo.lock, so this crate adds none.
+# Every dependency below but `rust_xlsxwriter` is in Cargo.lock without this crate.
 # Pure Rust and iOS-safe by default: nothing spawns a process, and files are
 # read only through a `ledgeline_core::vault::Vault` (args files, journals,
 # reports). The `hledger` feature adds the desktop engine.
@@ -87,6 +87,11 @@ ammonia = "=4.2.7"
 # Inline snapshot images are `data:image/svg+xml;base64,…` (the version axum
 # already brings).
 base64 = "0.23"
+# The Excel export writes its workbooks with native charts, which no other
+# Rust writer has. MIT or Apache-2.0, pure Rust; its one dependency is `zip`,
+# already in Cargo.lock at the same version through calamine. No features on:
+# they are for dataframes, decimals and other clocks.
+rust_xlsxwriter = { version = "0.107", default-features = false }
 # `[health]` in `ledgeline.toml`, edited with everything else kept. The
 # version ledgeline-core already builds; the oracle suites read their case
 # files' TOML tables with it too.
@@ -96,6 +101,10 @@ toml_edit = "0.25"
 # This crate's own `oracle` feature, for its oracle suite.
 ledgeline-reporter-core = { path = ".", features = ["oracle"] }
 proptest = { workspace = true }
+# The workbook tests read the export back, the way Ledgeline reads any
+# workbook, and its charts from the zip's XML.
+calamine = { workspace = true }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 # Scratch report roots for the journal-resolution and cache tests.
 tempfile = "3"
 

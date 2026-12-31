@@ -7,7 +7,7 @@
 //! is only for pixels (`Dec::floating_point`'s contract).
 
 use ledgeline_core::Dec;
-use ledgeline_core::display::{MAX_QUANTITY_DECIMALS, format_amount};
+use ledgeline_core::display::{MAX_QUANTITY_DECIMALS, display_places, format_amount};
 use ledgeline_core::model::{AmountStyle, CommoditySide};
 use ledgeline_core::view::wire::plain_decimal;
 
@@ -16,6 +16,7 @@ use super::options::{Better, ColorChoice, Common, NumberFormat};
 use super::scale::decimals_for;
 use super::theme;
 use crate::Warning;
+use crate::table::number_format;
 use crate::table::{Conversion, DataTable, Quantity, Row, TableKind};
 use crate::text::shell_quote;
 
@@ -1013,6 +1014,40 @@ impl Fmt {
         match self.style.side {
             CommoditySide::Left => format!("{}{space}{number}", self.commodity),
             CommoditySide::Right => format!("{number}{space}{}", self.commodity),
+        }
+    }
+
+    /// An Excel number format that writes a value as [`Fmt::exact`] does, at
+    /// `places` decimals: the journal's side and spacing, `unit=`'s word, a
+    /// percent sign, or hours.
+    #[must_use]
+    pub fn excel(&self, places: u32) -> String {
+        match self.format {
+            NumberFormat::Duration => number_format("h", CommoditySide::Right, false, places),
+            NumberFormat::Percent => number_format("%", CommoditySide::Right, false, places),
+            NumberFormat::Number => match self.word() {
+                Some(word) => {
+                    let word = unit_word(word, Dec::new(2, 0));
+                    number_format(&word, CommoditySide::Right, true, places)
+                }
+                None => number_format(&self.commodity, self.style.side, self.style.spaced, places),
+            },
+        }
+    }
+
+    /// The decimals a value is written with: `precision=`, else the
+    /// commodity's.
+    #[must_use]
+    pub fn places(&self, value: Dec) -> u32 {
+        match (self.format, self.precision) {
+            (_, Some(places)) => places,
+            (NumberFormat::Number, None) => {
+                display_places(value, self.style.precision, MAX_QUANTITY_DECIMALS)
+            }
+            // Hours and percents aren't written in the commodity's style.
+            (NumberFormat::Duration | NumberFormat::Percent, None) => {
+                value.normalized().places.min(1)
+            }
         }
     }
 

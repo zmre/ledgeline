@@ -20,8 +20,9 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::render::DEFAULT_WIDTH;
+use crate::render::{DEFAULT_WIDTH, SheetChart, sheet_charts};
 use crate::report::block_titles;
+use crate::workbook::{self, Cover, Sheet, WorkbookError};
 use crate::{
     Block, DataSpec, DataTable, Inputs, InputsError, RenderContext, Report, ReportRoot, ThemeMode,
     render_block,
@@ -239,6 +240,9 @@ pub struct BlockResult {
 /// What a block says while its report has no journal.
 pub const NEEDS_JOURNAL: &str = "This report has no journal yet.";
 
+/// What a block says when working it out broke.
+const FAILED: &str = "rendering this block failed";
+
 /// Blocks of one report, drawn.
 #[derive(Debug, Clone, Serialize)]
 pub struct ReportRender {
@@ -282,6 +286,121 @@ pub struct Show<'a> {
 }
 
 impl Show<'_> {
+    fn chosen(&self, selector: &Selector) -> Result<Vec<&Block>, Missing> {
+        let Self { path, report, .. } = self;
+        Ok(match selector {
+            Selector::All => report.blocks.iter().collect(),
+            Selector::Id(id) => vec![
+                report
+                    .block(id)
+                    .ok_or_else(|| Missing::Block(format!("{path} has no block {id}")))?,
+            ],
+            Selector::Ordinal(n) => vec![
+                report
+                    .blocks
+                    .get(*n)
+                    .ok_or_else(|| Missing::Block(format!("{path} has no block number {n}")))?,
+            ],
+        })
+    }
+
+    /// `selector`'s blocks as an Excel workbook ([`crate::workbook`]): the
+    /// same blocks, engine and journals as [`Show::draw`].
+    ///
+    /// `file` is what the user knows the report's file by and `exported` the
+    /// time on their clock (`YYYY-MM-DD HH:MM`); both go on the cover. A
+    /// block that fails has no sheet, and the cover says why.
+    ///
+    /// # Errors
+    /// [`ExportError`].
+    pub fn workbook(
+        self,
+        selector: &Selector,
+        inputs: impl FnOnce() -> Result<Arc<Inputs>, InputsError>,
+        file: &str,
+        exported: &str,
+    ) -> Result<Exported, ExportError> {
+        let blocks = self.chosen(selector)?;
+        let titles = block_titles(self.report);
+        let title = |block: &Block| titles.get(block.ordinal).cloned().unwrap_or_default();
+        let name = title_of(self.path, self.report);
+        let one = match (selector, blocks.as_slice()) {
+            (Selector::All, _) => None,
+            (_, [only]) => Some(title(only)),
+            _ => None,
+        };
+        let mut cover = Cover {
+            report: match one {
+                Some(_) => format!("{name} ({file})"),
+                None => file.to_string(),
+            },
+            title: one.unwrap_or(name),
+            journals: Vec::new(),
+            exported: exported.to_string(),
+            notes: Vec::new(),
+        };
+        type Outcome = Result<(DataTable, Vec<SheetChart>), String>;
+        let ran: Vec<Outcome> = match inputs() {
+            Err(error) => {
+                let why = match error {
+                    InputsError::NoJournal { .. } => NEEDS_JOURNAL.to_string(),
+                    other => other.to_string(),
+                };
+                blocks.iter().map(|_| Err(why.clone())).collect()
+            }
+            Ok(inputs) => {
+                cover.journals = inputs.journals().iter().map(ToString::to_string).collect();
+                cover
+                    .notes
+                    .extend(outside_notice(&inputs).map(|notice| ("Note".to_string(), notice)));
+                let base = RenderContext {
+                    today: Some(self.today.to_string()),
+                    hints: inputs.account_hints().0,
+                    ..RenderContext::new(String::new())
+                };
+                let job = Job {
+                    root: self.root,
+                    run: self.run,
+                    path: self.path,
+                    journals: inputs.journals(),
+                    inputs: &inputs,
+                    base: &base,
+                    sizes: self.sizes,
+                };
+                side_by_side(&blocks, render_threads(), |block| {
+                    let (_, table) = job.table(block).map_err(|failure| failure.error)?;
+                    let charts = sheet_charts(&block.body, &table, &base);
+                    Ok((table, charts))
+                })
+                .into_iter()
+                .map(|ran| ran.unwrap_or_else(|| Err(FAILED.to_string())))
+                .collect()
+            }
+        };
+        let mut sheets = Vec::new();
+        let mut failed = Vec::new();
+        for (block, ran) in blocks.iter().zip(&ran) {
+            match ran {
+                Ok((table, charts)) => sheets.push(Sheet {
+                    title: title(block),
+                    table,
+                    charts: charts.clone(),
+                }),
+                Err(why) => failed.push((title(block), why.clone())),
+            }
+        }
+        cover.notes.extend(
+            failed
+                .iter()
+                .map(|(title, why)| (title.clone(), format!("not exported: {why}"))),
+        );
+        Ok(Exported {
+            bytes: workbook::write(&cover, &sheets)?,
+            sheets: sheets.len(),
+            failed,
+        })
+    }
+
     /// Draw `selector`'s blocks, side by side, a few at once. `inputs` gives
     /// the report's journals, pre-flighted; it isn't asked for a block that
     /// isn't there.
@@ -305,20 +424,7 @@ impl Show<'_> {
             width,
             sizes,
         } = self;
-        let blocks: Vec<&Block> = match selector {
-            Selector::All => report.blocks.iter().collect(),
-            Selector::Id(id) => vec![
-                report
-                    .block(id)
-                    .ok_or_else(|| Missing::Block(format!("{path} has no block {id}")))?,
-            ],
-            Selector::Ordinal(n) => vec![
-                report
-                    .blocks
-                    .get(*n)
-                    .ok_or_else(|| Missing::Block(format!("{path} has no block number {n}")))?,
-            ],
-        };
+        let blocks = self.chosen(selector)?;
         let inputs = match inputs() {
             Ok(inputs) => inputs,
             Err(error) => {
@@ -370,14 +476,7 @@ impl Show<'_> {
                 .into_iter()
                 .zip(&blocks)
                 .map(|(result, block)| {
-                    result.unwrap_or_else(|| {
-                        failed(
-                            block,
-                            None,
-                            false,
-                            "rendering this block failed".to_string(),
-                        )
-                    })
+                    result.unwrap_or_else(|| failed(block, None, false, FAILED.to_string()))
                 })
                 .collect();
         Ok(ReportRender {
@@ -387,6 +486,34 @@ impl Show<'_> {
             notice: outside_notice(&inputs),
             problems: hint_warnings.iter().map(ToString::to_string).collect(),
         })
+    }
+}
+
+/// A workbook of a report ([`Show::workbook`]).
+#[derive(Debug)]
+pub struct Exported {
+    /// The `.xlsx` file.
+    pub bytes: Vec<u8>,
+    /// How many of the blocks have a sheet.
+    pub sheets: usize,
+    /// Why each other block has none, by its title.
+    pub failed: Vec<(String, String)>,
+}
+
+/// Why there is no workbook.
+#[derive(Debug, thiserror::Error)]
+pub enum ExportError {
+    /// No such block.
+    #[error("{0}")]
+    Missing(Missing),
+    /// The writer refused.
+    #[error(transparent)]
+    Workbook(#[from] WorkbookError),
+}
+
+impl From<Missing> for ExportError {
+    fn from(missing: Missing) -> Self {
+        Self::Missing(missing)
     }
 }
 
@@ -471,17 +598,48 @@ struct Job<'a> {
     sizes: &'a Sizes,
 }
 
+/// How a block was run.
+struct Ran {
+    /// See [`BlockResult::command`].
+    command: Option<String>,
+    native: bool,
+}
+
+/// Why a block has no table.
+struct Failure {
+    ran: Ran,
+    error: String,
+}
+
 impl Job<'_> {
-    fn block(&self, block: &Block) -> BlockResult {
-        let spec = match block.body.data_spec(&self.root.args(self.path)) {
-            Ok(spec) => spec,
-            Err(error) => return failed(block, None, false, error.to_string()),
+    /// Validate and run `block`.
+    fn table(&self, block: &Block) -> Result<(Ran, DataTable), Failure> {
+        let spec = block
+            .body
+            .data_spec(&self.root.args(self.path))
+            .map_err(|error| Failure {
+                ran: Ran {
+                    command: None,
+                    native: false,
+                },
+                error: error.to_string(),
+            })?;
+        let ran = Ran {
+            command: command_line(&spec, self.journals),
+            native: matches!(spec, DataSpec::Native(_)),
         };
-        let command = command_line(&spec, self.journals);
-        let native = matches!(spec, DataSpec::Native(_));
-        let table = match (self.run)(&spec, self.inputs) {
-            Ok(table) => table,
-            Err(error) => return failed(block, command, native, error),
+        match (self.run)(&spec, self.inputs) {
+            Ok(table) => Ok((ran, table)),
+            Err(error) => Err(Failure { ran, error }),
+        }
+    }
+
+    fn block(&self, block: &Block) -> BlockResult {
+        let (Ran { command, native }, table) = match self.table(block) {
+            Ok(ran) => ran,
+            Err(Failure { ran, error }) => {
+                return failed(block, ran.command, ran.native, error);
+            }
         };
         let ctx = RenderContext {
             id: block.id.clone(),

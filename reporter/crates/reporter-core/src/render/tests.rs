@@ -40,11 +40,11 @@ pub(super) fn mixed(parts: &[(&str, i128, u32)]) -> Mixed {
     }))
 }
 
-pub(super) fn cell(parts: &[(&str, i128, u32)]) -> Cell {
+pub(crate) fn cell(parts: &[(&str, i128, u32)]) -> Cell {
     Cell::amount(mixed(parts))
 }
 
-pub(super) fn row(name: &str, cells: Vec<Cell>) -> Row {
+pub(crate) fn row(name: &str, cells: Vec<Cell>) -> Row {
     Row {
         name: name.to_string(),
         label: name.to_string(),
@@ -108,7 +108,7 @@ pub(super) fn table(kind: TableKind, columns: Vec<Column>, rows: Vec<Row>) -> Da
 }
 
 /// Dollars per month for each named row.
-pub(super) fn money(rows: &[(&str, &[i128])]) -> DataTable {
+pub(crate) fn money(rows: &[(&str, &[i128])]) -> DataTable {
     let n = rows.first().map_or(0, |r| r.1.len());
     table(
         TableKind::Periodic,
@@ -824,7 +824,7 @@ fn actual_vs_goal_reads_each_row_in_its_commodity() {
 }
 
 /// One December budget row per (account, actual, goal), in cents.
-fn budget_of(rows: &[(&str, i128, i128)]) -> DataTable {
+pub(crate) fn budget_of(rows: &[(&str, i128, i128)]) -> DataTable {
     let mut columns = months(12);
     table(
         TableKind::Budget,

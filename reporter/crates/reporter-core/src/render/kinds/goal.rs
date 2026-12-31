@@ -401,6 +401,7 @@ pub(super) fn draw(
     c.height = y + PAD - 10.0;
     Drawn {
         canvas: Some(c),
+        chart: None,
         figure: Ok(figure::Shape::Goal {
             period: period_note.clone(),
             rows: shown,

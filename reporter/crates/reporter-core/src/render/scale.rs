@@ -84,6 +84,12 @@ pub fn decimals_for(step: f64) -> usize {
         .unwrap_or(6)
 }
 
+/// [`decimals_for`], for a number format.
+#[must_use]
+pub fn axis_places(step: f64) -> u32 {
+    u32::try_from(decimals_for(step)).unwrap_or(0)
+}
+
 /// A linear map from a domain `[d0, d1]` to a range `[r0, r1]`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Linear {

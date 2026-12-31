@@ -449,6 +449,7 @@ pub(super) fn draw(
     c.height = legend_y + PAD;
     Drawn {
         canvas: Some(c),
+        chart: None,
         figure: Ok(figure::Shape::Streak { rows: shown_rows }),
         html: None,
         title: chart_title(common.title.as_deref(), || "Streaks".to_string()),

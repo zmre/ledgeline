@@ -63,6 +63,7 @@ mod conversion;
 pub mod compare;
 mod format;
 mod group;
+mod number_format;
 #[cfg(test)]
 mod tests;
 
@@ -73,6 +74,8 @@ use ledgeline_core::model::AmountStyle;
 
 pub use build::TableError;
 pub use conversion::{Conversion, Converted};
+pub(crate) use format::plain_style;
+pub use number_format::number_format;
 
 /// The most cells (rows × columns, totals included) a report block may hold.
 /// Past it the block asks the author to narrow the query.

@@ -24,6 +24,7 @@
 //! | [`edit`] | the editor's writers: rewrite, insert, delete and move blocks and sections, presets, gallery copies, duplicates, the source builder |
 //! | [`show`] | a report's blocks run and drawn, with what a page says beside each; the folder's reports |
 //! | [`samples`] | the sample folders (journals generated back from a day, hand-written reports) and the gallery |
+//! | [`workbook`] | a report as an Excel workbook: its tables as numbers and dates, its charts as Excel's own |
 //! | [`track`] | trackers from account tags (or inferred), the entry each kind writes, the tag index, goals as budgets, quick log |
 //!
 //! Reports travel in repos, so everything that reads one treats it as
@@ -51,6 +52,7 @@ pub mod table;
 pub mod template;
 mod text;
 pub mod track;
+pub mod workbook;
 
 pub use blocks::{BlockKind, KindId, OptionDef, ValueKind};
 #[cfg(feature = "hledger")]

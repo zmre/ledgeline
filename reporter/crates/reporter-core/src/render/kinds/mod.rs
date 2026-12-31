@@ -105,6 +105,7 @@ pub(super) fn empty(ctx: &RenderContext, title: Option<&str>, kind: &str, messag
     );
     Drawn {
         canvas: Some(c),
+        chart: None,
         figure: Err(message.to_string()),
         html: None,
         title: title.map_or_else(|| kind.to_string(), str::to_string),

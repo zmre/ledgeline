@@ -2,6 +2,7 @@
 //! bars are one series), the value at each bar's tip, and an optional
 //! "(other)" bar in the muted tail colour.
 
+use super::super::chart::{Chart, Shape};
 use super::super::data::{Fmt, Frame, OTHER, fold, px};
 use super::super::metrics;
 use super::super::options::{ColorChoice, Common, TopOptions};
@@ -140,6 +141,10 @@ pub(super) fn draw(
     Drawn {
         canvas: Some(c),
         figure: Ok(figure::Shape::Top { rows: shown }),
+        chart: Some(Chart {
+            labels: true,
+            ..Chart::of_rows(Shape::Ranked, &frame, &rows, values, common)
+        }),
         html: None,
         title: chart_title(common.title.as_deref(), || {
             format!("Top {} by {by}", rows.len())
