@@ -119,7 +119,6 @@ gui = [
     "dep:tao",
     "dep:muda",
     "dep:rfd",
-    "dep:dunce",
     "dep:mbr-markdown-browser",
 ]
 
@@ -177,8 +176,6 @@ ledgeline-sync = { workspace = true, optional = true }
 tao = { version = "0.38", optional = true }
 muda = { version = "0.22", optional = true }
 rfd = { version = "0.18", optional = true }
-# Its dialogs do not take the `\\?\` spelling Windows gives a folder.
-dunce = { workspace = true, optional = true }
 # PDF export: MBR's `pdf_export::ExportSession`, the lean feature set the
 # invoicer uses.
 mbr-markdown-browser = { version = "=0.10.0", default-features = false, features = ["gui"], optional = true }

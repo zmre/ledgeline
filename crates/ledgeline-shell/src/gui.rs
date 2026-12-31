@@ -47,6 +47,7 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 
 use ledgeline_core::ui_prefs::BootAppearance;
+use ledgeline_core::vault::plain_path_text;
 use muda::{
     IsMenuItem, Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu,
     accelerator::{Accelerator, Code, Modifiers},
@@ -1375,6 +1376,16 @@ pub fn build_window<T>(
     Ok(window)
 }
 
+/// `folder` as a file dialog takes it to start in: Windows' dialog doesn't
+/// take the `\\?\` spelling `canonicalize` gives.
+#[must_use]
+pub fn dialog_folder(folder: &Path) -> PathBuf {
+    match folder.to_str() {
+        Some(text) => PathBuf::from(plain_path_text(text).as_ref()),
+        None => folder.to_path_buf(),
+    }
+}
+
 /// Ask where to save a download, starting from wry's proposed destination (the
 /// Downloads folder plus the page's suggested filename). `false` cancels it.
 ///
@@ -1596,11 +1607,25 @@ pub mod perf {
 #[cfg(test)]
 mod tests {
     use super::{
-        BootAppearance, HANDOFF_PATH, MainFrame, Zoom, appearance_init_script, first_file_path,
-        handoff_target, navigation_allowed, plain_https, webview_origin, zoom_script,
+        BootAppearance, HANDOFF_PATH, MainFrame, Zoom, appearance_init_script, dialog_folder,
+        first_file_path, handoff_target, navigation_allowed, plain_https, webview_origin,
+        zoom_script,
     };
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use url::Url;
+
+    #[test]
+    fn a_dialog_starts_in_the_folder_as_a_person_would_write_it() {
+        for (folder, start) in [
+            (r"\\?\C:\Books", r"C:\Books"),
+            (r"\\?\UNC\server\share\Books", r"\\server\share\Books"),
+            (r"C:\Books", r"C:\Books"),
+            ("/Users/me/books", "/Users/me/books"),
+            (".", "."),
+        ] {
+            assert_eq!(dialog_folder(Path::new(folder)), Path::new(start));
+        }
+    }
 
     #[test]
     fn appearance_script_seeds_the_boot_cache_once_on_our_origin() {

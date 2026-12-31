@@ -48,10 +48,15 @@ pub(super) fn handle(id: &MenuId, journal: &Path) -> bool {
     }
 }
 
+/// Where both dialogs start: the journal's own folder.
+fn start_folder(journal: &Path) -> PathBuf {
+    ledgeline_shell::gui::dialog_folder(journal.parent().unwrap_or(Path::new(".")))
+}
+
 fn export_qif(journal: &Path) {
     let Some(dir) = rfd::FileDialog::new()
         .set_title("Export QIF: choose a folder")
-        .set_directory(journal.parent().unwrap_or(Path::new(".")))
+        .set_directory(start_folder(journal))
         .pick_folder()
     else {
         return;
@@ -78,7 +83,7 @@ fn export_csv(journal: &Path) {
     );
     let Some(path) = rfd::FileDialog::new()
         .set_title("Export CSV (one row per posting)")
-        .set_directory(journal.parent().unwrap_or(Path::new(".")))
+        .set_directory(start_folder(journal))
         .set_file_name(suggested)
         .add_filter("CSV", &["csv"])
         .save_file()
