@@ -40,8 +40,9 @@ pub struct Detail {
     /// The note, the number, or the tag's value. Any other tag has its name in
     /// front: `customer: Acme`.
     pub text: String,
-    /// The posting it is about, counted from 0; `None` for the entry.
-    pub posting: Option<usize>,
+    /// The account of the line it is about, and `None` for the entry. A line the
+    /// entry hasn't got has the account the file gives it.
+    pub account: Option<String>,
 }
 
 /// What an entry doesn't say, that its file does.
@@ -70,7 +71,7 @@ pub fn missing(held: &Transaction, file: &Transaction, noted: Option<usize>) -> 
         let detail = Detail {
             kind: DetailKind::CheckNumber,
             text: file.code.clone(),
-            posting: None,
+            account: None,
         };
         if held.code.is_empty() {
             found.ops.push(EditOp::SetCode(Some(file.code.clone())));
@@ -107,6 +108,7 @@ pub fn missing(held: &Transaction, file: &Transaction, noted: Option<usize>) -> 
     }
     let summed = summed_postings(&file.postings, &held.postings, &pairs);
     for (leg, posting) in file.postings.iter().enumerate() {
+        let account = &posting.account.0;
         let theirs = Comment::of(&posting.comment);
         let together = summed.iter().find(|(_, legs)| legs.contains(&leg));
         let (at, theirs) = match (pairs[leg], together) {
@@ -123,7 +125,7 @@ pub fn missing(held: &Transaction, file: &Transaction, noted: Option<usize>) -> 
         }
         let Some(at) = at else {
             // There is no such line any more: a person has changed the entry.
-            found.kept.extend(theirs.details(Some(leg)));
+            found.kept.extend(theirs.details(account));
             continue;
         };
         let held = lines
@@ -137,7 +139,7 @@ pub fn missing(held: &Transaction, file: &Transaction, noted: Option<usize>) -> 
         lines.push((at, fill(&held, &theirs, &said)));
     }
     for (at, filled) in &lines {
-        found.report(filled, Some(*at));
+        found.report(filled, Some(&held.postings[*at].account.0));
         if let Some(line) = &filled.line {
             let comment = with_first_line(&held.postings[*at].comment, line);
             found.ops.push(EditOp::SetPostingComment {
@@ -208,10 +210,7 @@ impl Found {
         let detail = |detail: &Detail| ListedDetail {
             kind: detail.kind,
             text: reported(&detail.text),
-            account: detail
-                .posting
-                .and_then(|at| entry.postings.get(at))
-                .map(|posting| reported(&posting.account.0)),
+            account: detail.account.as_deref().map(reported),
         };
         Listed {
             index: self.index.0,
@@ -312,10 +311,14 @@ impl Missing {
         self.added.is_empty()
     }
 
-    fn report(&mut self, filled: &Filled, posting: Option<usize>) {
+    fn report(&mut self, filled: &Filled, account: Option<&str>) {
         let of = |details: &[Detail]| -> Vec<Detail> {
             let details = details.iter().cloned();
-            details.map(|detail| Detail { posting, ..detail }).collect()
+            let on = |detail| Detail {
+                account: account.map(str::to_string),
+                ..detail
+            };
+            details.map(on).collect()
         };
         self.added.extend(of(&filled.added));
         self.kept.extend(of(&filled.kept));
@@ -387,14 +390,14 @@ impl Comment {
         self.note.is_empty() && self.tags.is_empty()
     }
 
-    fn details(&self, posting: Option<usize>) -> Vec<Detail> {
+    fn details(&self, account: &str) -> Vec<Detail> {
         let note = (!self.note.is_empty()).then(|| Detail {
             kind: DetailKind::Note,
             text: self.note.clone(),
-            posting,
+            account: Some(account.to_string()),
         });
         let tags = self.tags.iter().map(|(name, value)| Detail {
-            posting,
+            account: Some(account.to_string()),
             ..tag_detail(name, value)
         });
         note.into_iter().chain(tags).collect()
@@ -414,7 +417,7 @@ fn tag_detail(name: &str, value: &str) -> Detail {
         } else {
             format!("{name}: {value}")
         },
-        posting: None,
+        account: None,
     }
 }
 
@@ -442,7 +445,7 @@ fn fill(held: &str, theirs: &Comment, said: &Written) -> Filled {
         let detail = |text: &str| Detail {
             kind: DetailKind::Note,
             text: text.to_string(),
-            posting: None,
+            account: None,
         };
         let begun = theirs
             .note

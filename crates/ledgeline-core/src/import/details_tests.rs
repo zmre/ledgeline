@@ -33,10 +33,10 @@ fn filled(held: &str, file: &str, noted: Option<usize>) -> (String, Missing) {
     (text, found)
 }
 
-fn parts(details: &[Detail]) -> Vec<(DetailKind, &str, Option<usize>)> {
+fn parts(details: &[Detail]) -> Vec<(DetailKind, &str, Option<&str>)> {
     details
         .iter()
-        .map(|d| (d.kind, d.text.as_str(), d.posting))
+        .map(|d| (d.kind, d.text.as_str(), d.account.as_deref()))
         .collect()
 }
 
@@ -61,8 +61,8 @@ fn an_entry_with_nothing_gains_all_of_it() {
         [
             (DetailKind::CheckNumber, "1041", None),
             (DetailKind::Note, "For the fence", None),
-            (DetailKind::Note, "Posts", Some(1)),
-            (DetailKind::Class, "Lake", Some(1)),
+            (DetailKind::Note, "Posts", Some("expenses:garden")),
+            (DetailKind::Class, "Lake", Some("expenses:garden")),
         ]
     );
     assert_eq!(found.kept, []);
@@ -82,8 +82,8 @@ fn what_a_person_changed_stays_and_only_empty_places_are_filled() {
         parts(&found.kept),
         [
             (DetailKind::Note, "For the fence", None),
-            (DetailKind::Note, "Posts", Some(1)),
-            (DetailKind::Class, "Lake", Some(1)),
+            (DetailKind::Note, "Posts", Some("expenses:presents")),
+            (DetailKind::Class, "Lake", Some("expenses:presents")),
         ]
     );
 }
@@ -125,7 +125,7 @@ fn a_note_is_found_and_finished_where_earlier_versions_wrote_it() {
     );
     assert_eq!(
         parts(&found.added),
-        [(DetailKind::Note, "and the gate", Some(0))]
+        [(DetailKind::Note, "and the gate", Some("assets:checking"))]
     );
 
     // Put right by hand: theirs is not added a second time beside it.
@@ -133,7 +133,7 @@ fn a_note_is_found_and_finished_where_earlier_versions_wrote_it() {
     assert_eq!(text, earlier("For the new fence"));
     assert_eq!(
         parts(&found.kept),
-        [(DetailKind::Note, "For the fence", Some(0))]
+        [(DetailKind::Note, "For the fence", Some("assets:checking"))]
     );
 }
 
@@ -154,8 +154,8 @@ fn a_line_that_is_gone_is_reported() {
     assert_eq!(
         parts(&found.kept),
         [
-            (DetailKind::Note, "Posts", Some(1)),
-            (DetailKind::Class, "Lake", Some(1))
+            (DetailKind::Note, "Posts", Some("expenses:garden")),
+            (DetailKind::Class, "Lake", Some("expenses:garden"))
         ]
     );
 }
@@ -170,6 +170,20 @@ fn text_with_commas_addresses_and_two_classes_is_filled_whole() {
         text,
         "2024-03-05 Garden Shop  ; Nails, screws, https://example.com/x?a=1\n    ; id: q-1\n\
          \x20   a  $1  ; class: Ann:Lake\n    b  ; class: Ann, class: Lake\n"
+    );
+}
+
+/// A line that is gone is named by its own account, not by that of whatever is
+/// in its place now.
+#[test]
+fn what_is_not_added_names_the_line_it_was_for() {
+    let held = "2024-03-05 * Garden Shop  ; id: q-1\n    assets:checking  $-30.00\n    \
+                expenses:rest     $30.00\n";
+    let (_, found) = filled(held, FILE, None);
+    let kept = parts(&found.kept);
+    assert!(
+        kept.contains(&(DetailKind::Note, "Posts", Some("expenses:garden"))),
+        "{kept:?}"
     );
 }
 
@@ -191,7 +205,7 @@ fn lines_once_added_up_get_both_notes() {
     assert_eq!(text, held.replace("; Seeds", "; Seeds / peas / beans"));
     assert_eq!(
         parts(&found.added),
-        [(DetailKind::Note, "peas / beans", Some(0))]
+        [(DetailKind::Note, "peas / beans", Some("a"))]
     );
 }
 
@@ -216,7 +230,7 @@ fn a_note_of_several_lines_goes_on_one() {
         parts(&found.added),
         [
             (DetailKind::Note, "Seeds / and peas", None),
-            (DetailKind::Note, "Oak / Elm", Some(0))
+            (DetailKind::Note, "Oak / Elm", Some("a"))
         ]
     );
 }
