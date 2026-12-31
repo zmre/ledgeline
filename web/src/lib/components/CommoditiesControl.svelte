@@ -61,6 +61,7 @@
         unconverted = AS_RECORDED_LABEL,
         offered,
         refusal = null,
+        compact = false,
     }: {
         /** The report's `commodities` block; null while there is none (loading, or a report without one). */
         offer: ReportCommodities | null;
@@ -79,6 +80,8 @@
         offered?: boolean;
         /** Why the engine refused the choice, while it does (`choiceOffer`); null otherwise. */
         refusal?: string | null;
+        /** The small button, to sit in a line of other small controls. */
+        compact?: boolean;
     } = $props();
 
     const radioName = $props.id();
@@ -178,7 +181,7 @@
         data-testid={testid}
     >
         <summary
-            class={["btn max-w-64 btn-sm", refusal !== null && "btn-warning"]}
+            class={["btn max-w-64", compact ? "btn-xs" : "btn-sm", refusal !== null && "btn-warning"]}
             title={refusal ?? "Which commodities the report shows, and what it shows them in"}
             aria-describedby={refusal !== null ? `${radioName}-refused` : undefined}
         >

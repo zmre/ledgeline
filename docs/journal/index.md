@@ -232,12 +232,14 @@ There are two ways to delete:
 
 The panel above the table has two tabs. Click the panel's header to collapse it. The header keeps showing the active tab's headline figure, and Ledgeline remembers whether you left it open.
 
-On a wide window, the table keeps nearly a window's height of its own while the panel is open, and the page scrolls down to it. Moving the cursor (<kbd>j</kbd>, <kbd>k</kbd>, <kbd>G</kbd>) brings the table into view. With the panel collapsed, the whole page fits the window.
+On a wide window, the tabs and the chart's controls sit in the panel's header, and clicking anywhere else in the header still collapses it. The figures stand beside the chart, and the chart is taller in a taller window. In a narrow window all of it stacks.
+
+While the panel is open on a wide window, the table keeps nearly a window's height of its own, and the page scrolls down to it. Moving the cursor (<kbd>j</kbd>, <kbd>k</kbd>, <kbd>G</kbd>) brings the table into view. With the panel collapsed, the whole page fits the window.
 
 **Activity** summarizes the filtered transactions:
 
 - Income, Expenses and Net for the period, in the currency most of its income and expense accounts hold, or in the one you show it in. Shares, tokens and reward points never lead.
-- A pie chart of where the money went, or a line chart over time by day, week or month.
+- A pie chart of where the money went, or a line chart over time by day, week or month. Click an account in the legend to show it alone, click others to add them, and click it again to bring everything back. On a wide window the pie's legend also gives each account's amount.
 - A commodity picker when the period uses more than one, and a category picker (expenses by default).
 - An **Account depth** slider that rolls the chart up to fewer, broader accounts.
 
@@ -252,9 +254,9 @@ The panel opens as recorded, each amount in the commodity it was written in. Whe
 - **Show in** on Activity values each posting at its own date, as `hledger is --value=then,₹ --infer-market-prices` does, so Income, Expenses, Net and both charts read in one commodity.
 - On Balances, it values each account's balance as of today. An account whose balance is zero keeps its row.
 - The journal's rows and totals footer stay as recorded whatever you pick.
-- A commodity no price reaches stays as recorded, and a line under the button names it. A value taken from a purchase price, for want of a market price, is named there too.
+- A commodity no price reaches stays as recorded, and a line under the header names it. A value taken from a purchase price, for want of a market price, is named there too.
 
-The chart draws one commodity, the one its commodity picker shows. When other commodities have activity in the category on screen, a line under the chart names them ("Drawn in $. Not drawn: EUR."). When a price could convert them, the line also points to Show in.
+The chart draws one commodity, the one its commodity picker shows. When other commodities have activity in the category on screen, a line by the legend names them ("Drawn in $. Not drawn: EUR."). When a price could convert them, the line also points to Show in.
 
 Activity and Balances share the choice, and it is remembered for each ledger, as each report's is (see [Settings files](../settings/settings-files.md#the-keys)).
 

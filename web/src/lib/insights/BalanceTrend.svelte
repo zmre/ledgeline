@@ -31,9 +31,12 @@
 
     let {
         series,
+        height = "h-40",
         onJump = (tindex: number) => problems.requestFocus(tindex),
     }: {
         series: BalanceSeries;
+        /** Height utilities for the plot, under its heading. */
+        height?: string;
         /** Scroll the journal to the transaction with this index. */
         onJump?: (tindex: number) => void;
     } = $props();
@@ -85,7 +88,7 @@
     tooltipLines={(i) => periodLines(series, i)}
     onPeriodClick={jump}
     empty="The balance is zero throughout this range."
-    height="h-40"
+    {height}
     maxPoints={12}
     testid="balance-trend"
 />
