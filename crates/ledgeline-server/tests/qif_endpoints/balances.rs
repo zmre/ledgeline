@@ -1225,7 +1225,10 @@ async fn a_split_that_moves_past_a_statement_keeps_its_balance_right() {
     let card = "D1/5/26\nT20.00\nCX\nPRefund\nLFood\n^\n\
                 D1/6/26\nT900.00\nPAcme Payroll\nS[Savings]\n$-150.00\nS[Savings]\n$50.00\n\
                 SSalary\n$1000.00\n^\n";
-    let tree = Tree::with_journal(&format!("{}alias Card = liabilities:card\n\n", aliases()));
+    let tree = split_tree(
+        &format!("{}alias Card = liabilities:card\n\n", aliases()),
+        &[("ledgeline.toml", "[ui]\nautoSortJournal = true\n")],
+    );
     let first = registers(&[("Savings", &savings)]);
     let both = registers(&[("Savings", &savings), ("Card", card)]);
     import_all(&tree, &[&first, &both]).await;
