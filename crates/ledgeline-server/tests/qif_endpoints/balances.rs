@@ -588,6 +588,38 @@ async fn each_half_keeps_its_own_line_of_a_split() {
     }
 }
 
+/// A paycheck goes over two transfers of two days. The one on a statement stays on it,
+/// whatever day the other one has, and the entry has each id once.
+#[tokio::test]
+async fn a_statement_keeps_its_line_when_the_other_transfer_has_another_day() {
+    let paycheck = "D1/5/26\nT700.00\nPAcme Payroll\nS[Visa]\n$-200.00\nS[Savings]\n\
+                    $-100.00\nSSalary\n$1000.00\n^\n";
+    let days = [
+        record("1/2/26", "1.00", "", "Start", "Salary"),
+        record("1/12/26", "200.00", "", "Pay", "[Checking]"),
+    ];
+    let visa = registers(&[("Visa", &days.concat())]);
+    let end = record("1/6/26", "1.00", "", "Interest", "Salary");
+    let saved = record("1/5/26", "100.00", "X", "Pay", "[Checking]");
+    let savings = registers(&[("Savings", &format!("{saved}{end}"))]);
+    let checking = registers(&[("Checking", paycheck)]);
+    let all = format!("{visa}{savings}{checking}");
+    let tree = Tree::with_journal(&format!("alias Visa = liabilities:visa\n{}", aliases()));
+    import_all(&tree, &[&visa, &savings, &all]).await;
+    let text = tree.journal_text();
+    let saved = text
+        .lines()
+        .find(|line| line.contains("savings") && line.contains("$100.00"));
+    assert!(!saved.expect("a line").contains("outstanding"), "{text}");
+    let paycheck = text.lines().find(|line| line.contains("Acme Payroll"));
+    let mut ids: Vec<&str> = paycheck.expect("an entry").split("id:").skip(1).collect();
+    let count = ids.len();
+    ids.sort_unstable();
+    ids.dedup_by_key(|id| id.trim_matches([' ', ',']));
+    assert_eq!((count, ids.len()), (3, 3), "{text}");
+    assert_all_there(&tree, &[&savings, &visa, &all]).await;
+}
+
 /// Where neither file has the other's day, nothing says that they are the same. One that
 /// does has no other transfer that it could be.
 #[tokio::test]

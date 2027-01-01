@@ -1641,10 +1641,11 @@ fn with_other_ids(
 ) -> Transaction {
     let copies = origin.map_or(&[][..], |origin| &origin.copies).iter();
     let dated = copies.filter(|(leg, _)| qb_txn.postings[*leg].date.is_some());
-    let comment = dated.fold(built.comment.clone(), |comment, (_, id)| {
-        import_transfers::with_id(&comment, id)
-    });
-    Transaction { comment, ..built }
+    dated.fold(built, |mut entry, (_, id)| {
+        entry.comment = import_transfers::with_id(&entry.comment, id);
+        entry.tags.push((reimport::ID_TAG.to_string(), id.clone()));
+        entry
+    })
 }
 
 /// `qb_txn` with only what earlier versions read of it, or `None` when that
