@@ -17,7 +17,8 @@
 //!   could then ship its own `vim`. On Windows the `PATHEXT` suffixes are
 //!   tried too.
 //! - The child gets null stdio, the file's directory as its working
-//!   directory and this process's environment, and is reaped on a thread.
+//!   directory (the root folder for protected books) and this process's
+//!   environment, and is reaped on a thread.
 //!
 //! Nothing here reads the preferences: the app reads both keys from its own
 //! context and hands them over as [`EditorPrefs`], every call, so a change in
@@ -148,9 +149,22 @@ pub struct Launcher {
     /// Whether the arguments are a template (the preference) rather than
     /// `$VISUAL`'s words, which are passed as they are.
     template: bool,
+    /// See [`Self::outside_the_books`].
+    outside: bool,
 }
 
 impl Launcher {
+    /// With `yes`, the editor works in the root folder and not beside the file. For
+    /// protected books: a program's working folder keeps them from being locked
+    /// for as long as it runs, whatever it has open.
+    #[must_use]
+    pub fn outside_the_books(self, yes: bool) -> Self {
+        Self {
+            outside: yes,
+            ..self
+        }
+    }
+
     /// The command for `prefs.command`, else `$VISUAL`.
     ///
     /// # Errors
@@ -187,6 +201,7 @@ impl Launcher {
             program: find_program(&program, env)?,
             args: words.collect(),
             template,
+            outside: false,
         })
     }
 
@@ -221,8 +236,9 @@ impl Launcher {
     }
 
     /// The [`Command`] that opens `file` at `line`: null stdio, the file's
-    /// directory as its working directory, and (on Windows) no console
-    /// window of its own.
+    /// directory as its working directory (but see
+    /// [`Self::outside_the_books`]), and (on Windows) no console window of its
+    /// own.
     #[must_use]
     pub fn command(&self, file: &Path, line: u32) -> Command {
         let mut command = Command::new(&self.program);
@@ -231,7 +247,9 @@ impl Launcher {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        if let Some(dir) = file.parent().filter(|dir| dir.is_dir()) {
+        if self.outside {
+            command.current_dir("/");
+        } else if let Some(dir) = file.parent().filter(|dir| dir.is_dir()) {
             command.current_dir(dir);
         }
         #[cfg(windows)]
@@ -453,6 +471,7 @@ mod tests {
             program: PathBuf::from("/bin/ed"),
             args: args.iter().map(|arg| (*arg).to_string()).collect(),
             template,
+            outside: false,
         }
     }
 

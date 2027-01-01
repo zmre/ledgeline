@@ -1,5 +1,6 @@
 import {fileURLToPath} from "node:url";
 import {defineConfig} from "@playwright/test";
+import {NO_PROTECTED_FILES} from "../../packages/ui/src/lockedBooks/madeUpWorld";
 
 /**
  * Reporter's e2e suite, on its own ports so it can run beside
@@ -15,6 +16,8 @@ import {defineConfig} from "@playwright/test";
  *   - 5186: a copy of the `sync` fixture, a watched folder of statements
  *     that sync.e2e.ts imports with Sync now; its own HOME and data dir, so
  *     the device id and the cache never touch the real ones;
+ *   - 5190: the `editor` fixture in a made-up protected file
+ *     (locked-books.e2e.ts; needs a `--features test-fakes` build);
  *   - 5188: a copy of the `shell` fixture (shell.e2e.ts): two
  *     standalone journals, a report with none, a deep folder; only read.
  * Every spec loads the SPA the server EMBEDS (`/app/`): report pages carry a
@@ -71,9 +74,17 @@ export const SAMPLES_SERVER_URL = "http://127.0.0.1:5189";
 export const SAMPLES_COPY = "../../target/e2e-reporter-samples";
 export const SAMPLES_HOME = fileURLToPath(new URL("../../target/e2e-reporter-samples-home", import.meta.url));
 
+// Books in a made-up protected file (scripts/stage-locked-books.sh). A build
+// without the test fakes can't start on it, so a binary of the caller's own
+// gets this server only when it is said to have them, as CI's is.
+export const LOCKED_SERVER_URL = "http://127.0.0.1:5190";
+export const LOCKED_WORLD = "../../target/e2e-reporter-locked";
+export const HAS_LOCKED_SERVER = process.env.LEDGELINE_REPORTER_BIN === undefined || process.env.REQUIRE_SCRIPTED_MODEL !== undefined;
+
 const BIN = process.env.LEDGELINE_REPORTER_BIN ?? "../../target/debug/ledgeline-reporter";
 
 const SERVER_ENV: Record<string, string> = {
+    ...NO_PROTECTED_FILES,
     LEDGELINE_REPORTER_TOKEN: API_TOKEN,
     LEDGELINE_UI_PREFS_IN_BROWSER: "1",
     LEDGELINE_IGNORE_USER_HLEDGER_CONF: "1",
@@ -117,6 +128,21 @@ export default defineConfig({
             url: `${SAMPLES_SERVER_URL}/app/`,
             reuseExistingServer: false,
         },
+        ...(HAS_LOCKED_SERVER
+            ? [
+                  {
+                      command: `../../scripts/stage-locked-books.sh ${LOCKED_WORLD} ${EDITOR_FIXTURE} && exec ${BIN} --server '${LOCKED_WORLD}/Our Books.dmg' --port 5190`,
+                      env: {
+                          ...SERVER_ENV,
+                          LEDGELINE_LOCKED_BOOKS_FAKE: LOCKED_WORLD,
+                          LEDGELINE_CONFIG_DIR: `${LOCKED_WORLD}/config`,
+                          LEDGELINE_DATA_DIR: `${LOCKED_WORLD}/data`,
+                      },
+                      url: `${LOCKED_SERVER_URL}/app/`,
+                      reuseExistingServer: false,
+                  },
+              ]
+            : []),
     ],
     use: {baseURL: SERVER_URL, timezoneId: "America/Denver", colorScheme: "dark", permissions: ["clipboard-read", "clipboard-write"]},
     testDir: "e2e",

@@ -10,6 +10,7 @@
     import {dismissible} from "#ui/keys/dismissible.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
+    import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
     import {payeeName, type RuleDraft} from "./followUps.svelte";
 
     let {draft, onClose}: {draft: RuleDraft; onClose: () => void} = $props();
@@ -42,6 +43,9 @@
         onClose();
         lastChange.say(`Rule added to ${source.rulesLabel}`, offers);
     }
+
+    // Filled in when it opens, so there is something to lose from the start.
+    $effect(() => holdUnsaved({what: "the rule", dirty: () => true}));
 
     registerKeys({
         id: "journal-rule",

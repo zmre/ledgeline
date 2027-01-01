@@ -43,6 +43,10 @@
 //! These rules apply: no globals, no platform `cfg`, and all IO through a
 //! Ledgeline `Vault`.
 
+// Not std's, which panics once nobody reads stderr.
+#[macro_use(eprintln)]
+extern crate ledgeline_core;
+
 pub mod attachment;
 pub mod booking;
 pub mod books;

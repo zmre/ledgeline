@@ -25,6 +25,10 @@
 //! file, no hledger). `embed` also answers 3 when every report was embedded
 //! but a block failed, and 4 when a report changed on disk while it ran.
 
+// Not std's, which panics once nobody reads stderr.
+#[macro_use(eprintln)]
+extern crate ledgeline_core;
+
 // The assistant's host.
 #[cfg(feature = "ai")]
 mod ai;
@@ -260,6 +264,12 @@ const CHANGED_ON_DISK: u8 = 4;
 
 /// The command line: parse, run, and answer the exit code.
 pub fn run_cli() -> ExitCode {
+    // This program started again to lock protected books after the app has gone:
+    // before the arguments are read (it is hidden from them) and before any
+    // window.
+    if let Some(code) = ledgeline_shell::locked_books::run_before_the_app() {
+        return code;
+    }
     // The stderr log and panic hook every app's server shares: errors and
     // panics by default, more with `$LEDGELINE_LOG` / `$RUST_LOG`.
     #[cfg(feature = "server-core")]

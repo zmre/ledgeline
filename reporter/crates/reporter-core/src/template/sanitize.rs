@@ -21,6 +21,8 @@
 //!   That is safe here: no property on the list takes an image, a template
 //!   can't set a variable (`--name` isn't on the list, and `<style>` goes),
 //!   so a variable is only ever one of the page's own.
+//! - **`rgba()`, `hsla()`:** written `rgb()` and `hsl()`, the same functions
+//!   under the names ammonia knows.
 //! - **`class`:** only names starting `lr-` ([`CLASS_PREFIX`]) are kept, so
 //!   a template can't borrow the page's or the app's own classes (MBR's,
 //!   Tailwind's) to cover the screen or dress up as the app; a `class` left
@@ -257,6 +259,46 @@ fn safe_value(value: &str) -> bool {
     !FORBIDDEN.iter().any(|bad| squeezed.contains(bad))
 }
 
+/// How much of `rest` the string or comment it starts with takes up, or
+/// nothing when it starts with neither. An unclosed one takes all of it, and a
+/// string ends with its line.
+fn string_or_comment(rest: &str) -> Option<usize> {
+    if let Some(comment) = rest.strip_prefix("/*") {
+        return Some(comment.find("*/").map_or(rest.len(), |at| at + 4));
+    }
+    let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let ends = |c: char| c == quote || matches!(c, '\n' | '\r' | '\u{c}');
+    Some(rest[1..].find(ends).map_or(rest.len(), |at| at + 2))
+}
+
+/// `style` with `rgba()` and `hsla()` named `rgb()` and `hsl()`. They are two
+/// names for the same function, and ammonia knows only the second: it would
+/// cut the first, and lose the declarations after it.
+fn name_colours_plainly(style: &str) -> String {
+    let in_name = |c: char| c.is_ascii_alphanumeric() || !c.is_ascii() || "-_#@".contains(c);
+    let mut out = String::with_capacity(style.len());
+    let mut rest = style;
+    while let Some(first) = rest.chars().next() {
+        let taken = string_or_comment(rest).unwrap_or_else(|| {
+            rest.find(|c| !in_name(c))
+                .unwrap_or(rest.len())
+                .max(first.len_utf8())
+        });
+        let (piece, after) = rest.split_at(taken);
+        let old_name = ["rgba", "hsla"]
+            .iter()
+            .any(|name| piece.eq_ignore_ascii_case(name));
+        let kept = if old_name && after.starts_with('(') {
+            &piece[..3]
+        } else {
+            piece
+        };
+        out.push_str(kept);
+        rest = after;
+    }
+    out
+}
+
 /// What a hidden variable starts with. Random for each run, so nothing written
 /// in a template or a journal can be mistaken for one.
 fn variable_mark() -> &'static str {
@@ -295,7 +337,9 @@ fn variable_parts(inside: &str) -> Option<(&str, &str)> {
 
 /// `style` with each `var(--name)` and `var(--name, #hex)` written as one
 /// plain word, `<mark>--name_hex_`, which a CSS tokenizer keeps whole. Only
-/// where it stands as a value of its own, so the word can't join another.
+/// where it stands as a value of its own, so the word can't join another. `*`
+/// and `/` beside it are of a `calc()`, or of a comment, which goes: neither
+/// makes anything new with the word, nor with the `var()` it stands for.
 fn hide_variables(style: &str) -> String {
     const OPEN: &str = "var(";
     let mut out = String::with_capacity(style.len());
@@ -306,7 +350,7 @@ fn hide_variables(style: &str) -> String {
         let alone_before = out
             .chars()
             .next_back()
-            .is_none_or(|c| c.is_ascii_whitespace() || matches!(c, ':' | ',' | '('));
+            .is_none_or(|c| c.is_ascii_whitespace() || matches!(c, ':' | ',' | '(' | '*' | '/'));
         let inside = &from[OPEN.len()..];
         // Nothing past the first character that can't be inside one is read, so
         // a long run of `var(` takes no longer than its length.
@@ -318,7 +362,7 @@ fn hide_variables(style: &str) -> String {
             let alone_after = after
                 .chars()
                 .next()
-                .is_none_or(|c| c.is_ascii_whitespace() || matches!(c, ';' | ',' | ')' | '!'));
+                .is_none_or(|c| c.is_ascii_whitespace() || ";,)!*/".contains(c));
             let parts = variable_parts(inside)?;
             (alone_before && alone_after).then_some((parts, after))
         });
@@ -394,7 +438,7 @@ fn builder() -> &'static ammonia::Builder<'static> {
                     return template_classes(value).map(Cow::Owned);
                 }
                 if attribute == "style" {
-                    return Some(Cow::Owned(hide_variables(value)));
+                    return Some(Cow::Owned(hide_variables(&name_colours_plainly(value))));
                 }
                 Some(Cow::Borrowed(value))
             });

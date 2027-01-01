@@ -29,7 +29,9 @@ use ledgeline_core::hledger::Hledger;
 use crate::error::AppError;
 use crate::redact::Redactor;
 use crate::sync::SecretStore;
-use crate::{AppDirs, AppState};
+use ledgeline_shell::locked_books::BookDirs;
+
+use crate::AppState;
 
 pub(crate) use ledgeline_assistant::AiSession;
 #[cfg(feature = "test-fakes")]
@@ -104,8 +106,8 @@ impl AssistantHost for LedgelineHost {
         self.0.ai()
     }
 
-    fn app_dirs(&self) -> &AppDirs {
-        self.0.app_dirs()
+    fn book_dirs(&self) -> BookDirs {
+        self.0.book_dirs()
     }
 
     fn prompt(&self) -> &'static PromptText {

@@ -57,3 +57,7 @@ tempfile = "3"
 pdf-extract = "0.12.1"
 mail-parser = "1.0.2"
 html2text = "0.17.5"
+
+[dev-dependencies]
+# The folders of made-up protected books. Test builds only.
+ledgeline-shell = { workspace = true, features = ["test-fakes"] }

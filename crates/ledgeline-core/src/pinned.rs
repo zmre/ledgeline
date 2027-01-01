@@ -70,6 +70,12 @@ impl FileIdentity {
         Self { dev, ino }
     }
 
+    /// The raw `(dev, ino)` pair, for naming something after the file.
+    #[must_use]
+    pub fn to_raw(self) -> (u64, u64) {
+        (self.dev, self.ino)
+    }
+
     /// The identity of the file `meta` describes, or `None` on a platform with
     /// no portable inode identity.
     #[cfg(unix)]

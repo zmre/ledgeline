@@ -7,8 +7,9 @@
 //!   journal, the per-device lists keyed by the journal's path, so
 //!   `autoSync`, `syncDismissed` and `syncApproved` are the very values
 //!   Ledgeline uses for these books.
-//! - **Folders** are Ledgeline's ([`AppDirs`]): the device id, the device files'
-//!   local lock, the heartbeat and the fetched-CSV cache are shared with it.
+//! - **Folders** are Ledgeline's ([`AppDirs`], [`BookDirs`]): the device id, the
+//!   device files' local lock, the heartbeat and the fetched-CSV cache are
+//!   shared with it.
 //! - **Writes** go through this host's own [`JournalEditor`] over the journal,
 //!   re-read whenever a file changed on disk, and are published the way
 //!   Track's entries are ([`OpenFolder::announce_written`]): the pre-flights
@@ -32,6 +33,7 @@ use ledgeline_core::ui_prefs::{self as prefs, LedgerSlot, UiPrefsError};
 use ledgeline_core::vault::VaultPath;
 use ledgeline_core::{EditError, JournalEditor};
 use ledgeline_shell::AppDirs;
+use ledgeline_shell::locked_books::BookDirs;
 use ledgeline_sync::runner::{SyncError, SyncHost, SyncList, SyncSession, SyncSettings};
 use reporter_core::redact::Redactor;
 
@@ -86,6 +88,15 @@ impl BooksHost {
             editor: Mutex::new(None),
             served: Mutex::new(None),
         }))
+    }
+
+    /// Where what sync writes about these books goes. `None` once the app has
+    /// another folder open, or none: a run that is still going then has no
+    /// place to write, least of all beside what it says of other books.
+    fn book_dirs(&self) -> Option<BookDirs> {
+        let app = self.0.app.upgrade()?;
+        let open = app.folder.load_full()?;
+        Arc::ptr_eq(&open, &self.0.folder).then(|| app.book_dirs())
     }
 
     /// The journal, inside the open folder's vault.
@@ -257,8 +268,18 @@ impl ImportHost for BooksHost {
         &self.0.app_dirs.hledger_conf
     }
 
+    fn check_room(&self, bytes: u64, rewriting: &Path) -> Result<(), ImportError> {
+        match self.0.app.upgrade() {
+            Some(app) => app
+                .check_room(bytes, rewriting)
+                .map_err(ImportError::BadRequest),
+            None => Ok(()),
+        }
+    }
+
     fn temp_dir(&self) -> PathBuf {
-        self.0.app_dirs.temp_dir.clone()
+        self.book_dirs()
+            .map_or_else(|| self.0.app_dirs.temp_dir.clone(), |dirs| dirs.temp_dir)
     }
 
     fn auto_sort_journal(&self) -> bool {
@@ -344,7 +365,7 @@ impl SyncHost for BooksHost {
     }
 
     fn cache_dir(&self) -> Option<PathBuf> {
-        self.0.app_dirs.cache_dir.clone()
+        self.book_dirs()?.cache_dir
     }
 
     fn data_dir(&self) -> Option<PathBuf> {

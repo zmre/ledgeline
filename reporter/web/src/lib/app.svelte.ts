@@ -1,5 +1,6 @@
 // The SPA's state: the open folder, the report shown, its frame, and the
 // overlays. Pages and components read it; the actions they provide call it.
+import {resolve} from "$app/paths";
 import {tick} from "svelte";
 import {
     ensureSession,
@@ -399,6 +400,10 @@ export class ReporterApp {
         try {
             const folder = await openFolder();
             if (folder === null) return;
+            if (folder === "unlock") {
+                window.location.assign(resolve("/unlock"));
+                return;
+            }
             this.folder = folder;
             this.#remembered = null;
             this.open(null);

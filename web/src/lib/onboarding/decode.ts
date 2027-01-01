@@ -4,7 +4,8 @@
 
 import {ApiShapeError} from "#lib/api/client.js";
 import {bool, str} from "#lib/api/journalViewDecode.js";
-import type {AccountTag, CreatedLedger, NewLedgerStatus, PickedFolder, TemplateAccount} from "./types";
+import {decodeAnswer, decodeStatus, type Answer} from "#ui/lockedBooks/lockedBooks.js";
+import type {AccountTag, CreatedLedger, NewLedgerStatus, Picked, PickedFolder, TemplateAccount} from "./types";
 
 function object(raw: unknown, context: string): Record<string, unknown> {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ApiShapeError(`${context}: expected an object`);
@@ -19,7 +20,11 @@ function array(raw: unknown, context: string): unknown[] {
 /** `GET /api/new-ledger`. */
 export function decodeNewLedgerStatus(raw: unknown): NewLedgerStatus {
     const body = object(raw, "new-ledger status");
-    return Object.freeze({desktop: bool(body.desktop, "new-ledger desktop"), journalOpen: bool(body.journalOpen, "new-ledger journalOpen")});
+    return Object.freeze({
+        desktop: bool(body.desktop, "new-ledger desktop"),
+        journalOpen: bool(body.journalOpen, "new-ledger journalOpen"),
+        protectedFiles: body.protectedFiles === true,
+    });
 }
 
 function decodeTag(raw: unknown, context: string): AccountTag {
@@ -41,16 +46,37 @@ export function decodeTemplate(raw: unknown): readonly TemplateAccount[] {
     return Object.freeze(array(body.accounts, "new-ledger template accounts").map((account, i) => decodeAccount(account, `template accounts[${i}]`)));
 }
 
-/** `POST /api/new-ledger/folder` → the picked folder, or null when cancelled. */
-export function decodePickedFolder(raw: unknown): PickedFolder | null {
-    const body = object(raw, "new-ledger folder");
-    if (body.folder === null) return null;
-    const folder = object(body.folder, "new-ledger folder");
+function decodeFolder(raw: unknown): PickedFolder | null {
+    if (raw === null || raw === undefined) return null;
+    const folder = object(raw, "new-ledger folder");
+    const file = folder.protected === null || folder.protected === undefined ? null : object(folder.protected, "new-ledger protected");
     return Object.freeze({
         id: str(folder.id, "new-ledger folder id"),
         name: str(folder.name, "new-ledger folder name"),
         empty: bool(folder.empty, "new-ledger folder empty"),
+        protected:
+            file === null
+                ? null
+                : Object.freeze({
+                      name: str(file.name, "new-ledger protected name"),
+                      hasPassword: bool(file.hasPassword, "new-ledger protected hasPassword"),
+                      top: bool(file.top, "new-ledger protected top"),
+                  }),
+        problem: typeof folder.problem === "string" ? folder.problem : null,
     });
+}
+
+/** `POST /api/new-ledger/folder` → what was picked; neither when cancelled. */
+export function decodePicked(raw: unknown): Picked {
+    const body = object(raw, "new-ledger folder");
+    return Object.freeze({folder: decodeFolder(body.folder), locked: decodeStatus(body.locked)});
+}
+
+/** `POST /api/new-ledger/unlock` → how it went, and the folder once it is unlocked. */
+export function decodeUnlockedPlace(raw: unknown): Readonly<{answer: Answer; folder: PickedFolder | null}> {
+    const answer = decodeAnswer(raw);
+    if (answer === null) throw new ApiShapeError("new-ledger unlock: expected an outcome and a status");
+    return Object.freeze({answer, folder: decodeFolder(object(raw, "new-ledger unlock").folder)});
 }
 
 /** `POST /api/new-ledger` and `/sample` → what was written. */

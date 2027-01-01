@@ -46,6 +46,10 @@
 //! every app built on it, and re-exported here under the paths this crate has
 //! always had. Ledgeline describes itself to them once, in [`APP`].
 
+// Not std's, which panics once nobody reads stderr.
+#[macro_use(eprintln)]
+extern crate ledgeline_core;
+
 mod account_api;
 mod accrual_api;
 #[cfg(feature = "ai")]
@@ -82,6 +86,7 @@ mod intraday;
 mod invoicer_api;
 mod journal_api;
 mod journal_export_api;
+mod leftovers_api;
 mod location;
 mod lots_api;
 mod match_api;
@@ -94,6 +99,7 @@ mod problems_api;
 mod profiles_api;
 mod projection_cache;
 mod projections_api;
+mod protected_books;
 mod qb_accounts_api;
 mod qb_journal_api;
 mod reconcile_api;
@@ -126,12 +132,14 @@ use axum::{
     body::{Body, Bytes},
     extract::State,
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
+    middleware,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use ledgeline_core::vault::{Vault, VaultPath};
 use ledgeline_core::{EditError, Journal, JournalEditor, wire};
 use ledgeline_shell::AppIdentity;
+use ledgeline_shell::locked_books::{self, ProtectedBooks};
 pub use ledgeline_shell::update_check::{self, UpdateChecker};
 use rust_embed::RustEmbed;
 use serde::Serialize;
@@ -148,7 +156,9 @@ use ledgeline_shell::{app_dirs, http_client, security, spa};
 
 pub use app_dirs::{AppDirs, CONFIG_DIR_ENV, HLEDGER_ENV, IGNORE_USER_CONF_ENV};
 pub use location::JournalLocation;
-pub use new_ledger_api::{DesktopHost, SAMPLE_JOURNAL, SAMPLE_PROJECTION, SAMPLE_PROJECTION_FILE};
+pub use new_ledger_api::{
+    DesktopHost, PICKS_FAKE_ENV, SAMPLE_JOURNAL, SAMPLE_PROJECTION, SAMPLE_PROJECTION_FILE,
+};
 // The switch the e2e and live-contract harnesses set so a headless server
 // leaves UI preferences to the browser (see `ui_prefs`).
 pub use security::{AccessToken, ProcessToken, Security, SecurityError};
@@ -663,6 +673,9 @@ pub struct AppState {
     /// checks unless the desktop boot or `--server` installed a real one
     /// ([`AppState::with_update_checker`]); see [`update_api`].
     update: Arc<UpdateChecker>,
+    /// Books in a file with a password ([`protected_books`]). Only ordinary
+    /// ones can be opened until [`AppState::with_protected_books`].
+    protected: ProtectedBooks,
 }
 
 /// The real Yahoo feeds, over ONE `reqwest::Client` ([`yahoo::http_client`])
@@ -740,6 +753,7 @@ impl AppState {
             #[cfg(feature = "ai")]
             ai: Arc::default(),
             update: Arc::new(UpdateChecker::unavailable(env!("CARGO_PKG_VERSION"))),
+            protected: ProtectedBooks::unavailable(),
         }
     }
 
@@ -808,6 +822,7 @@ impl AppState {
             #[cfg(feature = "ai")]
             ai: Arc::default(),
             update: Arc::new(UpdateChecker::unavailable(env!("CARGO_PKG_VERSION"))),
+            protected: ProtectedBooks::unavailable(),
         }
     }
 
@@ -926,6 +941,7 @@ impl AppState {
     pub fn rebind_editor(&self, path: impl AsRef<Path>) -> Result<(), EditError> {
         // Open first so a failure leaves the current editor + snapshot untouched.
         self.bind_editor(JournalEditor::open(path.as_ref())?);
+        self.leave_the_wizard();
         Ok(())
     }
 
@@ -1230,8 +1246,8 @@ impl AppState {
     /// would be dropped (and its directory removed) with the old area.
     #[must_use]
     pub fn with_app_dirs(mut self, dirs: AppDirs) -> Self {
-        self.stages = Arc::new(stage::StageArea::new(dirs.temp_dir.clone()));
         self.app_dirs = Arc::new(dirs);
+        self.stage_with_the_books();
         // Re-read the journal's snapshot under the new user directories: the
         // first one was built before they were known, so a `--auto` in
         // `~/.hledger.conf` would otherwise not apply until the next edit.
@@ -1277,6 +1293,12 @@ impl AppState {
         &self.stages
     }
 
+    /// Remove this session's staged files from the temp folder, for good: the
+    /// host calls it as the process ends ([`stage::StageArea::close`]).
+    pub fn close_staging(&self) {
+        self.stages.close();
+    }
+
     /// This session's staged QuickBooks Journal uploads, shared by all clones.
     /// See the field's docs.
     pub(crate) fn qb_stages(&self) -> &qb_journal_api::QbStageArea {
@@ -1301,6 +1323,13 @@ impl AppState {
     pub fn with_desktop(mut self, host: Arc<dyn DesktopHost>) -> Self {
         self.desktop = Some(Arc::new(new_ledger_api::Desktop::new(host)));
         self
+    }
+
+    /// Books were opened or locked, so the New ledger wizard is over.
+    pub(crate) fn leave_the_wizard(&self) {
+        if let Some(desktop) = self.desktop() {
+            desktop.let_go();
+        }
     }
 
     /// The Custom tab's session state. See the field's docs.
@@ -2361,6 +2390,13 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         )
         .route("/api/new-ledger/template", get(new_ledger_api::template))
         .route("/api/new-ledger/folder", post(new_ledger_api::pick_folder))
+        .route(
+            "/api/new-ledger/unlock",
+            get(new_ledger_api::locked)
+                .post(new_ledger_api::unlock)
+                .layer(ledgeline_shell::locked_books::unlock_body_limit()),
+        )
+        .route("/api/new-ledger/leave", post(new_ledger_api::leave))
         .route("/api/new-ledger/sample", post(new_ledger_api::sample))
         // The Invoices page's "Open Ledgeline Invoicer": whether this host can,
         // and (the desktop) starting it on the open books. Token-gated like
@@ -2383,7 +2419,10 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/custom-report/open", post(custom_report::open))
         // Bank sync: every `/api/sync/*` route, token-gated with the
         // rest (they read and write credentials and the journal).
-        .merge(sync::routes())
+        .merge(sync::routes().route_layer(middleware::from_fn_with_state(
+            state.protected.clone(),
+            locked_books::unless_left,
+        )))
         // The assistant. A build without it still answers its status,
         // so the SPA can tell "not in this build" from "not set up".
         .merge(ai_routes())
@@ -2393,7 +2432,15 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route(
             "/api/client-log",
             ledgeline_shell::client_log::route::<AppState>(),
-        );
+        )
+        // Settings › Books › Erase leftover copies. It deletes files.
+        .route("/api/books/erase-leftovers", post(leftovers_api::erase))
+        // The unlock page's, the same in every app.
+        .merge(locked_books::routes::<AppState>())
+        .layer(middleware::from_fn_with_state(
+            state.protected.clone(),
+            locked_books::while_protected,
+        ));
 
     // Token-gate exactly the routes registered above, and put CORS for the
     // allowlisted origins over them — both `route_layer`s, so they skip the

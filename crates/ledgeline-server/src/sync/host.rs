@@ -27,7 +27,7 @@ impl SyncHost for AppState {
     }
 
     fn cache_dir(&self) -> Option<PathBuf> {
-        self.app_dirs().cache_dir.clone()
+        self.book_dirs().cache_dir
     }
 
     fn data_dir(&self) -> Option<PathBuf> {

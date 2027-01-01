@@ -12,6 +12,7 @@ use ledgeline_core::import::engine::EnginePreference;
 use ledgeline_core::vault::{LocalVault, Vault, VaultPath};
 use ledgeline_core::{Journal, JournalEditor};
 use ledgeline_shell::AppDirs;
+use ledgeline_shell::locked_books::BookDirs;
 
 use crate::docs::Section;
 use crate::error::AppError;
@@ -151,8 +152,8 @@ impl AssistantHost for TestHost {
     fn ai(&self) -> &AiSession {
         &self.ai
     }
-    fn app_dirs(&self) -> &AppDirs {
-        &self.dirs
+    fn book_dirs(&self) -> BookDirs {
+        BookDirs::of_app(&self.dirs)
     }
     fn prompt(&self) -> &'static PromptText {
         &PROMPT

@@ -23,7 +23,15 @@ Ledgeline reads the journal itself and reproduces hledger's numbers exactly, wit
 
 ## Install
 
-**macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). It needs macOS 14 or later. The app is signed and notarized. Drag it to Applications. [Ledgeline Invoicer](invoicer/index.md), the optional invoicing app, and [Ledgeline Reporter](reporter/index.md), the optional app for reports and dashboards, are separate downloads on the same page: `LedgelineInvoicer-<version>-arm64.dmg` and `LedgelineReporter-<version>-arm64.dmg`. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
+**macOS (Apple silicon).** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest). It needs macOS 14 or later. Open it and drag **Ledgeline** to Applications. The same window holds two optional apps, which you can drag across too if you want them:
+
+| App                                          | What it's for                                                 |
+|----------------------------------------------|---------------------------------------------------------------|
+| **Ledgeline**                                | Your books: accounts, reports, budget and investments         |
+| [Ledgeline Invoicer](invoicer/index.md)      | Optional. Send invoices and track time                        |
+| [Ledgeline Reporter](reporter/index.md)      | Optional. Build reports and dashboards                        |
+
+All three are signed and notarized, and each works without the others. To update, download the new DMG and drag across every app you use, replacing the old copies. Up to 0.5.1, each app had its own DMG. There is no Intel build since 0.4.0; on an Intel Mac, use Nix or Cargo below.
 
 **Windows (x64 and Arm).** Download `Ledgeline-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Snapdragon and other Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only, with no administrator prompt, and bundles its own `hledger` 2. The installers aren't signed yet, so SmartScreen says "Windows protected your PC": choose **More info → Run anyway**. Ledgeline Invoicer and Ledgeline Reporter have their own MSIs on the same page. All three apps need the Microsoft Edge WebView2 runtime, which Windows 11 includes; on Windows 10, the app links to Microsoft's installer if it's missing.
 
@@ -59,6 +67,8 @@ Since 0.5.0, Ledgeline reads every journal the way hledger 2 does. A journal wit
 Pass the journal on the command line, as in the `nix run` example above. Ledgeline follows its `include` directives, so open your main file, not one of the files it includes.
 
 With no argument, Ledgeline reopens the last journal you used. The first time, with nothing to reopen, the desktop app opens the [New ledger](new-ledger.md) wizard instead, which can also open sample data to try. In the desktop app, **File → Open** (<kbd>Cmd</kbd>+<kbd>O</kbd> on macOS, <kbd>Ctrl</kbd>+<kbd>O</kbd> on Linux) picks another one, and **File → Open Recent** lists the ones you've had open. On macOS, double-clicking a `.journal` or `.hledger` file opens it in Ledgeline. Ledgeline is also offered under **Open With** for `.ledger` and `.j` files. If another app (a text editor, say) keeps opening your journals, choose **Ledgeline ▸ Make Ledgeline the Default for Journal Files**.
+
+On a Mac, your books can be in a file that needs a password. Ledgeline asks for it when it opens them and locks them when you quit. See [Put a password on your books](protecting-your-books.md).
 
 On Linux the window has no title bar or menu bar until you press <kbd>F10</kbd>.
 
@@ -107,6 +117,7 @@ The top bar has a tab for each part of the app. You can do most things from the 
 ## Map of the manual
 
 - [Starting a new ledger](new-ledger.md): File → New, from a personal, business or empty chart of accounts, or from another app's export.
+- [Put a password on your books](protecting-your-books.md): keep them in a Mac file that needs a password, step by step, with notes for Windows and Linux.
 - [Running without a window](headless.md): `ledgeline --server`, for using Ledgeline from a browser, with its access token, options and limits.
 - [hledger 2](hledger-2.md): what changed in 0.5.0, including lot tracking, the new problems Ledgeline reports and using hledger 1.x.
 - [Journal](journal/index.md): the transaction list, [filtering](journal/filtering.md), editing, [reconciling against a statement](journal/reconciling.md), [transfer matching](journal/transfer-matching.md), [revenue and expense recognition](journal/accrual-recognition.md), [invoice matching](journal/invoice-matching.md), [problems](journal/problems.md) the background checks find, [keyboard shortcuts](journal/keyboard.md), and [exporting the journal to XLSX](journal/export.md).

@@ -458,6 +458,12 @@ jobs:
       - name: Tests, clippy, build (one nix build)
         run: nix build -L --no-link --keep-going .#tests .#clippy .#macDistNoTimer
 
+      # A program the system stopped (a trap, say) logs nothing itself, and its
+      # crash report is one the build user can't read.
+      - name: Crash reports of the tests
+        if: ${{ failure() }}
+        run: scripts/print-crash-reports.sh
+
       # GC root for the deps layer, so cache-nix-action's pre-save GC (above)
       # keeps the one path that makes the next run fast. An indirect root: the
       # out-link lives in the workspace, which survives until the post steps.
@@ -690,6 +696,11 @@ jobs:
       - name: Lint (prettier + eslint)
         run: bun run lint
 
+      # Every server a test starts is kept off real disk images (also in `just lint`).
+      - name: No test reaches real disk images
+        working-directory: .
+        run: bun scripts/check-stand-ins.ts
+
       # The shared UI package (themes, scale, generic components, API token
       # base, native bridge). web/'s build and suite compile it, but its own
       # tests and its svelte-check run here: svelte-check only reports on the
@@ -761,7 +772,7 @@ jobs:
   # `.#cargoArtifactsReporter` on that), so one job fetches them, or on a cold
   # Cargo.lock bump builds them, once; and the browser download and `bun
   # install` happen once. The suites use disjoint ports (Ledgeline 5092–5099
-  # and 4173, the invoicer 5197–5199 and 4273, Reporter 5181–5189).
+  # and 4173, the invoicer 5197–5199 and 4273, Reporter 5181–5190).
   #
   # The timeout covers a cold release deps layer (45+ minutes on these
   # runners, see `tests`) plus the suites; a warm run is far inside it.
@@ -859,6 +870,8 @@ jobs:
           # the global ui-prefs.toml in the config dir; browser
           # mode reads and writes no settings file.
           LEDGELINE_UI_PREFS_IN_BROWSER: "1"
+          # As in `just test-integration`: no protected files.
+          LEDGELINE_LOCKED_BOOKS_FAKE: ${{ github.workspace }}/target/no-protected-files
         run: |
           set -euo pipefail
           "$GITHUB_WORKSPACE/result/bin/ledgeline" \
@@ -920,7 +933,7 @@ jobs:
           bun run test:e2e
 
       # Reporter's suite: what `just reporter-e2e` runs, against the Nix
-      # binary. Its playwright.config.ts starts its servers itself (5181–5189),
+      # binary. Its playwright.config.ts starts its servers itself (5181–5190),
       # each over a fresh scratch copy of a fixture under target/.
       # REQUIRE_SCRIPTED_MODEL=1 makes the assistant's specs fail on a binary
       # without the test fakes instead of skipping. No Xvfb: Reporter then

@@ -8,9 +8,12 @@
 //!   embedded-mode marker injected and a per-response CSP.
 //! - [`client_log`] — `POST /api/client-log`, the SPA's uncaught errors on
 //!   the server's stderr.
+//! - [`cloud`] — which cloud a folder syncs with.
 //! - [`logging`] — the stderr log (`-v`, `--debug`, `$LEDGELINE_LOG`), the
 //!   panic hook, and the server-error lines [`security::harden`] writes.
 //! - [`app_dirs`] — where an app keeps its own state ([`AppDirs`]).
+//! - [`locked_books`] — books in a file that needs a password: unlocking them,
+//!   and locking them again when the last app has finished.
 //! - [`recents`] — the recently-opened store, shared by every app.
 //! - [`http_client`] (the `http-client` feature) — the outbound `reqwest`
 //!   client builder, with a bundled-roots fallback.
@@ -31,9 +34,14 @@
 //! Nothing here knows which app it is serving: an app describes itself once
 //! with an [`AppIdentity`] and hands it to the pieces that need a name.
 
+// Not std's, which panics once nobody reads stderr.
+#[macro_use(eprintln)]
+extern crate ledgeline_core;
+
 pub mod app_dirs;
 pub mod child;
 pub mod client_log;
+pub mod cloud;
 #[cfg(feature = "events")]
 pub mod events;
 pub mod external_editor;
@@ -41,6 +49,7 @@ pub mod external_editor;
 pub mod gui;
 #[cfg(feature = "http-client")]
 pub mod http_client;
+pub mod locked_books;
 pub mod logging;
 pub mod recents;
 pub mod security;

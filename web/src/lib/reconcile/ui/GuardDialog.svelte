@@ -107,8 +107,9 @@
     }
 </script>
 
+<!-- Over Lock Books' question too, whose "Save" can be what raised this. -->
 <div
-    class="modal-open modal modal-bottom sm:modal-middle"
+    class="modal-open modal z-[1910] modal-bottom sm:modal-middle"
     role="dialog"
     aria-modal="true"
     aria-labelledby="guard-title"

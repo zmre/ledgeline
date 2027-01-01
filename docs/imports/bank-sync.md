@@ -190,6 +190,7 @@ Each sync imports what it downloaded from a private folder in Ledgeline's cache,
 - A [watched file source](watched-files.md) never picks up the keep folder, even if its pattern covers it.
 - Ledgeline writes no `.gitignore`. If your journal is in git, decide yourself whether to commit the kept files.
 - Ledgeline never saves SimpleFIN's raw answers.
+- For books in a [protected file](../protecting-your-books.md), all of this is kept inside the file, in its `.ledgeline-private` folder, and never in Ledgeline's cache.
 
 ### What's in the sync file
 
@@ -363,6 +364,8 @@ If you only need a new token, use **Replace token…** instead. It keeps your li
 | This computer's device id | `sync-device-id` in Ledgeline's data folder (`$LEDGELINE_DATA_DIR` when set; the `data` folder of the Windows portable zip). On macOS that is `~/Library/Application Support/ledgeline`, and copying it to another Mac copies the id, so delete `sync-device-id` on the copy. |
 | Recent results, held transactions | `sync-state.json` in Ledgeline's cache folder. Deleting it costs the history list. |
 | Fetched CSVs | Ledgeline's cache, for 30 days (see [Where the downloaded files go](#where-the-downloaded-files-go)). |
+
+For books in a protected file, the last two are in the file's own `.ledgeline-private` folder instead. Locking the books stops a sync that is running.
 
 `ledgeline.toml` moves with your journal, so Ledgeline treats it as untrusted. It holds no secret and no server address, because the address comes from the keychain. Rules files, target files and the source folder named there must be inside the journal's folder. Otherwise Ledgeline skips that link and reports a [setup problem](#setup).
 

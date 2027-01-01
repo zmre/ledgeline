@@ -36,8 +36,7 @@
 #
 # NOT listed, on purpose: the apps' Info.plists (`assets/Info.plist.in`,
 # `assets/invoicer/Info.plist.in`, `assets/reporter/Info.plist.in`) and the
-# release DMG names (`Ledgeline-<v>-<arch>.dmg`,
-# `LedgelineInvoicer-<v>-arm64.dmg`, `LedgelineReporter-<v>-arm64.dmg`) take the
+# release DMG's name (`Ledgeline-<v>-<arch>.dmg`) take the
 # version from `[workspace.package]` at build time, so there is no literal to
 # keep in step. Keep it that way: a hard-coded version there belongs here.
 #
@@ -361,12 +360,12 @@ cmd_notes() {
 
 | Your computer                       | Ledgeline                                    | Ledgeline Invoicer                               | Ledgeline Reporter                               |
 |-------------------------------------|----------------------------------------------|--------------------------------------------------|--------------------------------------------------|
-| Mac with Apple silicon, macOS 14+   | \`Ledgeline-$version-arm64.dmg\`               | \`LedgelineInvoicer-$version-arm64.dmg\`           | \`LedgelineReporter-$version-arm64.dmg\`           |
+| Mac with Apple silicon, macOS 14+   | \`Ledgeline-$version-arm64.dmg\`               | in the same DMG                                  | in the same DMG                                  |
 | Windows PC, Intel or AMD (most PCs) | \`Ledgeline-$version-windows-x64.msi\`         | \`LedgelineInvoicer-$version-windows-x64.msi\`     | \`LedgelineReporter-$version-windows-x64.msi\`     |
 | Windows PC, Arm (Snapdragon)        | \`Ledgeline-$version-windows-arm64.msi\`       | \`LedgelineInvoicer-$version-windows-arm64.msi\`   | \`LedgelineReporter-$version-windows-arm64.msi\`   |
 | Windows, portable, no install       | \`Ledgeline-$version-windows-x64-portable.zip\` | in the same zip (also \`-arm64-portable.zip\`)    | in the same zip                                  |
 
-The DMGs are signed and notarized. The Windows downloads aren't signed yet, so SmartScreen asks before the first run. \`SHA256SUMS.txt\` lists every file's checksum.
+On a Mac, one DMG holds all three apps. Open it and drag Ledgeline to Applications; the Invoicer and Reporter are optional. If you use only one of those, this is your download too. The DMG is signed and notarized. The Windows downloads aren't signed yet, so SmartScreen asks before the first run. \`SHA256SUMS.txt\` lists every file's checksum.
 
 On Linux or an Intel Mac, install from crates.io with \`cargo install ledgeline\`, \`cargo install ledgeline-invoicer\` and \`cargo install ledgeline-reporter\` (Reporter needs hledger on your PATH). With Nix, \`nix profile install github:zmre/ledgeline\` installs all three apps.
 

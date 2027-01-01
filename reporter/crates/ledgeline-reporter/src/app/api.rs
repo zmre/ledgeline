@@ -11,7 +11,7 @@
 //! | `PUT /api/view` | token | `{path, view}`: the view a report shows in (memory only) |
 //! | `GET /api/events` | token | change events, server-sent ([`ledgeline_shell::events`]) |
 //! | `GET`/`PATCH /api/ui-prefs` | token | theme, scale, `[reporter]` ([`super::prefs`]) |
-//! | `POST /api/open` | token | `{path?}`: open a folder or a journal (no path: the dialog) |
+//! | `POST /api/open` | token | `{path?}`: open a folder, a journal or a protected file (no path: the dialog); `{unlock: true}` when the unlock page asks for its password first |
 //! | `POST /api/export/pdf` | token | `{path, to?}`: the report as PDF (desktop) |
 //! | `POST /api/export/xlsx` | token | `{path}`: the report as a workbook, saved where the user picks (desktop), else its bytes |
 //! | `POST /api/companion/ledgeline` | token | `{path?}`: the books in Ledgeline (desktop) |
@@ -38,6 +38,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use ledgeline_core::ui_prefs::{Patch, UiPrefsError};
+use ledgeline_shell::locked_books::{BooksHost as _, Page, is_protected_file};
 use ledgeline_shell::security::no_store_json;
 use reporter_core::show::ExportError;
 use reporter_core::workbook;
@@ -132,7 +133,7 @@ impl From<UiPrefsError> for ApiError {
 pub(crate) type ApiResult = Result<Response, ApiError>;
 
 /// The routes that need the token (state still to be supplied).
-pub(crate) fn token_routes() -> Router<AppState> {
+pub(crate) fn token_routes(track: Arc<super::track::TrackState>) -> Router<AppState> {
     Router::new()
         .route("/api/version", get(version))
         .route("/api/session", post(session))
@@ -155,7 +156,7 @@ pub(crate) fn token_routes() -> Router<AppState> {
         // The dashboard layout editor.
         .merge(super::layout::routes())
         // Track's routes and the accounts editor's.
-        .merge(super::track::routes())
+        .merge(super::track::routes(track))
         // Open sample…
         .merge(super::samples::routes())
         // "Edit markdown" in the user's own editor: the POST starts a
@@ -366,13 +367,27 @@ async fn open(
             }
         }
     };
-    let target = Target::of(&path).map_err(ApiError::bad_request)?;
     let opened = {
         let state = state.clone();
-        blocking(move || state.open(&target).map_err(ApiError::bad_request)).await?
+        blocking(move || open_path(&state, &path).map_err(ApiError::bad_request)).await?
+    };
+    let Some(opened) = opened else {
+        return Ok(no_store_json(json!({"unlock": true})));
     };
     let listing = blocking(move || Ok(blocks::listing(&opened))).await?;
     Ok(no_store_json(listing))
+}
+
+/// Open `path`: a folder, a journal or a protected file. `None` when the unlock
+/// page has something to ask first.
+fn open_path(state: &AppState, path: &Path) -> Result<Option<Arc<OpenFolder>>, String> {
+    if !is_protected_file(path) {
+        return state.open(&Target::of(path)?).map(Some);
+    }
+    match state.protected().ask_for(state, path)? {
+        Page::Unlock => Ok(None),
+        Page::Books => Ok(state.folder()),
+    }
 }
 
 /// The most per-block widths read (a report's blocks are capped well below).

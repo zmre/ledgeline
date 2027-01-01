@@ -37,6 +37,7 @@ pub(crate) mod native;
 pub(crate) mod pdf;
 pub(crate) mod prefs;
 pub(crate) mod preview;
+mod protected_books;
 #[cfg(any(feature = "mobile", test))]
 pub(crate) mod refresh;
 #[cfg(feature = "server")]
@@ -56,9 +57,10 @@ use arc_swap::ArcSwapOption;
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::{Extension, Router};
+use axum::{Extension, Router, middleware};
 use invoicer_core::time::last_stop::LastStops;
 use ledgeline_core::ui_prefs::UiPrefsSession;
+use ledgeline_shell::locked_books::{self, BooksHost as _};
 use ledgeline_shell::security::{self, AccessToken, Security};
 use ledgeline_shell::update_check::UpdateChecker;
 use ledgeline_shell::{AppDirs, AppIdentity, spa};
@@ -118,8 +120,8 @@ struct SpaAssets;
 #[cfg(feature = "server")]
 #[derive(Debug, Clone)]
 pub(crate) struct AppArgs {
-    /// The journal to open, already resolved (JOURNAL, `-f`, the fixture
-    /// variable, then recents). `None` opens no books (the GUI only).
+    /// The journal or protected file the user named (JOURNAL, `-f`, the
+    /// fixture variable). `None` opens the last books, or in the window none.
     pub journal: Option<PathBuf>,
     pub server: bool,
     pub host: String,
@@ -160,6 +162,9 @@ pub(crate) struct AppState {
     /// Ledgeline Timer, the macOS menu bar timer: unavailable unless the
     /// desktop window installed it ([`AppState::with_timer`]).
     timer: Arc<timer::TimerHelper>,
+    /// Books in a file with a password: only ordinary ones can be opened
+    /// until [`AppState::with_protected_books`].
+    protected: protected_books::Protected,
 }
 
 struct Shared {
@@ -219,6 +224,7 @@ impl AppState {
             }),
             update: Arc::new(UpdateChecker::unavailable(env!("CARGO_PKG_VERSION"))),
             timer: Arc::new(timer::TimerHelper::unavailable()),
+            protected: protected_books::Protected::unavailable(),
         }
     }
 
@@ -271,9 +277,8 @@ impl AppState {
             .ok_or_else(|| api::no_books(self.unopened().as_deref()))
     }
 
-    /// Put `books` in place of whatever was open (File → Open; on iOS, a
-    /// refresh that opens books whose settings had kept them closed).
-    #[cfg(any(feature = "gui", feature = "mobile"))]
+    /// Put `books` in place of whatever was open (File → Open or an unlock;
+    /// on iOS, a refresh that opens books whose settings had kept them closed).
     pub(crate) fn replace_books(&self, books: Arc<OpenBooks>) {
         self.inner.unopened.store(None);
         self.inner.books.store(Some(books));
@@ -336,10 +341,13 @@ pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<Mb
     // The token guard covers exactly the API routes (`route_layer`), as
     // Ledgeline's does.
     // The SPA's uncaught errors onto stderr (`ledgeline_shell::client_log`).
-    let api = api::routes().route(
-        "/api/client-log",
-        ledgeline_shell::client_log::route::<AppState>(),
-    );
+    let api = api::routes()
+        .route(
+            "/api/client-log",
+            ledgeline_shell::client_log::route::<AppState>(),
+        )
+        // The unlock page's, the same in every app.
+        .merge(locked_books::routes::<AppState>());
     let api = security::protect(api, &security, &[]);
     let router = Router::new()
         .merge(api)
@@ -356,7 +364,12 @@ pub(crate) fn router_with_gate(state: AppState, security: Security, gate: Arc<Mb
         .route(preview::PREVIEW_PAGE, get(preview::page))
         .route(security::HANDOFF_PATH, get(handoff))
         .fallback(mbr::fallback)
-        .layer(Extension(gate));
+        .layer(Extension(gate))
+        // Over everything: the pages, and the files in them, are the books too.
+        .layer(middleware::from_fn_with_state(
+            state.protected().clone(),
+            locked_books::while_protected,
+        ));
     security::harden(router, security).with_state(state)
 }
 
@@ -398,6 +411,8 @@ mod library_tests;
 mod mbr_csp_tests;
 #[cfg(test)]
 mod payments_tests;
+#[cfg(test)]
+mod protected_books_tests;
 #[cfg(test)]
 mod refresh_tests;
 #[cfg(test)]

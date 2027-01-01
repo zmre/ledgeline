@@ -6,6 +6,7 @@
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {accrual} from "#lib/accrual/store.svelte.js";
+    import {lockedBooks} from "#lib/lockedBooks.js";
     import {isNative} from "#ui/native/detect.js";
     import {updates} from "#lib/update/store.svelte.js";
     import {editor} from "#lib/externalEditor/store.svelte.js";
@@ -17,12 +18,13 @@
     // (both live in the desktop server's main loop), so the tabs that only
     // configure them go.
     const hosted = isNative() ? TAB_ORDER.filter((t) => t !== "prices" && t !== "sync") : TAB_ORDER;
-    // Books exists only with the accrual helpers on: no tab, no number key.
+    // Books exists only with the accrual helpers on or protected books open:
+    // otherwise no tab, no number key.
     // General holds the update check and the external editor, so it goes
     // where the engine offers neither (an older engine, the iOS app). A nix
     // install can't check for updates but can still launch an editor.
     const generalShown = (): boolean => updates.available || editor.supported;
-    const tabs = $derived(hosted.filter((t) => (t !== "books" || accrual.enabled) && (t !== "general" || generalShown())));
+    const tabs = $derived(hosted.filter((t) => (t !== "books" || accrual.enabled || lockedBooks.canLock) && (t !== "general" || generalShown())));
 
     // Digits 1–9 number the VISIBLE tabs, in strip order, so the key you read
     // off the strip is the key you press: with Books hidden, 9 is Assistant.

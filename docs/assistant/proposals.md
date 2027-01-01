@@ -100,7 +100,7 @@ The diff shows these files too, and all the checks apply as usual.
 
 Every approved change can be undone. After you approve, the card shows **Applied** and an **Undo** button. **Changes** in the chat header lists the changes the assistant made to the books you have open, newest first, each with **Undo**.
 
-Ledgeline keeps the last 50 changes, and they survive quitting the app, so you can undo a change you made yesterday. They are kept in the `ai-changesets` folder in [Ledgeline's config folder](../settings/settings-files.md#the-config-folder), never in your books folder. Each holds the earlier contents of the files it changed, so that folder holds copies of parts of your journal.
+Ledgeline keeps the last 50 changes, and they survive quitting the app, so you can undo a change you made yesterday. They are kept in the `ai-changesets` folder in [Ledgeline's config folder](../settings/settings-files.md#the-config-folder), never in your books folder. Each holds the earlier contents of the files it changed, so that folder holds copies of parts of your journal. For books in a protected file, they are kept inside the file instead. If the file is nearly full, Ledgeline drops the oldest changes to make room.
 
 Undo puts each file back exactly as it was before the change, but only if the file still holds exactly what the change wrote. If you, a sync or another program has changed one of the files since, undo refuses, names the files, and changes nothing. That means an older change can't be undone once a newer one has written to the same file, until the newer one is undone first.
 

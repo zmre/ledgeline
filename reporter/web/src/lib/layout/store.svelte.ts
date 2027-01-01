@@ -2,6 +2,7 @@
 // open (the canvas, the sections' areas, or the raw text), the compact
 // template the server writes for it, and Save (Revision-checked; the
 // watcher's `changed` then reloads the report as for any edit).
+import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
 import {app} from "../app.svelte.js";
 import {copyText} from "../editor/editor.svelte.js";
 import {SaveConflict, saveRebasing} from "../editor/rebase.js";
@@ -376,3 +377,10 @@ export class LayoutStore {
 }
 
 export const layoutEditor = new LayoutStore();
+
+// Lock Books asks about it.
+holdUnsaved({
+    what: "the dashboard's layout",
+    dirty: () => layoutEditor.draft?.dirty === true,
+    save: () => layoutEditor.save().then(() => layoutEditor.draft === null),
+});

@@ -11,6 +11,7 @@
 // DOM. Later phases' actions are reserved in `PLANNED_ACTIONS` with their keys,
 // so nothing built now takes a key they need.
 
+import {LOCK_KEYS} from "#ui/lockedBooks/keys.js";
 import {PRIORITY, type Binding, type Layer} from "#ui/keys/types.js";
 
 /** The help sheet's sections, in order. */
@@ -42,6 +43,8 @@ export interface ActionDef {
     palette?: boolean;
     /** Also fires while typing in a field (the assistant's key closes the panel from its own input). */
     fields?: boolean;
+    /** Works from a field and over an open dialog too, as its menu item does. */
+    always?: boolean;
     /** It writes to the books: a held key logs once, not once per auto-repeat. */
     writes?: boolean;
 }
@@ -52,6 +55,8 @@ export const ACTIONS = [
     {id: "palette", label: "Open the command palette", group: "Global", scope: "global", keys: ["mod+P"], palette: false},
     {id: "chooser", label: "Find a report", group: "Global", scope: "global", keys: ["/", "mod+k"]},
     {id: "open-folder", label: "Open folder…", group: "Global", scope: "global", keys: ["mod+o"]},
+    // The padlock and File menu, for books in a protected file.
+    {id: "lock-books", label: "Lock the books", group: "Global", scope: "global", keys: [LOCK_KEYS], always: true},
     // Palette and File menu.
     {id: "open-sample", label: "Open sample…", group: "Global", scope: "global", keys: []},
     // The top bar's actions. Settings is a page with Accounts in it.
@@ -215,6 +220,7 @@ export function scopeLayer(scope: ActionScope, lookup: HandlerLookup): Layer {
                 group: def.group,
                 help: index === 0,
                 ...(def.fields === true ? {fields: true} : {}),
+                ...(def.always === true ? {always: true} : {}),
                 ...(def.writes === true ? {once: true} : {}),
                 enabled: () => isEnabled(lookup, id),
                 run: () => lookup(id)?.run(keys),

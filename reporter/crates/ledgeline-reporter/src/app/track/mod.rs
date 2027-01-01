@@ -42,7 +42,8 @@
 //! entries of this run went (after a date sort, the file as it was), in
 //! memory. Undoing takes the entry out only when the file still holds exactly
 //! what the entry left (over the revision just read); anything else since
-//! then refuses, and the entry stays undoable until it is undone.
+//! then refuses, and the entry stays undoable until it is undone. Once protected
+//! books are locked nothing in them can be undone: what is kept holds their text.
 //!
 //! **Live.** After every write (an entry, an undo, a goal, a directive) the
 //! server announces the file at once on the `changed` stream, as the
@@ -164,7 +165,7 @@ impl Restore {
 }
 
 /// The routes (the token is checked around them, with the rest of `/api`).
-pub(crate) fn routes() -> Router<AppState> {
+pub(crate) fn routes(track: Arc<TrackState>) -> Router<AppState> {
     Router::new()
         .route("/api/track", get(list))
         .route("/api/track/log", post(log))
@@ -182,7 +183,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/track/folders", get(folders))
         .route("/api/track/save-report", post(save_report))
         .merge(accounts::routes())
-        .layer(Extension(Arc::new(TrackState::default())))
+        .layer(Extension(track))
 }
 
 impl From<TrackError> for ApiError {
@@ -691,6 +692,13 @@ impl TrackState {
     fn forget_undo(&self, token: &str) {
         let mut undos = self.undo.lock().unwrap_or_else(PoisonError::into_inner);
         undos.stack.retain(|u| u.token != token);
+    }
+
+    /// Nothing can be undone any more. A token is never given out twice.
+    #[cfg(any(feature = "server", test))]
+    pub(crate) fn clear_undo(&self) {
+        let mut undos = self.undo.lock().unwrap_or_else(PoisonError::into_inner);
+        undos.stack.clear();
     }
 }
 

@@ -24,6 +24,9 @@
     import {INVOICER_KEY_GROUPS} from "#lib/keys/groups.js";
     import {uiPrefs} from "#lib/uiPrefs.svelte.js";
     import {updates} from "#lib/update.svelte.js";
+    import {lockedBooks, UNLOCK_PAGE} from "#lib/lockedBooks.js";
+    import LockButton from "#ui/lockedBooks/LockButton.svelte";
+    import LockedBooksLayer from "#ui/lockedBooks/LockedBooksLayer.svelte";
     import UpdatePrompts from "#ui/update/UpdatePrompts.svelte";
     import DownloadingNotice from "#lib/components/DownloadingNotice.svelte";
     import EditorNotice from "#lib/components/EditorNotice.svelte";
@@ -322,6 +325,7 @@
                     panel={trackerPanel}
                     menuBar={menuBarTimer}
                 />{/snippet}
+            {#snippet lock()}<LockButton store={lockedBooks} />{/snippet}
         </Sidebar>
     {/if}
     <main class="app-main min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-4 md:p-6">
@@ -357,4 +361,5 @@
     note="Shortcuts are off while you're typing in a field, except Save (⌘/Ctrl+S), Settings (⌘/Ctrl+,), zoom and the bill table's Alt keys; Esc leaves the field."
 />
 <ChordIndicator />
+<LockedBooksLayer store={lockedBooks} onUnlockPage={page.url.pathname === UNLOCK_PAGE} />
 <EditorNotice />

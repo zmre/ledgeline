@@ -103,6 +103,8 @@ pub fn init(options: LogOptions) {
         .with_writer(std::io::stderr)
         .with_ansi(std::io::stderr().is_terminal())
         .with_target(true)
+        // It says so on stderr when it can't write to stderr, and panics.
+        .log_internal_errors(false)
         .try_init()
         .is_ok();
     if let Some(error) = bad_directive {

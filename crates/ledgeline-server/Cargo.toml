@@ -79,13 +79,18 @@ ai = ["dep:ledgeline-assistant"]
 # through `ledgeline-shell`. Off in the iOS build (`--no-default-features`),
 # which reports the check as unavailable; the App Store handles its updates.
 update-check = ["ledgeline-shell/update-check"]
-# Test doubles for bank sync: `LEDGELINE_FEED_FAKE=<dir>` swaps in a provider
+# Test doubles. For books in a file with a password:
+# `LEDGELINE_LOCKED_BOOKS_FAKE=<dir>`, a folder of made-up ones. For bank sync: `LEDGELINE_FEED_FAKE=<dir>` swaps in a provider
 # serving `<dir>/accounts.json` with an in-memory secret store, and
 # `AppState::with_sync_loopback_http` lets the client talk to an in-process
 # fake server over plain http on 127.0.0.1. For e2e, docs screenshots and the
 # server's own tests (enabled for those by the dev-dependency on this crate
 # below); never in a release build.
-test-fakes = ["ledgeline-assistant?/test-fakes", "ledgeline-sync/test-fakes"]
+test-fakes = [
+    "ledgeline-assistant?/test-fakes",
+    "ledgeline-shell/test-fakes",
+    "ledgeline-sync/test-fakes",
+]
 gui = [
     "watcher",
     "ledgeline-shell/gui",

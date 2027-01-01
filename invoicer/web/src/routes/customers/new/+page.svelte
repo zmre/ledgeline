@@ -11,6 +11,7 @@
     import {errorText} from "#lib/labels.js";
     import {pageUrl, type TemplateEntry} from "#lib/invoices.js";
     import CustomerForm from "#lib/components/CustomerForm.svelte";
+    import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
 
     let form = $state(emptyForm());
     let templates = $state<TemplateEntry[]>([]);
@@ -23,6 +24,8 @@
     let linkBase = $state("/");
     let saving = $state(false);
     let failure = $state<string | null>(null);
+
+    $effect(() => holdUnsaved({what: "the new customer", dirty: () => JSON.stringify(form) !== JSON.stringify(emptyForm(form.kind))}));
 
     onMount(() => {
         fetchTemplates()

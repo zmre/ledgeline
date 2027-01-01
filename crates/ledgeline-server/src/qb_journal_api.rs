@@ -358,6 +358,14 @@ impl QbStageArea {
         Some((id, stage))
     }
 
+    /// Forget every stage: the books they were for were closed.
+    pub(crate) fn clear(&self) {
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
     /// The stage `id` names, or `None`. The only id → stage resolution, by
     /// exact equality against a map this process built — see `StageId`'s own
     /// docs for why that is the whole of the security argument.

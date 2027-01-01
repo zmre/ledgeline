@@ -86,6 +86,7 @@
     import {openAutoRule} from "#lib/autoRules/openRule.js";
     import {txnModal} from "#lib/journal/edit/modalState.svelte.js";
     import {dismissible} from "#ui/keys/dismissible.js";
+    import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
     import {keymap, registerKeys} from "#ui/keys/keymap.svelte.js";
     import {isTypingTarget, type TargetLike} from "#ui/keys/target.js";
     import {PRIORITY, type Binding} from "#ui/keys/types.js";
@@ -288,6 +289,7 @@
         current === null || original === null ? NO_CHIPS : adding ? addChips(current.item, classes) : chipsFor(current.item, original, classes)
     );
     const dirty = $derived(txn !== null && (adding ? addDirty(addBlank, form) : isDirty(txn, form)));
+    $effect(() => holdUnsaved({what: "the transaction", dirty: () => dirty}));
     const unknown = $derived(txn !== null && hasUnknown(txn, form, classes));
     const phase = $derived(footerState(dirty, unknown));
     const split = $derived(txn !== null && !adding && isSplit(txn, form));

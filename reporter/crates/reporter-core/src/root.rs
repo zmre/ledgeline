@@ -65,7 +65,7 @@
 //! which is what the engine's cache keys on.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -87,6 +87,11 @@ pub struct TrackJournals {
     pub warnings: Vec<String>,
 }
 
+/// What makes a file a journal, and how far the root is scanned for journals
+/// and reports.
+pub use ledgeline_core::main_journal::{JOURNAL_EXTENSIONS, is_journal_name};
+pub(crate) use ledgeline_core::main_journal::{SCAN_DEPTH, SCAN_FILES};
+use ledgeline_core::main_journal::{main_journal, standalone_journals};
 use ledgeline_core::model::Journal;
 use ledgeline_core::parse::{
     IncludeRefusal, ParseError, ParsedJournal, admit_named_journal, parse_journal_in,
@@ -105,30 +110,11 @@ use crate::report::{Frontmatter, Report, SnapshotImages};
 use crate::template::{MAX_TEMPLATE_BYTES, TemplateError, TemplatePath};
 use crate::text::has_control;
 
-/// The file extensions hledger reads as journals.
-pub const JOURNAL_EXTENSIONS: [&str; 6] =
-    ["journal", "j", "hledger", "ledger", "timedot", "timeclock"];
-
 /// The largest report file read.
 pub const MAX_REPORT_BYTES: u64 = 4 << 20;
 
 /// The largest args file read.
 pub const MAX_ARGS_BYTES: u64 = 64 << 10;
-
-/// How deep, and over how many files, the root is scanned for reports and
-/// journals. The scan skips dot-folders, `node_modules`, `target`, `build`
-/// and `dist`, and never follows a symlink.
-pub(crate) const SCAN_DEPTH: usize = 16;
-pub(crate) const SCAN_FILES: usize = 20_000;
-
-/// Whether `name` has a journal extension.
-#[must_use]
-pub fn is_journal_name(name: &str) -> bool {
-    Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|ext| JOURNAL_EXTENSIONS.contains(&ext))
-}
 
 fn is_markdown_name(name: &str) -> bool {
     Path::new(name)
@@ -618,34 +604,9 @@ impl ReportRoot {
                 return resolved;
             }
         }
-        let standalone = self.standalone_journals();
-        let named = |stem: &str| {
-            standalone
-                .iter()
-                .filter(|p| {
-                    p.file_name()
-                        .and_then(|n| n.rsplit_once('.'))
-                        .is_some_and(|(s, _)| s.eq_ignore_ascii_case(stem))
-                })
-                .min_by_key(|p| p.as_str().matches('/').count())
-                .cloned()
-        };
-        let chosen = match (named("all"), named("main")) {
-            (Some(all), Some(main)) => {
-                let depth = |p: &VaultPath| p.as_str().matches('/').count();
-                Some(if depth(&main) < depth(&all) {
-                    main
-                } else {
-                    all
-                })
-            }
-            (Some(one), None) | (None, Some(one)) => Some(one),
-            (None, None) => match &*standalone {
-                [only] => Some(only.clone()),
-                _ => None,
-            },
-        };
-        chosen.into_iter().collect()
+        main_journal(&self.standalone_journals())
+            .into_iter()
+            .collect()
     }
 
     /// The journal files under the root that no other journal under the root
@@ -658,33 +619,7 @@ impl ReportRoot {
             .standalone
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        Arc::clone(cached.get_or_insert_with(|| {
-            let (files, _) = list_books_files(
-                self.vault(),
-                VaultPath::root(),
-                is_journal_name,
-                SCAN_DEPTH,
-                SCAN_FILES,
-            );
-            let journals: Vec<VaultPath> = files
-                .into_iter()
-                .filter_map(|(id, _)| VaultPath::new(&id).ok())
-                .collect();
-            // A file already seen as included needs no parse of its own: its
-            // includes were read as part of its includer's.
-            let included = journals.iter().fold(HashSet::new(), |mut included, path| {
-                if !included.contains(path)
-                    && let Ok(parsed) = parse_journal_in(self.vault(), path, &HashMap::new())
-                {
-                    included.extend(parsed.sources.into_iter().skip(1).map(|s| s.path));
-                }
-                included
-            });
-            journals
-                .into_iter()
-                .filter(|path| !included.contains(path))
-                .collect()
-        }))
+        Arc::clone(cached.get_or_insert_with(|| standalone_journals(self.vault()).into()))
     }
 
     /// Forget [`standalone_journals`](Self::standalone_journals): a journal

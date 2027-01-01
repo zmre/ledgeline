@@ -46,6 +46,10 @@
 //!   ledger always ends in the current month
 //! - `sample_books` — the sample books both apps open (the household and its
 //!   invoiced side business), embedded and moved to the current month
+//! - `session_dir` — a process's private temp folder, removed when it ends or by
+//!   the next start
+//! - `main_journal` — which journal in a folder is the main one: the one no
+//!   other includes
 //! - `title` — the derived "what am I looking at" title for the open journal
 //! - `accounts` — `account NAME  ; tags...` declarations: the format-preserving
 //!   span editor over them (Account list editor)
@@ -58,6 +62,10 @@
 //! - `feeds` — bank sync's pure half: SimpleFIN tokens and responses, the CSV a
 //!   sync rules file reads, possible-duplicate holding, and the `[sync]` tables
 //!   of `ledgeline.toml`
+
+// First: the modules after it print with its `eprintln!`.
+#[macro_use]
+mod stderr;
 
 pub mod accounts;
 pub mod accrual;
@@ -101,6 +109,7 @@ pub mod ledger_file;
 pub mod location;
 pub mod lot_writer;
 pub mod lots;
+pub mod main_journal;
 pub mod matching;
 pub mod model;
 pub mod new_ledger;
@@ -108,6 +117,7 @@ pub mod new_ledger;
 // comparator the oracle suites use. Test support, off by default.
 #[cfg(feature = "oracle")]
 pub mod oracle;
+pub mod own_programs;
 pub mod parse;
 pub mod periodic;
 pub mod pinned;
@@ -129,6 +139,7 @@ pub mod review;
 pub mod rules;
 pub mod sample_books;
 pub mod scope;
+pub mod session_dir;
 pub mod single_entry;
 pub mod sort;
 pub mod source_names;

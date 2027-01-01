@@ -339,7 +339,7 @@ fn csv_redactor(
     let redactor = Redactor::default()
         .hide(run.rules, run.rules_id)
         .hide(run.data, &run.file)
-        .hide_prefix(&state.app_dirs().temp_dir);
+        .hide_prefix(&state.book_dirs().temp_dir);
     match location.local_path(&location.root_dir(), "trying a rule") {
         Ok(root) => redactor.hide_prefix(&root),
         Err(_) => redactor,

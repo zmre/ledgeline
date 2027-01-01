@@ -17,7 +17,7 @@ use std::sync::{Arc, MutexGuard};
 use ledgeline_core::hledger::Hledger;
 use ledgeline_core::vault::{Vault, VaultPath};
 use ledgeline_core::{Journal, JournalEditor};
-use ledgeline_shell::AppDirs;
+use ledgeline_shell::locked_books::BookDirs;
 
 use crate::AiSession;
 use crate::config::Tier;
@@ -34,9 +34,10 @@ pub trait AssistantHost: Send + Sync + 'static {
     /// The host keeps one for its lifetime and shares it across clones.
     fn ai(&self) -> &AiSession;
 
-    /// The app's directories: config (undo history, saved reports) and temp
-    /// (scratch trees for proposal checks).
-    fn app_dirs(&self) -> &AppDirs;
+    /// Where the undo history, saved reports and temp folders (scratch trees
+    /// for proposal checks) of the open books go. Ask each time: other books
+    /// may be open.
+    fn book_dirs(&self) -> BookDirs;
 
     /// The host's system prompt text. The assistant assembles it with the
     /// tier, the tools offered and the books' facts.

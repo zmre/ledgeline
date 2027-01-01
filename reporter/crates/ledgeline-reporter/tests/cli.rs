@@ -760,3 +760,13 @@ fn check_warns_that_a_root_based_journal_depends_on_the_folder_opened() {
     );
     assert!(stdout.contains("1 warning"), "{stdout}");
 }
+
+/// The program is started again as the helper that locks protected books after the
+/// app has gone.
+#[test]
+fn the_locking_helper_runs_before_anything_else() {
+    ledgeline_shell::locked_books::testing::assert_helper_runs_first(
+        reporter(),
+        Path::new(env!("CARGO_TARGET_TMPDIR")),
+    );
+}

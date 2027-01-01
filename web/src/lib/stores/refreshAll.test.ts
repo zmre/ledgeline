@@ -13,6 +13,7 @@
 // recording `fetch` stub — the seam `importStore.svelte.ts` documents.
 
 import {describe, expect, it, vi, beforeEach, afterEach} from "vitest";
+import {unsavedNow} from "#ui/lockedBooks/unsaved.js";
 import {readFileSync} from "node:fs";
 import {accountListing, accountsStore} from "#lib/accounts/accountsStore.svelte.js";
 import {autoRules, ensureAutoRules} from "#lib/autoRules/store.svelte.js";
@@ -317,6 +318,13 @@ describe("UNIT refreshAll — a press, against an app that has already loaded", 
         expect(hits("/api/rules/")).toBe(0);
         // …and the rest of the screen is refreshed regardless.
         expect(hits("/api/aliases")).toBe(1);
+    });
+
+    it("has Lock Books ask about the same edits", () => {
+        holdUnsavedEdits("openRules", true);
+        expect(unsavedNow().map((edit) => edit.what)).toEqual(["the rules file"]);
+        holdUnsavedEdits("openRules", false);
+        expect(unsavedNow()).toEqual([]);
     });
 
     it("reads the open document's id from the resource that holds it", async () => {

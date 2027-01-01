@@ -1358,6 +1358,9 @@ fn reach_back(since: chrono::NaiveDate, recipe: &Recipe) -> chrono::NaiveDate {
     }
 }
 
+/// The folder under the cache for the fetcher's own.
+pub const FETCHER_DIR: &str = "fetcher";
+
 /// Run a recipe: the CSV, and the fetcher's warnings. `since`, the day to
 /// fetch from, replaces the recipe's own `--since` and is used as it is: it
 /// is how far any device has fetched this source, less the recipe's
@@ -1372,7 +1375,7 @@ async fn fetch<H: SyncHost>(
 ) -> Result<(Vec<u8>, Vec<String>), SourceProblem> {
     let mut fetcher = Fetcher::new(profiles(state));
     if let Some(cache) = state.cache_dir() {
-        fetcher = fetcher.with_cache_root(cache.join("fetcher"));
+        fetcher = fetcher.with_cache_root(cache.join(FETCHER_DIR));
     }
     let options = RunOptions {
         // hledger's state for THIS source's data file, not the

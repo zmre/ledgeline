@@ -1,4 +1,5 @@
 import {defineConfig} from "@playwright/test";
+import {NO_PROTECTED_FILES} from "../../packages/ui/src/lockedBooks/madeUpWorld";
 
 /**
  * The invoicer's e2e suite, set up as web/playwright.config.ts
@@ -13,6 +14,7 @@ import {defineConfig} from "@playwright/test";
  *   - 5194: the time-tracking books (time-track.e2e.ts);
  *   - 5193: the time books for Entries and Accounts (time-entries.e2e.ts);
  *   - 5192: the time books for billing (time-billing.e2e.ts);
+ *   - 5191: the accrual books in a protected file (locked-books.e2e.ts);
  *   - 4273: this SPA's `vite preview`, proxying to 5199.
  *
  * Run it with `just invoicer-e2e` (it builds the SPA, then the debug binary,
@@ -98,6 +100,15 @@ export const TIME_ENTRIES_COPY = "../../target/e2e-invoicer-time-entries";
 export const TIME_BILLING_SERVER_URL = "http://127.0.0.1:5192";
 export const TIME_BILLING_COPY = "../../target/e2e-invoicer-time-billing";
 
+/**
+ * The ninth server: `--server` on 5191 over invoicer/fixtures/accrual in a
+ * made-up protected file (scripts/stage-locked-books.sh), for
+ * locked-books.e2e.ts. Only a `--features test-fakes` build can open it, so
+ * there is none for a binary given by $LEDGELINE_INVOICER_BIN.
+ */
+export const LOCKED_SERVER_URL = "http://127.0.0.1:5191";
+export const LOCKED_WORLD = "../../target/e2e-invoicer-locked";
+
 const BIN = process.env.LEDGELINE_INVOICER_BIN ?? "../../target/debug/ledgeline-invoicer";
 
 /**
@@ -108,6 +119,7 @@ const BIN = process.env.LEDGELINE_INVOICER_BIN ?? "../../target/debug/ledgeline-
  * out, as in Ledgeline's suite.
  */
 const SERVER_ENV = {
+    ...NO_PROTECTED_FILES,
     LEDGELINE_INVOICER_TOKEN: API_TOKEN,
     LEDGELINE_UI_PREFS_IN_BROWSER: "1",
     LEDGELINE_IGNORE_USER_HLEDGER_CONF: "1",
@@ -175,6 +187,16 @@ export default defineConfig({
             url: `${TIME_BILLING_SERVER_URL}/app/`,
             reuseExistingServer: false,
         },
+        ...(process.env.LEDGELINE_INVOICER_BIN === undefined
+            ? [
+                  {
+                      command: `../../scripts/stage-locked-books.sh ${LOCKED_WORLD} ../fixtures/accrual && exec ${BIN} --server '${LOCKED_WORLD}/Our Books.dmg' --port 5191`,
+                      env: {...SERVER_ENV, LEDGELINE_LOCKED_BOOKS_FAKE: LOCKED_WORLD, LEDGELINE_CONFIG_DIR: `${LOCKED_WORLD}/config`},
+                      url: `${LOCKED_SERVER_URL}/app/`,
+                      reuseExistingServer: false,
+                  },
+              ]
+            : []),
         {command: "bun run build && bun run preview", port: 4273},
     ],
     // timezoneId matches vitest's pin (vite.config.ts); dark, like Ledgeline's suite.
@@ -215,6 +237,7 @@ export default defineConfig({
         {name: "cash", testMatch: "**/cash.e2e.ts"},
         {name: "settings", testMatch: "**/settings.e2e.ts"},
         {name: "settings-new-file", testMatch: "**/settings-new-file.e2e.ts"},
+        {name: "locked-books", testMatch: "**/locked-books.e2e.ts"},
         {name: "time", testMatch: "**/time-track.e2e.ts"},
         // Same server as Track; after it, so the two never write at once.
         {name: "time-dashboard", testMatch: "**/time-dashboard.e2e.ts", dependencies: ["time"]},
@@ -235,6 +258,7 @@ export default defineConfig({
                 "**/cash.e2e.ts",
                 "**/settings.e2e.ts",
                 "**/settings-new-file.e2e.ts",
+                "**/locked-books.e2e.ts",
                 "**/time-track.e2e.ts",
                 "**/time-dashboard.e2e.ts",
                 "**/time-home.e2e.ts",

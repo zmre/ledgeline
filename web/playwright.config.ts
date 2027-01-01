@@ -1,4 +1,5 @@
 import {defineConfig} from "@playwright/test";
+import {NO_PROTECTED_FILES} from "../packages/ui/src/lockedBooks/madeUpWorld";
 
 /** Access token the engine is launched with, and that every spec seeds. */
 export const API_TOKEN = "ledgeline-e2e-token";
@@ -10,7 +11,7 @@ export const API_TOKEN = "ledgeline-e2e-token";
  * spec also seeds its own view state in localStorage and expects to start
  * clean, which one shared server-side file would leak between specs.
  */
-const ENGINE_ENV = {LEDGELINE_TOKEN: API_TOKEN, LEDGELINE_IGNORE_USER_HLEDGER_CONF: "1", LEDGELINE_UI_PREFS_IN_BROWSER: "1"};
+const ENGINE_ENV = {...NO_PROTECTED_FILES, LEDGELINE_TOKEN: API_TOKEN, LEDGELINE_IGNORE_USER_HLEDGER_CONF: "1", LEDGELINE_UI_PREFS_IN_BROWSER: "1"};
 
 export default defineConfig({
     webServer: [
@@ -167,6 +168,30 @@ export default defineConfig({
             url: "http://127.0.0.1:5089/",
             reuseExistingServer: false,
         },
+        // Books in a protected file (e2e/lockedBooks.e2e.ts): sample.journal in a
+        // made-up world (target/e2e-locked/, gitignored; its config, which
+        // remembers opened files, is in there too), staged fresh on every run.
+        // The fake needs a `--features test-fakes` build, and a binary without
+        // it can't start on the made-up file, so there is no such server for
+        // CI's Nix binary ($LEDGELINE_BIN), and the spec skips.
+        ...(process.env.LEDGELINE_BIN === undefined
+            ? [
+                  {
+                      command:
+                          "../scripts/stage-locked-books.sh ../target/e2e-locked ../fixtures/sample.journal && exec ../target/debug/ledgeline --server '../target/e2e-locked/Our Books.dmg' --port 5085 --allow-origin http://localhost:4173",
+                      env: {
+                          ...ENGINE_ENV,
+                          LEDGELINE_LOCKED_BOOKS_FAKE: "../target/e2e-locked",
+                          LEDGELINE_CONFIG_DIR: "../target/e2e-locked/config",
+                          LEDGELINE_FEED_FAKE: "../fixtures/feeds/fake-bridge",
+                          // What the New ledger wizard's folder picker answers.
+                          LEDGELINE_PICKS_FAKE: "../target/e2e-locked/picks",
+                      },
+                      url: "http://127.0.0.1:5085/",
+                      reuseExistingServer: false,
+                  },
+              ]
+            : []),
         {
             // The quick-edit engine (e2e/quickEdit.e2e.ts): another scratch copy
             // of fixtures/review-rules/ (target/e2e-quick-edit/, gitignored),

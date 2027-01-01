@@ -105,6 +105,15 @@ impl CustomReports {
         Ok(id)
     }
 
+    /// The books are left: their reports' names go with them.
+    pub(crate) fn clear(&self) {
+        self.offered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        self.kept.clear();
+    }
+
     fn find(&self, books: &str, id: &str) -> Option<Place> {
         self.offered
             .lock()

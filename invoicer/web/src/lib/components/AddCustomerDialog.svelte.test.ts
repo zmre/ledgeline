@@ -3,6 +3,7 @@
 // was filled in, and hands back the saved customer's link.
 import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
+import {unsavedNow} from "#ui/lockedBooks/unsaved.js";
 import AddCustomerDialog from "./AddCustomerDialog.svelte";
 
 const saved = {
@@ -42,6 +43,15 @@ describe("COMPONENT AddCustomerDialog", () => {
             emails: [{label: "billing", value: "ap@acme.example"}],
             terms: 45,
         });
+    });
+
+    it("is asked about before the books are locked once something is typed", async () => {
+        const {unmount} = render(AddCustomerDialog, {name: "", onCreated: vi.fn(), onCancel: vi.fn()});
+        expect(unsavedNow()).toEqual([]);
+        await fireEvent.input(screen.getByLabelText("Billing email"), {target: {value: "ap@acme.example"}});
+        expect(unsavedNow().map((edit) => edit.what)).toEqual(["the new customer"]);
+        unmount();
+        expect(unsavedNow()).toEqual([]);
     });
 
     it("shows a refusal and stays open", async () => {

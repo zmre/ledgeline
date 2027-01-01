@@ -3225,6 +3225,7 @@ dependencies = [
  "dunce",
  "http-body-util",
  "ledgeline-core",
+ "ledgeline-invoicer",
  "ledgeline-invoicer-core",
  "ledgeline-shell",
  "mbr-core",
@@ -3295,6 +3296,7 @@ dependencies = [
  "http-body-util",
  "ledgeline-assistant",
  "ledgeline-core",
+ "ledgeline-reporter",
  "ledgeline-reporter-core",
  "ledgeline-shell",
  "ledgeline-sync",
@@ -3356,14 +3358,17 @@ dependencies = [
  "gtk",
  "http-body-util",
  "ledgeline-core",
+ "libc",
  "mime_guess",
  "muda",
  "objc2-core-foundation",
  "objc2-core-services",
  "png",
+ "quick-xml 0.42.0",
  "reqwest",
  "rfd",
  "rust-embed",
+ "rustix",
  "semver",
  "serde",
  "serde_json",
@@ -3373,6 +3378,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.27",
  "tokio",
+ "toml 1.2.3+spec-1.1.0",
  "tower-http",
  "tracing",
  "tracing-subscriber",
@@ -3383,6 +3389,7 @@ dependencies = [
  "windows-core",
  "windows-sys 0.61.2",
  "wry",
+ "zeroize",
 ]
 
 [[package]]
@@ -7767,6 +7774,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

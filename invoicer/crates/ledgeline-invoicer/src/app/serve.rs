@@ -2,15 +2,19 @@
 //! and posture as the window's, on a fixed port ([`DEFAULT_SERVER_PORT`]),
 //! printing the token the way Ledgeline's `--server` does.
 
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ledgeline_shell::AppDirs;
+use ledgeline_shell::locked_books::{BooksEvent, BooksHost as _, Launch, ProtectedBooks};
 use ledgeline_shell::security::{self, ProcessToken, SecurityPlan};
 use ledgeline_shell::update_check::UpdateChecker;
 
-use super::books::{OpenBooks, OpenFailure};
+use super::books::OpenFailure;
 use super::native::Native;
-use super::{APP, AppArgs, AppState, DEFAULT_SERVER_PORT, SPA_BASE, Unopened, router, watch};
+use super::{
+    APP, AppArgs, AppState, DEFAULT_SERVER_PORT, SPA_BASE, Unopened, protected_books, router, watch,
+};
 
 /// Mint the token and decide the bind posture (Ledgeline's SEC-9): a
 /// loopback bind gets the token and a Host guard pinned to the port; any
@@ -55,24 +59,27 @@ pub(crate) fn plan_security(args: &AppArgs) -> Result<(ProcessToken, SecurityPla
 
 /// Serve until Ctrl-C or SIGTERM.
 ///
-/// In a desktop build (`gui`) the main thread runs a windowless tao event
-/// loop beside the server (no Dock icon), so `POST /api/invoices/{num}/pdf`
-/// can print, as the e2e suite does. Where the platform can't
-/// print (Linux with no display), or in a server-only build, the server
+/// In a desktop build (`gui`) `POST /api/invoices/{num}/pdf` can print too, as
+/// the e2e suite does: from the first one on, the main thread runs a tao event
+/// loop without a window or Dock icon (`ledgeline_shell::gui::ServerLoop`).
+/// Where the platform can't print (Linux with no display), or in a server-only build, the server
 /// runs alone and the PDF routes answer `503`.
 pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
     let (process_token, plan) = plan_security(args)?;
-    let journal = args.journal.clone().ok_or_else(|| {
-        "no journal: pass one (ledgeline-invoicer --server books.journal) or set \
-         $LEDGELINE_FIXTURE"
-            .to_string()
-    })?;
+    let launch = Launch::new(args.journal.clone(), &app_dirs);
+    if launch == Launch::Nothing {
+        return Err(
+            "no journal: pass one (ledgeline-invoicer --server books.journal) or set \
+             $LEDGELINE_FIXTURE"
+                .to_string(),
+        );
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|e| format!("building the async runtime: {e}"))?;
     let setup = Setup {
-        journal,
+        launch,
         host: args.host.clone(),
         port: args.port.unwrap_or(DEFAULT_SERVER_PORT),
         plan,
@@ -93,7 +100,7 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
 
 /// What the server needs, owned (it runs as a spawned task).
 struct Setup {
-    journal: std::path::PathBuf,
+    launch: Launch,
     host: String,
     port: u16,
     plan: SecurityPlan,
@@ -104,7 +111,7 @@ struct Setup {
 /// The server itself, until a shutdown signal.
 async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), String> {
     let Setup {
-        journal,
+        launch,
         host,
         port,
         plan,
@@ -114,31 +121,42 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
     // Books whose `ledgeline.toml` keeps them from opening are still
     // served: every route answers `409` saying why, and the Settings page
     // reads the file and shows the problem.
-    let (books, unopened) = match OpenBooks::open(&journal, false) {
-        Ok(books) => {
-            books.use_matching(&app_dirs);
-            books.install_starters();
-            books.reconcile_all();
-            (Some(Arc::new(books)), None)
+    let runtime = tokio::runtime::Handle::current();
+    let (books, unopened) = match &launch {
+        Launch::Journal(journal) => {
+            match protected_books::open(&runtime, journal, &app_dirs, false) {
+                Ok(books) => (Some(books), None),
+                Err(OpenFailure {
+                    message,
+                    in_settings: Some(problem),
+                }) => {
+                    eprintln!("{}: the books didn't open: {message}", APP.log_prefix);
+                    (
+                        None,
+                        Some(Unopened {
+                            journal: journal.clone(),
+                            problem,
+                        }),
+                    )
+                }
+                Err(failure) => return Err(failure.message),
+            }
         }
-        Err(OpenFailure {
-            message,
-            in_settings: Some(problem),
-        }) => {
-            eprintln!("{}: the books didn't open: {message}", APP.log_prefix);
-            (
-                None,
-                Some(Unopened {
-                    journal: journal.clone(),
-                    problem,
-                }),
-            )
-        }
-        Err(failure) => return Err(failure.message),
+        // The unlock page opens them.
+        _ => (None, None),
     };
+    let protected = protected_books_of(&plan, &app_dirs);
     // Never recorded in recents: `--server` runs over fixtures (e2e).
     let state = AppState::with_native(books.clone(), app_dirs, native)
-        .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")));
+        .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")))
+        .with_protected_books(protected, runtime, false);
+    // No sweep for the e2e harness: a test run must not delete anything from
+    // the real temp folder.
+    crate::pdf::own_temp_pdfs(
+        state.protected(),
+        state.app_dirs(),
+        !state.ui_prefs().is_browser(),
+    );
     if let Some(unopened) = unopened {
         state.set_unopened(unopened);
     }
@@ -159,84 +177,120 @@ async fn serve(setup: Setup, native: Option<Arc<dyn Native>>) -> Result<(), Stri
          {prefix}: access token: {token}\n\
          {prefix}: send it as `Authorization: Bearer <token>` on every /api request{origin}",
         prefix = APP.log_prefix,
-        journal = books
-            .as_ref()
-            .map_or_else(|| journal.display(), |b| b.journal().display()),
+        journal = books.as_ref().map_or_else(
+            || match &launch {
+                Launch::Journal(path) | Launch::Protected(path) | Launch::Away(path) => {
+                    path.display()
+                }
+                Launch::Nothing => Path::new("none").display(),
+            },
+            |b| b.journal().display()
+        ),
         origin = if process_token.from_env {
             format!(" (from ${})", APP.token_env)
         } else {
             format!(" (set ${} to choose it yourself)", APP.token_env)
         },
     );
-    let _watcher = books
-        .as_ref()
-        .and_then(|books| match watch::spawn(Arc::clone(books)) {
-            Ok(watcher) => Some(watcher),
-            Err(error) => {
-                eprintln!("{}: live reconcile disabled: {error}", APP.log_prefix);
-                None
-            }
-        });
+    // Off the async workers: it may wait for a tool.
+    let starting = state.clone();
+    tokio::task::spawn_blocking(move || begin(&starting, &launch))
+        .await
+        .map_err(|error| format!("opening the books: {error}"))?;
     let app = router(state, security, process_token.token.clone(), bound);
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(async {
+            shutdown_signal().await;
+            // Now, not after the drain, which waits for every open page's
+            // event stream.
+            crate::pdf::remove_temp_pdfs();
+        })
         .await
         .map_err(|e| format!("serving HTTP: {e}"))
 }
 
+/// Books in protected files, unless anybody but this computer can reach the
+/// server: they could then open them too.
+pub(super) fn protected_books_of(plan: &SecurityPlan, app_dirs: &AppDirs) -> ProtectedBooks {
+    if plan.is_loopback() {
+        ProtectedBooks::for_app(&APP, app_dirs)
+    } else {
+        ProtectedBooks::unavailable()
+    }
+}
+
+/// Watch the books this server has open, now and after each unlock.
+fn begin(state: &AppState, launch: &Launch) {
+    // Held by the listener, so for as long as the server runs.
+    let watcher = Mutex::new(None);
+    let following = state.clone();
+    let follow = move |event: BooksEvent| {
+        let mut watcher = watcher.lock().unwrap_or_else(PoisonError::into_inner);
+        match event {
+            BooksEvent::Opened(_) => {
+                // The old one first: it holds the old books.
+                *watcher = None;
+                *watcher = following.books().and_then(|books| {
+                    watch::spawn(books)
+                        .inspect_err(|error| {
+                            eprintln!("{}: live reconcile disabled: {error}", APP.log_prefix);
+                        })
+                        .ok()
+                });
+            }
+            BooksEvent::Closed => *watcher = None,
+            BooksEvent::Changed | BooksEvent::OpenOther => {}
+        }
+    };
+    let protected = state.protected();
+    if let Launch::Journal(journal) = launch {
+        // Open already.
+        match protected.begin(state, launch) {
+            Ok(_) => follow(BooksEvent::Opened(journal.clone())),
+            Err(message) => eprintln!("{}: {message}", APP.log_prefix),
+        }
+        protected.listen_headless(follow);
+    } else {
+        protected.listen_headless(follow);
+        if let Err(message) = protected.begin(state, launch) {
+            eprintln!("{}: {message}", APP.log_prefix);
+        }
+    }
+    protected.lock_abandoned();
+}
+
 #[cfg(feature = "gui")]
 mod export_loop {
-    //! `--server`'s windowless event loop (desktop builds): the server on
-    //! the runtime, PDF exports on this thread, out when the server stops.
+    //! `--server` in a desktop build: the server on the runtime, PDF exports on
+    //! this thread, out when the server stops.
 
     use std::sync::Arc;
 
-    use ::mbr::pdf_export;
-    use tao::event::Event;
-    use tao::event_loop::{ControlFlow, EventLoopBuilder};
-    use tao::platform::run_return::EventLoopExtRunReturn as _;
+    use ledgeline_shell::gui::{ServerEvent, ServerLoop};
 
-    use super::super::desktop::{self, DesktopHost, LoopNative, NativeEvent};
+    use super::super::desktop::{self, DesktopHost, LoopNative};
     use super::super::native::Native;
     use super::{Setup, serve};
 
-    enum HostEvent {
-        Native(NativeEvent),
-        Stopped(Result<(), String>),
-    }
-
     pub(super) fn run(runtime: tokio::runtime::Runtime, setup: Setup) -> Result<(), String> {
-        let mut event_loop = EventLoopBuilder::<HostEvent>::with_user_event().build();
-        pdf_export::configure_cli_event_loop(&mut event_loop);
+        let exports = ServerLoop::default();
         let native: Arc<dyn Native> = Arc::new(LoopNative::new(
-            event_loop.create_proxy(),
-            HostEvent::Native,
+            exports.proxy(),
+            ServerEvent::Work,
             desktop::capabilities(false),
         ));
         let mut host = DesktopHost::new(
-            desktop::export_sink(event_loop.create_proxy(), HostEvent::Native),
+            desktop::export_sink(exports.proxy(), ServerEvent::Work),
             &setup.app_dirs,
         );
-        let stopped = event_loop.create_proxy();
+        let stopped = exports.proxy();
         runtime.spawn(async move {
-            let result = serve(setup, Some(native)).await;
-            let _ = stopped.send_event(HostEvent::Stopped(result));
+            stopped.send(ServerEvent::Stopped(serve(setup, Some(native)).await));
         });
-        let mut outcome = Ok(());
-        event_loop.run_return(|event, target, control_flow| {
-            *control_flow = ControlFlow::Wait;
-            match event {
-                Event::UserEvent(HostEvent::Native(event)) => host.handle(target, event, None),
-                Event::UserEvent(HostEvent::Stopped(result)) => {
-                    outcome = result;
-                    *control_flow = ControlFlow::Exit;
-                }
-                _ => {}
-            }
-        });
+        let outcome = exports.run(|target, event| host.handle(target, event, None));
         drop(host);
         runtime.shutdown_timeout(std::time::Duration::from_secs(2));
-        outcome
+        outcome.unwrap_or(Ok(()))
     }
 }
 

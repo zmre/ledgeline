@@ -3,6 +3,7 @@
 // actions (move, delete, duplicate, refresh snapshots). Every write goes
 // through the server's Revision check; the watcher's `changed` event then
 // reloads the report as for any other edit.
+import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
 import {app} from "../app.svelte.js";
 import {commitField} from "../keys/commitField.js";
 import type {BlockResult} from "../types.js";
@@ -671,3 +672,15 @@ export class EditorStore {
 }
 
 export const editor = new EditorStore();
+
+// Lock Books asks about them.
+holdUnsaved({
+    what: "the block you're editing",
+    dirty: () => editor.draft?.dirty === true,
+    save: () => editor.saveDraft().then(() => editor.draft === null),
+});
+holdUnsaved({
+    what: "the report's text",
+    dirty: () => editor.sourceView !== null && editor.sourceView.text !== editor.sourceView.original,
+    save: () => editor.saveSourceView().then(() => editor.sourceView === null),
+});

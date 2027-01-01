@@ -29,10 +29,17 @@
 //! The OS temp dir is world-readable and shared with every other user on the
 //! machine. A bank statement is exactly the sort of thing that must not be world
 //! readable while it waits to be imported, so the session root is created with
-//! mode `0700` and every stage below it inherits that. The root is removed on
-//! [`Drop`], which covers both a graceful shutdown and the desktop window
-//! closing; a `SIGKILL` leaves it behind, which is what the OS temp reaper is
-//! for.
+//! mode `0700` and every stage below it inherits that.
+//!
+//! # When it goes
+//!
+//! The host calls [`StageArea::close`] as it ends: the desktop apps from the
+//! event loop's last event, a headless server once it has stopped serving.
+//! [`Drop`] does the same, but nothing may rely on it: quitting a desktop app
+//! ends in `process::exit`, which runs no destructor. A process that was killed
+//! leaves its root behind, and the next start removes it ([`sweep_abandoned`]).
+//! See [`crate::session_dir`] for how that tells an abandoned root from a live
+//! one.
 //!
 //! # Why a stage is materialised under the *destination's* name
 //!
@@ -87,6 +94,7 @@
 use super::audit_rows::RawRows;
 use crate::convert::{self, SourceFormat, Tabular};
 use crate::rules::RulesPath;
+use crate::session_dir::{self, SessionDir, create_private_dir};
 use crate::vault::{Vault, VaultPath};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -668,13 +676,21 @@ fn is_bare_name(name: &str) -> bool {
 
 /// The per-session staging area. One per host (Ledgeline's `AppState`), shared by
 /// every clone of it.
-#[derive(Debug)]
 pub struct StageArea {
     /// The directory the session root is created under — the injected
     /// the host's temp folder (Ledgeline's `AppDirs::temp_dir`), so a sandboxed
-    /// host stages into its own container rather than a shared `/tmp`.
-    temp_dir: PathBuf,
+    /// host stages into its own container rather than a shared `/tmp`. Asked for
+    /// each root: books in a protected file have their own.
+    temp_dir: Box<dyn Fn() -> PathBuf + Send + Sync>,
     inner: Mutex<Area>,
+}
+
+impl std::fmt::Debug for StageArea {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StageArea")
+            .field("inner", &self.inner)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The area's mutable half.
@@ -682,7 +698,10 @@ pub struct StageArea {
 struct Area {
     /// Created lazily on the first upload, so a read-only server (and every
     /// oneshot test router) never makes a directory it will not use.
-    root: Option<PathBuf>,
+    root: Option<SessionDir>,
+    /// Set by [`StageArea::close`]: a sync still running while the app quits
+    /// must not stage a file after the root has been removed.
+    closed: bool,
     /// Live stages, oldest first. A `Vec` rather than a map because it is capped
     /// at [`MAX_LIVE_STAGES`], so a linear scan is faster than hashing and the
     /// insertion order that eviction needs comes for free.
@@ -706,14 +725,17 @@ pub enum Origin {
 
 impl Area {
     /// The session root, made on first use.
-    fn session_root(&mut self, temp_dir: &Path) -> std::io::Result<PathBuf> {
+    fn session_root(&mut self, temp_dir: &dyn Fn() -> PathBuf) -> std::io::Result<PathBuf> {
         if let Some(root) = &self.root {
-            return Ok(root.clone());
+            return Ok(root.path().to_path_buf());
         }
-        let root = session_root(temp_dir)?;
-        create_private_dir(&root)?;
-        self.root = Some(root.clone());
-        Ok(root)
+        if self.closed {
+            return Err(std::io::Error::other("the app is closing"));
+        }
+        let root = SessionDir::create(&temp_dir(), SESSION_PREFIX)?;
+        let path = root.path().to_path_buf();
+        self.root = Some(root);
+        Ok(path)
     }
 }
 
@@ -721,8 +743,14 @@ impl StageArea {
     /// An empty area whose session root will be created under `temp_dir` on
     /// the first upload. Nothing touches the filesystem until then.
     pub fn new(temp_dir: PathBuf) -> Self {
+        Self::following(move || temp_dir.clone())
+    }
+
+    /// [`Self::new`] under whatever `temp_dir` answers when a session root is
+    /// needed. A host whose answer changes calls [`Self::clear`] then.
+    pub fn following(temp_dir: impl Fn() -> PathBuf + Send + Sync + 'static) -> Self {
         Self {
-            temp_dir,
+            temp_dir: Box::new(temp_dir),
             inner: Mutex::default(),
         }
     }
@@ -770,7 +798,7 @@ impl StageArea {
         statement: Option<usize>,
     ) -> std::io::Result<(StageId, Arc<Stage>)> {
         let mut area = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        let root = area.session_root(&self.temp_dir)?;
+        let root = area.session_root(&*self.temp_dir)?;
 
         let id = StageId::mint().ok_or_else(|| {
             std::io::Error::other("the operating system's random source is unavailable")
@@ -823,7 +851,7 @@ impl StageArea {
             .inner
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .session_root(&self.temp_dir)?;
+            .session_root(&*self.temp_dir)?;
         let id = StageId::mint().ok_or_else(|| {
             std::io::Error::other("the operating system's random source is unavailable")
         })?;
@@ -843,19 +871,47 @@ impl StageArea {
             .find(|(known, _, _)| known == id)
             .map(|(_, stage, _)| Arc::clone(stage))
     }
+
+    /// Remove every stage, and the session root with them: the books they were
+    /// for were closed. The next upload makes a new one.
+    pub fn clear(&self) {
+        let mut area = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        area.stages.clear();
+        if let Some(root) = area.root.take() {
+            root.remove();
+        }
+    }
+
+    /// Remove the whole session root, and with it every stage. Nothing can be
+    /// staged afterwards. For the end of the process; see the module docs.
+    ///
+    /// Best-effort: a failure here is not something a shutting-down process can
+    /// act on, and the next start's [`sweep_abandoned`] tries again.
+    pub fn close(&self) {
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .closed = true;
+        self.clear();
+    }
 }
 
 impl Drop for StageArea {
-    /// Remove the whole session root, and with it every stage.
-    ///
-    /// Best-effort: a failure here is not something a shutting-down process can
-    /// act on, and the alternative — refusing to exit — is worse.
     fn drop(&mut self) {
-        let area = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(root) = &area.root {
-            let _ = std::fs::remove_dir_all(root);
-        }
+        self.close();
     }
+}
+
+/// Remove, in the background, the session roots in `temp_dir` whose process is
+/// gone (it crashed or was killed). For an app that is starting.
+pub fn sweep_abandoned(temp_dir: &Path) {
+    session_dir::sweep_in_background(temp_dir, SESSION_PREFIX);
+}
+
+/// [`sweep_abandoned`], done when it returns, for somebody waiting for it.
+/// Answers how many there were.
+pub fn sweep_abandoned_now(temp_dir: &Path) -> usize {
+    session_dir::sweep(temp_dir, SESSION_PREFIX)
 }
 
 /// A scratch directory [`StageArea::scratch`] made. Removed, best effort, on
@@ -886,37 +942,12 @@ impl Drop for Scratch {
 /// for a stage (whose names are bare ids).
 const SCRATCH_PREFIX: &str = "scratch-";
 
-/// A fresh, unguessable session root under `temp_dir` (on the desktop, the OS
-/// temp directory).
+/// What a session root's name starts with; 32 random hex digits follow.
 ///
-/// The random component is what makes two servers in one process — which is
-/// exactly what the integration tests build — unable to see each other's stages
-/// even before the map lookup gets a chance to refuse.
-fn session_root(temp_dir: &Path) -> std::io::Result<PathBuf> {
-    let id = StageId::mint().ok_or_else(|| {
-        std::io::Error::other("the operating system's random source is unavailable")
-    })?;
-    Ok(temp_dir.join(format!("ledgeline-stage-{}", id.as_str())))
-}
-
-/// Create a directory only this user can enter.
-///
-/// `create` rather than `create_dir_all`: the name carries 128 bits of CSPRNG
-/// output, so it cannot already exist unless somebody is trying to make it
-/// exist — and failing on that is the point.
-#[cfg(unix)]
-fn create_private_dir(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new().mode(0o700).create(path)
-}
-
-/// Windows has no mode bits; the per-user temp directory is the protection
-/// there. Ledgeline ships for macOS and Linux, so this is a courtesy rather than
-/// a supported path.
-#[cfg(not(unix))]
-fn create_private_dir(path: &Path) -> std::io::Result<()> {
-    std::fs::create_dir(path)
-}
+/// The random part is what makes two servers in one process — which is exactly
+/// what the integration tests build — unable to see each other's stages even
+/// before the map lookup gets a chance to refuse.
+const SESSION_PREFIX: &str = "ledgeline-stage-";
 
 #[cfg(test)]
 mod tests {
@@ -1012,6 +1043,32 @@ mod tests {
         assert_eq!(stage.upload_name(), "Statement Feb 2026.xlsx");
         // Not the stored name, and not a name derived from the format.
         assert_ne!(stage.upload_name(), "data.csv");
+    }
+
+    /// What a desktop app does as it quits: the statement is off the disk while
+    /// the area is still held elsewhere, and nothing can be staged after it.
+    #[test]
+    fn closing_removes_the_session_root_and_refuses_more() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let area = Arc::new(StageArea::new(temp.path().to_path_buf()));
+        let held_by_the_server = Arc::clone(&area);
+        let (id, _) = area
+            .put("a\n1\n", SourceFormat::Csv, "bank.csv", None)
+            .expect("stage");
+        let left = || std::fs::read_dir(temp.path()).expect("readable").count();
+        assert_eq!(left(), 1);
+
+        area.close();
+        assert_eq!(left(), 0);
+        assert!(held_by_the_server.get(&id).is_none());
+        assert!(
+            held_by_the_server
+                .put("a\n1\n", SourceFormat::Csv, "bank.csv", None)
+                .is_err()
+        );
+        assert!(held_by_the_server.scratch().is_err());
+        assert_eq!(left(), 0);
+        area.close();
     }
 
     /// The map is the only resolution: an id minted by a *different* area is a

@@ -53,6 +53,7 @@ import {reloadAutoRules} from "#lib/autoRules/store.svelte.js";
 import {aliasStore} from "#lib/imports/aliasStore.svelte.js";
 import {importStore} from "#lib/imports/importStore.svelte.js";
 import {openRules, rulesStore} from "#lib/imports/rulesStore.svelte.js";
+import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
 import {hledgerConfStore} from "#lib/settings/hledgerConfStore.svelte.js";
 import {holdingsData, holdingsScope, otherHoldingsData} from "./holdings.svelte";
 import {journal} from "./journal.svelte";
@@ -119,6 +120,18 @@ const unsaved = new Set<RefreshTargetName>();
 export function holdUnsavedEdits(name: RefreshTargetName, held: boolean): void {
     if (held) unsaved.add(name);
     else unsaved.delete(name);
+}
+
+// Lock Books asks about the same edits.
+const IN_WORDS: Partial<Record<RefreshTargetName, string>> = {
+    openRules: "the rules file",
+    aliases: "the account aliases",
+    accounts: "the accounts",
+    hledgerConf: "the hledger settings",
+};
+for (const name of REFRESH_TARGETS) {
+    const what = IN_WORDS[name];
+    if (what !== undefined) holdUnsaved({what, dirty: () => unsaved.has(name)});
 }
 
 /** What the stores say is on screen right now. */

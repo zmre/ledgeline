@@ -3,6 +3,7 @@
 import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import {describe, expect, it, vi} from "vitest";
 import {entry} from "../testing.js";
+import {unsavedNow} from "#ui/lockedBooks/unsaved.js";
 import EntryForm from "./EntryForm.svelte";
 
 const ACCOUNTS = ["clients:acme:advisory", "internal:admin"];
@@ -82,6 +83,15 @@ describe("COMPONENT time EntryForm", () => {
         await fill("edit-end", "2026-09-29T14:45:30");
         await fireEvent.click(screen.getByTestId("edit-save"));
         expect(onEdit).toHaveBeenCalledWith({id: "time/imported/2026-09.timeclock@s1", end: "2026-09-29T14:45:30"});
+    });
+
+    it("is asked about before the books are locked once something is typed", async () => {
+        const {unmount} = render(EntryForm, {entry: entry(), today: "2026-11-26", accounts: ACCOUNTS, onCancel: vi.fn(), testid: "edit"});
+        expect(unsavedNow()).toEqual([]);
+        await fill("edit-duration", "not a duration yet");
+        expect(unsavedNow().map((edit) => edit.what)).toEqual(["the time entry"]);
+        unmount();
+        expect(unsavedNow()).toEqual([]);
     });
 
     it("Escape cancels", async () => {

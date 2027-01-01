@@ -9,7 +9,7 @@
 //! | The invoice           | Goes to                                                     |
 //! |-----------------------|-------------------------------------------------------------|
 //! | sent                  | **kept**: `pdf-dir/<the markdown's name>.pdf`         |
-//! | draft or void         | a temporary file (the system's temp folder), for a look or a share |
+//! | draft or void         | a temporary file ([`temp_dir`]), for a look or a share |
 //! | `pdf -o PATH`         | that file: a copy, nothing kept and no mirror written       |
 //!
 //! **Earlier exports are kept**: a kept export over an existing file
@@ -29,6 +29,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use invoicer_core::doc::{Invoice, Status};
 use invoicer_core::sent::{self, Recorded};
@@ -36,12 +37,21 @@ use invoicer_core::session::Session;
 use invoicer_core::settings::Settings;
 
 use crate::tera_scan;
+#[cfg(feature = "server")]
+use ledgeline_core::session_dir;
+use ledgeline_core::session_dir::SessionDir;
 use ledgeline_core::vault::{Vault, VaultPath};
+#[cfg(feature = "server")]
+use ledgeline_shell::{AppDirs, locked_books::ProtectedBooks};
 use serde::{Deserialize, Serialize};
 
-/// The folder under the system's temporary folder that draft PDFs (and
-/// anything else not kept) go to.
+/// The folder under the system's temporary folder that the CLI's draft PDFs
+/// (and anything else not kept) go to.
 const TEMP_FOLDER: &str = "ledgeline-invoicer";
+
+/// What the name of a running app's own temporary folder starts with
+/// ([`TempPdfs::Session`]); 32 random hex digits follow.
+const SESSION_PREFIX: &str = "ledgeline-invoicer-";
 
 /// What a template includes when it signals its own readiness for paper
 /// (MBR-CHANGES M5). A template without it is printed on `load` plus fonts.
@@ -265,7 +275,112 @@ fn encode_component(segment: &str) -> String {
     out
 }
 
+/// Where this process's temporary PDFs go.
+#[derive(Debug)]
+#[cfg_attr(not(feature = "server"), allow(dead_code))]
+enum TempPdfs {
+    /// The CLI: `pdf` prints the PDF's path and ends, so the file must outlive
+    /// the process. [`cli_temp_dir`].
+    LeftForTheUser,
+    /// The window and `--server`: a folder of the process's own, made for the
+    /// first temporary PDF and removed when the app quits.
+    Session(Option<SessionDir>),
+    /// The app is quitting, and the folder is gone.
+    Closed,
+}
+
+impl TempPdfs {
+    /// The folder, made under `parent` when it doesn't exist yet.
+    fn dir(&mut self, parent: &Path) -> Result<PathBuf, PdfError> {
+        match self {
+            Self::LeftForTheUser => cli_temp_dir(),
+            Self::Session(Some(dir)) => Ok(dir.path().to_path_buf()),
+            Self::Session(none) => {
+                let made = SessionDir::create(parent, SESSION_PREFIX).map_err(|e| {
+                    PdfError::Failed(format!("making a folder in {}: {e}", parent.display()))
+                })?;
+                Ok(none.insert(made).path().to_path_buf())
+            }
+            Self::Closed => Err(PdfError::Failed("the app is closing".to_string())),
+        }
+    }
+
+    /// Remove an app's own folder. The next PDF makes another.
+    #[cfg(feature = "server")]
+    fn forget(&mut self) {
+        if let Self::Session(dir) = self
+            && let Some(dir) = dir.take()
+        {
+            dir.remove();
+        }
+    }
+
+    /// Remove an app's own folder, for good. The CLI's PDFs stay.
+    #[cfg_attr(not(feature = "server"), allow(dead_code))]
+    fn close(&mut self) {
+        if let Self::Session(dir) = std::mem::replace(self, Self::Closed)
+            && let Some(dir) = dir
+        {
+            dir.remove();
+        }
+    }
+}
+
+static TEMP_PDFS: Mutex<TempPdfs> = Mutex::new(TempPdfs::LeftForTheUser);
+
+/// Where the app's own folder is made: the temporary folder unless
+/// [`own_temp_pdfs`] was told about books that have their own.
+#[cfg(feature = "server")]
+static PARENT: Mutex<Option<TempParent>> = Mutex::new(None);
+#[cfg(feature = "server")]
+type TempParent = Box<dyn Fn() -> PathBuf + Send>;
+
+/// See [`PARENT`].
+fn temp_parent() -> PathBuf {
+    #[cfg(feature = "server")]
+    if let Some(parent) = &*PARENT.lock().unwrap_or_else(PoisonError::into_inner) {
+        return parent();
+    }
+    std::env::temp_dir()
+}
+
+fn temp_pdfs() -> std::sync::MutexGuard<'static, TempPdfs> {
+    TEMP_PDFS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The temporary folder (made, private to the user on Unix).
+///
+/// # Errors
+/// When it can't be made.
+pub(crate) fn temp_dir() -> Result<PathBuf, PdfError> {
+    temp_pdfs().dir(&temp_parent())
+}
+
+/// Keep this process's temporary PDFs in a folder of its own, for
+/// [`remove_temp_pdfs`] to remove: the window and `--server` call it as they
+/// start. A PDF of an invoice in `protected` books stays in them, and goes when
+/// they are left. `sweep` also removes, in the background, the folders of runs
+/// that crashed or were killed.
+#[cfg(feature = "server")]
+pub(crate) fn own_temp_pdfs(protected: &ProtectedBooks, app_dirs: &AppDirs, sweep: bool) {
+    let (books, dirs) = (protected.clone(), app_dirs.clone());
+    *PARENT.lock().unwrap_or_else(PoisonError::into_inner) =
+        Some(Box::new(move || books.book_dirs(&dirs).temp_dir));
+    protected.on_leaving(|| temp_pdfs().forget());
+    *temp_pdfs() = TempPdfs::Session(None);
+    if sweep {
+        session_dir::sweep_in_background(&std::env::temp_dir(), SESSION_PREFIX);
+    }
+}
+
+/// Remove this app's temporary PDFs, as it quits. A viewer that has one open
+/// keeps showing it.
+#[cfg(feature = "server")]
+pub(crate) fn remove_temp_pdfs() {
+    temp_pdfs().close();
+}
+
+/// The CLI's temporary folder (made, private to the user on Unix).
 ///
 /// macOS's (and Windows') temporary folder is the user's own, so the
 /// folder there has a fixed name. Elsewhere it is usually a shared `/tmp`,
@@ -276,7 +391,7 @@ fn encode_component(segment: &str) -> String {
 /// # Errors
 /// When it can't be made.
 #[cfg(all(unix, not(target_os = "macos")))]
-pub(crate) fn temp_dir() -> Result<PathBuf, PdfError> {
+fn cli_temp_dir() -> Result<PathBuf, PdfError> {
     static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     if let Some(dir) = DIR.get() {
         return Ok(dir.clone());
@@ -285,13 +400,13 @@ pub(crate) fn temp_dir() -> Result<PathBuf, PdfError> {
     Ok(DIR.get_or_init(|| made).clone())
 }
 
-/// [`temp_dir`] where the temporary folder is the user's own:
+/// [`cli_temp_dir`] where the temporary folder is the user's own:
 /// `<it>/ledgeline-invoicer`.
 ///
 /// # Errors
 /// When it can't be made.
 #[cfg(not(all(unix, not(target_os = "macos"))))]
-pub(crate) fn temp_dir() -> Result<PathBuf, PdfError> {
+fn cli_temp_dir() -> Result<PathBuf, PdfError> {
     let dir = std::env::temp_dir().join(TEMP_FOLDER);
     let made = std::fs::create_dir_all(&dir);
     #[cfg(unix)]
@@ -741,6 +856,26 @@ mod tests {
         std::fs::write(&staging, b"%PDF-1").unwrap();
         assert_eq!(file_kept(&staging, &fresh, "2026-11-23").unwrap(), None);
         assert!(fresh.exists());
+    }
+
+    /// The window's and the server's temporary PDFs go with the app. The CLI's
+    /// don't: it has printed the path of one and ended.
+    #[test]
+    fn an_apps_temporary_pdfs_go_when_it_quits() {
+        let base = tempfile::tempdir().expect("tempdir");
+        let mut app = TempPdfs::Session(None);
+        let dir = app.dir(base.path()).expect("made");
+        assert_eq!(dir.parent(), Some(base.path()));
+        assert_eq!(
+            app.dir(base.path()),
+            Ok(dir.clone()),
+            "one for the whole run"
+        );
+        std::fs::write(dir.join("105.pdf"), b"%PDF-1").unwrap();
+        app.close();
+        assert!(!dir.exists());
+        assert!(app.dir(base.path()).is_err(), "none is made while quitting");
+        assert_eq!(std::fs::read_dir(base.path()).unwrap().count(), 0);
     }
 
     /// SEC-7: a folder someone else made first under the fixed name is

@@ -17,6 +17,7 @@ import {fakeGoto, fakePage} from "#lib/testing/fakeRoute.svelte.js";
 import {accountsWire, accountWire, cents, explainedWire, rowWire, sessionWire} from "#lib/testing/reconcileFixture.js";
 import {connectReconcileEngine, type ReconcileEngine} from "#lib/testing/reconcileEngine.js";
 import {keymap} from "#ui/keys/keymap.svelte.js";
+import {unsavedNow} from "#ui/lockedBooks/unsaved.js";
 import Page from "./+page.svelte";
 
 vi.mock("$app/state", async () => ({page: (await import("#lib/testing/fakeRoute.svelte.js")).fakePage}));
@@ -570,6 +571,29 @@ describe("COMPONENT keeping the ticks", () => {
         await press("A", {shiftKey: true});
         await press(" ");
         await waitFor(() => expect(engine.to("/api/reconcile/draft").map((put) => put.body.ticked)).toEqual([["grocer"]]), {timeout: SAVE_AFTER_MS + 1000});
+    });
+
+    it("has Lock Books ask about what isn't kept yet", async () => {
+        const unsaved = (): string[] => unsavedNow().map((edit) => edit.what);
+        await open(CHECKING);
+        await screen.findByTestId("statement-form");
+        expect(unsaved()).toEqual([]);
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("statement-balance")));
+        await type("690");
+        expect(unsaved()).toEqual(["the statement’s balance"]);
+        await enterInForm();
+        await screen.findByTestId("reconcile-bar");
+        expect(unsaved()).toEqual(["the entries you’ve ticked"]);
+        expect(await unsavedNow()[0]?.save?.()).toBe(true);
+        expect(engine.to("/api/reconcile/draft")).toHaveLength(1);
+        expect(unsaved()).toEqual([]);
+
+        engine.draft = () => ({status: 500, message: "There's no room left."});
+        await press(" ");
+        expect(await unsavedNow()[0]?.save?.()).toBe(false);
+        expect(unsaved()).toEqual(["the entries you’ve ticked"]);
+        unsavedNow()[0]?.discard?.();
+        expect(unsaved()).toEqual([]);
     });
 
     it("keeps them when another program changes the books, and names the ones that went", async () => {

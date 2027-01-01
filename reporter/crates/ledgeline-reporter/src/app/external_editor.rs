@@ -18,6 +18,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ledgeline_shell::external_editor::{self, EditorPrefs, Environment, OpenError};
+use ledgeline_shell::locked_books::BooksHost as _;
 use ledgeline_shell::security::no_store_json;
 use reporter_core::Report;
 use reporter_core::edit::store;
@@ -103,7 +104,10 @@ async fn open(
             .and_then(|line| u32::try_from(line).ok())
             .unwrap_or(1)
             .max(1);
-        launcher.launch(&file, line).map_err(open_error)?;
+        launcher
+            .outside_the_books(state.protected().holds(&file))
+            .launch(&file, line)
+            .map_err(open_error)?;
         Ok(no_store_json(
             json!({"file": path.to_string(), "line": line}),
         ))

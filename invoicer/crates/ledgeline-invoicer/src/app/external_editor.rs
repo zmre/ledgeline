@@ -25,6 +25,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use ledgeline_core::vault::{Vault, VaultPath};
 use ledgeline_shell::external_editor::{self, EditorPrefs, Environment, OpenError};
+use ledgeline_shell::locked_books::BooksHost as _;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -133,7 +134,10 @@ async fn open(
             .map_err(open_error)?;
         let books = state.open_books()?;
         let file = local_file(&**books.vault(), &path)?;
-        launcher.launch(&file, line).map_err(open_error)?;
+        launcher
+            .outside_the_books(state.protected().holds(&file))
+            .launch(&file, line)
+            .map_err(open_error)?;
         Ok(json!({"file": path.to_string(), "line": line}))
     })
     .await

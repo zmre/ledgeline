@@ -32,7 +32,7 @@ Every invoice is a markdown file in your books folder, and so is every customer.
 
 ## Getting it
 
-**macOS.** Download `LedgelineInvoicer-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest), open it and drag **Ledgeline Invoicer** to Applications. It is signed and notarized. It runs on Apple silicon Macs only; on an Intel Mac, use Nix or Cargo below.
+**macOS.** Download `Ledgeline-<version>-arm64.dmg` from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest), open it and drag **Ledgeline Invoicer** to Applications. The DMG holds all three apps, and you don't need the other two. It is signed and notarized. It runs on Apple silicon Macs only; on an Intel Mac, use Nix or Cargo below.
 
 **Windows (x64 and Arm).** Download `LedgelineInvoicer-<version>-windows-x64.msi` (most PCs) or `-windows-arm64.msi` (Arm PCs) from the [latest GitHub release](https://github.com/zmre/ledgeline/releases/latest) and run it. It installs for your user only. The installers aren't signed yet, so SmartScreen says "Windows protected your PC". Choose **More info → Run anyway**.
 
@@ -68,6 +68,8 @@ It doesn't need hledger installed, because it reads and writes the journal itsel
 Give the app your books' main journal, the same file you open in Ledgeline. The folder that journal is in is your books folder, and everything the invoicer reads or writes stays inside it.
 
 With no journal named, the app reopens the books you used last in either app. **File → Open Books…** picks another journal and **File → Open Recent** lists the ones you've had open. The list is shared with Ledgeline. **File → Open Sample Books** opens the [sample books](#the-sample-books).
+
+On a Mac, the books can be in a [file with a password](../protecting-your-books.md). Pick the file with **File → Open Books…**.
 
 From Ledgeline, **Open Ledgeline Invoicer** on its [Invoices page](../journal/invoice-matching.md#invoice-matching-and-ledgeline-invoicer) opens the books Ledgeline has open here.
 
@@ -116,7 +118,7 @@ Web and email links in notes and invoices open in your browser and mail app.
 
 ## An invoice's life
 
-1. **Draft.** You pick a customer and a template, fill the bill table, and save. The app copies the customer's billing name, address, email and payment terms into the invoice, so later changes to the customer don't change it. Nothing is booked.
+1. **Draft.** You pick a customer and a template, fill the bill table, and save. The app copies the customer's billing name, address, email and payment terms into the invoice, so later changes to the customer don't change it. Nothing is booked. A draft's PDF is a temporary file that the app removes when you quit, so to keep one, save a copy from your PDF viewer.
 2. **Sent.** **Send…** marks the invoice sent and books it. You can export the PDF at the same time. If the customer takes invoices through a vendor portal, the send step shows the portal's instructions and a button to open it.
 3. **Paid.** You record the payment the way you always do in Ledgeline, by importing or syncing your bank. The invoicer sees the payment in the books and updates the invoice to show it paid, partly paid or unpaid.
 4. **Void**, if it was a mistake. **Void…** reverses the booking on a date you choose and marks the invoice void. The file stays.

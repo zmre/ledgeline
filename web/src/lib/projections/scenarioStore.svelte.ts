@@ -29,6 +29,7 @@
 // save's echo), and nothing else clears `dirty`, so "is there unsaved work" has
 // exactly one answer.
 
+import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
 import {LedgelineApi} from "#lib/api/native.js";
 import type {ChosenQuery} from "#lib/components/commodityChoice.js";
 import {decodeProjection, decodeScenario} from "#lib/api/nativeDecode.js";
@@ -113,6 +114,7 @@ export function sameProjectionQuery(a: ProjectionQuery, b: ProjectionQuery): boo
 let scenario = $state<Scenario>(emptyScenario());
 let revision = $state(0);
 let dirty = $state(false);
+holdUnsaved({what: "the projection", dirty: () => dirty});
 /** Whether ANY scenario — a seed or a file — has been adopted since the page loaded. */
 let adopted = $state(false);
 /**

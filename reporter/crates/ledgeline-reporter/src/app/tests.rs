@@ -21,8 +21,8 @@ use super::mbr::MbrGate;
 use super::native::{Capabilities, Native, NativeRequest};
 use super::{AppState, router_with_gate};
 
-const TOKEN: &str = "reporter-router-test-token";
-const PORT: u16 = 5183;
+pub(super) const TOKEN: &str = "reporter-router-test-token";
+pub(super) const PORT: u16 = 5183;
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
@@ -79,7 +79,7 @@ fn harness_of(fixture: &str, make: impl FnOnce(AppDirs) -> AppState) -> Harness 
     }
 }
 
-fn request(method: &str, uri: &str, body: Option<Value>, token: bool) -> Request<Body> {
+pub(super) fn request(method: &str, uri: &str, body: Option<Value>, token: bool) -> Request<Body> {
     let mut builder = Request::builder()
         .method(method)
         .uri(uri)
@@ -96,7 +96,7 @@ fn request(method: &str, uri: &str, body: Option<Value>, token: bool) -> Request
     }
 }
 
-async fn send(
+pub(super) async fn send(
     router: &Router,
     request: Request<Body>,
 ) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
@@ -112,7 +112,7 @@ async fn send(
     (status, headers, body.to_vec())
 }
 
-async fn json_of(router: &Router, request: Request<Body>) -> (StatusCode, Value) {
+pub(super) async fn json_of(router: &Router, request: Request<Body>) -> (StatusCode, Value) {
     let (status, _, body) = send(router, request).await;
     (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
 }

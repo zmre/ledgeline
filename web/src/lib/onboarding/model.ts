@@ -222,9 +222,19 @@ export function defaultTitle(folderName: string | null, kind: LedgerKind): strin
 }
 
 /** The answers, as `POST /api/new-ledger` wants them. */
-export function createBody(answers: {folderId: string; title: string; currency: CurrencyStyle; accounts: readonly TemplateAccount[]}): CreateLedgerBody {
+export function createBody(answers: {
+    folderId: string;
+    inside?: string;
+    importing?: number;
+    title: string;
+    currency: CurrencyStyle;
+    accounts: readonly TemplateAccount[];
+}): CreateLedgerBody {
+    const inside = answers.inside?.trim() ?? "";
     return Object.freeze({
         folderId: answers.folderId,
+        ...(inside === "" ? {} : {inside}),
+        ...(answers.importing === undefined ? {} : {importing: answers.importing}),
         title: answers.title.trim(),
         currency: answers.currency,
         accounts: answers.accounts,

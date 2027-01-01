@@ -12,6 +12,7 @@
     import AccountsEditor from "#ui/accounts/ui/AccountsEditor.svelte";
     import RefreshFailed from "#ui/components/RefreshFailed.svelte";
     import {goTab} from "#lib/nav.js";
+    import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
     import {accountsApi, fetchAccountListing} from "#lib/track/accountsHost.js";
     import {track} from "#lib/track/store.svelte.js";
 
@@ -19,6 +20,7 @@
     let journal = $state<string | null>(null);
     let error = $state<string | null>(null);
     let dirty = $state(false);
+    $effect(() => holdUnsaved({what: "the accounts", dirty: () => dirty}));
     // Dismissed suggestions last this session (Reporter keeps no per-folder settings file).
     const dismissed = new SvelteSet<string>();
 

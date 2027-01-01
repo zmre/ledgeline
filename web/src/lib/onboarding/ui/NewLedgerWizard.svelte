@@ -9,7 +9,9 @@
      Everything the engine does is in `wizardStore`; this component only
      renders a step and calls the page's `onDone` once a ledger is open. -->
 <script lang="ts">
-    import {onMount} from "svelte";
+    import {onMount, tick, untrack} from "svelte";
+    import {HELP_URL} from "#ui/lockedBooks/lockedBooks.js";
+    import UnlockPage from "#ui/lockedBooks/UnlockPage.svelte";
     import {wizard} from "../wizardStore.svelte";
     import {CURRENCY_PRESETS, CUSTOM_CURRENCY, KIND_LABELS, sampleAmount, SOURCE_APPS, sourceFileWarning} from "../model";
     import type {LedgerKind, WizardPath, WizardStep} from "../types";
@@ -27,7 +29,26 @@
 
     onMount(() => {
         void wizard.open();
+        return () => wizard.leave();
     });
+
+    // The question about a protected file covers the wizard, and goes on asking
+    // while its answer can change by itself.
+    $effect(() => {
+        const question = wizard.locked;
+        return untrack(() => question?.start());
+    });
+    /** The books are going into a protected file, so nothing need be said about choosing one. */
+    const inProtected = $derived((wizard.folder?.protected ?? null) !== null);
+    let pickButton = $state<HTMLButtonElement | null>(null);
+    let insideField = $state<HTMLInputElement | null>(null);
+    let asked = false;
+    $effect(() => {
+        const asks = wizard.locked !== null;
+        if (asked && !asks) void tick().then(() => (insideField ?? pickButton)?.focus());
+        asked = asks;
+    });
+    const files = $derived(wizard.status?.protectedFiles === true);
 
     const STEP_LABELS: Record<WizardStep, string> = {
         start: "Start",
@@ -66,6 +87,12 @@
         if (outcome.ok) onDone("journal");
     }
 </script>
+
+<svelte:window onpagehide={() => wizard.leave()} />
+
+{#if wizard.locked !== null}
+    <UnlockPage store={wizard.locked} back={{label: "Back to the new ledger", go: () => wizard.leave()}} />
+{/if}
 
 <div class="mx-auto flex w-full max-w-3xl flex-col gap-4 py-4" data-testid="new-ledger-wizard">
     <header class="flex flex-col gap-1">
@@ -239,20 +266,50 @@
                             data-testid="new-ledger-pick-folder"
                             disabled={working || !desktop}
                             onclick={() => void wizard.pickFolder()}
+                            bind:this={pickButton}
                         >
-                            {wizard.busy === "folder" ? "Choosing…" : wizard.folder === null ? "Choose folder…" : "Choose another folder…"}
+                            {#if wizard.busy === "folder"}
+                                Choosing…
+                            {:else if files}
+                                {wizard.folder === null ? "Choose folder or protected file…" : "Choose another place…"}
+                            {:else}
+                                {wizard.folder === null ? "Choose folder…" : "Choose another folder…"}
+                            {/if}
                         </button>
                         {#if wizard.folder !== null}
                             <span class="text-sm" data-testid="new-ledger-folder">
                                 In <strong>{wizard.folder.name}</strong>
+                                {#if wizard.folder.protected !== null}
+                                    ({wizard.folder.protected.hasPassword ? "protected" : "no password"}{wizard.folder.protected.top
+                                        ? ""
+                                        : `, in ${wizard.folder.protected.name}`})
+                                {/if}
                                 {#if !wizard.folder.empty}<span class="text-error-text"> — not empty</span>{/if}
                             </span>
                         {/if}
                     </div>
-                    <p class="text-sm text-muted">
-                        Choose an empty folder, or make a new one in the picker. Ledgeline writes <code>main.journal</code> and <code>accounts.journal</code> there
-                        and never overwrites a file.
+                    <p class="text-sm text-muted" data-testid="new-ledger-place-help">
+                        {#if !inProtected}Choose an empty folder, or make a new one in the picker.{/if}
+                        Ledgeline writes <code>main.journal</code> and <code>accounts.journal</code> there and never overwrites a file.
+                        {#if files && !inProtected}
+                            To put a password on the books, choose a protected file instead.
+                            <a class="link" href={HELP_URL} target="_blank" rel="noopener noreferrer external">How to make one ↗</a>
+                        {/if}
                     </p>
+                    {#if wizard.folder?.protected?.top === true}
+                        <label class="flex flex-col gap-1">
+                            <span class="text-sm font-medium">Folder in {wizard.folder.name}</span>
+                            <input
+                                class="input w-full"
+                                data-testid="new-ledger-inside"
+                                placeholder={wizard.folder.empty ? "None: right in the file" : "Books"}
+                                value={wizard.inside}
+                                oninput={(event) => wizard.setInside(event.currentTarget.value)}
+                                bind:this={insideField}
+                            />
+                            <span class="text-xs text-muted">Only if you want the books in a folder of their own.</span>
+                        </label>
+                    {/if}
                     <label class="flex flex-col gap-1">
                         <span class="text-sm font-medium">Ledger name</span>
                         <input

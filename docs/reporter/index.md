@@ -34,7 +34,7 @@ Reports and the journals they read often come from other people, so Reporter tre
 
 Reporter is released with Ledgeline, on the same [GitHub releases page](https://github.com/zmre/ledgeline/releases/latest). You don't need Ledgeline itself to use it. [Install](../index.md#install) has more on each system.
 
-- **macOS (Apple silicon, macOS 14 or later).** Download `LedgelineReporter-<version>-arm64.dmg` and drag the app to Applications. It is signed and notarized, and bundles hledger 2.
+- **macOS (Apple silicon, macOS 14 or later).** Download `Ledgeline-<version>-arm64.dmg`, which holds all three apps, and drag **Ledgeline Reporter** to Applications. It is signed and notarized, and bundles hledger 2.
 - **Windows.** Run `LedgelineReporter-<version>-windows-x64.msi`, or `-windows-arm64.msi` on an Arm PC. It bundles hledger 2. The [portable zip](../index.md#install) holds Reporter too, as `ledgeline-reporter.exe`.
 - **Nix.** The Ledgeline package holds all three apps. To run Reporter without installing it:
 
@@ -50,6 +50,8 @@ Reporter runs hledger 2 for most reports. It looks for `$LEDGELINE_HLEDGER`, the
 ## Opening a folder
 
 Open a folder with **Open folder…** (<kbd>⌘O</kbd>, <kbd>Ctrl+O</kbd> on Windows and Linux), or pass a folder or a journal on the command line. A journal opens its folder. With nothing to open, the window opens the folder of the journal you opened most recently in Ledgeline.
+
+On a Mac, the folder can be in a [file with a password](../protecting-your-books.md). Pick the file with **File → Open Folder…**.
 
 Reporter looks through the whole folder, except hidden folders and build output such as `node_modules`, `target` and `dist`:
 

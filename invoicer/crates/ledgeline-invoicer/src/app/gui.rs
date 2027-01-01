@@ -26,6 +26,9 @@ use ledgeline_shell::AppDirs;
 use ledgeline_shell::gui::{
     self as shell, AppMenu, HelpLink, MenuSpec, RecentMenu, Shortcut, appearance_init_script, perf,
 };
+use ledgeline_shell::locked_books::{
+    BooksEvent, BooksHost as _, Launch, OpenJournalError, Page, is_protected_file,
+};
 use ledgeline_shell::recents;
 use ledgeline_shell::security::token_init_script;
 use ledgeline_shell::update_check::UpdateChecker;
@@ -45,8 +48,10 @@ use tao::{
 use super::books::{OpenBooks, OpenFailure};
 use super::desktop::{self, DesktopHost, LoopNative, NativeEvent};
 use super::native::Native;
-use super::serve::plan_security;
-use super::{APP, AppArgs, AppState, SPA_BASE, Unopened, prefs, router, timer, watch};
+use super::serve::{plan_security, protected_books_of};
+use super::{
+    APP, AppArgs, AppState, SPA_BASE, Unopened, prefs, protected_books, router, timer, watch,
+};
 
 /// The invoicer's window icon (Windows and Linux), cut from
 /// `assets/invoicer/ledgeline-invoicer{,-small}.png` by
@@ -64,9 +69,17 @@ const RECENT_MENU_LIMIT: usize = 5;
 enum UserEvent {
     Menu(MenuEvent),
     JournalPicked(PathBuf),
+    /// The journal somebody picked is open, or why it isn't.
+    JournalOpened(PathBuf, Result<(), OpenFailure>),
     /// A PDF, Share… or Copy file request from the API, or an export's
     /// progress ([`desktop`]).
     Native(NativeEvent),
+    /// Books in a protected file were opened or locked, by the unlock page
+    /// or a menu.
+    Books(BooksEvent),
+    /// A protected file somebody picked: which page to show for it, or why it
+    /// couldn't be opened.
+    ProtectedAsked(PathBuf, Result<Page, String>),
 }
 
 /// GUI entry point.
@@ -79,9 +92,10 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
         .build()
         .map_err(|e| format!("building the async runtime: {e}"))?;
 
+    let launch = Launch::new(args.journal.clone(), &app_dirs);
     let mut unopened = None;
-    let books = match &args.journal {
-        Some(journal) => match open_books(&runtime, journal, &app_dirs) {
+    let books = match &launch {
+        Launch::Journal(journal) => match open_books(runtime.handle(), journal, &app_dirs) {
             Ok(books) => Some(books),
             // A problem in `ledgeline.toml`: the window opens on the
             // Settings page, which says what it is.
@@ -101,16 +115,22 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
                 None
             }
         },
-        None => None,
+        // The unlock page opens them.
+        _ => None,
     };
-    perf::stamp("journal_loaded");
     let native: Arc<dyn Native> = Arc::new(LoopNative::new(
         event_loop.create_proxy(),
         UserEvent::Native,
         desktop::capabilities(true),
     ));
-    let state = AppState::with_native(books.clone(), app_dirs, Some(native))
-        .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")));
+    let state = AppState::with_native(books.clone(), app_dirs.clone(), Some(native))
+        .with_update_checker(UpdateChecker::for_this_install(env!("CARGO_PKG_VERSION")))
+        .with_protected_books(
+            protected_books_of(&security_plan, &app_dirs),
+            runtime.handle().clone(),
+            true,
+        );
+    crate::pdf::own_temp_pdfs(state.protected(), state.app_dirs(), true);
     // Ledgeline Timer, nested in this app's bundle: only the macOS window
     // opens it.
     #[cfg(all(target_os = "macos", not(feature = "mobile")))]
@@ -118,6 +138,32 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
     if let Some(unopened) = unopened {
         state.set_unopened(unopened);
     }
+    let books_proxy = event_loop.create_proxy();
+    state.protected().listen(move |event| {
+        let _ = books_proxy.send_event(UserEvent::Books(event));
+    });
+    let page = match &launch {
+        // The journal that failed.
+        Launch::Journal(_) if !state.has_books() => Page::Books,
+        _ => state
+            .protected()
+            .begin(&state, &launch)
+            .unwrap_or_else(|message| {
+                match &launch {
+                    Launch::Journal(journal) => show_open_error(journal, &message),
+                    Launch::Protected(file) => shell::show_protected_error(&APP, file, &message),
+                    _ => {}
+                }
+                Page::Books
+            }),
+    };
+    // They were closed again if they couldn't be kept track of.
+    let books = books.filter(|_| state.has_books());
+    if let Some(books) = &books {
+        remember(&state, books.journal());
+    }
+    state.protected().lock_abandoned();
+    perf::stamp("journal_loaded");
     // Ledgeline Timer behind the window, when the user keeps it in the menu
     // bar (`menuBarTimer = "on"`) and it isn't running.
     #[cfg(all(target_os = "macos", not(feature = "mobile")))]
@@ -163,24 +209,26 @@ pub(crate) fn run(args: &AppArgs, app_dirs: AppDirs) -> Result<(), String> {
             runtime,
             watcher,
             current,
+            page,
         },
     )
 }
 
-/// Open the books at `journal` (inside `runtime`: MBR spawns on it),
-/// reconcile, and record them as the most recent.
+/// Open the books at `journal` for the window.
 fn open_books(
-    runtime: &tokio::runtime::Runtime,
+    runtime: &tokio::runtime::Handle,
     journal: &Path,
     app_dirs: &AppDirs,
 ) -> Result<Arc<OpenBooks>, OpenFailure> {
-    let _entered = runtime.enter();
-    let books = OpenBooks::open(journal, true)?;
-    books.use_matching(app_dirs);
-    books.install_starters();
-    books.reconcile_all();
-    recents::record(app_dirs, books.journal());
-    Ok(Arc::new(books))
+    protected_books::open(runtime, journal, app_dirs, true)
+}
+
+/// Record the open books at `journal` as the most recent, by what Open Recent
+/// lists them as: the protected file they are in, or the journal.
+fn remember(state: &AppState, journal: &Path) -> PathBuf {
+    let recent = state.protected().recent(journal);
+    recents::record(state.app_dirs(), &recent);
+    recent
 }
 
 /// Watch `books`, and this computer's `ui-prefs.toml` (Ledgeline Timer and
@@ -207,6 +255,8 @@ struct Context {
     watcher: Option<RecommendedWatcher>,
     /// The open journal (excluded from Open Recent); empty with none.
     current: PathBuf,
+    /// The page the window opens on.
+    page: Page,
 }
 
 /// A link the window may hand to the system's default app, re-serialized:
@@ -253,12 +303,18 @@ fn open_if_external(candidate: &str) -> bool {
         .is_some()
 }
 
+/// The endings File → Open lets through, beside those of protected files.
+const JOURNAL_ENDINGS: [&str; 4] = ["journal", "hledger", "ledger", "j"];
+
 /// The rfd picker, on its own thread (it blocks).
 fn spawn_file_picker(proxy: EventLoopProxy<UserEvent>) {
     std::thread::spawn(move || {
         if let Some(path) = rfd::FileDialog::new()
             .set_title("Open the books' main journal")
-            .add_filter("hledger journal", &["journal", "hledger", "ledger", "j"])
+            .add_filter(
+                "hledger journal",
+                &[&JOURNAL_ENDINGS[..], shell::PROTECTED_FILE_ENDINGS].concat(),
+            )
             .add_filter("All files", &["*"])
             .pick_file()
         {
@@ -433,11 +489,12 @@ fn run_event_loop(
     let home = format!("{}{}/", ctx.url, SPA_BASE.trim_start_matches('/'));
     // The SPA's Settings page (`/app/settings`).
     let settings_page = format!("{home}settings");
-    // Books a problem in `ledgeline.toml` kept shut open on that page.
-    let first_page = if ctx.state.unopened().is_some() {
-        &settings_page
-    } else {
-        &home
+    let unlock_page = format!("{home}{}", shell::UNLOCK_PATH);
+    let first_page = match ctx.page {
+        Page::Unlock => &unlock_page,
+        // Books a problem in `ledgeline.toml` kept shut open on that page.
+        Page::Books if ctx.state.unopened().is_some() => &settings_page,
+        Page::Books => &home,
     };
     let webview = shell::build_webview(
         &APP,
@@ -482,50 +539,57 @@ fn run_event_loop(
     } = ctx;
     let watcher: RefCell<Option<RecommendedWatcher>> = RefCell::new(watcher);
     let current: RefCell<PathBuf> = RefCell::new(current);
-    recent.rebuild(&APP, state.app_dirs(), Some(current.borrow().as_path()));
+    recent.rebuild(
+        &APP,
+        state.app_dirs(),
+        Some(&state.protected().recent(&current.borrow())),
+    );
+    menu.set_can_lock(state.protected().can_lock());
 
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
 
-        // File → Open, Open Recent and Open Sample Books: open the new
-        // books, swap them in (the old MBR server stops once its last
-        // request ends), re-point the watcher, and reload the page.
-        let open = |raw: &Path| match open_books(&runtime, raw, state.app_dirs()) {
-            Ok(books) => {
-                // The old watcher first: it holds the old books.
-                watcher.replace(None);
-                state.replace_books(Arc::clone(&books));
-                watcher.replace(start_watcher(&books, &state));
-                current.replace(books.journal().to_path_buf());
-                recent.rebuild(&APP, state.app_dirs(), Some(books.journal()));
-                eprintln!("{}: opened {}", APP.log_prefix, books.journal().display());
-                let _ = webview.load_url(&home);
-            }
-            Err(OpenFailure {
-                message,
-                in_settings: Some(problem),
-            }) => {
-                eprintln!(
-                    "{}: could not open {}: {message}",
-                    APP.log_prefix,
-                    raw.display()
-                );
-                // The Settings page says what is wrong in `ledgeline.toml`;
-                // Reload tries again once it is fixed.
-                watcher.replace(None);
-                state.set_unopened(Unopened {
-                    journal: raw.to_path_buf(),
-                    problem,
+        // Follow `books`, which the state holds already.
+        let adopt = |books: &Arc<OpenBooks>| {
+            // The old watcher first: it holds the old books.
+            watcher.replace(None);
+            watcher.replace(start_watcher(books, &state));
+            current.replace(books.journal().to_path_buf());
+            let remembered = remember(&state, books.journal());
+            recent.rebuild(&APP, state.app_dirs(), Some(&remembered));
+            menu.set_can_lock(state.protected().can_lock());
+            eprintln!("{}: opened {}", APP.log_prefix, books.journal().display());
+        };
+        // Open Sample Books, and a journal from File → Open or Open Recent:
+        // open the new books, swap them in (the old MBR server stops once its
+        // last request ends), re-point the watcher, and reload the page. The
+        // books are opened on a thread, which answers with `JournalOpened`.
+        let open = |raw: &Path| {
+            let (proxy, state) = (picker_proxy.clone(), state.clone());
+            let (runtime, raw) = (runtime.handle().clone(), raw.to_path_buf());
+            shell::open_off_the_loop(&APP, move || {
+                let opened = state.protected().open_journal(&raw, |raw| {
+                    open_books(&runtime, raw, state.app_dirs())
+                        .map(|books| state.replace_books(books))
                 });
-                let _ = webview.load_url(&settings_page);
-            }
-            Err(error) => {
-                eprintln!(
-                    "{}: could not open {}: {error}",
-                    APP.log_prefix,
-                    raw.display()
-                );
-                show_open_error(raw, &error.message);
+                let opened = opened.map_err(|error| match error {
+                    OpenJournalError::Protected(message) => OpenFailure::other(message),
+                    OpenJournalError::Journal(failure) => failure,
+                });
+                let _ = proxy.send_event(UserEvent::JournalOpened(raw, opened));
+            });
+        };
+
+        // What anything the user picked goes through: a file with a password
+        // answers with `ProtectedAsked`.
+        let open_picked = |raw: &Path| {
+            if is_protected_file(raw) {
+                let proxy = picker_proxy.clone();
+                shell::open_protected(&APP, state.clone(), raw.to_path_buf(), move |file, page| {
+                    let _ = proxy.send_event(UserEvent::ProtectedAsked(file, page));
+                });
+            } else {
+                open(raw);
             }
         };
 
@@ -552,6 +616,9 @@ fn run_event_loop(
                 }
                 Shortcut::Zoom(zoom) => {
                     let _ = webview.evaluate_script(shell::zoom_script(zoom));
+                }
+                Shortcut::LockBooks => {
+                    let _ = webview.evaluate_script(shell::LOCK_BOOKS_SCRIPT);
                 }
                 #[cfg(target_os = "linux")]
                 Shortcut::Quit => return true,
@@ -600,10 +667,68 @@ fn run_event_loop(
                 } else if let Some(url) = menu.help_url_for(&menu_event.id) {
                     shell::open_in_browser(&APP, url);
                 } else if let Some(path) = recent.picked(&menu_event.id) {
-                    open(&path);
+                    open_picked(&path);
                 }
             }
-            Event::UserEvent(UserEvent::JournalPicked(path)) => open(&path),
+            Event::UserEvent(UserEvent::JournalPicked(path)) => open_picked(&path),
+            Event::UserEvent(UserEvent::JournalOpened(_, Ok(()))) => {
+                // Not if they were locked in the meantime.
+                if let Some(books) = state.books() {
+                    adopt(&books);
+                    let _ = webview.load_url(&home);
+                }
+            }
+            Event::UserEvent(UserEvent::JournalOpened(raw, Err(error))) => {
+                eprintln!(
+                    "{}: could not open {}: {error}",
+                    APP.log_prefix,
+                    raw.display()
+                );
+                match error.in_settings {
+                    // The Settings page says what is wrong in `ledgeline.toml`;
+                    // Reload tries again once it is fixed.
+                    Some(problem) => {
+                        watcher.replace(None);
+                        state.set_unopened(Unopened {
+                            journal: raw,
+                            problem,
+                        });
+                        let _ = webview.load_url(&settings_page);
+                    }
+                    None => show_open_error(&raw, &error.message),
+                }
+            }
+            Event::UserEvent(UserEvent::ProtectedAsked(file, page)) => match page {
+                Ok(Page::Books) if state.unopened().is_some() => {
+                    let _ = webview.load_url(&settings_page);
+                }
+                Ok(Page::Books) => {
+                    let _ = webview.load_url(&home);
+                }
+                Ok(Page::Unlock) => {
+                    let _ = webview.load_url(&unlock_page);
+                }
+                Err(message) => shell::show_protected_error(&APP, &file, &message),
+            },
+            // The page that asked goes where it belongs by itself.
+            Event::UserEvent(UserEvent::Books(event)) => match event {
+                BooksEvent::Opened(_) => match state.books() {
+                    Some(books) => adopt(&books),
+                    // Their `ledgeline.toml` has a problem.
+                    None => {
+                        watcher.replace(None);
+                        let _ = webview.load_url(&settings_page);
+                    }
+                },
+                BooksEvent::Closed => {
+                    watcher.replace(None);
+                    current.replace(PathBuf::new());
+                    recent.rebuild(&APP, state.app_dirs(), None);
+                    menu.set_can_lock(false);
+                }
+                BooksEvent::Changed => menu.set_can_lock(state.protected().can_lock()),
+                BooksEvent::OpenOther => spawn_file_picker(picker_proxy.clone()),
+            },
             Event::UserEvent(UserEvent::Native(event)) => host.handle(target, event, Some(&window)),
             // A document launch (Finder, `open -a`): macOS sends it as an
             // event, never in argv.
@@ -612,7 +737,7 @@ fn run_event_loop(
                     let already =
                         path.canonicalize().unwrap_or_else(|_| path.clone()) == *current.borrow();
                     if !already {
-                        open(&path);
+                        open_picked(&path);
                     }
                 }
             }
@@ -658,6 +783,14 @@ fn run_event_loop(
                 shell::stop_web_process(&webview);
                 *control_flow = ControlFlow::Exit;
             }
+            // Every way of quitting ends here, and then in `process::exit`.
+            Event::LoopDestroyed => shell::run_quit_steps(
+                &APP,
+                vec![shell::QuitStep::new(
+                    "remove temporary PDFs",
+                    crate::pdf::remove_temp_pdfs,
+                )],
+            ),
             _ => {}
         }
     });
@@ -666,14 +799,16 @@ fn run_event_loop(
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::sync::Arc;
 
     use ledgeline_core::sample_books::{MAIN_FILE, MARKER, SampleError};
     use ledgeline_shell::{AppDirs, recents};
 
     use super::{
         OPEN_SAMPLE_ID, OPEN_TIMER_ID, SETTINGS_ID, WINDOW_ICON, external_url, is_in_sample,
-        item_placement, open_books, write_sample_books,
+        item_placement, open_books, remember, write_sample_books,
     };
+    use crate::app::AppState;
 
     /// The ids the shell's own File, View and Open Recent items use.
     const SHELL_IDS: [&str; 9] = [
@@ -729,7 +864,9 @@ mod tests {
         assert!(folder.join("invoices").is_dir());
 
         let runtime = tokio::runtime::Runtime::new().expect("runtime");
-        let books = open_books(&runtime, &main, &dirs).expect("the sample opens");
+        let books = open_books(runtime.handle(), &main, &dirs).expect("the sample opens");
+        let state = AppState::new(Some(Arc::clone(&books)), dirs.clone());
+        remember(&state, books.journal());
         let canonical = main.canonicalize().expect("canonical");
         assert_eq!(books.journal(), canonical);
         assert!(is_in_sample(books.journal(), &dirs));

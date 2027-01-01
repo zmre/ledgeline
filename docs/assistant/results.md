@@ -99,4 +99,4 @@ Before a run, Ledgeline checks that the open books have every account the report
 
 Saving, listing, running and changing saved reports all need the assistant to be on for the books you have open, even though a run reaches no model.
 
-Saved reports are kept in `ai-recipes.toml` in [Ledgeline's config folder](../settings/settings-files.md#saved-assistant-reports), never in your books folder.
+Saved reports are kept in `ai-recipes.toml` in [Ledgeline's config folder](../settings/settings-files.md#saved-assistant-reports), never in your books folder. Reports saved while books in a protected file are open are kept inside that file instead, and only show while it's open.

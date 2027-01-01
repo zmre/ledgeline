@@ -439,6 +439,41 @@ pub fn device_store<H: SyncHost>(state: &H) -> Option<Arc<shared::DeviceStore>> 
     )))
 }
 
+/// Erase what sync keeps in the cache folder `cache` about anybody's books:
+/// its memory, and every CSV and API answer it fetched. All of it can be
+/// fetched again. Each answer is whether there was something.
+pub fn forget_all(cache: &std::path::Path) -> Vec<std::io::Result<bool>> {
+    state::path_in(Some(cache))
+        .into_iter()
+        .chain([
+            cache.join(import::IMPORT_DIR),
+            fetched::fetched_root(cache),
+            cache.join(sources::FETCHER_DIR),
+        ])
+        .map(|path| remove(&path))
+        .collect()
+}
+
+/// Remove the file or folder at `path`, and answer whether there was one. Never
+/// what a link leads to.
+///
+/// # Errors
+/// It is still there.
+pub fn remove(path: &std::path::Path) -> std::io::Result<bool> {
+    let removed = std::fs::symlink_metadata(path).and_then(|found| {
+        if found.is_dir() {
+            std::fs::remove_dir_all(path)
+        } else {
+            std::fs::remove_file(path)
+        }
+    });
+    match removed {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// Read `sync-state.json`.
 pub fn read_state<H: SyncHost>(state: &H) -> state::SyncState {
     let _guard = state

@@ -10,6 +10,9 @@ import SettingsTabs from "./SettingsTabs.svelte";
 // The accrual gate, settable per test (read once at render: Books shows or not).
 const gate = vi.hoisted(() => ({enabled: false}));
 vi.mock("#lib/accrual/store.svelte.js", () => ({accrual: gate}));
+// Whether protected books are open: Books shows for that too.
+const lockedBooks = vi.hoisted(() => ({canLock: false}));
+vi.mock("#lib/lockedBooks.js", () => ({lockedBooks}));
 // Whether the engine can check for updates: General shows or not.
 const updates = vi.hoisted(() => ({available: false}));
 vi.mock("#lib/update/store.svelte.js", () => ({updates}));
@@ -28,6 +31,7 @@ const visible = (): (string | undefined)[] => [...screen.getByRole("tablist").qu
 
 afterEach(() => {
     gate.enabled = false;
+    lockedBooks.canLock = false;
     updates.available = false;
     editor.supported = false;
     keymap.reset();
@@ -75,6 +79,12 @@ describe("COMPONENT SettingsTabs", () => {
         expect(visible().slice(-3)).toEqual(["Books", "Assistant", "Journal"]);
         await press("9");
         expect(selected()).toBe("Books");
+    });
+
+    it("shows Books while protected books are open, with the accrual helpers off", () => {
+        lockedBooks.canLock = true;
+        render(SettingsTabs, {tab: "accounts"});
+        expect(visible().slice(-3)).toEqual(["Books", "Assistant", "Journal"]);
     });
 
     it("shows General for the external editor alone (a nix install), with the digits unchanged", async () => {

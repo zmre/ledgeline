@@ -17,6 +17,8 @@ Drag a file onto the dashed panel, or press **Choose file…** to pick one. Ledg
 
 Ledgeline converts the file to a CSV and shows a short preview of the rows it read. It also reports anything it had to guess, such as the delimiter, the text encoding, or which sheet of a workbook it read. If the statement's own totals don't match its rows, it says so, which usually means a column was misread.
 
+While you work, the converted copy sits in a private temporary folder that only your user account can open. Ledgeline removes the folder when you quit. If the app crashes or is forced to quit, the next start removes it.
+
 If the file is a QuickBooks Online Journal export, Ledgeline opens a different panel. See [Importing from QuickBooks](quickbooks.md).
 
 ### Apple receipt emails

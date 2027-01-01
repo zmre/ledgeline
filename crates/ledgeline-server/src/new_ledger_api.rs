@@ -12,6 +12,13 @@
 //!    random one-time id; the client gets the id and the folder's own name
 //!    (`Books`), never the path. So the client cannot name a directory to write
 //!    into — it can only point at the one the user just picked.
+//!
+//!    On a Mac the picker takes a file with a password too
+//!    ([`ledgeline_shell::locked_books`]). One that is locked is answered with
+//!    what the unlock page asks, and `POST /api/new-ledger/unlock` with the
+//!    password then gives the id. The file stays unlocked while it is the
+//!    choice: `POST /api/new-ledger/leave`, another choice, or other books being
+//!    opened locks it again.
 //! 2. `POST /api/new-ledger` renders the files ([`ledgeline_core::new_ledger`]),
 //!    writes them into that folder (exclusive creates; a folder holding
 //!    anything but dotfiles is refused), binds the editor to the new
@@ -31,8 +38,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Query, State};
+use axum::http::StatusCode;
 use axum::response::Response;
 use ledgeline_core::new_ledger::{
     self, ACCOUNTS_FILE, Currency, DecimalMark, LedgerKind, MAIN_FILE, NewLedger, NewLedgerError,
@@ -40,6 +49,9 @@ use ledgeline_core::new_ledger::{
 };
 use ledgeline_core::vault::LocalVault;
 use ledgeline_shell::app_dirs::SAMPLE_DIR;
+use ledgeline_shell::locked_books::{
+    NoPlace, Outcome, Password, PlaceForNew, Status, StillLocked, password_in,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -59,7 +71,8 @@ pub use ledgeline_core::{SAMPLE_JOURNAL, SAMPLE_PROJECTION, SAMPLE_PROJECTION_FI
 /// desktop GUI; a fake in the tests.
 pub trait DesktopHost: Send + Sync {
     /// Show the system folder picker and block until the user picks a folder
-    /// (`Some`) or cancels (`None`). Called on a blocking thread.
+    /// (`Some`), or a protected file where those can be opened, or cancels
+    /// (`None`). Called on a blocking thread.
     fn pick_folder(&self) -> Option<PathBuf>;
 
     /// The server has just bound its editor to the journal at `main` (a
@@ -107,19 +120,33 @@ pub trait DesktopHost: Send + Sync {
     }
 }
 
-/// The host plus the folder it last picked.
+/// The host plus the place it last picked.
 pub(crate) struct Desktop {
     host: Arc<dyn DesktopHost>,
-    /// The folder the user picked most recently and its one-time id. One
-    /// slot: there is one wizard, and picking again replaces the choice.
-    picked: Mutex<Option<PickedFolder>>,
+    /// One slot: there is one wizard, and picking again replaces the choice.
+    slot: Mutex<Slot>,
+}
+
+#[derive(Default)]
+struct Slot {
+    /// Changes with each choice, so that a picker or an unlocking that took a
+    /// while doesn't bring back one that was left.
+    turn: u64,
+    choice: Option<Choice>,
+}
+
+/// What the user picked most recently.
+enum Choice {
+    Folder(PickedFolder),
+    /// A protected file, waiting for its password.
+    Locked(StillLocked),
 }
 
 impl Desktop {
     pub(crate) fn new(host: Arc<dyn DesktopHost>) -> Self {
         Self {
             host,
-            picked: Mutex::new(None),
+            slot: Mutex::default(),
         }
     }
 
@@ -128,14 +155,71 @@ impl Desktop {
         &self.host
     }
 
-    fn picked(&self) -> std::sync::MutexGuard<'_, Option<PickedFolder>> {
-        self.picked.lock().unwrap_or_else(PoisonError::into_inner)
+    fn slot(&self) -> std::sync::MutexGuard<'_, Slot> {
+        self.slot.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What to choose next with, once that takes a while: see [`Self::choose_next`].
+    fn turn(&self) -> u64 {
+        self.slot().turn
+    }
+
+    /// Replace the choice of `turn`, unless it has been left since.
+    fn choose_next(&self, turn: u64, choice: Option<Choice>) -> Result<(), AppError> {
+        let before = {
+            let mut slot = self.slot();
+            if slot.turn != turn {
+                return Err(expired());
+            }
+            slot.turn += 1;
+            std::mem::replace(&mut slot.choice, choice)
+        };
+        // Out of the lock, as in `let_go`.
+        drop(before);
+        Ok(())
+    }
+
+    /// Forget the choice. A protected file that was unlocked for it is locked
+    /// again.
+    pub(crate) fn let_go(&self) {
+        let before = {
+            let mut slot = self.slot();
+            slot.turn += 1;
+            slot.choice.take()
+        };
+        // Out of the lock: this may let a protected file be locked.
+        drop(before);
+    }
+
+    /// The protected file that waits for its password, and its turn.
+    fn still_locked(&self) -> Result<(u64, StillLocked), AppError> {
+        let slot = self.slot();
+        match &slot.choice {
+            Some(Choice::Locked(asked)) => Ok((slot.turn, asked.clone())),
+            _ => Err(AppError::NotFound("there is nothing to unlock".to_string())),
+        }
+    }
+
+    /// The folder `id` names.
+    fn picked(&self, id: &str) -> Result<PickedFolder, AppError> {
+        match &self.slot().choice {
+            Some(Choice::Folder(folder)) if folder.id == id => Ok(folder.clone()),
+            _ => Err(expired()),
+        }
     }
 }
 
+fn expired() -> AppError {
+    AppError::Conflict("that folder choice has expired; choose the folder again".to_string())
+}
+
+#[derive(Clone)]
 struct PickedFolder {
+    /// One-time.
     id: String,
     path: PathBuf,
+    /// When it is in a protected file. Holding it keeps that unlocked.
+    place: Option<PlaceForNew>,
 }
 
 // ===========================================================================
@@ -151,6 +235,8 @@ struct WireStatus {
     desktop: bool,
     /// Whether a journal is open, so the wizard can offer to go back to it.
     journal_open: bool,
+    /// Whether the picker takes a protected file too.
+    protected_files: bool,
 }
 
 #[derive(Deserialize)]
@@ -227,7 +313,20 @@ struct WireTemplate {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WirePicked {
-    /// `null` when the user cancelled the picker.
+    /// `null` when the user cancelled the picker, or has a password to give first.
+    folder: Option<WireFolder>,
+    /// What the unlock page asks about the protected file the user picked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    locked: Option<Status>,
+}
+
+/// `POST /api/new-ledger/unlock`: as the unlock page's own routes answer, and the
+/// folder once it is unlocked.
+#[derive(Serialize)]
+struct WireUnlocked {
+    #[serde(flatten)]
+    outcome: Outcome,
+    status: Status,
     folder: Option<WireFolder>,
 }
 
@@ -236,10 +335,23 @@ struct WirePicked {
 struct WireFolder {
     /// The one-time handle `POST /api/new-ledger` names the folder by.
     id: String,
-    /// The folder's own name — never its path.
+    /// The folder's own name, or the protected file's — never a path.
     name: String,
     /// Whether it holds nothing but dotfiles, so the ledger can be written.
     empty: bool,
+    protected: Option<WireProtected>,
+    /// Why nothing can be saved in it, for the user.
+    problem: Option<String>,
+}
+
+/// The protected file a folder is in.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireProtected {
+    name: String,
+    has_password: bool,
+    /// Whether it is all of the file: `inside` can name a folder in it.
+    top: bool,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -289,6 +401,12 @@ impl From<WireCurrency> for Currency {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WireCreate {
     folder_id: String,
+    /// A folder to make at the top of a protected file, by its own name.
+    #[serde(default)]
+    inside: Option<String>,
+    /// How many bytes there are in the export that is imported next.
+    #[serde(default)]
+    importing: u64,
     title: String,
     currency: WireCurrency,
     accounts: Vec<WireAccount>,
@@ -312,6 +430,7 @@ pub(crate) async fn status(State(state): State<AppState>) -> Response {
     no_store_json(WireStatus {
         desktop: state.desktop().is_some(),
         journal_open: state.snapshot().storage().is_some(),
+        protected_files: state.desktop().is_some() && state.protected_books().can_unlock_files(),
     })
 }
 
@@ -334,28 +453,73 @@ pub(crate) async fn template(
 pub(crate) async fn pick_folder(State(state): State<AppState>) -> Result<Response, AppError> {
     let desktop = state.desktop().ok_or_else(needs_desktop)?;
     let host = Arc::clone(&desktop.host);
+    let turn = desktop.turn();
     // Its own blocking thread, not a report slot: the picker waits on a
     // person, and must not hold up anyone's report while it does.
     let chosen = tokio::task::spawn_blocking(move || host.pick_folder())
         .await
         .map_err(|error| AppError::Internal(format!("the folder picker failed: {error}")))?;
     let Some(path) = chosen else {
-        *desktop.picked() = None;
-        return Ok(no_store_json(WirePicked { folder: None }));
+        desktop.choose_next(turn, None)?;
+        return Ok(no_store_json(WirePicked {
+            folder: None,
+            locked: None,
+        }));
     };
-    let path = path.canonicalize().unwrap_or(path);
-    let name = folder_name(&path);
-    let empty = new_ledger::folder_is_empty(&LocalVault::new(&path)).map_err(|error| {
-        AppError::BadRequest(format!("that folder can't be read: {}", quiet(&error)))
-    })?;
-    let id = one_time_id()?;
-    *desktop.picked() = Some(PickedFolder {
-        id: id.clone(),
-        path,
-    });
-    Ok(no_store_json(WirePicked {
-        folder: Some(WireFolder { id, name, empty }),
-    }))
+    let body = off_the_workers(state, "reading that folder", move |state, desktop| {
+        choose(state, desktop, turn, &path)
+    })
+    .await?;
+    Ok(no_store_json(body))
+}
+
+/// `GET /api/new-ledger/unlock` — what the unlock page asks about the protected
+/// file that was picked.
+pub(crate) async fn locked(State(state): State<AppState>) -> Result<Response, AppError> {
+    let body = off_the_workers(state, "looking at that file", |state, desktop| {
+        let (_, asked) = desktop.still_locked()?;
+        Ok(state.protected_books().status_for_new(&asked))
+    })
+    .await?;
+    Ok(no_store_json(body))
+}
+
+/// `POST /api/new-ledger/unlock` `{"password": "…"}` — unlock the protected file
+/// that was picked. `password` may be missing: try again.
+pub(crate) async fn unlock(
+    State(state): State<AppState>,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let password = match password_in(body) {
+        Ok(password) => password,
+        Err(refused) => return Ok(refused),
+    };
+    let body = off_the_workers(state, "unlocking that file", move |state, desktop| {
+        unlock_choice(state, desktop, password.as_ref())
+    })
+    .await?;
+    Ok(no_store_json(body))
+}
+
+/// `POST /api/new-ledger/leave` — the wizard was left. A protected file that was
+/// unlocked for it is locked again.
+pub(crate) async fn leave(State(state): State<AppState>) -> Result<StatusCode, AppError> {
+    state.desktop().ok_or_else(needs_desktop)?.let_go();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Do `work` where it may wait for a program.
+async fn off_the_workers<T: Send + 'static>(
+    state: AppState,
+    what: &'static str,
+    work: impl FnOnce(&AppState, &Desktop) -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    tokio::task::spawn_blocking(move || {
+        let desktop = state.desktop().ok_or_else(needs_desktop)?;
+        work(&state, desktop)
+    })
+    .await
+    .map_err(|error| AppError::Internal(format!("{what} failed: {error}")))?
 }
 
 /// `POST /api/new-ledger` — write a new ledger into the picked folder and open it.
@@ -390,22 +554,134 @@ pub(crate) async fn sample(State(state): State<AppState>) -> Result<Response, Ap
 // The work
 // ===========================================================================
 
+/// Take `path`, which the user picked in `turn`, for the new books. When it can't
+/// be, the choice before it stays: the page still shows that one.
+fn choose(
+    state: &AppState,
+    desktop: &Desktop,
+    turn: u64,
+    path: &Path,
+) -> Result<WirePicked, AppError> {
+    let place = match state.protected_books().place_for_new(path) {
+        Ok(place) => place,
+        Err(NoPlace::StillLocked(asked)) => {
+            let status = state.protected_books().status_for_new(&asked);
+            desktop.choose_next(turn, Some(Choice::Locked(asked)))?;
+            return Ok(WirePicked {
+                folder: None,
+                locked: Some(status),
+            });
+        }
+        Err(NoPlace::Refused(why)) => return Err(AppError::BadRequest(why)),
+    };
+    let (picked, folder) = pick(path, place)?;
+    desktop.choose_next(turn, Some(Choice::Folder(picked)))?;
+    Ok(WirePicked {
+        folder: Some(folder),
+        locked: None,
+    })
+}
+
+fn unlock_choice(
+    state: &AppState,
+    desktop: &Desktop,
+    password: Option<&Password>,
+) -> Result<WireUnlocked, AppError> {
+    let (turn, asked) = desktop.still_locked()?;
+    let protected = state.protected_books();
+    match protected.unlock_for_new(&asked, password) {
+        Ok(place) => {
+            let at = place.folder().to_path_buf();
+            let (picked, folder) = pick(&at, Some(place))?;
+            desktop.choose_next(turn, Some(Choice::Folder(picked)))?;
+            Ok(WireUnlocked {
+                outcome: Outcome::Ok,
+                status: Status::default(),
+                folder: Some(folder),
+            })
+        }
+        Err((outcome, asked)) => {
+            let status = protected.status_for_new(&asked);
+            desktop.choose_next(turn, Some(Choice::Locked(asked)))?;
+            Ok(WireUnlocked {
+                outcome,
+                status,
+                folder: None,
+            })
+        }
+    }
+}
+
+/// The folder at `path`, or `place` in a protected file, under a new id.
+fn pick(path: &Path, place: Option<PlaceForNew>) -> Result<(PickedFolder, WireFolder), AppError> {
+    let path = place.as_ref().map_or_else(
+        || path.canonicalize().unwrap_or_else(|_| path.to_path_buf()),
+        |place| place.folder().to_path_buf(),
+    );
+    let empty = new_ledger::folder_is_empty(&LocalVault::new(&path)).map_err(|error| {
+        AppError::BadRequest(format!("that folder can't be read: {}", quiet(&error)))
+    })?;
+    let protected = place.as_ref().map(|place| WireProtected {
+        name: place.name(),
+        has_password: place.has_password(),
+        top: place.is_top(),
+    });
+    let folder = WireFolder {
+        id: one_time_id()?,
+        name: match &protected {
+            Some(file) if file.top => file.name.clone(),
+            _ => folder_name(&path),
+        },
+        empty,
+        protected,
+        problem: place.as_ref().and_then(|place| place.check(0).err()),
+    };
+    let id = folder.id.clone();
+    Ok((PickedFolder { id, path, place }, folder))
+}
+
+/// The one folder `name` names in a protected file, or `None` for the top of it.
+fn folder_inside(name: &str) -> Result<Option<&str>, AppError> {
+    let name = name.trim();
+    if name.starts_with('.') || name.contains(['/', '\\', ':']) || name.contains(char::is_control) {
+        return Err(AppError::BadRequest(
+            "a folder's name can't start with a dot, or have a slash or a colon in it".to_string(),
+        ));
+    }
+    Ok(Some(name).filter(|name| !name.is_empty()))
+}
+
+/// Make sure there is a folder at `path`. Answers whether it is a new one.
+fn make_folder(path: &Path) -> Result<bool, AppError> {
+    match std::fs::create_dir(path) {
+        Ok(()) => Ok(true),
+        // Not a link: it could lead out of the protected file.
+        Err(_) if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir()) => Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            Err(refused(NewLedgerError::FolderNotEmpty))
+        }
+        Err(error) => Err(AppError::Internal(format!(
+            "the folder could not be made ({}); nothing was written",
+            error.kind()
+        ))),
+    }
+}
+
+/// An export is copied into the books while it is imported, and what becomes of
+/// it takes about as much again.
+const ROOM_FOR_AN_IMPORT: u64 = 2;
+
 fn create_ledger(state: &AppState, request: WireCreate) -> Result<WireCreated, AppError> {
     let desktop = state.desktop().ok_or_else(needs_desktop)?;
     // The folder the id names. Looked up, not taken: a refusal below (a bad
     // name, a folder that has filled up since) leaves the choice in place so
     // the user can fix the answer and try again. It is spent only once a
     // ledger is written, so an id is good for exactly one.
-    let folder = desktop
-        .picked()
-        .as_ref()
-        .filter(|folder| folder.id == request.folder_id)
-        .map(|folder| folder.path.clone())
-        .ok_or_else(|| {
-            AppError::Conflict(
-                "that folder choice has expired; choose the folder again".to_string(),
-            )
-        })?;
+    let PickedFolder { path, place, .. } = desktop.picked(&request.folder_id)?;
+    let inside = match (&place, request.inside.as_deref()) {
+        (Some(place), Some(name)) if place.is_top() => folder_inside(name)?,
+        _ => None,
+    };
     let ledger = NewLedger {
         title: request.title,
         currency: request.currency.into(),
@@ -416,12 +692,30 @@ fn create_ledger(state: &AppState, request: WireCreate) -> Result<WireCreated, A
             .collect(),
     };
     let files = new_ledger::render(&ledger).map_err(refused)?;
+    if let Some(place) = &place {
+        let written = files.main.len() + files.accounts.len();
+        let needed =
+            (written as u64).saturating_add(request.importing.saturating_mul(ROOM_FOR_AN_IMPORT));
+        place.check(needed).map_err(AppError::Conflict)?;
+    }
+    let folder = inside.map_or_else(|| path.clone(), |name| path.join(name));
+    let is_new = inside.is_some() && make_folder(&folder)?;
     let vault = LocalVault::new(&folder);
-    new_ledger::write_ledger(&vault, &files).map_err(refused)?;
-    *desktop.picked() = None;
+    new_ledger::write_ledger(&vault, &files).map_err(|error| {
+        if is_new {
+            let _ = std::fs::remove_dir(&folder);
+        }
+        refused(error)
+    })?;
+    desktop.let_go();
+    // `place` is held until the open books hold the file themselves.
     open(state, desktop, &vault.native(&vault_main()?))?;
+    let folder = match &place {
+        Some(place) if folder == place.folder() && place.is_top() => place.name(),
+        _ => folder_name(&folder),
+    };
     Ok(WireCreated {
-        folder: folder_name(&folder),
+        folder,
         files: vec![MAIN_FILE.to_string(), ACCOUNTS_FILE.to_string()],
     })
 }
@@ -459,7 +753,10 @@ fn open_sample(state: &AppState) -> Result<WireCreated, AppError> {
 /// host is never told about a journal that failed to open.
 fn open(state: &AppState, desktop: &Desktop, main: &Path) -> Result<(), AppError> {
     let main = main.canonicalize().unwrap_or_else(|_| main.to_path_buf());
-    state.rebind_editor(&main).map_err(|error| {
+    let opened = state
+        .protected_books()
+        .open_journal(&main, |main| state.rebind_editor(main));
+    opened.map_err(|error| {
         // The parse error names the file by its full path; say what happened
         // without it.
         eprintln!("ledgeline: could not open {}: {error}", main.display());
@@ -521,6 +818,55 @@ fn needs_desktop() -> AppError {
     )
 }
 
+/// The environment variable naming a file with the path the folder picker
+/// answers with: a browser test's stand-in for the desktop window. Honoured only
+/// by a build with the `test-fakes` feature.
+pub const PICKS_FAKE_ENV: &str = "LEDGELINE_PICKS_FAKE";
+
+#[cfg(feature = "test-fakes")]
+struct PicksFromAFile(PathBuf);
+
+#[cfg(feature = "test-fakes")]
+impl DesktopHost for PicksFromAFile {
+    fn pick_folder(&self) -> Option<PathBuf> {
+        let picked = std::fs::read_to_string(&self.0).ok()?;
+        Some(PathBuf::from(picked.trim()))
+    }
+
+    fn journal_opened(&self, _main: &Path) {}
+
+    fn can_open_invoicer(&self) -> bool {
+        false
+    }
+
+    fn open_invoicer(&self, _journal: &Path) -> Result<(), String> {
+        Err("there is no desktop here".to_string())
+    }
+}
+
+impl AppState {
+    /// Apply [`PICKS_FAKE_ENV`]. Without `test-fakes`, say so and change nothing.
+    #[must_use]
+    pub fn with_picks_fake_from_env(self) -> Self {
+        let Some(file) = std::env::var_os(PICKS_FAKE_ENV).filter(|file| !file.is_empty()) else {
+            return self;
+        };
+        #[cfg(feature = "test-fakes")]
+        {
+            self.with_desktop(Arc::new(PicksFromAFile(PathBuf::from(file))))
+        }
+        #[cfg(not(feature = "test-fakes"))]
+        {
+            let _ = file;
+            eprintln!(
+                "ledgeline: {PICKS_FAKE_ENV} is ignored: this build has no test fakes (build with \
+                 --features test-fakes)"
+            );
+            self
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -529,6 +875,16 @@ mod tests {
     fn folder_name_is_the_last_component_only() {
         assert_eq!(folder_name(Path::new("/Users/me/Books")), "Books");
         assert_eq!(folder_name(Path::new("/")), "the folder");
+    }
+
+    #[test]
+    fn a_folder_inside_is_one_name() {
+        let inside = |name| folder_inside(name).ok();
+        assert_eq!(inside(" Shop "), Some(Some("Shop")));
+        assert_eq!(inside("  "), Some(None));
+        for name in ["..", ".git", "a/b", "/a", "C:", "a\\b", "a\nb"] {
+            assert_eq!(inside(name), None, "{name:?}");
+        }
     }
 
     #[test]

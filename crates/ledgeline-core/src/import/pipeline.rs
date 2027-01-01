@@ -3107,6 +3107,10 @@ pub fn stage_failed(error: std::io::Error) -> ImportError {
     ))
 }
 
+/// How much longer the entries of a statement may be than its CSV, for asking
+/// whether they fit. Generous: account names are longer than what they replace.
+const ENTRIES_PER_CSV_BYTE: u64 = 4;
+
 /// The whole of `commit`, synchronously. Every `?` above the CSV write is a
 /// decision not to write anything at all.
 ///
@@ -3221,6 +3225,9 @@ pub fn run_commit(
     // `convert::align_to_skip` argues the frame mismatch in full.
     let csv = std::fs::read_to_string(plan.staged.data()).map_err(stage_failed)?;
     let csv = convert::align_to_skip(&csv, plan.skip);
+    if let Some(journal) = plan.location.vault().local_path(&plan.target_path) {
+        state.check_room(csv.len() as u64 * ENTRIES_PER_CSV_BYTE, &journal)?;
+    }
     plan.destination_vault
         .write_atomic(&plan.destination_path, csv.as_bytes())
         .map_err(|error| {

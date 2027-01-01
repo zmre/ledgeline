@@ -2463,6 +2463,21 @@ export class LedgelineApi {
         return this.mutate<unknown>("POST", "/api/new-ledger/folder", 200, {});
     }
 
+    /** What the unlock page asks about the protected file the user picked (decode with `decodeStatus`). 404 when none waits. */
+    newLedgerLocked(): Promise<unknown> {
+        return this.getJson("/api/new-ledger/unlock");
+    }
+
+    /** Unlock the protected file the user picked, or try again without a password (decode with `decodeUnlockedPlace`). */
+    unlockNewLedger(password: string | null): Promise<unknown> {
+        return this.mutate<unknown>("POST", "/api/new-ledger/unlock", 200, password === null ? {} : {password});
+    }
+
+    /** The wizard is over: a protected file unlocked for it is locked again. The page may be going away, as with {@link patchUiPrefsOnUnload}. */
+    leaveNewLedger(): void {
+        this.sendOnUnload("POST", "/api/new-ledger/leave", {});
+    }
+
     /** Write a new ledger into the picked folder and open it (decode with `decodeCreatedLedger`). 409 when the folder isn't empty or the choice expired. */
     createNewLedger(body: CreateLedgerBody): Promise<unknown> {
         return this.mutate<unknown>("POST", "/api/new-ledger", 200, body);
@@ -2793,6 +2808,12 @@ export class LedgelineApi {
     /** `POST /api/books/closed-through`: set (or, with null, clear) `[books] closed-through`. */
     booksClosedThrough(date: string | null): Promise<unknown> {
         return this.mutate<unknown>("POST", "/api/books/closed-through", 200, {date});
+    }
+
+    /** `POST /api/books/erase-leftovers`: erase what unprotected books left outside their folder, for every ledger. */
+    async booksEraseLeftovers(): Promise<boolean> {
+        const answer = await this.mutate<{erased?: unknown}>("POST", "/api/books/erase-leftovers", 200, {});
+        return answer.erased === true;
     }
 
     /** `GET /api/settlements`: invoice/payment proposals and the open sides. */

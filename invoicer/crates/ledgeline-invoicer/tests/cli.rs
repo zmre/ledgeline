@@ -2171,3 +2171,13 @@ fn time_slot_0_is_per_books_from_the_command_line() {
     let own = ledgers.values().next().expect("one");
     assert_eq!(own["time"]["other"].as_str(), Some("internal:sales"));
 }
+
+/// The program is started again as the helper that locks protected books after the
+/// app has gone.
+#[test]
+fn the_locking_helper_runs_before_anything_else() {
+    ledgeline_shell::locked_books::testing::assert_helper_runs_first(
+        Command::new(BIN),
+        Path::new(env!("CARGO_TARGET_TMPDIR")),
+    );
+}

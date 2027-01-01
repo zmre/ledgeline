@@ -2,6 +2,8 @@
 // wire shapes are the engine's `/api/new-ledger*` bodies, decoded in
 // `decode.ts`; everything here is immutable.
 
+import type {Status as LockedStatus} from "#ui/lockedBooks/lockedBooks.js";
+
 /** Which starting chart of accounts. */
 export type LedgerKind = "individual" | "business" | "empty";
 
@@ -32,10 +34,23 @@ export type NewLedgerStatus = Readonly<{
     desktop: boolean;
     /** A journal is open, so the wizard can offer to go back to it. */
     journalOpen: boolean;
+    /** The books can go in a file with a password. */
+    protectedFiles: boolean;
 }>;
 
 /** The folder the native picker chose: a one-time id and its name, never a path. */
-export type PickedFolder = Readonly<{id: string; name: string; empty: boolean}>;
+export type PickedFolder = Readonly<{
+    id: string;
+    name: string;
+    empty: boolean;
+    /** The protected file it is in; `top` when it is all of it, so `inside` can name a folder in it. */
+    protected: Readonly<{name: string; hasPassword: boolean; top: boolean}> | null;
+    /** Why nothing can be saved in it. */
+    problem: string | null;
+}>;
+
+/** What the picker came back with: a folder, or a protected file that asks for its password first. */
+export type Picked = Readonly<{folder: PickedFolder | null; locked: LockedStatus | null}>;
 
 /** `POST /api/new-ledger` / `/sample`: the folder's name and the files written there. */
 export type CreatedLedger = Readonly<{folder: string; files: readonly string[]}>;
@@ -55,6 +70,10 @@ export type SourceApp = Readonly<{
 /** `POST /api/new-ledger`'s body. */
 export type CreateLedgerBody = Readonly<{
     folderId: string;
+    /** A folder to make at the top of a protected file. */
+    inside?: string;
+    /** The size of the export that is imported next, so that too little room is known before anything is written. */
+    importing?: number;
     title: string;
     currency: CurrencyStyle;
     accounts: readonly TemplateAccount[];

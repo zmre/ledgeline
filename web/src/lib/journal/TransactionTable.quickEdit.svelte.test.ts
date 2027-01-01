@@ -6,6 +6,7 @@ import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {tick} from "svelte";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {keymap} from "#ui/keys/keymap.svelte.js";
+import {unsavedNow} from "#ui/lockedBooks/unsaved.js";
 import type {Transaction} from "#lib/domain/types.js";
 import {editing} from "#lib/stores/editing.svelte.js";
 import {journal} from "#lib/stores/journal.svelte.js";
@@ -545,5 +546,79 @@ describe("COMPONENT TransactionTable after a quick edit", () => {
         await saved(2);
         await later();
         expect(keys()).toEqual([]);
+    });
+});
+
+describe("COMPONENT a quick edit when the books are locked", () => {
+    const unsaved = () => unsavedNow().map((edit) => edit.what);
+
+    it("is asked about while it is typed and until it is written", async () => {
+        let land = (): void => {};
+        hold = new Promise((done) => (land = done));
+        await click(row(2).getByTestId("row-description"));
+        expect(unsaved()).toEqual([]);
+        await type(description(), "Bakery");
+        expect(unsaved()).toEqual(["the transaction"]);
+        const saving = unsavedNow()[0]?.save?.();
+        await saved();
+        expect(unsaved()).toEqual(["the transaction"]);
+        land();
+        expect(await saving).toBe(true);
+        expect(unsaved()).toEqual([]);
+        expect(txns[0]?.description).toBe("Bakery");
+    });
+
+    it("says when it can't be saved, and is forgotten when that is chosen", async () => {
+        await click(row(2).getByTestId("row-description"));
+        await type(description(), "Bakery");
+        unsavedNow()[0]?.discard?.();
+        expect(unsaved()).toEqual([]);
+        await later();
+        // Deleted elsewhere, though the list still shows it.
+        txns = txns.filter((txn) => txn.index !== 1);
+        await click(row(1).getByTestId("row-description"));
+        await type(description(), "The rent");
+        expect(await unsavedNow()[0]?.save?.()).toBe(false);
+        expect(batches).toEqual([]);
+    });
+
+    it("keeps the books open when the write fails while the question is up", async () => {
+        // Deleted elsewhere, though the list still shows it.
+        txns = txns.filter((txn) => txn.index !== 1);
+        await click(row(1).getByTestId("row-description"));
+        await type(description(), "The rent");
+        quickEdit.save();
+        const [asked] = unsavedNow();
+        expect(asked?.what).toBe("the transaction");
+        await later();
+        expect(unsaved()).toEqual([]);
+        expect(await asked?.save?.()).toBe(false);
+        // The next edit is one of its own.
+        await click(row(2).getByTestId("row-description"));
+        await type(description(), "Bakery");
+        expect(await unsavedNow()[0]?.save?.()).toBe(true);
+    });
+
+    it("locks once the edit it asked about is saved, though one before it was not", async () => {
+        // Deleted elsewhere, though the list still shows it.
+        txns = txns.filter((txn) => txn.index !== 1);
+        await click(row(1).getByTestId("row-description"));
+        await type(description(), "The rent");
+        quickEdit.save();
+        quickEdit.open({txn: BAKERY, half: false, focus: "description", description: true, account: null});
+        await later();
+        quickEdit.description = "Bakery";
+        expect(await unsavedNow()[0]?.save?.()).toBe(true);
+        expect(batches).toHaveLength(1);
+    });
+
+    it("keeps the books open when an edit still being saved is lost", async () => {
+        txns = txns.filter((txn) => txn.index !== 1);
+        await click(row(1).getByTestId("row-description"));
+        await type(description(), "The rent");
+        quickEdit.save();
+        quickEdit.open({txn: BAKERY, half: false, focus: "description", description: true, account: null});
+        quickEdit.description = "Bakery";
+        expect(await unsavedNow()[0]?.save?.()).toBe(false);
     });
 });

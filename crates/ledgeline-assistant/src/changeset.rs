@@ -10,8 +10,10 @@
 //! # Undo
 //!
 //! Every applied changeset keeps, per file, the bytes before and a revision
-//! of the bytes after, in the app's config folder (never the books folder).
-//! The last [`KEEP`] are kept, across restarts. Undo restores a file only if
+//! of the bytes after, in the app's config folder (never the books folder), or
+//! for protected books inside the protected file ([`BookDirs`]).
+//! The last [`KEEP`] are kept, across restarts, and fewer in a protected file
+//! that is nearly full. Undo restores a file only if
 //! it still holds exactly what the changeset wrote; if anything changed it
 //! since, undo stops and says which files, rather than clobbering newer work.
 //! There is no git.
@@ -20,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ledgeline_core::vault::{Revision, VaultPath};
+use ledgeline_shell::locked_books::BookDirs;
 use serde::{Deserialize, Serialize};
 
 use super::files::FileProposal;
@@ -30,7 +33,8 @@ use crate::error::AppError;
 /// Changesets kept for undo.
 pub(crate) const KEEP: usize = 50;
 
-const DIR: &str = "ai-changesets";
+/// The folder they are kept in.
+pub const DIR: &str = "ai-changesets";
 
 /// One file a changeset wrote.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,9 +70,9 @@ fn content_token(bytes: &[u8]) -> String {
     Revision::of_bytes(bytes).fingerprint.token()
 }
 
-fn store_dir(state: &Host) -> Result<PathBuf, AppError> {
-    state.app_dirs().config_file(DIR).ok_or_else(|| {
-        AppError::Unavailable("there is no config folder to keep undo history in".to_string())
+fn store_dir(dirs: &BookDirs) -> Result<PathBuf, AppError> {
+    dirs.state_file(DIR).ok_or_else(|| {
+        AppError::Unavailable("there is no folder to keep undo history in".to_string())
     })
 }
 
@@ -79,11 +83,37 @@ pub(crate) fn ledger_key(state: &Host) -> Result<String, AppError> {
         .snapshot()
         .storage()
         .ok_or_else(|| AppError::Conflict("no books are open".to_string()))?;
-    Ok(location.key(location.main()).to_string_lossy().into_owned())
+    let key = state.book_dirs().key_of(&location.key(location.main()));
+    Ok(key.to_string_lossy().into_owned())
+}
+
+/// Drop the oldest records in `dir`, `but` one, while `bytes` more would leave
+/// protected books nearly full.
+///
+/// # Errors
+/// Even with none, there wouldn't be room left to save the journal.
+fn make_room(dirs: &BookDirs, dir: &Path, bytes: u64, but: &str) -> Result<(), AppError> {
+    let mut names = record_names(dir);
+    names.sort();
+    for name in names {
+        if !dirs.would_be_low(bytes) {
+            return Ok(());
+        }
+        if name != but {
+            let _ = std::fs::remove_file(dir.join(name));
+        }
+    }
+    if dirs.could_still_save(bytes) {
+        return Ok(());
+    }
+    Err(AppError::Conflict(
+        "this protected file is nearly full".to_string(),
+    ))
 }
 
 /// Write `record` (owner-only) and drop all but the newest [`KEEP`].
-fn save_record(dir: &Path, record: &Record) -> Result<(), AppError> {
+fn save_record(dirs: &BookDirs, record: &Record) -> Result<(), AppError> {
+    let dir = &store_dir(dirs)?;
     std::fs::create_dir_all(dir)
         .map_err(|_| AppError::Internal("the undo history could not be saved".to_string()))?;
     #[cfg(unix)]
@@ -93,7 +123,10 @@ fn save_record(dir: &Path, record: &Record) -> Result<(), AppError> {
     }
     let bytes = serde_json::to_vec(record)
         .map_err(|_| AppError::Internal("the undo record could not be written".to_string()))?;
-    let path = dir.join(format!("{}.json", record.id));
+    let name = format!("{}.json", record.id);
+    let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    make_room(dirs, dir, size, &name)?;
+    let path = dir.join(name);
     ledgeline_core::edit::atomic_write(&path, &bytes)
         .map_err(|_| AppError::Internal("the undo history could not be saved".to_string()))?;
     #[cfg(unix)]
@@ -139,7 +172,9 @@ fn new_id() -> String {
 
 /// The changesets kept for the open books, newest first.
 pub(crate) fn history(state: &Host) -> Result<Vec<Record>, AppError> {
-    let dir = store_dir(state)?;
+    let Ok(dir) = store_dir(&state.book_dirs()) else {
+        return Ok(Vec::new());
+    };
     let ledger = ledger_key(state)?;
     let mut names = record_names(&dir);
     names.sort();
@@ -177,7 +212,9 @@ pub(crate) fn approve(
     }
     let edits: Vec<&EditInput> = staged.selection.iter().map(|&i| &input.edits[i]).collect();
     let ledger = ledger_key(state)?;
-    let dir = store_dir(state)?;
+    let dirs = state.book_dirs();
+    // Before anything is written: there is a place for the undo record.
+    store_dir(&dirs)?;
     let mut guard = state.lock_editor()?;
     let editor = crate::host::bound(&**state, &mut guard)?;
     if proposal::base_token(editor) != staged.base {
@@ -246,7 +283,7 @@ pub(crate) fn approve(
     // write stands (an `Err` here would leave the proposal open, inviting a
     // second approval of a change already made); the user can still edit it
     // back by hand.
-    let unkept = save_record(&dir, &record)
+    let unkept = save_record(&dirs, &record)
         .err()
         .map(|error| format!("The change was written, but it can't be undone from here: {error}"));
     Ok(Approved::Applied(record, unkept))
@@ -268,7 +305,9 @@ pub(crate) fn approve_files(
         ));
     }
     let ledger = ledger_key(state)?;
-    let dir = store_dir(state)?;
+    let dirs = state.book_dirs();
+    // Before anything is written: there is a place for the undo record.
+    store_dir(&dirs)?;
     let location = state
         .snapshot()
         .storage()
@@ -349,7 +388,7 @@ pub(crate) fn approve_files(
             .collect(),
         undone: false,
     };
-    let unkept = save_record(&dir, &record)
+    let unkept = save_record(&dirs, &record)
         .err()
         .map(|error| format!("The change was written, but it can't be undone from here: {error}"));
     Ok(Approved::Applied(record, unkept))
@@ -361,7 +400,8 @@ pub(crate) fn undo(state: &Host, id: &str) -> Result<Record, AppError> {
     if !valid_id(id) {
         return Err(AppError::NotFound("no such change".to_string()));
     }
-    let dir = store_dir(state)?;
+    let dirs = state.book_dirs();
+    let dir = store_dir(&dirs)?;
     let bytes = std::fs::read(dir.join(format!("{id}.json")))
         .map_err(|_| AppError::NotFound("no such change".to_string()))?;
     let mut record: Record = serde_json::from_slice(&bytes)
@@ -458,7 +498,10 @@ pub(crate) fn undo(state: &Host, id: &str) -> Result<Record, AppError> {
     state.resync_from_disk(&mut guard)?;
     drop(guard);
     record.undone = true;
-    save_record(&dir, &record)?;
+    if save_record(&dirs, &record).is_err() {
+        // It is undone all the same, and must not be offered again.
+        let _ = std::fs::remove_file(dir.join(format!("{id}.json")));
+    }
     Ok(record)
 }
 
@@ -476,24 +519,51 @@ mod tests {
 
     #[test]
     fn only_the_newest_are_kept() {
-        let dir = tempfile::tempdir().expect("dir");
+        let root = tempfile::tempdir().expect("dir");
+        let dirs = BookDirs::of_app(&ledgeline_shell::AppDirs::under(root.path()));
         for n in 0..(KEEP + 3) {
-            let record = Record {
-                id: format!("20261127T{:06}-0000abcd", n),
-                title: "t".into(),
-                applied_at: String::new(),
-                ledger: "l".into(),
-                files: vec![],
-                undone: false,
-            };
-            save_record(dir.path(), &record).expect("saved");
+            save_record(&dirs, &record(n)).expect("saved");
         }
-        let mut names = record_names(dir.path());
+        let mut names = record_names(&store_dir(&dirs).expect("a folder"));
         names.sort();
         assert_eq!(names.len(), KEEP);
         assert_eq!(
             names[0], "20261127T000003-0000abcd.json",
             "the oldest went first"
         );
+    }
+
+    fn record(n: usize) -> Record {
+        Record {
+            id: format!("20261127T{n:06}-0000abcd"),
+            title: "t".into(),
+            applied_at: String::new(),
+            ledger: "l".into(),
+            files: vec![],
+            undone: false,
+        }
+    }
+
+    /// The books come first in a file that can't grow.
+    #[cfg(unix)]
+    #[test]
+    fn a_nearly_full_protected_file_keeps_only_the_newest_undo() {
+        use ledgeline_shell::locked_books::testing::book_dirs_in;
+        let volume = tempfile::tempdir().expect("dir");
+        let roomy = book_dirs_in(volume.path(), |_| 0);
+        for n in 0..3 {
+            save_record(&roomy, &record(n)).expect("saved");
+        }
+        let kept = || record_names(&store_dir(&roomy).expect("a folder"));
+        assert_eq!(kept().len(), 3);
+
+        // Room for the journal once more, but not three times.
+        let low = book_dirs_in(volume.path(), |left| left / 2);
+        save_record(&low, &record(3)).expect("saved");
+        assert_eq!(kept(), ["20261127T000003-0000abcd.json"]);
+
+        let full = book_dirs_in(volume.path(), |left| left.saturating_mul(2));
+        assert!(save_record(&full, &record(4)).is_err());
+        assert_eq!(kept(), Vec::<String>::new());
     }
 }

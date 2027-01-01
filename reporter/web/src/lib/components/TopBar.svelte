@@ -12,6 +12,8 @@
     import ActionButton from "./ActionButton.svelte";
     import Icon from "./Icon.svelte";
     import SyncButton from "./SyncButton.svelte";
+    import LockButton from "#ui/lockedBooks/LockButton.svelte";
+    import {lockedBooks} from "#lib/lockedBooks.js";
     import {tabHref} from "#lib/nav.js";
     import {problems} from "#lib/problems.svelte.js";
     import {TABS, tabOf, type Tab} from "#lib/shell.js";
@@ -133,6 +135,7 @@
                 {folderName}
             </span>
         {/if}
+        <LockButton store={lockedBooks} />
     </div>
 </header>
 <!-- eslint-enable svelte/no-navigation-without-resolve -->

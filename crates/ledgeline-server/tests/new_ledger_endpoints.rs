@@ -214,14 +214,14 @@ async fn status_says_whether_a_ledger_can_be_made_and_one_is_open() {
     let (_, body) = desktop.call("GET", "/api/new-ledger", None).await;
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({"desktop": true, "journalOpen": true})
+        json!({"desktop": true, "journalOpen": true, "protectedFiles": false})
     );
 
     let first = Desktop::first_run();
     let (_, body) = first.call("GET", "/api/new-ledger", None).await;
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({"desktop": true, "journalOpen": false})
+        json!({"desktop": true, "journalOpen": false, "protectedFiles": false})
     );
 }
 
@@ -235,12 +235,14 @@ async fn the_headless_server_can_list_templates_but_never_write() {
     let (_, body) = call(&state, "GET", "/api/new-ledger", None).await;
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({"desktop": false, "journalOpen": true})
+        json!({"desktop": false, "journalOpen": true, "protectedFiles": false})
     );
     let (status, _) = call(&state, "GET", "/api/new-ledger/template?kind=empty", None).await;
     assert_eq!(status, StatusCode::OK);
     for (uri, body) in [
         ("/api/new-ledger/folder", None),
+        ("/api/new-ledger/unlock", Some(json!({"password": "x"}))),
+        ("/api/new-ledger/leave", None),
         ("/api/new-ledger/sample", None),
         (
             "/api/new-ledger",
@@ -591,6 +593,9 @@ async fn every_new_ledger_route_requires_the_token() {
         ("POST", "/api/new-ledger"),
         ("GET", "/api/new-ledger/template?kind=empty"),
         ("POST", "/api/new-ledger/folder"),
+        ("GET", "/api/new-ledger/unlock"),
+        ("POST", "/api/new-ledger/unlock"),
+        ("POST", "/api/new-ledger/leave"),
         ("POST", "/api/new-ledger/sample"),
     ] {
         for (auth, refused) in [(None, true), (Some("Bearer integration-test-token"), false)] {

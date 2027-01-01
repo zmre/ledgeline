@@ -10,6 +10,7 @@
 
 use ledgeline_core::ui_prefs::{self as prefs, LedgerSlot, Schema, UiPrefsError};
 use serde_json::Value as Json;
+use std::path::Path;
 
 pub(crate) use prefs::ledgeline::{
     AUTO_PRICE_KEYS, AUTO_RECOGNIZE_KEYS, SYNC_APPROVED, SYNC_DISMISSED, SYNC_KEYS,
@@ -55,6 +56,21 @@ fn context(state: &AppState) -> prefs::Context<'_> {
         ledger_id: location
             .as_deref()
             .map(|location| prefs::ledger_key(&location.key(location.main()))),
+    }
+}
+
+/// [`context`] for what is in the user's words, from the books: protected ones
+/// keep a `ui-prefs.toml` of their own for it ([`AppState::book_dirs`]).
+fn context_in_books(state: &AppState) -> prefs::Context<'_> {
+    let dirs = state.book_dirs();
+    let context = context(state);
+    prefs::Context {
+        global_file: dirs.state_file(prefs::GLOBAL_FILE),
+        ledger_id: context
+            .ledger_id
+            .as_deref()
+            .map(|id| dirs.key_of(Path::new(id)).to_string_lossy().into_owned()),
+        ..context
     }
 }
 
@@ -238,15 +254,40 @@ pub(crate) fn sync_settings(state: &AppState) -> SyncSettings {
 
 /// The global `ui-prefs.toml` as text, `None` when there is none
 /// ([`prefs::global_text`]). For what no schema describes: the assistant's
-/// `[ai]` profiles and the Custom report chosen for each set of books.
+/// `[ai]` profiles.
+#[cfg(feature = "ai")]
 pub(crate) fn global_text(state: &AppState) -> Result<Option<String>, AppError> {
     Ok(prefs::global_text(&context(state))?)
 }
 
 /// Rewrite the global `ui-prefs.toml` with `edit` ([`prefs::edit_global_text`]).
+#[cfg(feature = "ai")]
 pub(crate) fn edit_global_text(
     state: &AppState,
     edit: impl Fn(&str) -> Result<String, AppError>,
 ) -> Result<(), AppError> {
     prefs::edit_global_text(&context(state), edit)
+}
+
+/// The `ui-prefs.toml` that names things in the open books, `None` when there
+/// is none, and what it keys these books by: the global one, or for protected
+/// books the one inside them. For the Custom report's choice.
+pub(crate) fn books_text(state: &AppState) -> Result<Option<(String, String)>, AppError> {
+    let context = context_in_books(state);
+    let text = prefs::global_text(&context)?;
+    Ok(text.zip(context.ledger_id))
+}
+
+/// Rewrite the file of [`books_text`] with `edit`, which is given its text and
+/// what it keys these books by.
+pub(crate) fn edit_books_text(
+    state: &AppState,
+    edit: impl Fn(&str, &str) -> Result<String, AppError>,
+) -> Result<(), AppError> {
+    let context = context_in_books(state);
+    let ledger = context
+        .ledger_id
+        .clone()
+        .ok_or_else(|| AppError::Conflict("open a journal first".to_string()))?;
+    prefs::edit_global_text(&context, |text| edit(text, &ledger))
 }

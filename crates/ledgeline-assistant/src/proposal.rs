@@ -1925,7 +1925,7 @@ impl Trees {
             .map_err(|_| "hledger isn't available".to_string())?;
         let scratch = tempfile::Builder::new()
             .prefix("ledgeline-proposal-")
-            .tempdir_in(&state.app_dirs().temp_dir)
+            .tempdir_in(state.book_dirs().temp_dir)
             .map_err(|_| "a scratch folder could not be made".to_string())?;
         let old = materialize(base, &scratch.path().join("before"))?;
         let new = materialize(staged, &scratch.path().join("after"))?;

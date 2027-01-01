@@ -367,10 +367,10 @@ across repos, leaving out what the other journals in a root include tree
 already record.
 
 `just package-mac` wraps `.#macApp` and copies a writable copy to `dist/Ledgeline.app`.
-`just package-dmg` goes one step further and builds an **unsigned**
-`dist/Ledgeline-<version>-arm64.dmg` for inspecting the packaging locally. The
-signed, notarized, distributable DMG is built only by the release workflow.
-See [releasing.md](releasing.md).
+`just package-dmg` builds all three apps and an **unsigned**
+`dist/Ledgeline-<version>-arm64.dmg` holding them, for inspecting the packaging
+locally. The signed, notarized, distributable DMG is built only by the release
+workflow. See [The DMG window](releasing.md#the-dmg-window).
 
 ### Opening journals from Finder
 
@@ -604,7 +604,7 @@ dependency layer (populated once, then pulled from Cachix on later runs). The
 (they share the release deps layers), runs the vitest contract suites against the engine, then
 the Playwright specs of Ledgeline, the invoicer (`invoicer/web/e2e`, what `just invoicer-e2e`
 runs locally, on ports 5197–5199 and 4273) and Reporter (`reporter/web/e2e`, `just
-reporter-e2e`, ports 5181–5189). `reporterForE2e` is Reporter with the test fakes on, so the
+reporter-e2e`, ports 5181–5190). `reporterForE2e` is Reporter with the test fakes on, so the
 assistant's specs have a scripted model; it is never shipped. Each suite runs even when
 another failed, so one red suite does not hide the others. The 120-minute
 timeout covers a cold release deps layer plus the suites. The invoicer's and Reporter's suites

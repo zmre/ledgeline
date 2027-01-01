@@ -33,6 +33,10 @@
 //! Exit codes: 0 done; 1 `check` or `reconcile` found errors; 2 the command
 //! couldn't run (a usage error, books that don't open, a refused write).
 
+// Not std's, which panics once nobody reads stderr.
+#[macro_use(eprintln)]
+extern crate ledgeline_core;
+
 #[cfg(feature = "server-core")]
 mod app;
 mod customers;
@@ -446,6 +450,14 @@ enum Source {
 /// most recent journal (shared with Ledgeline), or none. Never
 /// `$LEDGER_FILE`.
 fn find_journal(cli: &Cli) -> Result<Option<(PathBuf, Source)>, Failure> {
+    Ok(named_journal(cli)?.or_else(|| {
+        ledgeline_shell::recents::most_recent(&AppDirs::from_env())
+            .map(|path| (path, Source::Recent))
+    }))
+}
+
+/// [`find_journal`], but for the most recent one.
+fn named_journal(cli: &Cli) -> Result<Option<(PathBuf, Source)>, Failure> {
     if let (Some(a), Some(b)) = (&cli.journal, &cli.file)
         && a != b
     {
@@ -460,8 +472,7 @@ fn find_journal(cli: &Cli) -> Result<Option<(PathBuf, Source)>, Failure> {
     if let Some(path) = std::env::var_os(FIXTURE_ENV).filter(|v| !v.is_empty()) {
         return Ok(Some((PathBuf::from(path), Source::Env)));
     }
-    Ok(ledgeline_shell::recents::most_recent(&AppDirs::from_env())
-        .map(|path| (path, Source::Recent)))
+    Ok(None)
 }
 
 /// [`find_journal`], where a command needs one.
@@ -964,7 +975,7 @@ fn run_app(cli: &Cli) -> Result<ExitCode, Failure> {
         ));
     }
     let args = app::AppArgs {
-        journal: find_journal(cli)?.map(|(path, _)| path),
+        journal: named_journal(cli)?.map(|(path, _)| path),
         server: cli.server,
         host: cli.host.clone(),
         port: cli.port,
@@ -1364,6 +1375,12 @@ fn run_reconcile(cli: &Cli, args: &ReconcileArgs) -> Result<ExitCode, Failure> {
 /// The command line: parse the arguments, run the command (or the app),
 /// print, and answer the process's exit code.
 pub fn run_cli() -> ExitCode {
+    // This program started again to lock protected books after the app has gone:
+    // before the arguments are read (it is hidden from them) and before any
+    // window.
+    if let Some(code) = ledgeline_shell::locked_books::run_before_the_app() {
+        return code;
+    }
     // The stderr log and panic hook every app's server shares: errors and
     // panics by default, more with `$LEDGELINE_LOG` / `$RUST_LOG`.
     ledgeline_shell::logging::init(ledgeline_shell::logging::LogOptions::default());

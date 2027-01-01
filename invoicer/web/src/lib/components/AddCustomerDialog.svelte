@@ -5,6 +5,7 @@
      customers page edits everything else. -->
 <script lang="ts">
     import {modalKeys} from "#lib/keys/modalKeys.svelte.js";
+    import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
     import {registerNativeOverlay} from "#ui/native/bridge.svelte.js";
     import {untrack} from "svelte";
     import {createCustomer, emptyForm, newCustomerFields, type ContactKind, type CustomerSaved} from "#lib/customers.js";
@@ -36,6 +37,8 @@
     let terms = $state<number | null>(null);
     let busy = $state(false);
     let error = $state<string | null>(null);
+
+    $effect(() => holdUnsaved({what: "the new customer", dirty: () => [name, email, address].some((text) => text.trim() !== "") || terms !== null}));
 
     async function submit(event: SubmitEvent): Promise<void> {
         event.preventDefault();

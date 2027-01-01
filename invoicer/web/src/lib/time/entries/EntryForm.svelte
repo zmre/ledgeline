@@ -11,6 +11,7 @@
     import {untrack} from "svelte";
     import AccountInput from "#ui/components/AccountInput.svelte";
     import DateInput from "#ui/components/DateInput.svelte";
+    import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
     import type {EntryEdit, EntryView, NewEntry} from "../api/entries.js";
     import type {WriteOutcome} from "./entriesStore.svelte.js";
     import {parseDuration} from "../duration.js";
@@ -52,6 +53,10 @@
     let busy = $state(false);
     let error = $state<string | null>(null);
     let suggestion = $state<string | null>(null);
+
+    const typed = (): string => JSON.stringify([date, account, duration, note, start, end]);
+    const before = typed();
+    $effect(() => holdUnsaved({what: "the time entry", dirty: () => typed() !== before}));
 
     const warning = $derived(noteProblem(note));
     const durationBad = $derived(duration.trim() !== "" && parseDuration(duration) === null);

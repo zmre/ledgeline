@@ -8,6 +8,9 @@
 //!
 //! Not one of the settings the page can save (`PATCH /api/ui-prefs` doesn't
 //! know the key): it names a file to read, and only this server decides those.
+//! Titles are the user's words, so protected books keep the choice in a file of
+//! that name inside them ([`ui_prefs::books_text`]).
+//!
 //! The session keeps it instead when the file can't hold it: the browser
 //! harness, a settings file managed elsewhere (a symlink), no config folder.
 
@@ -176,6 +179,10 @@ fn write(text: &str, ledger: &str, choice: &Choice) -> Result<String, AppError> 
 pub(super) struct Kept(Mutex<HashMap<String, Choice>>);
 
 impl Kept {
+    pub fn clear(&self) {
+        self.lock().clear();
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Choice>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -188,7 +195,7 @@ pub(super) fn current(state: &AppState) -> Option<Choice> {
     if kept.is_some() || state.ui_prefs().is_browser() {
         return kept;
     }
-    let text = ui_prefs::global_text(state).ok()??;
+    let (text, ledger) = ui_prefs::books_text(state).ok()??;
     read(&text, &ledger)
 }
 
@@ -202,14 +209,18 @@ pub(super) fn save(state: &AppState, choice: &Choice) -> Result<Option<String>, 
         kept.lock().insert(ledger, choice.clone());
         return Ok(None);
     }
-    match ui_prefs::edit_global_text(state, |text| write(text, &ledger, choice)) {
+    match ui_prefs::edit_books_text(state, |text, ledger| write(text, ledger, choice)) {
         Ok(()) => {
             kept.lock().remove(&ledger);
             Ok(None)
         }
         Err(error) => {
             kept.lock().insert(ledger, choice.clone());
-            Ok(Some(error.to_string()))
+            Ok(Some(if state.protected_books().can_lock() {
+                "nothing can be saved in these books.".to_string()
+            } else {
+                error.to_string()
+            }))
         }
     }
 }

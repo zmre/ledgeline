@@ -47,7 +47,9 @@ test-integration port="5055":
     # own ui-prefs.toml in the config dir; browser mode reads and writes no
     # settings file, so UI prefs stay with the client.
     export LEDGELINE_UI_PREFS_IN_BROWSER=1
-    cargo build -p ledgeline
+    # No protected files: a test must never ask the Mac for its disk images.
+    export LEDGELINE_LOCKED_BOOKS_FAKE="$PWD/target/no-protected-files"
+    cargo build -p ledgeline --features test-fakes
     ./target/debug/ledgeline --server fixtures/sample.journal --port {{port}} &
     server=$!
     trap 'kill "$server" 2>/dev/null || true' EXIT
@@ -89,7 +91,7 @@ e2e:
 # Run the invoicer's e2e tests (playwright)
 invoicer-e2e:
     cd invoicer/web && bun run build
-    cargo build -p ledgeline-invoicer
+    cargo build -p ledgeline-invoicer --features test-fakes
     cd invoicer/web && bun run test:e2e
 
 # Reporter's suite (reporter/web/e2e): servers on 5181 (books),
@@ -122,7 +124,7 @@ docs-screenshots:
 # Record the demo video and rebuild docs/images/demo.*
 demo-video:
     cd web && bun run build
-    cargo build -p ledgeline
+    cargo build -p ledgeline --features test-fakes
     cd web && bunx playwright test -c playwright.demo.config.ts
     scripts/demo-video.sh
 
@@ -131,14 +133,14 @@ demo-video:
 # Record Ledgeline Invoicer's demo video
 demo-video-invoicer:
     cd invoicer/web && bun run build
-    cargo build -p ledgeline-invoicer
+    cargo build -p ledgeline-invoicer --features test-fakes
     cd web && bunx playwright test -c playwright.demo-invoicer.config.ts
     scripts/demo-video.sh invoicer
 
 # Record Ledgeline Reporter's demo video
 demo-video-reporter:
     cd reporter/web && bun run build
-    cargo build -p ledgeline-reporter
+    cargo build -p ledgeline-reporter --features test-fakes
     cd web && bunx playwright test -c playwright.demo-reporter.config.ts
     scripts/demo-video.sh reporter
 
@@ -161,8 +163,9 @@ check:
 
 # CI's `spa` job runs the same four `bun run lint`s;
 # it is in `pre-push` below too, so a push never finds out from CI.
-# prettier --check + eslint over the SPAs and the shared UI package
+# prettier --check + eslint over the SPAs and the shared UI package, and that no test run can reach real disk images
 lint:
+    bun scripts/check-stand-ins.ts
     cd web && bun run lint
     cd packages/ui && bun run lint
     cd invoicer/web && bun run lint
@@ -271,6 +274,22 @@ icons:
 rules-check:
     ./scripts/check-rules-fixtures.sh
 
+# Opt-in: it makes a few small images in a temp folder and attaches them, so
+# Finder shows them for a moment. One test at a time, since each checks that all
+# of its own are gone.
+# Protected books against real encrypted disk images (macOS)
+[macos]
+locked-books-check:
+    LEDGELINE_DISK_IMAGE_CHECK=1 cargo test -p ledgeline-shell --test locked_books_images --test locked_books_asif -- --test-threads 1
+
+# For a person, never an agent or CI: it runs the real `diskutil`, on two small
+# images of its own. About a minute, asks for nothing, and ends with PASS or
+# FAIL. The recipe above rehearses the same steps with a stand-in.
+# Protected books against real .asif images (macOS 26 or later; run it by hand)
+[macos]
+locked-books-check-asif:
+    ./scripts/check-asif.sh /usr/sbin/diskutil
+
 # Regenerate the rules-matching goldens in fixtures/import/match/golden/ from
 # real `hledger print -O json` runs. Run this ONLY when a match fixture or the
 # scoring signals changed on purpose — the committed goldens are what keep
@@ -323,6 +342,7 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline --test qif_endpoints
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline --test review_rules_endpoints
     LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline --test sync_endpoints
+    LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline --test protected_books_leaks
     LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline --test sync_sources
     LEDGELINE_HLEDGER_SYNC_CHECK=1 cargo test -p ledgeline-reporter --lib app::sync::
     LEDGELINE_HLEDGER_QBJOURNAL_CHECK=1 cargo test -p ledgeline --test qb_journal_hledger_check
@@ -386,7 +406,9 @@ snapshot-native port="5078":
     config=$(mktemp -d)
     export LEDGELINE_CONFIG_DIR="$config"
     out=fixtures/native/v1
-    cargo build -p ledgeline
+    # No protected files: a test must never ask the Mac for its disk images.
+    export LEDGELINE_LOCKED_BOOKS_FAKE="$PWD/target/no-protected-files"
+    cargo build -p ledgeline --features test-fakes
     ./target/debug/ledgeline --server fixtures/sample.journal --port {{port}} &
     server=$!
     trap 'kill "$server" 2>/dev/null || true; rm -rf "$config"' EXIT
@@ -453,24 +475,40 @@ package-mac:
     chmod -R u+w dist/Ledgeline.app
     @echo "Built dist/Ledgeline.app — run it with: open dist/Ledgeline.app"
 
-# Local twin of the release workflow's DMG step, MINUS signing and notarization
-# (both need the Apple secrets, which only CI holds). Use it to eyeball the
-# mounted volume's layout after changing the packaging; use the workflow's
+# Local twin of the release workflow's `dmg` job, MINUS signing and notarization
+# (both need the Apple secrets, which only CI holds). Use it to look at the
+# DMG's window after changing the picture or the layout; use the workflow's
 # `dry_run` for a faithful rehearsal. The result is NOT distributable: an
 # unsigned DMG is refused by Gatekeeper on any Mac that downloads it.
-# Build an UNSIGNED dmg locally for inspecting the packaging
-package-dmg: package-mac
+#
+# Without APPS it builds all three apps with Nix first. To skip that, name a
+# folder that already holds them, e.g. `just package-dmg result/Applications`.
+# Build an UNSIGNED dmg of all three apps locally, for inspecting the packaging
+package-dmg APPS="":
     #!/usr/bin/env bash
     set -euo pipefail
-    version=$(nix eval --raw .#ledgeline.version)
+    apps="{{APPS}}"
+    if [ -z "$apps" ]; then
+        nix build .#default --accept-flake-config -o result-macapps
+        apps=result-macapps/Applications
+    fi
     staging=$(mktemp -d)
     trap 'rm -rf "$staging"' EXIT
-    cp -R dist/Ledgeline.app "$staging/Ledgeline.app"
-    # What makes the mounted volume the familiar drag-to-install window.
-    ln -s /Applications "$staging/Applications"
-    hdiutil create -volname "Ledgeline $version" \
-        -srcfolder "$staging" -ov -format UDZO "dist/Ledgeline-$version-arm64.dmg"
-    echo "Built dist/Ledgeline-$version-arm64.dmg (UNSIGNED — local inspection only)"
+    # A writable copy: the Nix store's is read-only, and may be links.
+    for app in "Ledgeline" "Ledgeline Invoicer" "Ledgeline Reporter"; do
+        cp -RL "$apps/$app.app" "$staging/"
+    done
+    chmod -R u+w "$staging"
+    version=$(./scripts/release.sh current)
+    DMG_REQUIRE_LAYOUT=1 ./scripts/make-dmg.sh "$version" arm64 "$staging"
+    echo "UNSIGNED, for local inspection only. Look at it with:"
+    echo "    open dist/Ledgeline-$version-arm64.dmg"
+
+# From graphics-sources/dmg-background.svg. With PREVIEW, also writes a PNG
+# mock-up of the window with the icons in place.
+# Regenerate the picture in the macOS DMG's window (assets/dmg/background.tiff)
+dmg-art PREVIEW="":
+    nix develop --accept-flake-config .#dmg -c ./scripts/gen-dmg-art.sh {{PREVIEW}}
 
 # --- Releases (see docs/development/releasing.md) ---
 

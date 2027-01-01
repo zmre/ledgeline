@@ -1,4 +1,5 @@
-# Tagged releases: build, sign, notarize and publish the macOS DMGs.
+# Tagged releases: build, sign, notarize and publish the macOS DMG, and build
+# and publish the Windows installers.
 #
 # Trigger: pushing a `v*` tag (e.g. `v0.1.0`). The tag must match the workspace
 # version in Cargo.toml — see the "Verify the tag" step for why that is enforced
@@ -10,9 +11,9 @@
 # that cannot be tested locally, and finding out it is misconfigured while cutting
 # a real release is the worst time to find out.
 #
-# THREE DMGs per tag, all Apple Silicon: Ledgeline, Ledgeline Invoicer and
-# Ledgeline Reporter.
-# Intel Macs were dropped in 0.4.0 (nixpkgs 26.11 no longer supports
+# ONE DMG per tag, Apple Silicon, holding Ledgeline, Ledgeline Invoicer and
+# Ledgeline Reporter: `package` builds and signs each app, `dmg` puts them
+# together. Intel Macs were dropped in 0.4.0 (nixpkgs 26.11 no longer supports
 # x86_64-darwin). See the `package` job.
 name: Release
 
@@ -46,7 +47,7 @@ jobs:
   # is usually the ~65-minute uncached build, and serialised in front of the
   # package legs it would make every release about two hours long.
   # Signing and notarizing a build that later fails here publishes nothing:
-  # the DMGs stay workflow artifacts and no GitHub Release is created.
+  # the DMG stays a workflow artifact and no GitHub Release is created.
   #
   # Every macOS job here is on `macos-15`, not `macos-latest`, for the reason
   # ci.yml gives: an image bump (new Xcode, codesign, notarytool, hdiutil) is
@@ -94,13 +95,12 @@ jobs:
   # (`cargoArtifactsReporter`) is chained on the invoicer's.
   #
   # Per-entry keys:
-  #   app        artifact-name prefix (`<app>-macos-<arch>`)
-  #   appName    the bundle is `<appName>.app`; also the DMG's volume name
+  #   app        artifact-name prefix (`<app>-app-<arch>`), and its zip's name
+  #   appName    the bundle is `<appName>.app`
   #   exe        Contents/MacOS/<exe>, Info.plist's CFBundleExecutable
   #   flakeAttr  the flake package that builds `Applications/<appName>.app`
-  #   dmgPrefix  `<dmgPrefix>-<version>-<arch>.dmg`; no spaces in a download
   package:
-    name: ${{ matrix.appName }} DMG (${{ matrix.arch }})
+    name: ${{ matrix.appName }}.app (${{ matrix.arch }})
     runs-on: macos-15
     strategy:
       # One app's failure must NOT cancel the other's working build: each leg
@@ -112,14 +112,12 @@ jobs:
             appName: Ledgeline
             exe: ledgeline
             flakeAttr: macApp
-            dmgPrefix: Ledgeline
             arch: arm64
             nixSystem: aarch64-darwin
           - app: invoicer
             appName: Ledgeline Invoicer
             exe: ledgeline-invoicer
             flakeAttr: invoicerMacApp
-            dmgPrefix: LedgelineInvoicer
             arch: arm64
             nixSystem: aarch64-darwin
           # Ledgeline Reporter. Bundles hledger, as
@@ -128,18 +126,16 @@ jobs:
             appName: Ledgeline Reporter
             exe: ledgeline-reporter
             flakeAttr: reporterMacApp
-            dmgPrefix: LedgelineReporter
             arch: arm64
             nixSystem: aarch64-darwin
     env:
-      # Was a workflow-level `env` when there was only one architecture.
-      DMG_ARCH: ${{ matrix.arch }}
       # The bundle's path under dist/. Contains a space for the invoicer
       # and Reporter ("Ledgeline Invoicer.app"), so every use below is quoted.
       APP_BUNDLE: dist/${{ matrix.appName }}.app
       APP_NAME: ${{ matrix.appName }}
       APP_EXE: ${{ matrix.exe }}
-      DMG_PREFIX: ${{ matrix.dmgPrefix }}
+      # The signed app travels to the `dmg` job in this. No spaces, unlike appName.
+      APP_ZIP: ${{ matrix.app }}-app-${{ matrix.arch }}.zip
       # Computed ONCE, because getting it wrong in either direction is bad: a
       # silently unsigned release, or a dry run that burns a notarization slot.
       # On a `push` the `inputs` context is empty, so `!inputs.dry_run` alone
@@ -211,7 +207,7 @@ jobs:
           # The Nix store is read-only; codesign has to rewrite these files.
           chmod -R u+w "$APP_BUNDLE"
 
-      # The bundle is the arch its DMG name claims. Nothing else here would
+      # The bundle is the arch the DMG's name claims. Nothing else here would
       # notice a mismatch: it would sign, notarize, staple and publish, and the
       # first symptom would be a user's "Ledgeline quit unexpectedly".
       #
@@ -247,8 +243,12 @@ jobs:
       # Everything from here to stapling is skipped on a dry run. The guard is a
       # step-level `if` rather than a second job so the artifact path stays the
       # same in both modes.
+      #
+      # The `&name` anchors: the `dmg` job signs too, and reuses these steps
+      # as `*name`.
 
-      - name: Check signing secrets are present
+      - &signing-secrets
+        name: Check signing secrets are present
         if: ${{ env.SIGN == 'true' }}
         env:
           MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
@@ -280,7 +280,8 @@ jobs:
       # job. This one is created here, unlocked for this job only, and destroyed
       # in the always() cleanup step below. The password is generated rather than
       # stored as a secret — nothing outside this job ever needs it.
-      - name: Import the Developer ID certificate
+      - &signing-keychain
+        name: Import the Developer ID certificate
         if: ${{ env.SIGN == 'true' }}
         id: keychain
         env:
@@ -421,42 +422,118 @@ jobs:
           # `ditto -c -k --keepParent` is the archiver Apple documents as
           # preserving the signature; `zip` mangles symlinks and extended
           # attributes, and the submission is rejected for it.
-          ditto -c -k --keepParent "$APP_BUNDLE" "$RUNNER_TEMP/$DMG_PREFIX.zip"
+          ditto -c -k --keepParent "$APP_BUNDLE" "$RUNNER_TEMP/notarize.zip"
 
-          ./scripts/notarize.sh "$RUNNER_TEMP/$DMG_PREFIX.zip"
+          ./scripts/notarize.sh "$RUNNER_TEMP/notarize.zip"
 
           # Staples the ticket INTO the bundle, so first launch works offline.
           xcrun stapler staple "$APP_BUNDLE"
           xcrun stapler validate "$APP_BUNDLE"
 
-      # --- DMG -----------------------------------------------------------------
+      # `source=Notarized Developer ID` is the exact string that means a
+      # downloaded copy opens with no right-click-Open dance; anything else
+      # (`Unnotarized Developer ID`, a rejection) fails the release here instead
+      # of on a user's Mac. The `dmg` job asks again of the copy in the DMG.
+      - name: Verify Gatekeeper accepts the app
+        if: ${{ env.SIGN == 'true' }}
+        run: |
+          set -euo pipefail
+          codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+          spctl --assess --type exec -vvv "$APP_BUNDLE" 2>&1 | tee /tmp/spctl-app.txt
+          grep -q "source=Notarized Developer ID" /tmp/spctl-app.txt
 
-      # Plain `hdiutil`, no `create-dmg` dependency. The `/Applications` symlink
-      # is what makes the mounted volume the familiar drag-to-install window.
-      # UDZO is the compressed read-only format every macOS since 10.4 mounts.
+      # Zipped with `ditto`, as for the notary: an artifact upload of the bare
+      # bundle would drop its symlinks, permissions and extended attributes, and
+      # with them the signature. The name doesn't end in `-macos-<arch>`, so the
+      # `release` job never picks it up.
+      - name: Zip the app for the DMG
+        run: ditto -c -k --keepParent "$APP_BUNDLE" "dist/$APP_ZIP"
+
+      - name: Upload the app for the DMG
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.app }}-app-${{ matrix.arch }}
+          path: dist/${{ env.APP_ZIP }}
+          if-no-files-found: error
+          retention-days: 3
+
+      # `always()`: a failed signing or notarization step must not leave a
+      # Developer ID private key sitting in a keychain on a reusable runner.
+      - &remove-keychain
+        name: Remove the signing keychain
+        if: ${{ always() && env.SIGN == 'true' }}
+        run: |
+          security list-keychains -d user -s login.keychain-db || true
+          security delete-keychain "$RUNNER_TEMP/ledgeline-signing.keychain-db" || true
+          # The notary key never lands here: scripts/notarize.sh writes it to
+          # its own mktemp -d and removes it on exit.
+          rm -f "$RUNNER_TEMP/certificate.p12"
+
+  # One DMG with all three apps: a window that says which one to drag to
+  # Applications, what each is for, and that two of them are optional.
+  #
+  # Its own job because it needs every `package` leg's app, already signed,
+  # notarized and stapled. An architecture is one entry here as well.
+  #
+  # Always uploaded, dry run or not. A dry run's DMG is unsigned, but its window
+  # is the real one: open it to check a change to the picture or the layout.
+  dmg:
+    name: macOS DMG (${{ matrix.arch }})
+    needs: package
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64]
+    env:
+      # As in `package`.
+      SIGN: ${{ github.event_name == 'push' || inputs.dry_run == false }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Only the window's layout needs Nix (`nix develop .#dmg`), and
+      # make-dmg.sh does without the layout if it has to, so this may fail.
+      # No Cachix: that shell is all cache.nixos.org's.
+      - name: Install Nix
+        continue-on-error: true
+        uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
+
+      - name: Download the three apps
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-app-${{ matrix.arch }}"
+          path: zips
+          merge-multiple: true
+
+      - name: Unpack the apps
+        run: |
+          set -euo pipefail
+          for zip in zips/*.zip; do
+            ditto -x -k "$zip" apps
+          done
+          ls -l apps
+
+      - *signing-secrets
+
+      - *signing-keychain
+
+      # If the window can't be laid out, a release still gets a DMG, with a
+      # plain window and a warning on the run. A dry run fails instead: it is
+      # what finds such a problem before a release does.
       - name: Build the DMG
         id: dmg
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          DMG_REQUIRE_LAYOUT: ${{ env.SIGN != 'true' && '1' || '' }}
         run: |
           set -euo pipefail
-          name="${DMG_PREFIX}-${VERSION}-${DMG_ARCH}.dmg"
-          staging="$RUNNER_TEMP/dmg-root"
-          mkdir -p "$staging"
-          # `ditto`, not `cp -R`: the app has just been signed and stapled, and
-          # ditto is the copier Apple documents as preserving everything that
-          # carries — extended attributes and resource forks included. `cp -R`
-          # drops xattrs, which is the kind of thing that produces a DMG whose
-          # app is mysteriously un-notarized on the user's machine only.
-          ditto "$APP_BUNDLE" "$staging/$APP_NAME.app"
-          ln -s /Applications "$staging/Applications"
+          version=$(./scripts/release.sh current)
+          ./scripts/make-dmg.sh "$version" "$ARCH" apps
+          echo "path=dist/Ledgeline-$version-$ARCH.dmg" >> "$GITHUB_OUTPUT"
 
-          hdiutil create -volname "$APP_NAME $VERSION" \
-            -srcfolder "$staging" -ov -format UDZO "dist/$name"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "path=dist/$name" >> "$GITHUB_OUTPUT"
-
-      # The DMG is a separate artifact from the app and needs its own signature
+      # The DMG is a separate artifact from the apps and needs its own signature
       # and its own ticket — Gatekeeper checks the disk image the user
       # double-clicks, not just what is inside it.
       - name: Sign, notarize and staple the DMG
@@ -478,66 +555,50 @@ jobs:
           xcrun stapler staple "$DMG"
 
       # The end-to-end assertion, made against the artifact we are about to
-      # publish rather than against any step that produced it. `source=Notarized
-      # Developer ID` is the exact string that means a downloaded copy opens with
-      # no right-click-Open dance; anything else (`Unnotarized Developer ID`, a
-      # rejection) fails the release here instead of on a user's Mac.
+      # publish rather than against any step that produced it: every app must
+      # still be notarized as copied out of the mounted DMG, which is what the
+      # user actually does.
       - name: Verify Gatekeeper accepts the result
         if: ${{ env.SIGN == 'true' }}
         env:
           DMG: ${{ steps.dmg.outputs.path }}
         run: |
           set -euo pipefail
-          echo "--- app ---"
-          codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
-          spctl --assess --type exec -vvv "$APP_BUNDLE" 2>&1 | tee /tmp/spctl-app.txt
-          grep -q "source=Notarized Developer ID" /tmp/spctl-app.txt
-
-          echo "--- dmg ---"
           xcrun stapler validate "$DMG"
 
-          echo "--- staple survives a mount+copy (what the user actually does) ---"
           mount=$(hdiutil attach "$DMG" -nobrowse -readonly | awk -F'\t' 'END { print $NF }')
           trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true' EXIT
-          spctl --assess --type exec -vvv "$mount/$APP_NAME.app" 2>&1 | tee /tmp/spctl-mounted.txt
-          grep -q "source=Notarized Developer ID" /tmp/spctl-mounted.txt
+          for app in "Ledgeline" "Ledgeline Invoicer" "Ledgeline Reporter"; do
+            echo "--- $app ---"
+            xcrun stapler validate "$mount/$app.app"
+            spctl --assess --type exec -vvv "$mount/$app.app" 2>&1 | tee /tmp/spctl-mounted.txt
+            grep -q "source=Notarized Developer ID" /tmp/spctl-mounted.txt
+          done
 
-      # Per-leg filename (app AND architecture). Every leg writes into its own
-      # artifact, but the `release` job below downloads them into ONE directory
-      # and concatenates — a shared `SHA256SUMS.txt` would have each leg
-      # silently overwrite the last, leaving a release whose checksum file
-      # covers one of its two DMGs.
+      # A checksum file per architecture: the `release` job downloads every
+      # artifact into ONE directory and concatenates these, so a shared
+      # `SHA256SUMS.txt` would be overwritten.
       - name: Checksums
         env:
           DMG: ${{ steps.dmg.outputs.path }}
         run: |
           set -euo pipefail
-          ( cd dist && shasum -a 256 "$(basename "$DMG")" > "SHA256SUMS-${DMG_PREFIX}-${DMG_ARCH}.txt" )
-          cat "dist/SHA256SUMS-${DMG_PREFIX}-${DMG_ARCH}.txt"
+          ( cd dist && shasum -a 256 "$(basename "$DMG")" > "SHA256SUMS-Ledgeline-$ARCH.txt" )
+          cat "dist/SHA256SUMS-Ledgeline-$ARCH.txt"
 
-      # Always uploaded, including on a dry run — this is how the packaging is
-      # inspected without publishing anything. Every leg's name ends in
-      # `-macos-<arch>`, which is what the `release` job downloads by.
+      # The name ends in `-macos-<arch>`, which is what the `release` job
+      # downloads by.
       - name: Upload the DMG as a workflow artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.app }}-macos-${{ env.DMG_ARCH }}
+          name: ledgeline-macos-${{ matrix.arch }}
           path: |
             ${{ steps.dmg.outputs.path }}
-            dist/SHA256SUMS-${{ env.DMG_PREFIX }}-${{ env.DMG_ARCH }}.txt
+            dist/SHA256SUMS-Ledgeline-${{ matrix.arch }}.txt
           if-no-files-found: error
           retention-days: 14
 
-      # `always()`: a failed signing or notarization step must not leave a
-      # Developer ID private key sitting in a keychain on a reusable runner.
-      - name: Remove the signing keychain
-        if: ${{ always() && env.SIGN == 'true' }}
-        run: |
-          security list-keychains -d user -s login.keychain-db || true
-          security delete-keychain "$RUNNER_TEMP/ledgeline-signing.keychain-db" || true
-          # The notary key never lands here: scripts/notarize.sh writes it to
-          # its own mktemp -d and removes it on exit.
-          rm -f "$RUNNER_TEMP/certificate.p12"
+      - *remove-keychain
 
   # The crates.io publish, rehearsed: the same script as `publish`, with
   # --dry-run, so a packaging break (a file outside the crate, a dependency
@@ -566,7 +627,7 @@ jobs:
       - name: cargo publish --dry-run
         run: ./scripts/publish-crates.sh --dry-run
 
-  # The three SPAs the Windows legs embed, built by Nix exactly as the DMGs'
+  # The three SPAs the Windows legs embed, built by Nix exactly as the DMG's
   # are (`.#spaBuild`, `.#invoicerSpaBuild`, `.#reporterSpaBuild`), so every
   # platform ships the same bytes. Nix doesn't run on Windows; this Linux job hands them over.
   spas:
@@ -784,7 +845,7 @@ jobs:
           Get-Content "SHA256SUMS-Ledgeline-portable-windows-$env:ARCH.txt"
           Pop-Location
 
-      # Always uploaded, as the DMGs are: a dry run's MSIs and zip can be
+      # Always uploaded, as the DMG is: a dry run's MSIs and zip can be
       # tried from the run's page. `-windows-<arch>` is what `release`
       # downloads by.
       - name: Upload the MSIs and the portable zip
@@ -798,14 +859,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # ONE GitHub Release carrying every DMG, MSI and portable zip. This is a separate job rather
-  # than a step in `package` because `gh release create` is not idempotent: run
+  # ONE GitHub Release carrying the DMG, every MSI and the portable zips. This is a separate job rather
+  # than a step in `windows` because `gh release create` is not idempotent: run
   # once per matrix leg, the first would create the release and the second would
   # fail with "already exists" — or, worse, win a race and publish a release
   # holding only one of them. Creating it exactly once, after every leg has
   # finished, is the only shape that cannot half-publish.
   #
-  # `needs: package` waits for EVERY leg. Combined with `fail-fast: false`, a
+  # `needs: dmg` waits for every `package` leg, and `windows` for both of its own. Combined with `fail-fast: false`, a
   # broken Ledgeline, invoicer or Reporter build, on either OS, therefore blocks the
   # release rather than shipping a partial one under a tag that claims them all — which is the
   # right trade for a signed artifact, and is why the matrix does not set
@@ -813,7 +874,7 @@ jobs:
   # in parallel with `package`, and this is where they gate what ships.
   release:
     name: Publish the GitHub Release
-    needs: [verify, crates-dry-run, package, windows]
+    needs: [verify, crates-dry-run, dmg, windows]
     if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     permissions:
@@ -830,7 +891,7 @@ jobs:
       # Every leg's artifact into ONE flat directory. `merge-multiple` is what
       # flattens them; without it each lands under its own artifact-name
       # subdirectory and the globs below find nothing.
-      - name: Download every leg's DMG
+      - name: Download the DMG
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: "*-macos-*"
@@ -851,7 +912,7 @@ jobs:
       #
       # Exact names, so `Ledgeline-*` cannot be satisfied by an invoicer or
       # Reporter file (or the reverse), and nothing else may sneak into the
-      # release: the three DMGs, six MSIs and two portable zips, each with its
+      # release: the DMG, six MSIs and two portable zips, each with its
       # checksum file, and nothing more.
       - name: Assert every installer is present
         env:
@@ -862,8 +923,6 @@ jobs:
           # In the order users read them: `file|checksum file` pairs.
           files="
             Ledgeline-$VERSION-arm64.dmg|SHA256SUMS-Ledgeline-arm64.txt
-            LedgelineInvoicer-$VERSION-arm64.dmg|SHA256SUMS-LedgelineInvoicer-arm64.txt
-            LedgelineReporter-$VERSION-arm64.dmg|SHA256SUMS-LedgelineReporter-arm64.txt
             Ledgeline-$VERSION-windows-x64.msi|SHA256SUMS-Ledgeline-windows-x64.txt
             Ledgeline-$VERSION-windows-arm64.msi|SHA256SUMS-Ledgeline-windows-arm64.txt
             LedgelineInvoicer-$VERSION-windows-x64.msi|SHA256SUMS-LedgelineInvoicer-windows-x64.txt
@@ -884,13 +943,13 @@ jobs:
             sums="$sums $sum"
           done
           n=$(find dist \( -name '*.dmg' -o -name '*.msi' -o -name '*.zip' \) | wc -l | tr -d ' ')
-          [ "$n" = "11" ] || { echo "::error::expected 11 downloads, found $n"; exit 1; }
+          [ "$n" = "9" ] || { echo "::error::expected 9 downloads, found $n"; exit 1; }
           # One checksum file for the release, covering every installer.
           # shellcheck disable=SC2086 # $sums is a list of space-free paths
           cat $sums | tr -d '\r' > dist/SHA256SUMS.txt
           cat dist/SHA256SUMS.txt
-          [ "$(wc -l < dist/SHA256SUMS.txt | tr -d ' ')" = "11" ] \
-            || { echo "::error::SHA256SUMS.txt should have 11 lines"; exit 1; }
+          [ "$(wc -l < dist/SHA256SUMS.txt | tr -d ' ')" = "9" ] \
+            || { echo "::error::SHA256SUMS.txt should have 9 lines"; exit 1; }
 
       - name: Publish
         env:
@@ -904,9 +963,9 @@ jobs:
           # `scripts/release.sh notes X.Y.Z`.
           ./scripts/release.sh notes "$VERSION" > release-notes.md
           cat release-notes.md
-          # `*.dmg`, not `Ledgeline-*.dmg`: that glob misses
+          # `*.msi`, not `Ledgeline-*.msi`: that glob misses
           # `LedgelineInvoicer-…` and `LedgelineReporter-…`. The step above
-          # has asserted the directory holds exactly the eleven.
+          # has asserted the directory holds exactly the nine.
           gh release create "$GITHUB_REF_NAME" \
             --title "Ledgeline $VERSION" \
             --notes-file release-notes.md \

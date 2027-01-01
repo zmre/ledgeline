@@ -642,7 +642,7 @@ impl FileStager for ImportFilesStager {
                     .collect::<Vec<_>>()
             })
             .collect();
-        let scratch = Scratch::new(&host.app_dirs().temp_dir)?;
+        let scratch = Scratch::new(&host.book_dirs().temp_dir)?;
         let hledger = host.resolve_hledger().ok();
 
         let mut checks = Vec::new();

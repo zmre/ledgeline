@@ -18,6 +18,7 @@ import {LedgelineApi} from "#lib/api/native.js";
 import {decodeReviewItem} from "#lib/api/reviewDecode.js";
 import type {Transaction} from "#lib/domain/types.js";
 import type {QueueItem, ReviewForm} from "#lib/review/types.js";
+import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
 import {editing} from "#lib/stores/editing.svelte.js";
 import {localToday} from "#lib/stores/filters.svelte.js";
 import {journal} from "#lib/stores/journal.svelte.js";
@@ -56,8 +57,10 @@ let saving = $state.raw<{before: Transaction; after: Transaction} | null>(null);
 let waiting: QuickTarget | null = null;
 /** The open entry's fingerprint and similarity key, asked for as its fields open. */
 let entry: Promise<QueueItem> | null = null;
-/** The write under way, if one is. */
-let writing: Promise<void> | null = null;
+/** The write under way, if one is, and whether it lands. */
+let writing: Promise<boolean> | null = null;
+/** The last write to settle failed, so what was typed is lost. Until the next edit. */
+let lost = false;
 
 async function fetchEntry(index: number): Promise<QueueItem> {
     const url = settings.serverUrl;
@@ -66,6 +69,7 @@ async function fetchEntry(index: number): Promise<QueueItem> {
 }
 
 function start(next: QuickTarget): void {
+    lost = false;
     target = next;
     description = next.txn.description;
     account = next.account ?? "";
@@ -144,10 +148,14 @@ function save(): void {
     const pending = {before: from.txn, after: withChange(from.txn, made.change)};
     saving = pending;
     const done = write(from, made.form, made.change, opened).then((landed) => {
-        if (writing === done) writing = null;
-        if (landed || saving !== pending) return;
+        if (writing === done) {
+            writing = null;
+            lost = !landed;
+        }
+        if (landed || saving !== pending) return landed;
         saving = null;
         waiting = null;
+        return landed;
     });
     writing = done;
 }
@@ -227,8 +235,21 @@ export const quickEdit = {
         quickEdit.cancel();
         saving = null;
         writing = null;
+        lost = false;
     },
 };
+
+holdUnsaved({
+    what: "the transaction",
+    dirty: () => quickEdit.changed || writing !== null,
+    save: async () => {
+        const before = writing;
+        save();
+        const landed = await Promise.all([before, writing]);
+        return !lost && !landed.includes(false);
+    },
+    discard: () => quickEdit.cancel(),
+});
 
 /**
  * What a row drawn like this lets you edit in place. A transaction showing its

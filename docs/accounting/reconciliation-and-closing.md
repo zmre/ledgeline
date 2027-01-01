@@ -114,7 +114,7 @@ Closing a period doesn't hide its Problems findings. To stop seeing warnings abo
 
 A closed period doesn't lock the journal. You can still edit or delete a transaction dated in it, in the Journal or in a text editor. Ledgeline asks before a change to a month you reconciled against a statement, and one made elsewhere shows up in Problems as [Reconciled period changed](../journal/problems.md#reconciled-period-changed). To catch a change to any other month, put a [balance assertion](#balance-assertions-recording-a-reconciled-balance-in-hledger) on its last day.
 
-Settings → Books appears only when the [recognition helpers](../journal/accrual-recognition.md#when-the-helpers-appear) are on. On other books you can add `closed-through` to `ledgeline.toml` by hand, and the invoicer still honours it.
+These settings appear only when the [recognition helpers](../journal/accrual-recognition.md#when-the-helpers-appear) are on. On other books you can add `closed-through` to `ledgeline.toml` by hand, and the invoicer still honours it.
 
 A closed-through date and hledger's closing entries, described below, are separate. Closing the books through 2026-12-31 writes no transaction, and `hledger close` doesn't set closed-through. At year end you may want both.
 

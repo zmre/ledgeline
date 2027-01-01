@@ -71,6 +71,10 @@ server-core = [
 ]
 server = ["server-core", "dep:notify", "mbr-server/watcher", "ledgeline-shell/update-check"]
 mobile = ["server-core"]
+# Test doubles: `LEDGELINE_LOCKED_BOOKS_FAKE=<dir>`, a folder of made-up books
+# in protected files. For the browser tests and this crate's own; never in a
+# release build.
+test-fakes = ["ledgeline-shell/test-fakes"]
 gui = [
     "server",
     "ledgeline-shell/gui",
@@ -191,6 +195,9 @@ windows-sys = { version = "0.61", optional = true, features = [
 dunce = { version = "1", optional = true }
 
 [dev-dependencies]
+# The crate itself, with its test doubles: for the tests in `tests/`, which run
+# the built program.
+ledgeline-invoicer = { path = ".", default-features = false, features = ["test-fakes"] }
 # Each integration test runs on its own copy of a fixture.
 tempfile = "3"
 # The server's router tests drive it in-process. Both already in Cargo.lock.

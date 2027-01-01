@@ -16,8 +16,8 @@
     import {afterNavigate} from "$app/navigation";
     import ErrorToast from "#ui/components/ErrorToast.svelte";
     import AccountsPanel from "#lib/accounts/ui/AccountsPanel.svelte";
-    import AccrualSettingsPanel from "#lib/accrual/settings/AccrualSettingsPanel.svelte";
     import AliasPanel from "#lib/imports/ui/AliasPanel.svelte";
+    import BooksSettingsPanel from "#lib/settings/ui/BooksSettingsPanel.svelte";
     import AppearancePanel from "#lib/settings/ui/AppearancePanel.svelte";
     import HledgerConfPanel from "#lib/settings/ui/HledgerConfPanel.svelte";
     import PricesSettingsPanel from "#lib/settings/ui/PricesSettingsPanel.svelte";
@@ -107,8 +107,7 @@
         {:else if params.tab === "general"}
             <GeneralSettingsPanel />
         {:else if params.tab === "books"}
-            <!-- The panel itself says when the helpers are off (a restored ?tab=books). -->
-            <AccrualSettingsPanel />
+            <BooksSettingsPanel />
         {:else}
             <AccountsPanel accountNames={journal.accountNames} />
         {/if}

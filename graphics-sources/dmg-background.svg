@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The picture behind the icons in the macOS DMG's window, 720 x 500 points.
+  `just dmg-art` (scripts/gen-dmg-art.sh) turns it into assets/dmg/background.tiff.
+
+  Finder draws the four icons and their names on top, so nothing here shows an
+  icon. Their centres are ICONS in scripts/dmg-layout.py; move both together:
+
+    Ledgeline 180,126    Applications 540,126
+    Ledgeline Invoicer 180,352    Ledgeline Reporter 540,352
+
+  An icon is 96 points, so it covers centre ± 48, and its name sits just under it.
+
+  Finder writes the names in black over a picture, in dark mode too, so whatever is
+  behind them has to stay light.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="500" viewBox="0 0 720 500" font-family="Inter" text-anchor="middle">
+  <defs>
+    <clipPath id="panel"><rect width="720" height="256"/></clipPath>
+  </defs>
+  <rect width="720" height="500" fill="#FFFFFF"/>
+
+  <!-- Ledgeline: the one to copy. The mountains and grid are the app icon's. -->
+  <g clip-path="url(#panel)">
+    <rect width="720" height="256" fill="#ECEBFB"/>
+    <g transform="translate(-80 -38) scale(.82 .37)">
+      <polygon fill="#524ED2" fill-opacity=".07" points="98.5,794.8 110.5,566.5 213,487.2 286.5,525.4 357.8,344.2 415.7,401.4 480.3,449.1 558.3,363.3 647.4,267.9 736.5,382.3 803.3,344.2 870.1,401.4 971,331.9 1100,794.8"/>
+    </g>
+    <g stroke="#524ED2" stroke-opacity=".1">
+      <line x1="0" x2="720" y1="62.5" y2="62.5"/>
+      <line x1="0" x2="720" y1="126.5" y2="126.5"/>
+    </g>
+  </g>
+  <rect y="255" width="720" height="1" fill="#CFCDF3"/>
+
+  <text x="360" y="42" font-size="22" font-weight="700" fill="#26235F">Drag Ledgeline to Applications</text>
+  <path d="M262 117h150v-19l44 28-44 28v-19H262z" fill="#524ED2" stroke="#524ED2" stroke-width="4" stroke-linejoin="round"/>
+
+  <g font-size="13" font-weight="500" fill="#34326B">
+    <text x="180" y="214">Your books: accounts, reports,</text>
+    <text x="180" y="232">budget and investments</text>
+  </g>
+
+  <!-- The other two: optional. -->
+  <text x="360" y="287" font-size="15" fill="#3A3A44"><tspan font-weight="700">Optional extras.</tspan> Drag these to Applications too if you want them.</text>
+
+  <g font-size="13" font-weight="500" fill="#3A3A44">
+    <text x="180" y="440">Send invoices and track time</text>
+    <text x="540" y="440">Build reports and dashboards</text>
+  </g>
+</svg>

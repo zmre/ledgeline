@@ -40,7 +40,7 @@ pub(crate) mod host;
 mod tests;
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use axum::Router;
 use axum::extract::State;
@@ -50,6 +50,8 @@ use ledgeline_core::feeds::devices::{App, Unit};
 use ledgeline_core::import::stage::StageArea;
 use ledgeline_core::location::JournalLocation;
 use ledgeline_core::vault::VaultPath;
+use ledgeline_shell::AppDirs;
+use ledgeline_shell::locked_books::{BooksHost as _, ProtectedBooks};
 use ledgeline_shell::security::no_store_json;
 use ledgeline_sync::runner::sources::SourceProblemCode;
 use ledgeline_sync::runner::wire::{ProblemCode, Severity, WireUnitElsewhere};
@@ -77,6 +79,9 @@ pub(crate) struct Common {
 
 /// Sync's part of the app state.
 pub(crate) struct SyncState {
+    /// Where to stage: see [`Self::stage_with_the_books`].
+    #[cfg_attr(not(any(feature = "server", test)), allow(dead_code))]
+    protected: Arc<OnceLock<ProtectedBooks>>,
     common: Arc<Common>,
     sessions: Mutex<Sessions>,
     /// The open folder's synced journals, kept while it stays open.
@@ -92,11 +97,18 @@ struct Hosts {
 }
 
 impl SyncState {
-    /// Sync's state for an app whose temp folder is `temp_dir`.
-    pub(crate) fn new(temp_dir: std::path::PathBuf, browser: bool) -> Self {
+    /// Sync's state for an app with these folders.
+    pub(crate) fn new(app_dirs: &AppDirs, browser: bool) -> Self {
+        let protected = Arc::new(OnceLock::<ProtectedBooks>::new());
+        let (books, dirs) = (Arc::clone(&protected), app_dirs.clone());
+        let temp_dir = move || match books.get() {
+            Some(books) => books.book_dirs(&dirs).temp_dir,
+            None => dirs.temp_dir.clone(),
+        };
         Self {
+            protected,
             common: Arc::new(Common {
-                stages: StageArea::new(temp_dir),
+                stages: StageArea::following(temp_dir),
                 import_writes: tokio::sync::Mutex::new(()),
                 rules_writes: tokio::sync::Mutex::new(()),
             }),
@@ -106,11 +118,48 @@ impl SyncState {
         }
     }
 
+    /// Stage imports where [`ProtectedBooks::book_dirs`] says, and put them away
+    /// when the books are left.
+    #[cfg(any(feature = "server", test))]
+    pub(crate) fn stage_with_the_books(&self, books: &ProtectedBooks) {
+        let common = Arc::downgrade(&self.common);
+        books.on_leaving(move || {
+            if let Some(common) = common.upgrade() {
+                common.stages.clear();
+            }
+        });
+        let _ = self.protected.set(books.clone());
+    }
+
     /// Make sessions with `sessions` from now on (tests).
     #[cfg(test)]
     pub(crate) fn set_sessions(&self, sessions: Sessions) {
         *self.sessions.lock().unwrap_or_else(PoisonError::into_inner) = sessions;
         self.forget();
+    }
+
+    /// Remove the statements staged for an import from the temp folder, for
+    /// good: called as the process ends.
+    pub(crate) fn close_staging(&self) {
+        self.common.stages.close();
+    }
+
+    /// Everything that is written to the books here, once nothing is being
+    /// written. For a blocking thread.
+    ///
+    /// # Errors
+    /// What to tell the user when something is still being saved.
+    pub(super) fn wait_for_writes(&self) -> Result<Vec<tokio::sync::MutexGuard<'_, ()>>, String> {
+        ledgeline_shell::locked_books::wait_for_writes([
+            &self.common.import_writes,
+            &self.common.rules_writes,
+        ])
+    }
+
+    /// Forget the books: they were closed.
+    pub(super) fn close(&self) {
+        self.forget();
+        self.common.stages.clear();
     }
 
     /// Drop the hosts (File → Open: they hold the old folder).
@@ -276,11 +325,25 @@ pub(crate) async fn run_forever(state: AppState) {
         () = wake() => {}
     }
     loop {
-        auto_tick(&state, now_seconds()).await;
+        // Not to the end if the books are locked meanwhile.
+        state
+            .protected()
+            .unless_left(auto_tick(&state, now_seconds()))
+            .await;
         tokio::select! {
             () = tokio::time::sleep(auto::WAKE_EVERY) => {}
             () = wake() => {}
         }
+    }
+}
+
+/// Remove the staged statements of runs that crashed or were killed. Not in
+/// browser mode: the e2e harness must not delete anything from the real temp
+/// folder.
+#[cfg(feature = "server")]
+pub(crate) fn sweep_abandoned(state: &AppState) {
+    if !state.ui_prefs().is_browser() {
+        ledgeline_core::import::stage::sweep_abandoned(&state.app_dirs().temp_dir);
     }
 }
 

@@ -11,6 +11,7 @@
     import {syncStore} from "#lib/sync/syncStore.svelte.js";
     import DateInput from "#ui/components/DateInput.svelte";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
+    import {holdUnsaved} from "#ui/lockedBooks/unsaved.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {untrack} from "svelte";
     import {bankBalanceOf} from "../bank";
@@ -31,11 +32,13 @@
     const mark = $derived(markFor(session.commodity));
 
     let date = $state(untrack(() => session.date));
-    let balance = $state(untrack(() => (sheet.statement === null ? "" : decToInput(sheet.statement, mark))));
+    const stated = untrack(() => (sheet.statement === null ? "" : decToInput(sheet.statement, mark)));
+    let balance = $state(stated);
     let problem = $state<string | null>(null);
     let balanceInput = $state<HTMLInputElement | null>(null);
 
     $effect(() => balanceInput?.focus());
+    $effect(() => holdUnsaved({what: "the statement’s balance", dirty: () => balance !== stated}));
 
     const bank = $derived(bankBalanceOf(syncStore.status?.accounts ?? [], session.account, session.commodity, journal.dominantCommodity));
     /** Not offered when it is what is already typed. */

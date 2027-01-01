@@ -71,6 +71,7 @@ use provider::{GenaiFactory, ProviderFactory};
 use crate::error::AppError;
 
 pub use api::routes;
+pub use changeset::DIR as UNDO_DIR;
 pub use error::AppError as AiError;
 pub use host::{AssistantHost, Books, BooksSnapshot, Host, PromptText, Secrets};
 
@@ -145,6 +146,13 @@ impl AiSession {
 
     pub(crate) fn factory(&self) -> &Arc<dyn ProviderFactory> {
         &self.factory
+    }
+
+    /// End every conversation and forget what was read for them: the books
+    /// they were about were closed.
+    pub fn close_all(&self) {
+        self.sessions.clear();
+        self.reports.clear();
     }
 
     pub(crate) fn sessions(&self) -> &session::Sessions {

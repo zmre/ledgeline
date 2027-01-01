@@ -25,8 +25,10 @@ journal=fixtures/rules/tree/main.journal
 # A pinned token, not a random one: the snapshot must be reproducible, and this
 # server only ever sees a committed fixture on loopback.
 export LEDGELINE_TOKEN=ledgeline-rules-fixture-token
+# No protected files: this must never ask the Mac for its disk images.
+export LEDGELINE_LOCKED_BOOKS_FAKE="$PWD/target/no-protected-files"
 
-cargo build -p ledgeline
+cargo build -p ledgeline --features test-fakes
 ./target/debug/ledgeline --server "$journal" --port "$port" &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
