@@ -11,6 +11,10 @@
 //! With none of these, a minus is of money that goes out: a file of nothing but refunds
 //! is a rare one. [`crate::import::register_sums`] names a minus that it can't be sure
 //! of.
+//!
+//! What has no minus goes the way its action says, whatever else the same two accounts
+//! have of that amount. Only in a file that is known to write one for what goes out is
+//! it money that comes back.
 
 use std::collections::{HashMap, HashSet};
 
@@ -65,19 +69,13 @@ impl<'a> Transfers<'a> {
         all
     }
 
-    /// Whether a transfer of `worth`, rather than one of as much the other way, is the
-    /// nearest one that `from` has with `to`. `None` when there is none, or as near.
-    fn is_same_way(&self, (from, to): (&str, &str), worth: Dec, day: i64) -> Option<bool> {
+    /// How many days from `day` is the nearest transfer of `amount` that `from` has with
+    /// `to`. `None` when there is none that can be the same.
+    fn apart(&self, (from, to): (&str, &str), amount: Dec, day: i64) -> Option<i64> {
         let amounts = self.0.get(&(from, to.to_string()))?;
-        let apart = |amount: Dec| {
-            let days = amounts.get(&digits(amount)).into_iter().flatten();
-            let nearest = days.map(|other| (other - day).abs()).min();
-            nearest.filter(|apart| *apart <= TRANSIT_DAYS)
-        };
-        match (apart(worth), apart(worth.neg().ok()?)) {
-            (Some(same), Some(opposite)) => (same != opposite).then_some(same < opposite),
-            (same, opposite) => same.or(opposite).map(|_| same.is_some()),
-        }
+        let days = amounts.get(&digits(amount)).into_iter().flatten();
+        let nearest = days.map(|other| (other - day).abs()).min();
+        nearest.filter(|apart| *apart <= TRANSIT_DAYS)
     }
 }
 
@@ -112,9 +110,20 @@ pub(super) fn given_back(
             let Target::Transfer(other) = target else {
                 return None;
             };
-            let is_same = transfers.is_same_way((&other, account), worth, day)?;
             // What a fee takes from the other account, a withdrawal puts there.
-            Some((is_same == is_negative) != via_link)
+            let size = worth.abs().ok()?;
+            let less = size.neg().ok()?;
+            let (as_said, turned) = if via_link { (less, size) } else { (size, less) };
+            let apart = |amount| transfers.apart((&other, account), amount, day);
+            match (apart(as_said), apart(turned)) {
+                // One with no minus is never turned round by a half alone.
+                (Some(said), turned) if !is_negative => {
+                    turned.is_none_or(|turned| said <= turned).then_some(false)
+                }
+                _ if !is_negative => None,
+                (Some(said), Some(turned)) => (said != turned).then_some(turned < said),
+                (said, turned) => said.or(turned).map(|_| turned.is_some()),
+            }
         };
         Out {
             at,
@@ -135,10 +144,19 @@ pub(super) fn given_back(
         let is_out = out.is_negative != out.half.unwrap_or(false);
         votes[sureness][usize::from(is_out)] += 1;
     }
+    let [[back, out], ..] = votes;
+    let turns_unsigned = out > back;
     let is_out = votes.iter().find(|[back, out]| back != out);
     let is_out = is_out.is_none_or(|[back, out]| out > back);
     outs.into_iter()
-        .filter(|out| out.action != Action::Buy && out.half.unwrap_or(out.is_negative != is_out))
+        .filter(|out| {
+            let is_back = if out.is_negative {
+                !is_out
+            } else {
+                turns_unsigned
+            };
+            out.action != Action::Buy && out.half.unwrap_or(is_back)
+        })
         .map(|out| out.at)
         .collect()
 }

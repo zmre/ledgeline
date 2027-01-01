@@ -83,25 +83,109 @@ async fn a_minus_that_nothing_explains_is_listed() {
     }
     assert_eq!(again[0]["message"], "", "{again:?}");
 
-    // A purchase shows how the file writes what goes out.
-    for (bought, comes_to) in [("100.00", "$-75.00"), ("-100.00", "$-125.00")] {
-        let buy = invested(5, "Buy", &format!("I10.00\nQ10\nT{bought}\n"));
-        let tree = Tree::with_journal(ALIASES);
-        for sums in balances(&tree, &broker(&format!("{buy}{fee}"))).await {
+    // A purchase and a fee that have the same sign as each other, or a fee with none,
+    // show how the file writes what goes out.
+    let bought = |total: &str| invested(5, "Buy", &format!("I10.00\nQ10\nT{total}\n"));
+    let other = invested(7, "MargInt", "T7.00\n");
+    for (records, comes_to, is_sure) in [
+        (format!("{}{fee}", bought("-100.00")), "$-125.00", true),
+        (format!("{}{fee}{other}", bought("100.00")), "$-82.00", true),
+        // A program can write one on fees and none on a purchase.
+        (format!("{}{fee}", bought("100.00")), "$-75.00", false),
+        // All that goes out has one, and that may be how it writes money back.
+        (
+            invested(5, "XOut", "T-100.00\nL[Elsewhere]\n") + &fee,
+            "$-125.00",
+            false,
+        ),
+    ] {
+        let tree = Tree::with_journal(&format!("alias Elsewhere = assets:other\n{ALIASES}"));
+        let [before, after, _] = balances(&tree, &broker(&records)).await;
+        for sums in [before, after] {
             assert_eq!(sums[0]["inBooks"], comes_to, "{sums:?}");
-            assert_eq!(sums[0]["message"], "", "{sums:?}");
+            assert_eq!(sums[0]["message"] == "", is_sure, "{records}{sums:?}");
+        }
+    }
+}
+
+/// Fees with a minus and one without. The one without is a fee, and the others are
+/// listed.
+#[tokio::test]
+async fn a_fee_without_a_minus_is_a_fee() {
+    let fees =
+        ["-20.00", "-30.00", "100.00"].map(|fee| invested(6, "MiscExp", &format!("T{fee}\n")));
+    let tree = Tree::with_journal(ALIASES);
+    let [before, after, _] = balances(&tree, &broker(&fees.concat())).await;
+    for sums in [before, after] {
+        assert_eq!(sums[0]["difference"], Value::Null, "{sums:?}");
+        assert_eq!(
+            whys(&sums[0]),
+            [("unsure", "$-20.00"), ("unsure", "$-30.00")],
+            "{sums:?}"
+        );
+    }
+    assert_eq!(held_in(&tree, "assets:broker"), "-150");
+}
+
+/// Every fee has a minus and the purchase has none. Each of them is listed.
+#[tokio::test]
+async fn fees_that_all_have_a_minus_are_listed() {
+    let records = [
+        invested(4, "Cash", "T5000.00\nL[Broker]\n"),
+        invested(5, "Buy", "I10.00\nQ10\nT100.00\n"),
+        invested(6, "MiscExp", "T-20.00\n"),
+        invested(6, "MiscExp", "T-30.00\n"),
+        invested(7, "MargInt", "T-7.00\n"),
+    ];
+    let journal = format!("alias Equity:Opening Balances = equity:opening\n{ALIASES}");
+    let tree = Tree::with_journal(&journal);
+    let [before, after, _] = balances(&tree, &broker(&records.concat())).await;
+    for sums in [before, after] {
+        let unsure = whys(&sums[0])
+            .iter()
+            .filter(|(why, _)| *why == "unsure")
+            .count();
+        assert_eq!(unsure, 3, "{sums:?}");
+    }
+}
+
+/// Money goes both ways between two accounts in a few days, and a refund has a minus.
+/// What has none goes the way its action says.
+#[tokio::test]
+async fn a_withdrawal_without_a_minus_is_one_whatever_else_is_near() {
+    let linked =
+        |day: usize, action: &str| invested(day, action, "T500.00\nL[Checking]\n$500.00\n");
+    let refund = record("2/1/26", "-5.00", "", "Fee", "Fees").replacen('\n', "\nNMiscExp\n", 1);
+    let moved = [linked(5, "XOut"), linked(6, "XIn")].concat();
+    let out = record("1/6/26", "-500.00", "", "Broker", "[Broker]");
+    let back = record("1/9/26", "500.00", "", "Broker", "[Broker]");
+    for refund in ["", &refund] {
+        let file = broker(&format!("{moved}{refund}"))
+            + &registers(&[("Checking", &format!("{out}{back}"))]);
+        let tree = Tree::with_journal(&format!("alias Fees = expenses:fees\n{ALIASES}"));
+        let [_, after, _] = balances(&tree, &file).await;
+        let text = tree.journal_text();
+        assert_eq!(held_in(&tree, CHECKING), "0", "{text}");
+        let refunded = if refund.is_empty() { "0" } else { "5" };
+        assert_eq!(held_in(&tree, "assets:broker"), refunded, "{text}");
+        for sum in &after {
+            assert_eq!(sum["difference"], Value::Null, "{sum}\n{text}");
         }
     }
 }
 
 /// One of an investment account and a bank account, from a program that writes money
-/// that goes out without a sign, or with one.
+/// that goes out without a sign, or with one, or with one only on what isn't a purchase.
 struct Invested {
     broker: String,
     bank: String,
     /// What the two come to.
     totals: [i64; 2],
     has_purchase: bool,
+    /// The bank can have money some days later, and much of it is alike.
+    is_late: bool,
+    /// The program writes a minus on fees and withdrawals, and none on a purchase.
+    is_mixed: bool,
 }
 
 impl Invested {
@@ -112,6 +196,8 @@ impl Invested {
             bank: String::new(),
             totals: [0; 2],
             has_purchase: false,
+            is_late: random.one_in(3),
+            is_mixed: has_signs && random.one_in(3),
         };
         for _ in 0..=random.below(7) {
             books.add(random, has_signs);
@@ -121,10 +207,12 @@ impl Invested {
 
     fn add(&mut self, random: &mut Random, has_signs: bool) {
         let day = 5 + random.below(4);
-        let size = 10 * (1 + random.below(9) as i64);
+        let sizes = if self.is_late { 2 } else { 9 };
+        let size = 10 * (1 + random.below(sizes) as i64);
         // Three in ten are money that goes the other way than the action says. A fee
         // without a sign is only one of those when something else has a sign.
-        let is_other = random.below(10) < 3 && (self.has_purchase || !has_signs);
+        let can_be_other = (self.has_purchase && !self.is_mixed) || !has_signs;
+        let is_other = random.below(10) < 3 && can_be_other;
         let amount = if is_other { -size } else { size };
         let out = |amount: i64| if has_signs { -amount } else { amount };
         let shares = format!("I10.00\nQ{}\n", size / 10);
@@ -133,7 +221,8 @@ impl Invested {
         let (action, fields, moved) = match random.below(10) {
             0 | 1 => {
                 self.has_purchase = true;
-                ("Buy", format!("{shares}T{}.00\n", out(size)), [-size, 0])
+                let paid = if self.is_mixed { size } else { out(size) };
+                ("Buy", format!("{shares}T{paid}.00\n"), [-size, 0])
             }
             2 => {
                 let fee = if random.one_in(3) { size + 5 } else { 5 };
@@ -163,6 +252,8 @@ impl Invested {
         };
         self.broker += &invested(day, action, &fields);
         if moved[1] != 0 {
+            let later = if self.is_late { random.below(4) } else { 0 };
+            let day = day + later;
             self.bank += &record(
                 &format!("1/{day}/26"),
                 &format!("{}.00", moved[1]),
@@ -202,7 +293,7 @@ async fn an_account_with_investments_comes_to_what_it_should_or_the_import_says_
             };
             assert!(held == total || is_said, "{held}, not {total}: {}", why());
             assert!(
-                held == total || !books.has_purchase,
+                held == total || !books.has_purchase || books.is_late || books.is_mixed,
                 "{held}, not {total}: {}",
                 why()
             );
