@@ -458,6 +458,12 @@ jobs:
       - name: Tests, clippy, build (one nix build)
         run: nix build -L --no-link --keep-going .#tests .#clippy .#macDistNoTimer
 
+      # A program the system stopped (a trap, say) logs nothing itself, and its
+      # crash report is one the build user can't read.
+      - name: Crash reports of the tests
+        if: ${{ failure() }}
+        run: scripts/print-crash-reports.sh
+
       # GC root for the deps layer, so cache-nix-action's pre-save GC (above)
       # keeps the one path that makes the next run fast. An indirect root: the
       # out-link lives in the workspace, which survives until the post steps.
