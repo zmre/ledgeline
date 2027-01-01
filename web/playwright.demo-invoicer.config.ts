@@ -1,4 +1,5 @@
 import {defineConfig} from "@playwright/test";
+import {NO_PROTECTED_FILES} from "../packages/ui/src/lockedBooks/madeUpWorld";
 import {DEMO_RECORDING} from "./playwright.demo.config";
 
 // Ledgeline Invoicer's demo video:
@@ -21,7 +22,7 @@ export default defineConfig({
     testMatch: "**/invoicer.demo.ts",
     webServer: {
         command: `rm -rf ${INVOICER_BOOKS} && mkdir -p ../target/demo-video-books && cp -R ../crates/ledgeline-core/src/sample_books ${INVOICER_BOOKS} && exec ${BIN} --server ${INVOICER_BOOKS}/books.journal --port ${INVOICER_PORT}`,
-        env: {LEDGELINE_INVOICER_TOKEN: INVOICER_TOKEN, LEDGELINE_UI_PREFS_IN_BROWSER: "1", LEDGELINE_IGNORE_USER_HLEDGER_CONF: "1"},
+        env: {...NO_PROTECTED_FILES, LEDGELINE_INVOICER_TOKEN: INVOICER_TOKEN, LEDGELINE_UI_PREFS_IN_BROWSER: "1", LEDGELINE_IGNORE_USER_HLEDGER_CONF: "1"},
         url: `http://127.0.0.1:${INVOICER_PORT}/app/`,
         reuseExistingServer: false,
     },

@@ -696,6 +696,11 @@ jobs:
       - name: Lint (prettier + eslint)
         run: bun run lint
 
+      # Every server a test starts is kept off real disk images (also in `just lint`).
+      - name: No test reaches real disk images
+        working-directory: .
+        run: bun scripts/check-stand-ins.ts
+
       # The shared UI package (themes, scale, generic components, API token
       # base, native bridge). web/'s build and suite compile it, but its own
       # tests and its svelte-check run here: svelte-check only reports on the
@@ -865,6 +870,8 @@ jobs:
           # the global ui-prefs.toml in the config dir; browser
           # mode reads and writes no settings file.
           LEDGELINE_UI_PREFS_IN_BROWSER: "1"
+          # As in `just test-integration`: no protected files.
+          LEDGELINE_LOCKED_BOOKS_FAKE: ${{ github.workspace }}/target/no-protected-files
         run: |
           set -euo pipefail
           "$GITHUB_WORKSPACE/result/bin/ledgeline" \

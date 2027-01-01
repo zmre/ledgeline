@@ -1,8 +1,19 @@
 // The made-up protected file of the browser tests, from outside the app: what
-// scripts/stage-locked-books.sh staged. Node only, for Playwright.
+// scripts/stage-locked-books.sh staged. And the world of every other server. Node
+// only, for Playwright.
 
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {join, resolve} from "node:path";
+import {fileURLToPath} from "node:url";
+
+/**
+ * In the environment of every server a browser run starts, unless it has a world of
+ * its own: no protected files, so none of them asks the Mac for its disk images.
+ * scripts/check-stand-ins.ts checks it.
+ */
+export const NO_PROTECTED_FILES = {
+    LEDGELINE_LOCKED_BOOKS_FAKE: fileURLToPath(new URL("../../../../target/no-protected-files", import.meta.url)),
+};
 
 export const PASSWORD = "four unrelated words";
 const NAME = "Our Books";

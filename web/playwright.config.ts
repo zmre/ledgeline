@@ -1,4 +1,5 @@
 import {defineConfig} from "@playwright/test";
+import {NO_PROTECTED_FILES} from "../packages/ui/src/lockedBooks/madeUpWorld";
 
 /** Access token the engine is launched with, and that every spec seeds. */
 export const API_TOKEN = "ledgeline-e2e-token";
@@ -10,7 +11,7 @@ export const API_TOKEN = "ledgeline-e2e-token";
  * spec also seeds its own view state in localStorage and expects to start
  * clean, which one shared server-side file would leak between specs.
  */
-const ENGINE_ENV = {LEDGELINE_TOKEN: API_TOKEN, LEDGELINE_IGNORE_USER_HLEDGER_CONF: "1", LEDGELINE_UI_PREFS_IN_BROWSER: "1"};
+const ENGINE_ENV = {...NO_PROTECTED_FILES, LEDGELINE_TOKEN: API_TOKEN, LEDGELINE_IGNORE_USER_HLEDGER_CONF: "1", LEDGELINE_UI_PREFS_IN_BROWSER: "1"};
 
 export default defineConfig({
     webServer: [

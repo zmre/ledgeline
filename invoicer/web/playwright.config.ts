@@ -1,4 +1,5 @@
 import {defineConfig} from "@playwright/test";
+import {NO_PROTECTED_FILES} from "../../packages/ui/src/lockedBooks/madeUpWorld";
 
 /**
  * The invoicer's e2e suite, set up as web/playwright.config.ts
@@ -118,6 +119,7 @@ const BIN = process.env.LEDGELINE_INVOICER_BIN ?? "../../target/debug/ledgeline-
  * out, as in Ledgeline's suite.
  */
 const SERVER_ENV = {
+    ...NO_PROTECTED_FILES,
     LEDGELINE_INVOICER_TOKEN: API_TOKEN,
     LEDGELINE_UI_PREFS_IN_BROWSER: "1",
     LEDGELINE_IGNORE_USER_HLEDGER_CONF: "1",

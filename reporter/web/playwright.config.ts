@@ -1,5 +1,6 @@
 import {fileURLToPath} from "node:url";
 import {defineConfig} from "@playwright/test";
+import {NO_PROTECTED_FILES} from "../../packages/ui/src/lockedBooks/madeUpWorld";
 
 /**
  * Reporter's e2e suite, on its own ports so it can run beside
@@ -83,6 +84,7 @@ export const HAS_LOCKED_SERVER = process.env.LEDGELINE_REPORTER_BIN === undefine
 const BIN = process.env.LEDGELINE_REPORTER_BIN ?? "../../target/debug/ledgeline-reporter";
 
 const SERVER_ENV: Record<string, string> = {
+    ...NO_PROTECTED_FILES,
     LEDGELINE_REPORTER_TOKEN: API_TOKEN,
     LEDGELINE_UI_PREFS_IN_BROWSER: "1",
     LEDGELINE_IGNORE_USER_HLEDGER_CONF: "1",

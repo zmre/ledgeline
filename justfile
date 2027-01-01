@@ -47,7 +47,9 @@ test-integration port="5055":
     # own ui-prefs.toml in the config dir; browser mode reads and writes no
     # settings file, so UI prefs stay with the client.
     export LEDGELINE_UI_PREFS_IN_BROWSER=1
-    cargo build -p ledgeline
+    # No protected files: a test must never ask the Mac for its disk images.
+    export LEDGELINE_LOCKED_BOOKS_FAKE="$PWD/target/no-protected-files"
+    cargo build -p ledgeline --features test-fakes
     ./target/debug/ledgeline --server fixtures/sample.journal --port {{port}} &
     server=$!
     trap 'kill "$server" 2>/dev/null || true' EXIT
@@ -122,7 +124,7 @@ docs-screenshots:
 # Record the demo video and rebuild docs/images/demo.*
 demo-video:
     cd web && bun run build
-    cargo build -p ledgeline
+    cargo build -p ledgeline --features test-fakes
     cd web && bunx playwright test -c playwright.demo.config.ts
     scripts/demo-video.sh
 
@@ -131,14 +133,14 @@ demo-video:
 # Record Ledgeline Invoicer's demo video
 demo-video-invoicer:
     cd invoicer/web && bun run build
-    cargo build -p ledgeline-invoicer
+    cargo build -p ledgeline-invoicer --features test-fakes
     cd web && bunx playwright test -c playwright.demo-invoicer.config.ts
     scripts/demo-video.sh invoicer
 
 # Record Ledgeline Reporter's demo video
 demo-video-reporter:
     cd reporter/web && bun run build
-    cargo build -p ledgeline-reporter
+    cargo build -p ledgeline-reporter --features test-fakes
     cd web && bunx playwright test -c playwright.demo-reporter.config.ts
     scripts/demo-video.sh reporter
 
@@ -161,8 +163,9 @@ check:
 
 # CI's `spa` job runs the same four `bun run lint`s;
 # it is in `pre-push` below too, so a push never finds out from CI.
-# prettier --check + eslint over the SPAs and the shared UI package
+# prettier --check + eslint over the SPAs and the shared UI package, and that no test run can reach real disk images
 lint:
+    bun scripts/check-stand-ins.ts
     cd web && bun run lint
     cd packages/ui && bun run lint
     cd invoicer/web && bun run lint
@@ -403,7 +406,9 @@ snapshot-native port="5078":
     config=$(mktemp -d)
     export LEDGELINE_CONFIG_DIR="$config"
     out=fixtures/native/v1
-    cargo build -p ledgeline
+    # No protected files: a test must never ask the Mac for its disk images.
+    export LEDGELINE_LOCKED_BOOKS_FAKE="$PWD/target/no-protected-files"
+    cargo build -p ledgeline --features test-fakes
     ./target/debug/ledgeline --server fixtures/sample.journal --port {{port}} &
     server=$!
     trap 'kill "$server" 2>/dev/null || true; rm -rf "$config"' EXIT

@@ -1,4 +1,5 @@
 import {defineConfig, type PlaywrightTestConfig} from "@playwright/test";
+import {NO_PROTECTED_FILES} from "../packages/ui/src/lockedBooks/madeUpWorld";
 
 // The README / docs-home demo video.
 //
@@ -32,7 +33,7 @@ const BIN = process.env.LEDGELINE_BIN ?? "../target/debug/ledgeline";
 
 const engine = (set: DemoJournal) => ({
     command: `bun docs-screenshots/stage.ts ${set} && exec ${BIN} --server ../target/docs-screenshots/${set}/${JOURNAL_FILE[set]} --port ${DEMO_ENGINES[set]}`,
-    env: {LEDGELINE_TOKEN: DEMO_TOKEN, LEDGELINE_UI_PREFS_IN_BROWSER: "1"},
+    env: {...NO_PROTECTED_FILES, LEDGELINE_TOKEN: DEMO_TOKEN, LEDGELINE_UI_PREFS_IN_BROWSER: "1"},
     url: `http://127.0.0.1:${DEMO_ENGINES[set]}/`,
     reuseExistingServer: false,
 });

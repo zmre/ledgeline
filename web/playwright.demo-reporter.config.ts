@@ -1,5 +1,6 @@
 import {fileURLToPath} from "node:url";
 import {defineConfig} from "@playwright/test";
+import {NO_PROTECTED_FILES} from "../packages/ui/src/lockedBooks/madeUpWorld";
 import {DEMO_RECORDING} from "./playwright.demo.config";
 
 // Ledgeline Reporter's demo video:
@@ -24,6 +25,7 @@ export default defineConfig({
     webServer: {
         command: `rm -rf ${START} ${REPORTER_HOME} && mkdir -p ${REPORTER_HOME} && cp -R ../reporter/crates/ledgeline-reporter/tests/fixtures/shell ${START} && exec ${BIN} --server ${START} --port ${REPORTER_PORT}`,
         env: {
+            ...NO_PROTECTED_FILES,
             LEDGELINE_REPORTER_TOKEN: REPORTER_TOKEN,
             LEDGELINE_UI_PREFS_IN_BROWSER: "1",
             LEDGELINE_IGNORE_USER_HLEDGER_CONF: "1",

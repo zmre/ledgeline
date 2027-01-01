@@ -1,4 +1,5 @@
 import {defineConfig} from "@playwright/test";
+import {NO_PROTECTED_FILES} from "../packages/ui/src/lockedBooks/madeUpWorld";
 
 // Docs screenshot harness.
 //
@@ -86,6 +87,7 @@ const engine = (set: DocsJournal) => ({
     command: `bun docs-screenshots/stage.ts ${set} && ${set === "assistant" ? `rm -rf ${ASSISTANT_ENV.LEDGELINE_CONFIG_DIR} && mkdir -p ${ASSISTANT_ENV.LEDGELINE_CONFIG_DIR} && ` : ""}exec ${BIN} --server ../target/docs-screenshots/${set}/${JOURNAL_FILE[set]} --port ${DOCS_ENGINES[set]}`,
     // UI view state stays in the browser, where the shots seed it.
     env: {
+        ...NO_PROTECTED_FILES,
         LEDGELINE_TOKEN: DOCS_TOKEN,
         LEDGELINE_UI_PREFS_IN_BROWSER: "1",
         ...(FEED_FAKE[set] ? {LEDGELINE_FEED_FAKE: FEED_FAKE[set]} : {}),
