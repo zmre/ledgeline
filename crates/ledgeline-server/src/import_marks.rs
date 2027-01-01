@@ -5,7 +5,7 @@
 //! words, the same ones for the preview, the commit and the command line.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use ledgeline_core::accrual::tag_value;
@@ -623,7 +623,8 @@ pub(crate) fn plan(
     for (index, id) in named {
         add_id(tags.entry(index.0).or_default(), id);
     }
-    let closed = if replacements.is_empty() {
+    let is_apart = rows.iter().any(|row| !row.reconciled_in.is_empty());
+    let closed = if replacements.is_empty() && !is_apart {
         Checkpoints::default()
     } else {
         Checkpoints::find(journal)
@@ -690,10 +691,39 @@ pub(crate) fn plan(
             add_flags(known, |flag| flag.is_none(), own, postings);
             planned.unmatched += (before + wanted).saturating_sub(claims(known));
         }
-        // What is there twice is reconciled on the line of the one that is its own.
-        for (index, line) in rows.iter().flat_map(|row| &row.reconciled_in) {
-            let position = position_of(journal, *index).filter(|at| !replaced.contains(at));
-            let known = position.and_then(|position| {
+        // What is there twice is reconciled on the line of the one that is its own. An
+        // earlier file can have paired them another way: then the line that is reconciled
+        // already is the one meant, or both are, when each is the other's.
+        let is_reconciled = |position: usize, line: &Posting| {
+            let entry = &journal.transactions[position];
+            entry.postings.iter().any(|own| {
+                let first = own.amounts.first();
+                let is_it = |amount: &Amount| closed.is_reconciled(entry, own, &amount.commodity);
+                crate::import_transfers::is_like(own, line) && first.is_some_and(is_it)
+            })
+        };
+        let apart = rows.iter().filter(|row| !row.reconciled_in.is_empty());
+        let apart: Vec<(Option<usize>, Option<usize>, &Posting)> = apart
+            .flat_map(|row| {
+                let own = place_of(journal, index, row);
+                let others = row.reconciled_in.iter();
+                others.map(move |(other, line)| (own, position_of(journal, *other), line))
+            })
+            .collect();
+        let both: HashSet<_> = apart.iter().map(|(own, other, _)| (*own, *other)).collect();
+        for &(own, other, line) in &apart {
+            if own.is_some_and(|at| is_reconciled(at, line)) {
+                continue;
+            }
+            let is_each_others = both.contains(&(other, own));
+            let is_taken = |at: usize| is_each_others && is_reconciled(at, line);
+            let position = if other.is_some_and(is_taken) {
+                own
+            } else {
+                other
+            };
+            let known = position.filter(|at| !replaced.contains(at));
+            let known = known.and_then(|position| {
                 let postings = &journal.transactions[position].postings;
                 let known = flags.entry(position);
                 let known = known.or_insert_with(|| vec![None; postings.len()]);

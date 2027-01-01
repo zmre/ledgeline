@@ -1148,3 +1148,30 @@ async fn the_classes_of_a_fee_and_of_its_account_are_both_there() {
         assert_eq!(there, classes, "{category}\n{text}");
     }
 }
+
+/// Two paychecks and their two halves are one amount and one day. One file pairs them
+/// another way than the register that comes after it, and one of them is reconciled.
+#[tokio::test]
+async fn a_mark_that_is_there_is_not_given_to_another_entry() {
+    let paycheck = |payee: &str| {
+        format!("D1/5/26\nT900.00\nP{payee}\nS[Savings]\n$-100.00\nSSalary\n$1000.00\n^\n")
+    };
+    let checking = paycheck("Acme") + &paycheck("Shop");
+    let savings = |mark: &str| {
+        let pay = format!("D1/5/26\nT100.00\nC{mark}\nPPay\nS[Checking]\n$100.00\n^\n");
+        pay + &record("1/5/26", "100.00", "X", "Moved", "[Checking]")
+    };
+    let all = |mark: &str| registers(&[("Checking", &checking), ("Savings", &savings(mark))]);
+    let only = |mark: &str| registers(&[("Savings", &savings(mark))]);
+    let tree = Tree::with_journal(&aliases());
+    import_all(&tree, &[&all(""), &only("")]).await;
+    let text = tree.journal_text();
+    assert!(text.contains("statement:100.00"), "{text}");
+    assert_nothing_new(&tree, &[&all(""), &only(""), &all("")], false).await;
+    // Then the other one is as well.
+    import_and_fill(&tree, &all("X")).await;
+    let text = tree.journal_text();
+    assert_eq!(text.matches("reconciled:2026-01-06").count(), 1, "{text}");
+    assert!(!text.contains("outstanding:"), "{text}");
+    assert_nothing_new(&tree, &[&all("X"), &only("X")], false).await;
+}
