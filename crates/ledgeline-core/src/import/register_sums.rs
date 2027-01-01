@@ -184,6 +184,9 @@ enum Apart {
 /// An entry of the journal, by which one it is.
 type EntryAt = *const Transaction;
 
+/// The days of lines, by their account and what they move there.
+type OpenLines<'a> = HashMap<(&'a str, (i128, u32)), Vec<&'a str>>;
+
 /// What halves of transfers move, by the account they are in and the one they are with, and
 /// then by day.
 type OpenHalves<'a> = HashMap<(&'a str, &'a str), BTreeMap<i64, Vec<Dec>>>;
@@ -516,8 +519,8 @@ impl<'a> Books<'a> {
         parsed: &'s QbJournal,
         known: &'s Known<'_>,
         days: &BTreeMap<&str, (&str, &str)>,
-    ) -> HashMap<(&'s str, (i128, u32)), Vec<&'s str>> {
-        let mut open: HashMap<(&str, (i128, u32)), Vec<&str>> = HashMap::new();
+    ) -> OpenLines<'s> {
+        let mut open = OpenLines::new();
         for entry in self.entries.values().map(|entry| entry.entry) {
             for line in &entry.postings {
                 let account = known.whole(&line.account.0);
@@ -647,6 +650,7 @@ impl<'a> Books<'a> {
         let mut open_halves = self.open_halves(parsed, known);
         // One of these days doesn't stand for what one of others can be.
         let mut open_outside = open.clone();
+        let mut outside = Vec::new();
         let mut found = Vec::new();
         for &(entry, ref from) in &others {
             let ids = crate::reimport::ids_of(entry, "id");
@@ -676,22 +680,9 @@ impl<'a> Books<'a> {
                 // A half that the file has is of its time, whatever day it is on.
                 let is_then = is_half || (first..=last).contains(&date);
                 let all: Vec<Dec> = std::iter::once(amount).chain(lines).collect();
-                let mut is_half_of_one = || {
-                    let had = earlier.get(account);
-                    let is_known =
-                        had.is_some_and(|(first, last)| (*first..=*last).contains(&date));
-                    let other = from.as_deref().filter(|from| !is_known && *from != account);
-                    let open = other.and_then(|other| open_halves.get_mut(&(account, other)));
-                    open.is_some_and(|open| take_half(open, &all, date))
-                };
-                let open = if is_then {
-                    &mut open
-                } else {
-                    &mut open_outside
-                };
                 // What it is as a whole says more than one line of it.
-                let looks_like_one = (is_then || !is_read)
-                    && all.iter().any(|amount| {
+                let mut looks_like_one = || {
+                    all.iter().any(|amount| {
                         let Some(dates) = open.get_mut(&(account, digits(*amount))) else {
                             return false;
                         };
@@ -699,13 +690,27 @@ impl<'a> Books<'a> {
                         let near = (0..dates.len()).filter(|at| days(at) <= WINDOW_DAYS);
                         let nearest = near.min_by_key(days);
                         nearest.map(|at| dates.swap_remove(at)).is_some()
-                    });
-                let why = match is_then {
-                    true if is_half || looks_like_one => Why::Again,
-                    true => Why::Other,
-                    false if looks_like_one || is_half_of_one() => Why::Outside,
-                    false => continue,
+                    })
                 };
+                let why = match is_then {
+                    true if is_half || looks_like_one() => Why::Again,
+                    true => Why::Other,
+                    false => Why::Outside,
+                };
+                if !is_then {
+                    let had = earlier.get(account);
+                    let is_known =
+                        had.is_some_and(|(first, last)| (*first..=*last).contains(&date));
+                    let other = from.as_deref();
+                    outside.push(Outside {
+                        at: found.len(),
+                        account,
+                        date,
+                        amounts: all,
+                        is_read,
+                        other: other.filter(|from| !is_known && *from != account),
+                    });
+                }
                 found.push(Loose {
                     account,
                     from: account,
@@ -716,8 +721,42 @@ impl<'a> Books<'a> {
                 });
             }
         }
-        Ok(found)
+        let left = nearest_first(outside, WINDOW_DAYS, |entry, days| {
+            !entry.is_read && take_line(&mut open_outside, entry, days)
+        });
+        let left = nearest_first(left, 2 * TRANSIT_DAYS, |entry, days| {
+            let other = entry.other;
+            let open = other.and_then(|other| open_halves.get_mut(&(entry.account, other)));
+            open.is_some_and(|open| take_half(open, entry, days))
+        });
+        let left: HashSet<usize> = left.iter().map(|entry| entry.at).collect();
+        let found = found.into_iter().enumerate();
+        let found = found.filter(|(at, _)| !left.contains(at));
+        Ok(found.map(|(_, loose)| loose).collect())
     }
+}
+
+/// What an entry of a day that the file has nothing of moves in an account.
+struct Outside<'a> {
+    /// Its place among those found.
+    at: usize,
+    account: &'a str,
+    date: &'a str,
+    /// As a whole, then by line.
+    amounts: Vec<Dec>,
+    /// By a file of the same app, which knows one entry from another.
+    is_read: bool,
+    /// The account it was read from, when it can be half of a transfer with that.
+    other: Option<&'a str>,
+}
+
+/// Those of `entries` that `take` finds nothing for. It takes what is that many days from an
+/// entry, first for none, and then for more up to `most`. So what two can be is the nearest's.
+fn nearest_first<T>(entries: Vec<T>, most: i64, mut take: impl FnMut(&T, i64) -> bool) -> Vec<T> {
+    (0..=most).fold(entries, |left, days| {
+        let left = left.into_iter();
+        left.filter(|entry| !take(entry, days)).collect()
+    })
 }
 
 /// Whether what moves `amount` in an account can be the same transfer as one that moves
@@ -736,24 +775,36 @@ fn is_half_of(half: Dec, amount: Dec, days: i64) -> bool {
     days <= TRANSIT_DAYS && is_near().unwrap_or(false)
 }
 
-/// Take from `open` the half nearest to `date` that can be what moves one of `amounts`
+/// Take from `open` a line of the file, `days` from `entry`, that the entry can be. Whether
+/// there is any.
+fn take_line<'a>(open: &mut OpenLines<'a>, entry: &Outside<'a>, days: i64) -> bool {
+    entry.amounts.iter().any(|amount| {
+        let Some(dates) = open.get_mut(&(entry.account, digits(*amount))) else {
+            return false;
+        };
+        let mut all = dates.iter();
+        let at = all.position(|date| days_between(date, entry.date).abs() == days);
+        at.map(|at| dates.swap_remove(at)).is_some()
+    })
+}
+
+/// Take from `open` a half, `days` from `entry`, that can be what the entry moves
 /// ([`is_half_of`]), as it can only be that of one transfer. Whether there is any.
-fn take_half(open: &mut BTreeMap<i64, Vec<Dec>>, amounts: &[Dec], date: &str) -> bool {
-    let Some(day) = day_number(date) else {
+fn take_half(open: &mut BTreeMap<i64, Vec<Dec>>, entry: &Outside<'_>, days: i64) -> bool {
+    let Some(day) = day_number(entry.date) else {
         return false;
     };
-    let fits = |half: Dec, days| amounts.iter().any(|amount| is_half_of(half, *amount, days));
-    let near = (day - 2 * TRANSIT_DAYS)..=(day + 2 * TRANSIT_DAYS);
-    let near = open.range(near).filter_map(|(&on, halves)| {
-        let days = (on - day).abs();
-        let at = halves.iter().position(|half| fits(*half, days))?;
-        Some((days, on, at))
-    });
-    let Some((_, on, at)) = near.min() else {
-        return false;
+    let fits = |half: &Dec| {
+        let mut amounts = entry.amounts.iter();
+        amounts.any(|amount| is_half_of(*half, *amount, days))
     };
-    let halves = open.get_mut(&on);
-    halves.map(|halves| halves.swap_remove(at)).is_some()
+    [day - days, day + days].into_iter().any(|on| {
+        let Some(halves) = open.get_mut(&on) else {
+            return false;
+        };
+        let at = halves.iter().position(fits);
+        at.map(|at| halves.swap_remove(at)).is_some()
+    })
 }
 
 /// An amount as its digits, the same however many zeros it was written with.

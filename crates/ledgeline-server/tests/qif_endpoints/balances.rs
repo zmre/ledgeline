@@ -1293,6 +1293,39 @@ async fn the_same_transfer_of_other_months_is_not_a_half() {
     }
 }
 
+/// Two entries can be the other half of a transfer that lost a fee on its way. The person is
+/// told to delete one, so it has to be the nearest in days.
+#[tokio::test]
+async fn the_nearest_of_two_halves_is_said() {
+    let save = |day: &str| record(day, "-100.00", "", "Save", "[Savings]");
+    let first = registers(&[("Checking", &(save("6/19/26") + &save("6/26/26")))]);
+    let back = record("7/3/26", "98.00", "", "Save", "[Checking]")
+        + &record("7/9/26", "1.00", "", "Interest", "Salary");
+    let back = registers(&[("Savings", &back)]);
+    let tree = Tree::with_journal(&aliases());
+    import_all(&tree, &[&first]).await;
+    for sums in balances(&tree, &back).await {
+        assert_eq!(whys(&sums[0]), ["outside"], "{sums:?}");
+        assert_eq!(sums[0]["records"][0]["date"], "2026-06-26", "{sums:?}");
+    }
+}
+
+/// So it is for two that look like the one in the file, wherever they are in the journal.
+#[tokio::test]
+async fn the_nearest_of_two_that_look_like_one_is_said() {
+    let typed = |day: &str| format!("{day} Lunch\n    {CHECKING}  $-30.00\n    unknown\n\n");
+    let (far, near) = (typed("2026-01-01"), typed("2026-01-03"));
+    let file = registers(&[("Checking", &record("1/5/26", "-30.00", "", "Cafe", "Food"))]);
+    for typed in [far.clone() + &near, near + &far] {
+        let tree = Tree::with_journal(&(aliases() + "\n" + &typed));
+        for sums in balances(&tree, &file).await {
+            assert_eq!(whys(&sums[0]), ["outside"], "{typed}{sums:?}");
+            let date = &sums[0]["records"][0]["date"];
+            assert_eq!(date, "2026-01-03", "{typed}{sums:?}");
+        }
+    }
+}
+
 /// `LFees/Home|[Checking]/Work`: a fee and the account that paid it have a class each.
 #[tokio::test]
 async fn the_classes_of_a_fee_and_of_its_account_are_both_there() {
