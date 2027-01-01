@@ -329,11 +329,33 @@ pub(crate) fn mark(
     if !said.is_empty() {
         return Err(changed());
     }
-    let mut taken: HashSet<(usize, usize)> = HashSet::new();
-    for (row, said) in transfers {
-        let row = &mut built[row];
-        let mut lines = said.iter().map(|maybe| (maybe.position, maybe.legs.1));
-        let is_twice = lines.any(|line| !taken.insert(line));
+    // The lines that something else of the file is, and the entries that are one
+    // of its by themselves: nothing can take the place of those.
+    let whole = left_out.iter().filter(|pair| pair.maybe.is_none());
+    let mut taken: HashSet<(usize, usize)> = whole
+        .clone()
+        .flat_map(|pair| {
+            let entry = &journal.transactions[pair.position];
+            let lines = pair.fit.lines_in(entry).chain([pair.legs.1]);
+            lines.map(|line| (pair.position, line))
+        })
+        .collect();
+    let whole: HashSet<(usize, usize)> = whole.map(|pair| (pair.row, pair.position)).collect();
+    for (at, said) in transfers {
+        let is_whole = |maybe: &Maybe| {
+            let mut others = whole.iter().filter(|(row, _)| *row != at);
+            maybe.replaces() && others.any(|(_, position)| *position == maybe.position)
+        };
+        let row = &mut built[at];
+        // A transfer by itself is both its lines.
+        let mut is_new = |maybe: &Maybe| {
+            let at = maybe.position;
+            let is_by_itself = journal.transactions[at].postings.len() == 2;
+            let other = is_by_itself.then(|| (at, 1 - maybe.legs.1));
+            let is_free = other.is_none_or(|other| taken.insert(other));
+            taken.insert((at, maybe.legs.1)) && is_free
+        };
+        let is_twice = said.iter().any(|maybe| is_whole(maybe) || !is_new(maybe));
         // A split can be what somebody typed and take transfers over. A transfer
         // can't be two things.
         let is_two = row.same.is_some() && said.iter().any(|maybe| !maybe.replaces());

@@ -1694,6 +1694,9 @@ fn sound(tree: &Tree) -> ledgeline_core::Journal {
     let journal = ledgeline_core::parse_journal(&text, "main.journal").expect("parses");
     let failing = ledgeline_core::assertions::check_balance_assertions(&journal).expect("adds up");
     assert_eq!(failing, [], "{text}");
+    // hledger takes one of two days, so a line has one.
+    let days = |line: &str| line.matches(" date:").count() + line.matches(";date:").count();
+    assert!(text.lines().all(|line| days(line) < 2), "two days\n{text}");
     let checkpoints = ledgeline_core::reconcile::Checkpoints::find(&journal);
     for checkpoint in checkpoints.all() {
         assert_eq!(

@@ -53,7 +53,9 @@ use ledgeline_core::model::{
 use ledgeline_core::qb_import::plain_aliases;
 use ledgeline_core::qb_journal::{ImportSource, Origin, QbJournal, QbTransaction};
 use ledgeline_core::qif_import::halves::{self, Half};
-use ledgeline_core::qif_import::{TRANSIT_DAYS, is_record_id, is_transfer_id, transfer_ids};
+use ledgeline_core::qif_import::{
+    TRANSIT_DAYS, is_record_id, is_spelt_alike, is_transfer_id, transfer_ids,
+};
 use ledgeline_core::reconcile::checkpoint::is_checkpoint;
 use ledgeline_core::reconcile::{OUTSTANDING, RECONCILED, set_tag, words::date as readable_date};
 use ledgeline_core::reimport::{self, ID_TAG, RowClassification};
@@ -257,9 +259,19 @@ impl Names {
         self.by_account.get(account).map_or(&[], Vec::as_slice)
     }
 
-    /// Whether `name` is all the source calls `account`.
+    /// Whether `name` is all the source calls `account`, but for letters of another
+    /// case and spaces.
     fn is_only(&self, name: &str, account: &str) -> bool {
-        matches!(self.for_account(account), [only] if only == name)
+        let names = self.for_account(account);
+        !names.is_empty() && names.iter().all(|known| is_spelt_alike(known, name))
+    }
+
+    /// `name`, which is `account`, in each way that the source spells it. A register
+    /// has its own name, and what names it in another file can have other letters.
+    fn spellings<'a>(&'a self, name: &'a str, account: &str) -> impl Iterator<Item = &'a str> {
+        let names = self.for_account(account).iter().map(String::as_str);
+        let others = names.filter(move |known| *known != name && is_spelt_alike(known, name));
+        std::iter::once(name).chain(others)
     }
 }
 
@@ -355,10 +367,15 @@ impl Held<'_> {
     }
 
     /// Whether its own id proves that it is `moved`, from either register.
-    fn is_transfer(&self, moved: &Moved<'_>) -> bool {
-        self.ids
-            .first()
-            .is_some_and(|id| is_transfer_id(id, moved.date, moved.name, moved.from, moved.amount))
+    fn is_transfer(&self, moved: &Moved<'_>, names: &Names) -> bool {
+        let Some(id) = self.ids.first() else {
+            return false;
+        };
+        let mut name = names.spellings(moved.name, moved.account);
+        name.any(|name| {
+            let mut from = names.spellings(moved.from, moved.from_account);
+            from.any(|from| is_transfer_id(id, moved.date, name, from, moved.amount))
+        })
     }
 
     /// Whether it is nothing but the two lines of `moved`.
@@ -860,12 +877,19 @@ impl<'a> Joining<'a> {
         first.is_some_and(|line| self.is_there(&line.account.0, account))
     }
 
+    /// Whether the own id of `held` proves that it is a record of `date` in the
+    /// register of the other account of `moved`, whatever letters its name has there.
+    fn is_other_record(&self, held: &Held<'_>, moved: &Moved<'_>, date: &str) -> bool {
+        let mut names = self.names.spellings(moved.from, moved.from_account);
+        names.any(|name| held.is_record_of(name, date))
+    }
+
     /// Whether the own id of `held` proves that it is what the register of the
     /// other account of `moved` has. A transfer has one id in both, and starts with
     /// the account it was read from.
     fn is_from_other(&self, held: &Held<'_>, moved: &Moved<'_>) -> bool {
-        held.is_record_of(moved.from, moved.date)
-            || (held.is_transfer(moved) && !self.starts_with(held, moved.account))
+        self.is_other_record(held, moved, moved.date)
+            || (held.is_transfer(moved, self.names) && !self.starts_with(held, moved.account))
     }
 
     fn is_free(&self, held: &Held<'_>, line: usize) -> bool {
@@ -935,8 +959,8 @@ impl<'a> Joining<'a> {
             || held.is_record_of(register, moved.date)
             || (held.entry.postings.len() == 2
                 && self.starts_with(held, moved.account)
-                && !held.is_record_of(moved.from, moved.date)
-                && !held.is_record_of(moved.from, &held.entry.date))
+                && !self.is_other_record(held, moved, moved.date)
+                && !self.is_other_record(held, moved, &held.entry.date))
     }
 
     /// Whether the journal has `row`, a transfer, under its id: as an entry by
@@ -1043,12 +1067,12 @@ impl<'a> Joining<'a> {
     /// Whether `held` is shown to be what the other account's register has of
     /// `moved`.
     fn is_shown(&self, held: &Held<'_>, moved: &Moved<'_>) -> bool {
-        let is_plain = held.is_transfer(moved)
+        let is_plain = held.is_transfer(moved, self.names)
             && self.starts_with(held, moved.from_account)
             && held.is_only(moved, &self.commodity);
         let is_line = || {
             self.names.is_only(moved.name, moved.account)
-                && held.is_record_of(moved.from, moved.date)
+                && self.is_other_record(held, moved, moved.date)
         };
         is_plain || is_line()
     }
@@ -1330,7 +1354,7 @@ impl<'a> Joining<'a> {
                     .filter(|(_, held)| self.is_open(held, side.copy))
                     // What somebody typed is looked at as a whole.
                     .filter(|(_, held)| {
-                        !typed.contains_key(&held.position) || held.is_transfer(moved)
+                        !typed.contains_key(&held.position) || held.is_transfer(moved, self.names)
                     })
                     .filter(|(_, held)| !(*is_transfer && held.ids.is_empty()))
                     .filter(|(_, held)| *is_transfer || self.can_be_side(held, side))
@@ -1512,11 +1536,11 @@ impl<'a> Joining<'a> {
         let any = || {
             let mut lines = 0..held.entry.postings.len();
             let is_all_free = lines.len() > 1 && lines.all(|line| self.is_free(held, line));
-            (is_all_free && held.is_transfer(moved)).then_some((4, 1))
+            (is_all_free && held.is_transfer(moved, self.names)).then_some((4, 1))
         };
         let (off, line) = self.line_like(held, moved).or_else(any)?;
         if is_other_day {
-            let is_like = off < 3 || held.is_transfer(moved);
+            let is_like = off < 3 || held.is_transfer(moved, self.names);
             return is_like.then_some(((true, off), line));
         }
         if self.is_from_other(held, moved) {
@@ -1573,7 +1597,7 @@ impl<'a> Joining<'a> {
                 || self.classes.is_type(account, AccountType::Liability)
         };
         let same = open.iter().find(|(_, account, amount)| {
-            *amount == moved.amount && (held.is_transfer(moved) || !is_money(account))
+            *amount == moved.amount && (held.is_transfer(moved, self.names) || !is_money(account))
         });
         let whole = line.filter(|_| is_all).map(|line| (1, line));
         whole
@@ -1600,14 +1624,15 @@ impl<'a> Joining<'a> {
         );
         firsts.iter().any(|name| {
             seconds.iter().any(|other| {
-                held.is_transfer(&Moved {
+                let moved = Moved {
                     date,
                     name,
                     account: &first.account.0,
                     amount,
                     from: other,
                     from_account: &second.account.0,
-                })
+                };
+                held.is_transfer(&moved, self.names)
             })
         })
     }
@@ -1798,7 +1823,14 @@ pub(crate) fn take_over(row: &mut Classified, sides: &[Side]) {
     for Side { entry, line: at } in sides {
         let at = *at;
         for posting in &entry.postings {
-            if posting.account != split.postings[at].account {
+            // A line has one day, and another account's isn't this one's.
+            let is_other = posting.account != split.postings[at].account;
+            let undated = without_days(posting);
+            let posting = match is_other || split.postings[at].date.is_some() {
+                true => &undated,
+                false => posting,
+            };
+            if is_other {
                 // The split's own line has another amount than this one had, and
                 // where all of it goes on to another account there is none.
                 match own_line {
@@ -1810,9 +1842,11 @@ pub(crate) fn take_over(row: &mut Classified, sides: &[Side]) {
                 continue;
             }
             say_also(&mut split.postings[at], posting, RECONCILED, &split.date);
-            split.postings[at]
-                .balance_assertion
-                .clone_from(&posting.balance_assertion);
+            // What a person checks there stays.
+            let checked = &mut split.postings[at].balance_assertion;
+            if checked.is_none() {
+                checked.clone_from(&posting.balance_assertion);
+            }
             if let Some(flag) = row.flags.get_mut(at) {
                 // The other file's to say.
                 *flag = None;
@@ -1880,6 +1914,19 @@ pub(crate) fn say_above(comment: &mut String, gone: &[Side]) {
     let above: Vec<&str> = above.filter(|line| !line.trim().is_empty()).collect();
     if !above.is_empty() {
         say(comment, &format!("\n{}\n", above.join("\n")));
+    }
+}
+
+/// `posting` on its entry's day.
+fn without_days(posting: &Posting) -> Posting {
+    let days = ["date", "date2"].into_iter();
+    Posting {
+        comment: days.fold(posting.comment.clone(), |text, tag| {
+            retagged(&text, tag, None)
+        }),
+        date: None,
+        date2: None,
+        ..posting.clone()
     }
 }
 

@@ -8,6 +8,7 @@ use crate::qb_import::{self, AccountSuggester};
 use crate::qb_journal::{
     CheckReason, QbJournal, QbTransaction, SourceAccount, SourceAccountKind, SourceRole,
 };
+use crate::reports::account_types::{AccountTypes, account_decls};
 use crate::source_names::{AnsweredBy, Choice, SourceNames};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -144,7 +145,8 @@ pub fn uses<'a>(parsed: &'a QbJournal, journal: &Journal, known: &Known<'_>) -> 
             }
         }
     }
-    let suggester = AccountSuggester::new(parsed.source, &journal_accounts(journal));
+    let types = AccountTypes::new(&account_decls(journal));
+    let suggester = AccountSuggester::new(parsed.source, &journal_accounts(journal), &types);
     let mut uses: Vec<SourceUse<'a>> = tallies
         .into_iter()
         .map(|(name, tally)| describe(name, tally, parsed.sources.get(name), known, &suggester))
@@ -181,7 +183,7 @@ fn describe<'a>(
     tally: Tally<'a>,
     source: Option<&'a SourceAccount>,
     known: &Known<'_>,
-    suggester: &AccountSuggester,
+    suggester: &AccountSuggester<'_>,
 ) -> SourceUse<'a> {
     let chosen = known
         .mapping

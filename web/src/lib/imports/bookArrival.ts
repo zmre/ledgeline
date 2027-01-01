@@ -73,8 +73,8 @@ export const oddPlace = ({line}: ArrivalSum["records"][number]): string => (line
  * That an account comes to what it does in `app`: null when it doesn't, or has something to look at, which `message` says.
  * `besideReconciled` when what is reconciled in it is on the page too, which is another figure.
  */
-export function sameBalanceWords({difference, fromStart, inFile, records}: ArrivalSum, app: string, besideReconciled = false): string | null {
-    if (difference !== null || records.length > 0) return null;
+export function sameBalanceWords({difference, fromStart, inFile, message}: ArrivalSum, app: string, besideReconciled = false): string | null {
+    if (difference !== null || message !== "") return null;
     const said = fromStart ? `its balance is the same as in ${app}: ${groupDigits(inFile)}.` : `the file has the same for these days: ${groupDigits(inFile)}.`;
     return besideReconciled ? `Counting everything, reconciled or not, ${said}` : `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
 }

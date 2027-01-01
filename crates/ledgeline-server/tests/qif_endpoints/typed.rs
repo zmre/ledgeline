@@ -426,3 +426,110 @@ async fn a_line_of_the_persons_is_never_turned_round() {
     let text = tree.journal_text();
     assert_eq!(without_new_ids(&text), without_new_ids(&typed), "{text}");
 }
+
+/// Two entries of the file can't both be one of the person's.
+#[tokio::test]
+async fn an_entry_is_the_same_as_one_of_the_files_only() {
+    let typed =
+        format!("2026-01-05 To savings\n    {CHECKING}  $-100.00\n    {SAVINGS}  $100.00\n");
+    let big = "D1/5/26\nT-150.00\nPBig one\nS[Savings]\n$-100.00\nSFood\n$-50.00\n^\n";
+    let shop = record("1/5/26", "-100.00", "", "Shop", "Food");
+    for records in [format!("{big}{shop}"), format!("{shop}{big}")] {
+        let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{typed}"));
+        let before = tree.journal_text();
+        let file = registers(&[("Checking", &records)]);
+        let stage_id = stage_text(&tree, &file).await;
+        let same = same_as(&tree, &stage_id).await;
+        assert_eq!(same.as_array().map(Vec::len), Some(2), "{same}");
+        let (status, said) = commit_with(&tree, &stage_id, &[("same", same)]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{said}");
+        let why = said.as_str().expect("why");
+        assert!(why.contains("can't both be the same"), "{why}");
+        assert_eq!(tree.journal_text(), before);
+    }
+}
+
+/// What a person checks a balance against stays, whatever goes into their entry.
+#[tokio::test]
+async fn a_balance_check_of_the_persons_stays() {
+    let [checking, savings, _] = paycheck_and_savings();
+    let one = Tree::with_journal(RECONCILE_ALIASES);
+    import_all(&one, &[&savings]).await;
+    for (check, status) in [
+        (" = $100.00", StatusCode::OK),
+        // It counts what the import takes out, so it can't be right any more.
+        (" = $200.00", StatusCode::BAD_REQUEST),
+    ] {
+        let typed = format!(
+            "2026-01-05 Acme Payroll\n    {CHECKING}  $900.00\n    {SAVINGS}  $100.00{check}\n    \
+             income:salary  $-1000.00\n"
+        );
+        let tree = Tree::with_journal(&format!("{}\n{typed}", one.journal_text()));
+        let before = tree.journal_text();
+        let stage_id = stage_text(&tree, &checking).await;
+        let same = same_as(&tree, &stage_id).await;
+        let (is, said) = commit_with(&tree, &stage_id, &[("same", same)]).await;
+        assert_eq!(is, status, "{said}");
+        let text = tree.journal_text();
+        if status != StatusCode::OK {
+            assert_eq!(text, before);
+            continue;
+        }
+        assert!(text.contains(check), "{text}");
+        assert_eq!(held_in(&tree, SAVINGS), "100", "{text}");
+        // One transfer is known by one id, so a second like it is new.
+        let twice = registers(&[("Savings", &into_savings("").repeat(2))]);
+        assert_eq!(new_in(&tree, &twice).await, 1, "{text}");
+    }
+}
+
+/// A transfer that was typed as an expense is one entry, and the savings account
+/// doesn't have it.
+#[tokio::test]
+async fn a_transfer_typed_as_an_expense_is_said() {
+    let out = record("1/5/26", "-100.00", "", "To savings", "[Savings]");
+    let checking = registers(&[("Checking", &out)]);
+    let savings = registers(&[("Savings", &into_savings(""))]);
+    let typed = format!("2026-01-05 To savings\n    {CHECKING}  $-100.00\n    expenses:savings\n");
+    let tree = Tree::with_journal(&format!("{RECONCILE_ALIASES}{typed}"));
+    import_unanswered(&tree, &checking).await;
+    let result = import_unanswered(&tree, &savings).await;
+    let sums = result["arrival"]["balances"].as_array().expect("sums");
+    assert_eq!(sums[0]["difference"], "$-100.00", "{result}");
+    assert_eq!(held_in(&tree, CHECKING), "-100");
+}
+
+/// Two of the export's accounts are one in the journal, and both have a transfer
+/// that one entry can be.
+#[tokio::test]
+async fn an_entry_is_one_transfer_of_accounts_that_became_one() {
+    // Split in one part, it has an id that says nothing of the other account.
+    let earlier = "D1/5/26\nT100.00\nPFrom checking\nS[Checking]\n$100.00\n^\n";
+    let earlier = registers(&[("Savings", earlier)]);
+    let journal = format!("{RECONCILE_ALIASES}alias Old Checking = {CHECKING}\n");
+    let one = Tree::with_journal(&journal);
+    import_all(&one, &[&earlier]).await;
+    let books = one.journal_text();
+    let out = |payee: &str| record("1/5/26", "-100.00", "", payee, "[Savings]");
+    let both = [("Checking", out("One")), ("Old Checking", out("Two"))];
+    let file = registers(&both.each_ref().map(|(name, text)| (*name, text.as_str())));
+    for chosen in [vec![0, 1], vec![0], vec![1]] {
+        let tree = Tree::with_journal(&books);
+        let stage_id = stage_text(&tree, &file).await;
+        let listed = same_as(&tree, &stage_id).await;
+        assert_eq!(listed.as_array().map(Vec::len), Some(2), "{listed}");
+        let same: Value = chosen
+            .iter()
+            .map(|&at: &usize| listed[at].clone())
+            .collect();
+        let (status, said) = commit_with(&tree, &stage_id, &[("same", same)]).await;
+        if chosen.len() == 2 {
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{said}");
+            assert_eq!(tree.journal_text(), books);
+            continue;
+        }
+        assert_eq!(status, StatusCode::OK, "{said}");
+        assert_eq!(held_in(&tree, CHECKING), "-200", "{}", tree.journal_text());
+        assert_eq!(held_in(&tree, SAVINGS), "200", "{}", tree.journal_text());
+    }
+}
