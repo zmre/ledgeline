@@ -294,7 +294,7 @@ The action says which way the money goes, and the amount has no sign. When it ha
 - A minus on a sale means that its commission was more than the shares were worth, if that adds up. Otherwise a purchase and a sale go the way their action says.
 - A minus on a fee or a withdrawal means that money came back, unless your app writes one for all money that goes out. Ledgeline looks at the other half of the transfer, then at the purchases in the file, then at the other withdrawals and fees. What nothing explains is listed under [Balances that differ](#balances-that-differ).
 
-An action ending in `X` (`BuyX`, `SellX`, `DivX` …) moves the cash through the `L` account instead of the investment account's own cash.
+An action ending in `X` (`BuyX`, `SellX`, `DivX` …) moves the cash through the `L` account instead of the investment account's own cash. `MiscExpX` and `MiscIncX` can have both a category and an account there, as `LFees|[Checking]`: the fee is in `Fees`, and `Checking` paid it.
 
 The commodity is the security's ticker from the file's `!Type:Security` list (`ACME`), or the name the record uses when the file has no list (`"ACME Index Fund"`, quoted because it has spaces). When the price times the shares isn't exactly the value, the total is written instead (`40 ACME @@ $2003.10`).
 
