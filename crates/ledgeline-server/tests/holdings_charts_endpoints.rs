@@ -15,7 +15,7 @@ use ledgeline::{
     YahooError, router_with_security, router_with_state,
 };
 use ledgeline_core::Dec;
-use ledgeline_core::reports::periods::iso_from_days;
+use ledgeline_core::reports::periods::{add_days, iso_from_days};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -34,6 +34,8 @@ use tower::ServiceExt;
 enum Answer {
     /// A quote at this price (cents), dated today.
     Quote(i128),
+    /// A quote dated this many days from UTC's today.
+    QuoteFrom(i64, i128),
     /// Yahoo said "slow down".
     RateLimited,
 }
@@ -58,6 +60,12 @@ impl FakeFeed {
                 price: Dec::new(*cents, 2),
                 time: now(),
                 date: today(),
+                currency: Some("USD".to_string()),
+            })),
+            Some(Answer::QuoteFrom(days, cents)) => Ok(Some(MarketQuote {
+                price: Dec::new(*cents, 2),
+                time: now(),
+                date: add_days(&today(), *days),
                 currency: Some("USD".to_string()),
             })),
             Some(Answer::RateLimited) => Err(YahooError::RateLimited("fake 429".to_string())),
@@ -629,6 +637,24 @@ async fn live_values_today_with_the_cached_quotes_and_writes_nothing() {
     assert_eq!(other_series["liveAt"], Value::Null);
 
     assert_eq!(tree.files(), before, "no quote ever reaches a file");
+}
+
+/// The page asks as of the reader's own date, which is a day behind UTC's on a
+/// US evening and a day ahead of it on an Asian morning. A quote of that date
+/// is live there too.
+#[tokio::test]
+async fn live_values_the_readers_own_today_either_side_of_utc() {
+    for (days, is_today) in [(-1, true), (1, true), (-2, false), (2, false)] {
+        let tree = Tree::new(FakeFeed::new([("VTI", Answer::QuoteFrom(days, 25_000))]));
+        tree.refresh("{}").await;
+        let as_of = add_days(&today(), days);
+        let report = tree
+            .get(&format!("/api/holdings?asOf={as_of}&live=1"))
+            .await;
+        assert_eq!(report["liveAt"].is_i64(), is_today, "{days} days from UTC");
+        let vti = if is_today { 2500.0 } else { 2300.0 };
+        assert_eq!(dec(&report["totals"]["marketValue"]), vti + 640.0);
+    }
 }
 
 #[tokio::test]
