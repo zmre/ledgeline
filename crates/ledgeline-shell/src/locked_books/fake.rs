@@ -26,6 +26,10 @@ use super::{
 /// The variable that names the world.
 pub(super) const FAKE_ENV: &str = "LEDGELINE_LOCKED_BOOKS_FAKE";
 
+/// Where in the world a process on macOS notes where it was when the system stopped
+/// it: see `stopped.rs`. Empty while none was.
+pub(super) const STOPPED: &str = "stopped.txt";
+
 /// Between which unlocking a note is about, and of which file.
 const OF: &str = " of ";
 
@@ -64,11 +68,14 @@ impl FakeUnlocker {
         }
     }
 
-    /// The one the environment asks for.
+    /// The one the environment asks for. This process then also notes where it is
+    /// stopped, if it is: see `stopped.rs`.
     pub(super) fn from_env() -> Option<Self> {
-        std::env::var_os(FAKE_ENV)
-            .filter(|world| !world.is_empty())
-            .map(|world| Self::new(Path::new(&world)))
+        let world = std::env::var_os(FAKE_ENV).filter(|world| !world.is_empty())?;
+        let fake = Self::new(Path::new(&world));
+        #[cfg(target_os = "macos")]
+        super::stopped::note_stops(&fake.world);
+        Some(fake)
     }
 
     fn facts(file: &Path) -> Result<Facts, UnlockError> {

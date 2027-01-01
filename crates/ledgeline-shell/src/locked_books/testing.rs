@@ -9,9 +9,9 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use super::fake::FAKE_ENV;
+use super::fake::{FAKE_ENV, STOPPED};
 use super::{BookDirs, FakeUnlocker, LockedBooks, ProtectedBooks, canonical};
 use crate::AppDirs;
 
@@ -21,13 +21,14 @@ const WRONG_PASSWORD: &str = "a mistyped sentence";
 const TOKEN: &str = "a-token-for-the-tests";
 /// How long a server may take to come up or answer, on a busy computer.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// How long one that stopped answering may take to end: a crash report comes first.
+const TO_END: Duration = Duration::from_secs(5);
 
 /// Set up an external editor in `dirs` that does nothing but note its working
 /// folder. Answers with how to read that, once the app has started it.
 #[cfg(unix)]
 pub fn editor_that_notes_its_folder(dirs: &AppDirs) -> impl Fn() -> String + use<> {
     use std::os::unix::fs::PermissionsExt as _;
-    use std::time::Instant;
     let prefs = dirs.config_file("ui-prefs.toml").expect("a config folder");
     let beside = |name: &str| prefs.with_file_name(name);
     let (editor, noted) = (beside("editor"), beside("editor-folder"));
@@ -196,15 +197,15 @@ pub fn unlock_with_nobody_reading(server: Command, token_env: &str, world: &Fake
     let (said, lines) = mpsc::channel();
     let stdout = server.0.stdout.take().expect("piped");
     let reader = read_lines(stdout, said);
-    let (port, _) = port_of(&lines);
+    let (port, mut log) = port_of(&lines);
     drop(server.0.stderr.take());
     for (route, body) in [("unlock", with_password(PASSWORD)), ("lock", "{}".into())] {
         let answer = post(port, &format!("/api/locked-books/{route}"), &body);
-        let ended = server.0.try_wait();
-        assert!(
-            answer.contains(r#""result":"ok""#) && matches!(ended, Ok(None)),
-            "{route}: {answer}\nthe server: {ended:?}"
-        );
+        if !answer.contains(r#""result":"ok""#) || !matches!(server.0.try_wait(), Ok(None)) {
+            let ended = server.how_it_ended(world);
+            log.extend(lines.try_iter());
+            panic!("{route}: {answer}\n{ended}\n{}", log.join("\n"));
+        }
     }
     drop(server);
     reader.join().expect("read");
@@ -253,11 +254,9 @@ pub fn log_of_an_unlock_at(
     assert!(too_long.starts_with("HTTP/1.1 413"), "{too_long}");
     let right = post(port, route, &with_password(PASSWORD));
     if !right.contains(r#""result":"ok""#) {
-        // Time for it to end, if that is why.
-        std::thread::sleep(Duration::from_millis(500));
-        let ended = server.0.try_wait();
+        let ended = server.how_it_ended(world);
         log.extend(lines.try_iter());
-        panic!("{right}\nthe server: {ended:?}\n{}", log.join("\n"));
+        panic!("{right}\n{ended}\n{}", log.join("\n"));
     }
     let answers = [wrong, unreadable, cut_short, too_long, right];
 
@@ -280,6 +279,24 @@ pub fn assert_no_password(log: &str) {
 
 /// A server that ends with the test, also when that fails.
 struct Server(Child);
+
+impl Server {
+    /// Whether it ended, given time to, how, and on macOS where it was when the
+    /// system stopped it.
+    fn how_it_ended(&mut self, world: &FakeWorld) -> String {
+        let give_up = Instant::now() + TO_END;
+        let ended = loop {
+            match self.0.try_wait() {
+                Ok(None) if Instant::now() < give_up => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                ended => break ended,
+            }
+        };
+        let stopped = std::fs::read_to_string(world.root.join(STOPPED)).unwrap_or_default();
+        format!("the server: {ended:?}\nwhere it was stopped, if noted: {stopped}")
+    }
+}
 
 impl Drop for Server {
     fn drop(&mut self) {

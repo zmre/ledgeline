@@ -3358,6 +3358,7 @@ dependencies = [
  "gtk",
  "http-body-util",
  "ledgeline-core",
+ "libc",
  "mime_guess",
  "muda",
  "objc2-core-foundation",

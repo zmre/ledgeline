@@ -35,6 +35,8 @@ mod routes;
 mod service;
 mod session;
 mod space;
+#[cfg(all(target_os = "macos", any(test, feature = "test-fakes")))]
+mod stopped;
 #[cfg(test)]
 mod testdata;
 #[cfg(any(test, feature = "test-fakes"))]

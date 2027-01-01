@@ -48,7 +48,7 @@ events = ["tokio/sync", "dep:futures-util"]
 # `LEDGELINE_LOCKED_BOOKS_FAKE=<dir>` opens made-up protected books instead of
 # the system's (`locked_books::FakeUnlocker`): the browser tests. Never in a
 # release build.
-test-fakes = []
+test-fakes = ["dep:libc"]
 
 [dependencies]
 ledgeline-core = { workspace = true }
@@ -138,6 +138,9 @@ rustix = { workspace = true, features = ["process"] }
 # `locked_books`: what `hdiutil attach` says, in a file with no name. Already in
 # Cargo.lock, and this crate's dev-dependency.
 tempfile = "3"
+# `test-fakes`: where a server of the tests was when the system stopped it
+# (`locked_books/stopped.rs`). Already in Cargo.lock.
+libc = { version = "0.2", optional = true }
 objc2-core-foundation = { version = "0.3", optional = true, default-features = false, features = [
     "std",
     "CFString",
@@ -185,3 +188,7 @@ tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt"] }
 # Reading a whole SSE body in the events test. Already in Cargo.lock.
 http-body-util = "0.1"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# As for `test-fakes`: the unit tests have the fakes without that feature.
+libc = "0.2"
