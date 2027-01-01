@@ -14,6 +14,13 @@
 //! - **`style`:** only the properties in [`STYLE_PROPERTIES`]; ammonia
 //!   re-serialises each declaration through a CSS tokenizer and drops any
 //!   `url()` (no URL scheme is allowed).
+//! - **`var()`:** ammonia refuses it, since it can't see whether the variable
+//!   holds a URL. The live theme's colours are all `var(--chart-1,#…)`, so
+//!   exactly `var(--name)` and `var(--name, #hex)` in a `style` are carried
+//!   past it ([`hide_variables`]); any other `var()` is left for it to cut.
+//!   That is safe here: no property on the list takes an image, a template
+//!   can't set a variable (`--name` isn't on the list, and `<style>` goes),
+//!   so a variable is only ever one of the page's own.
 //! - **`class`:** only names starting `lr-` ([`CLASS_PREFIX`]) are kept, so
 //!   a template can't borrow the page's or the app's own classes (MBR's,
 //!   Tailwind's) to cover the screen or dress up as the app; a `class` left
@@ -27,6 +34,7 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::OnceLock;
 
 /// HTML tags kept.
@@ -249,6 +257,111 @@ fn safe_value(value: &str) -> bool {
     !FORBIDDEN.iter().any(|bad| squeezed.contains(bad))
 }
 
+/// What a hidden variable starts with. Random for each run, so nothing written
+/// in a template or a journal can be mistaken for one.
+fn variable_mark() -> &'static str {
+    static MARK: OnceLock<String> = OnceLock::new();
+    MARK.get_or_init(|| {
+        let random = || RandomState::new().build_hasher().finish();
+        format!("lrvar{:016x}{:016x}", random(), random())
+    })
+}
+
+/// `--` and then letters, digits and dashes.
+fn is_variable_name(name: &str) -> bool {
+    name.strip_prefix("--").is_some_and(|rest| {
+        !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    })
+}
+
+/// The digits of a hex colour, without its `#`.
+fn is_hex_colour(digits: &str) -> bool {
+    matches!(digits.len(), 3 | 4 | 6 | 8) && digits.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// The name and the fallback's digits (empty for none) of the inside of a
+/// `var()`, when they are of the two forms kept.
+fn variable_parts(inside: &str) -> Option<(&str, &str)> {
+    let (name, digits) = match inside.split_once(',') {
+        None => (inside, ""),
+        Some((name, colour)) => {
+            let digits = colour.trim_ascii().strip_prefix('#')?;
+            (name, is_hex_colour(digits).then_some(digits)?)
+        }
+    };
+    let name = name.trim_ascii();
+    is_variable_name(name).then_some((name, digits))
+}
+
+/// `style` with each `var(--name)` and `var(--name, #hex)` written as one
+/// plain word, `<mark>--name_hex_`, which a CSS tokenizer keeps whole. Only
+/// where it stands as a value of its own, so the word can't join another.
+fn hide_variables(style: &str) -> String {
+    const OPEN: &str = "var(";
+    let mut out = String::with_capacity(style.len());
+    let mut rest = style;
+    while let Some(at) = rest.find(OPEN) {
+        let (before, from) = rest.split_at(at);
+        out.push_str(before);
+        let alone_before = out
+            .chars()
+            .next_back()
+            .is_none_or(|c| c.is_ascii_whitespace() || matches!(c, ':' | ',' | '('));
+        let inside = &from[OPEN.len()..];
+        // Nothing past the first character that can't be inside one is read, so
+        // a long run of `var(` takes no longer than its length.
+        let end = inside.find(|c: char| {
+            !(c.is_ascii_alphanumeric() || c.is_ascii_whitespace() || "-,#".contains(c))
+        });
+        let closed = end.and_then(|end| Some((&inside[..end], inside[end..].strip_prefix(')')?)));
+        let hidden = closed.and_then(|(inside, after)| {
+            let alone_after = after
+                .chars()
+                .next()
+                .is_none_or(|c| c.is_ascii_whitespace() || matches!(c, ';' | ',' | ')' | '!'));
+            let parts = variable_parts(inside)?;
+            (alone_before && alone_after).then_some((parts, after))
+        });
+        rest = if let Some(((name, digits), after)) = hidden {
+            for piece in [variable_mark(), name, "_", digits, "_"] {
+                out.push_str(piece);
+            }
+            after
+        } else {
+            out.push_str(OPEN);
+            inside
+        };
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `html` with the variables [`hide_variables`] hid written out again. What
+/// it writes is checked once more, so it can only ever be a `var()` of the two
+/// forms kept: nothing that means anything to HTML.
+fn show_variables(html: &str) -> String {
+    let mark = variable_mark();
+    let mut pieces = html.split(mark);
+    let mut out = pieces.next().unwrap_or_default().to_string();
+    for piece in pieces {
+        let hidden = piece.split_once('_').and_then(|(name, rest)| {
+            let (digits, after) = rest.split_once('_')?;
+            let kept = is_variable_name(name) && (digits.is_empty() || is_hex_colour(digits));
+            kept.then_some((name, digits, after))
+        });
+        if let Some((name, digits, after)) = hidden {
+            let comma = if digits.is_empty() { "" } else { ",#" };
+            for part in ["var(", name, comma, digits, ")", after] {
+                out.push_str(part);
+            }
+        } else {
+            out.push_str(mark);
+            out.push_str(piece);
+        }
+    }
+    out
+}
+
 fn builder() -> &'static ammonia::Builder<'static> {
     static BUILDER: OnceLock<ammonia::Builder<'static>> = OnceLock::new();
     BUILDER.get_or_init(|| {
@@ -280,6 +393,9 @@ fn builder() -> &'static ammonia::Builder<'static> {
                 if attribute == "class" {
                     return template_classes(value).map(Cow::Owned);
                 }
+                if attribute == "style" {
+                    return Some(Cow::Owned(hide_variables(value)));
+                }
                 Some(Cow::Borrowed(value))
             });
         builder
@@ -290,5 +406,5 @@ fn builder() -> &'static ammonia::Builder<'static> {
 /// docs](self)).
 #[must_use]
 pub fn sanitize_html(html: &str) -> String {
-    builder().clean(html).to_string()
+    show_variables(&builder().clean(html).to_string())
 }
