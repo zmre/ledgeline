@@ -5,8 +5,8 @@
 //! those records become put money in the journal's account for it, and so do
 //! the entries of the other registers that have a transfer with it. When the two
 //! differ, something is in the journal twice, or isn't there, whatever ids the
-//! entries have. Transfers that are there twice are said even when they cancel out:
-//! the balance was another one in between.
+//! entries have. Transfers that are there twice, or that a register lacks, are said even
+//! when they cancel out: the balance was another one in between.
 //!
 //! The totals are the file's own lines, as [`super::audit`] counts them, and
 //! nothing the reader made of them. Which entry a record became only says where a
@@ -46,6 +46,7 @@ use crate::model::{Commodity, Transaction};
 use crate::qb_journal::{
     QbJournal, QbPosting, QbTransaction, RecordPlace, SourceAccountKind, SourceRole,
 };
+use crate::qif::OPENING_BALANCE;
 use crate::qif_import::TRANSIT_DAYS;
 use crate::qif_import::halves::{self, Half};
 use crate::reports::periods::days_between;
@@ -268,11 +269,14 @@ pub fn compare(
         }
     }
     pair(&mut loose, &records);
+    // Shares that come in have the same other side, and so has a correction that is the
+    // first record of an export of some days.
     let opened: HashSet<&str> = records
         .iter()
         .filter(|record| {
             let id = record.place.map_or("", |place| place.id.as_str());
-            opens.contains(id)
+            let payee = record.raw.payee.trim();
+            opens.contains(id) && payee.eq_ignore_ascii_case(OPENING_BALANCE)
         })
         .map(|record| record.account)
         .collect();
@@ -314,7 +318,8 @@ pub fn compare(
             let loose = loose.iter().filter(|loose| loose.account == account);
             let mut loose: Vec<&Loose<'_>> = loose.collect();
             if difference.is_zero() {
-                loose.retain(|loose| matches!(loose.why, Why::Twice | Why::Outside));
+                let is_said = |why: Why| matches!(why, Why::Twice | Why::OneSided | Why::Outside);
+                loose.retain(|loose| is_said(loose.why));
             }
             loose.extend(unsure.iter().filter(|loose| loose.account == account));
             loose.sort_by_key(|loose| match loose.at {
@@ -966,7 +971,7 @@ fn message(
         .into_iter()
         .flatten(),
     );
-    if difference.is_zero() && count(Why::Twice) > 0 {
+    if difference.is_zero() && count(Why::Twice) + count(Why::OneSided) > 0 {
         said.push(
             "They cancel out, so what it comes to is right, but not what it had in between."
                 .to_string(),

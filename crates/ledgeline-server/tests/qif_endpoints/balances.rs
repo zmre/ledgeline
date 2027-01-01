@@ -1064,6 +1064,62 @@ async fn a_changed_half_of_the_same_day_is_asked_about_first() {
     assert_eq!(shown["similar"], 1, "{shown}\n{text}");
 }
 
+/// An export of some days starts with no opening balance, whatever its first record is.
+/// What is from before that is none of its.
+#[tokio::test]
+async fn an_export_of_some_days_says_nothing_of_what_was_before() {
+    let correction = record("3/1/26", "50.00", "", "Balance Adjustment", "[Checking]");
+    let shares = |action: &str| {
+        format!(
+            "!Account\nNBroker\nTInvst\n^\n!Type:Invst\n\
+             D3/1/26\nN{action}\nYACME\nQ5\nI10.00\n^\nD3/2/26\nNMiscExp\nT2.00\nLFood\n^\n"
+        )
+    };
+    for (account, file) in [
+        (CHECKING, registers(&[("Checking", &correction)])),
+        ("assets:broker", shares("ShrsIn")),
+        ("assets:broker", shares("ShrsOut")),
+    ] {
+        let tree = Tree::with_journal(&format!(
+            "{}alias Broker = assets:broker\nalias Broker:ACME = assets:broker:acme\n\n\
+             2026-01-05 Before\n    {account}  $70.00\n    income:salary\n",
+            aliases()
+        ));
+        for sums in balances(&tree, &file).await {
+            assert_eq!(sums.len(), 1, "{sums:?}");
+            assert!(off(&sums).is_empty(), "{sums:?}");
+            assert_eq!(sums[0]["fromStart"], false, "{sums:?}");
+        }
+    }
+}
+
+/// One register lacks two transfers, one each way. What it comes to is right.
+#[tokio::test]
+async fn transfers_that_one_register_lacks_are_said_when_they_cancel_out() {
+    let checking = [
+        opening("Checking", "1000.00"),
+        record("2/1/26", "-300.00", "", "Transfer", "[Savings]"),
+        record("6/1/26", "300.00", "", "Transfer", "[Savings]"),
+    ];
+    let file = registers(&[
+        ("Checking", &checking.concat()),
+        ("Savings", &opening("Savings", "500.00")),
+    ]);
+    let tree = Tree::with_journal(&aliases());
+    for sums in balances(&tree, &file).await {
+        assert!(off(&sums).is_empty(), "{sums:?}");
+        let savings = sums.iter().find(|sum| sum["account"] == SAVINGS);
+        let savings = savings.expect("savings");
+        assert_eq!(whys(savings), ["one-sided", "one-sided"], "{savings}");
+        assert_eq!(savings["isKnown"], false, "{savings}");
+        assert_eq!(
+            savings["message"],
+            "2 transfers that other accounts have with it aren't in its own list in the \
+             file. They cancel out, so what it comes to is right, but not what it had in between."
+        );
+    }
+}
+
 /// `LFees/Home|[Checking]/Work`: a fee and the account that paid it have a class each.
 #[tokio::test]
 async fn the_classes_of_a_fee_and_of_its_account_are_both_there() {

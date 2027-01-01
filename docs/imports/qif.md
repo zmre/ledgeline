@@ -255,7 +255,7 @@ A few are written twice and not listed there. [Balances that differ](#balances-t
 - a transfer whose two sides are more than two weeks apart in the source app, or have different amounts;
 - one you have moved by more than five days since;
 - a transfer whose other side is in a file Ledgeline doesn't change;
-- one you have changed both lines of, or with an `id:` you edited by hand.
+- one you have changed both lines of, or one line more than once, or with an `id:` you edited by hand.
 
 Two sides from two files can have different dates as well. They are joined, and each keeps its date, when the second file goes back far enough to show that its account has no such transfer on the first date. Otherwise the transfer is listed for you to decide. If you import a file of one account and later one of both, an entry you had already doesn't get the other date.
 
