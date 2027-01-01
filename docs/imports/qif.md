@@ -117,11 +117,12 @@ From a terminal, `--strict` makes anything missing an error, before a line is wr
 
 The records of an account, its opening balance among them, add up to its balance in the app you exported from. Ledgeline adds them up from the file's own lines, and compares that with everything your journal has in the account from the first of those days to the last. Under each account in the list is whether the two are the same. When they aren't, the reason is one of these:
 
-- **A transfer is in it twice.** The app has the two halves with different amounts, or more than two weeks apart, so nothing shows that they are one, and each was written. Delete one of the two entries.
+- **A transfer is in it twice.** The app has the two halves with different amounts, or more than two weeks apart, so nothing shows that they are one, and each was written. Delete one of the two entries. This is said even when two such transfers cancel out, because the balance is wrong in between.
 - **A transfer isn't in the account's own list.** Another account has a transfer with this one, and this one doesn't. That is so in the app as well. Look there for which is right.
 - **An entry of another account is in a category that goes to this account.** You gave a category the account of a register, so its entries count there too. Give the category another account.
 - **An entry that isn't from the file has the amount of one that is.** You typed it, or a bank sync wrote it, and the file has the same. If they are the same, delete yours, or say so under [Probably the same](#probably-the-same) before you import.
 - **An entry isn't in the file.** Your journal has more than the app. That can be right.
+- **A record has a minus that can mean two things.** Some apps put a minus on every fee and withdrawal of an investment account, and in others it means that money came back. Nothing else in the file says which, so look at the record and turn its amounts round if it is wrong. The balance can be right.
 - **Records can't be read**, or **you changed entries** since an earlier import. The file has them another way.
 
 A file that begins in the middle of an account's history is compared for its own days only. Several accounts of the app that go to one in your journal are compared as one. For an investment account it is the cash.
@@ -239,7 +240,7 @@ Some investment actions, such as `DivX`, move money through another account and 
 
 A transfer between two accounts that are both in the file appears in both registers; Banktivity always writes it that way. Ledgeline keeps one copy. A plain transfer is dropped when the other account's register has a transaction on the same date moving the same amount back to it: the other copy of the transfer, or a split line `S[Account]`. When both copies are plain transfers, the one earlier in the file is kept. Two identical transfers on the same day stay two, because each copy is matched once. The dropped copy's memo and check number, when they say something else, are written on the posting for its account, as above.
 
-The two registers can have different dates for one transfer, such as when a bank takes a few days. A transfer with no other copy on its own day is paired with the nearest one that is left, up to two weeks away. It is one transaction with the earlier date, and the posting for the other account has the other date, as `date: 2026-01-07`. A split keeps its own date. Each account then has the money on the day its register does, and each statement stays right. That is so even if the two weren't one transfer, as each register has what it had.
+The two registers can have different dates for one transfer, such as when a bank takes a few days. A transfer with no other copy on its own day is paired with one that is left, up to two weeks away: as many as can be paired, and then the nearest. It is one transaction with the earlier date, and the posting for the other account has the other date, as `date: 2026-01-07`. A split keeps its own date. Each account then has the money on the day its register does, and each statement stays right. That is so even if the two weren't one transfer, as each register has what it had.
 
 Capital letters and spaces in the name of the other account make no difference, as long as it can only be one account.
 
@@ -285,9 +286,15 @@ A trade that moves shares is written with the shares as a commodity, the same wa
 | `Sell` | Shares out of `Account:Security` at the sale price, the commission as above, the proceeds into cash. No realized-gain posting is written. The holdings report works the gain out from average cost, or, for a commodity [tracked by lot](../holdings/lots.md), hledger 2 infers the gain posting from the lots the sale takes |
 | `ReinvDiv`, `ReinvInt`, `ReinvLg`, `ReinvSh` | Shares into `Account:Security`, paid from `Investment Income:…` |
 | `ShrsIn`, `ShrsOut` | Shares into or out of `Account:Security`, against `Equity:Opening Balances`, at the record's price (or total). With neither, the shares carry no cost (`@@ $0`) |
-| `Div`, `IntInc`, `CGLong`, `CGShort`, `MiscInc` | Cash in, from `Investment Income:…` |
+| `Div`, `IntInc`, `CGLong`, `CGMid`, `CGShort`, `MiscInc` | Cash in, from `Investment Income:…` |
 | `XIn`, `XOut`, `ContribX`, `WithdrwX`, `Cash` | Cash in or out, against the `L` account |
 | `MargInt`, `MiscExp` | Cash out, to the `L` category or `Investment Expenses` |
+
+The action says which way the money goes, and the amount has no sign. When it has one:
+
+- A minus on income or on `RtrnCap` takes money back, as a corrected dividend does.
+- A minus on a sale means that its commission was more than the shares were worth, if that adds up. Otherwise a purchase and a sale go the way their action says.
+- A minus on a fee or a withdrawal means that money came back, unless your app writes one for all money that goes out. Ledgeline looks at the other half of the transfer, then at the purchases in the file, then at the other withdrawals and fees. What nothing explains is listed under [Balances that differ](#balances-that-differ).
 
 An action ending in `X` (`BuyX`, `SellX`, `DivX` …) moves the cash through the `L` account instead of the investment account's own cash.
 

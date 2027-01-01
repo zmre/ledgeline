@@ -5,7 +5,18 @@
     //
     // The same card before the import, about what would be written, and after
     // it, about the journal as saved.
-    import {arrivalHeadline, arrivalRows, earlierNote, leftOutWords, missingWords, newlyMissing, oddPlace, offBalances, type ArrivalRow} from "../bookArrival";
+    import {
+        arrivalHeadline,
+        arrivalRows,
+        earlierNote,
+        leftOutWords,
+        missingWords,
+        newlyMissing,
+        oddPlace,
+        offBalances,
+        unsureBalances,
+        type ArrivalRow,
+    } from "../bookArrival";
     import {groupDigits, withDigitsGrouped} from "../bookMapping";
     import type {Arrival, ArrivalMissing, ArrivalSum} from "../importTypes";
 
@@ -25,7 +36,7 @@
     const listed = $derived(arrival.missing.filter((item) => !item.earlier));
     const earlier = $derived(arrival.missing.filter((item) => item.earlier));
     const rows = $derived(arrivalRows(arrival));
-    const off = $derived(offBalances(arrival));
+    const off = $derived([...offBalances(arrival), ...unsureBalances(arrival)]);
     const wrong = $derived(missing > 0 || off.some((sum) => !sum.isKnown));
     const count = (value: number): string => groupDigits(String(value));
 </script>
@@ -56,7 +67,7 @@
         </p>
         {#if sum.records.length > 0}
             <details open={sum.records.length <= 5}>
-                <summary class="cursor-pointer text-xs text-muted">What makes the difference</summary>
+                <summary class="cursor-pointer text-xs text-muted">{sum.difference === null ? "What to look at" : "What makes the difference"}</summary>
                 <ul class="max-h-60 overflow-auto">
                     {#each sum.records as odd, i (i)}
                         <li class="flex flex-wrap gap-x-3 py-0.5" data-testid="arrival-odd">

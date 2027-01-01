@@ -1017,7 +1017,7 @@ export interface ArrivalTally {
 }
 
 /** Why a record, or an entry of the journal's, makes a balance another one. */
-export type ArrivalWhy = "twice" | "one-sided" | "category" | "left-out" | "lost" | "again" | "other";
+export type ArrivalWhy = "twice" | "one-sided" | "category" | "left-out" | "lost" | "again" | "other" | "unsure";
 
 /** One account's own records in the file, added up, and what the journal has in it for the same days. */
 export interface ArrivalSum {
@@ -1030,7 +1030,10 @@ export interface ArrivalSum {
     readonly difference: string | null;
     /** All of it is of the user's doing: what they changed, or left out. */
     readonly isKnown: boolean;
-    /** What makes the difference. `line` is null for an entry of the journal's. */
+    /**
+     * What makes the difference, and what can be another amount (`unsure`), which can be
+     * there without one. `line` is null for an entry of the journal's.
+     */
     readonly records: readonly {
         readonly line: number | null;
         readonly date: string;
