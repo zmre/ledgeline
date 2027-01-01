@@ -90,10 +90,9 @@ describe("UNIT chipGeometry", () => {
     });
 
     describe("othersChipRooms", () => {
-        it("gives each name the cell, less the arrow before them when there is one", () => {
+        it("gives each name the cell, less the arrow before them", () => {
             const names = ["expenses:food", "expenses:home"];
-            expect(othersChipRooms(names, WIDE_CELL, false, ROOT)).toEqual(splitChipRooms(names, WIDE_CELL, ROOT));
-            expect(othersChipRooms(names, WIDE_CELL, true, ROOT)).toEqual(splitChipRooms(names, WIDE_CELL - FLOW_ARROW_PX - FLOW_GAP_PX / 2, ROOT));
+            expect(othersChipRooms(names, WIDE_CELL, ROOT)).toEqual(splitChipRooms(names, WIDE_CELL - FLOW_ARROW_PX - FLOW_GAP_PX / 2, ROOT));
         });
     });
 

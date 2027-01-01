@@ -390,69 +390,6 @@ describe("COMPONENT TransactionTable quick edit", () => {
     });
 });
 
-describe("COMPONENT TransactionTable after a quick edit", () => {
-    const keys = () => lastChange.notice?.offers.map((offer) => offer.keys);
-    async function recategorise(): Promise<void> {
-        await press("g");
-        await press("g");
-        await press("c");
-        await type(category(), "expenses:food");
-        quickEdit.save();
-        await saved();
-    }
-
-    it("offers the same change for similar entries, and makes it as one more change", async () => {
-        const other = {...BAKERY, index: 7, description: "BAKERY 51"};
-        alike = [BAKERY, other];
-        await recategorise();
-        await vi.waitFor(() => expect(lastChange.notice?.offers[0]?.label).toBe("Also change 1 like it"));
-        lastChange.notice?.offers[0]?.run();
-        await saved(2);
-        expect(batches[1]).toEqual([{index: 7, fingerprint: "fp-7-0", ops: [{op: "setPostingAccount", posting: 0, account: "expenses:food"}]}]);
-    });
-
-    it("offers a rule when a rules file made the entry, named for the payee and not its store number", async () => {
-        rulesFor = {
-            index: 2,
-            needsChoice: false,
-            candidates: [
-                {
-                    rulesId: "import/card.csv.rules",
-                    label: "card.csv.rules",
-                    account1: "transfers:cc",
-                    family: "card",
-                    familySize: 1,
-                    year: null,
-                    recommended: true,
-                    reasons: ["It posts to transfers:cc."],
-                    fields: ["date", "description", "amount"],
-                    matchField: "description",
-                },
-            ],
-        };
-        await recategorise();
-        await vi.waitFor(() => expect(lastChange.notice?.offers[0]?.label).toBe("Always do this for BAKERY"));
-        expect(followUps.rule).toBeNull();
-        lastChange.notice?.offers[0]?.run();
-        expect(followUps.rule?.choice.recommended).toBe("import/card.csv.rules");
-        expect(document.activeElement).toBe(document.body);
-    });
-
-    it("stays quiet for a payee whose offers were closed", async () => {
-        alike = [{...BAKERY, index: 7}];
-        await recategorise();
-        await vi.waitFor(() => expect(keys()).toEqual(["A"]));
-        lastChange.dismiss();
-        await load();
-        await press("c");
-        await type(category(), "expenses:treats");
-        quickEdit.save();
-        await saved(2);
-        await later();
-        expect(keys()).toEqual([]);
-    });
-});
-
 describe("COMPONENT TransactionTable in one account's register", () => {
     const CHECKING = "assets:checking";
     const amount = (cents: number) => transferHalf(0, "2026-11-03", "", "a", cents).postings[0].amounts;
@@ -545,5 +482,68 @@ describe("COMPONENT TransactionTable in one account's register", () => {
         } finally {
             settings.journalDetail = false;
         }
+    });
+});
+
+describe("COMPONENT TransactionTable after a quick edit", () => {
+    const keys = () => lastChange.notice?.offers.map((offer) => offer.keys);
+    async function recategorise(): Promise<void> {
+        await press("g");
+        await press("g");
+        await press("c");
+        await type(category(), "expenses:food");
+        quickEdit.save();
+        await saved();
+    }
+
+    it("offers the same change for similar entries, and makes it as one more change", async () => {
+        const other = {...BAKERY, index: 7, description: "BAKERY 51"};
+        alike = [BAKERY, other];
+        await recategorise();
+        await vi.waitFor(() => expect(lastChange.notice?.offers[0]?.label).toBe("Also change 1 like it"));
+        lastChange.notice?.offers[0]?.run();
+        await saved(2);
+        expect(batches[1]).toEqual([{index: 7, fingerprint: "fp-7-0", ops: [{op: "setPostingAccount", posting: 0, account: "expenses:food"}]}]);
+    });
+
+    it("offers a rule when a rules file made the entry, named for the payee and not its store number", async () => {
+        rulesFor = {
+            index: 2,
+            needsChoice: false,
+            candidates: [
+                {
+                    rulesId: "import/card.csv.rules",
+                    label: "card.csv.rules",
+                    account1: "transfers:cc",
+                    family: "card",
+                    familySize: 1,
+                    year: null,
+                    recommended: true,
+                    reasons: ["It posts to transfers:cc."],
+                    fields: ["date", "description", "amount"],
+                    matchField: "description",
+                },
+            ],
+        };
+        await recategorise();
+        await vi.waitFor(() => expect(lastChange.notice?.offers[0]?.label).toBe("Always do this for BAKERY"));
+        expect(followUps.rule).toBeNull();
+        lastChange.notice?.offers[0]?.run();
+        expect(followUps.rule?.choice.recommended).toBe("import/card.csv.rules");
+        expect(document.activeElement).toBe(document.body);
+    });
+
+    it("stays quiet for a payee whose offers were closed", async () => {
+        alike = [{...BAKERY, index: 7}];
+        await recategorise();
+        await vi.waitFor(() => expect(keys()).toEqual(["A"]));
+        lastChange.dismiss();
+        await load();
+        await press("c");
+        await type(category(), "expenses:treats");
+        quickEdit.save();
+        await saved(2);
+        await later();
+        expect(keys()).toEqual([]);
     });
 });

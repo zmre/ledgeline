@@ -80,7 +80,7 @@
         const cell = accountColumn.width - (autoCount > 0 ? AUTO_BADGE_REM * root : 0);
         if (measure === null || cell <= 0) return null;
         if (flow.kind === "flow") return flowChipRooms([flow.source, flow.dest], cell, measure, root);
-        if (flow.kind === "others") return othersChipRooms(flow.accounts, cell, flow.way !== null, root);
+        if (flow.kind === "others") return othersChipRooms(flow.accounts, cell, root);
         return splitChipRooms(flow.accounts, cell, root);
     });
 </script>
@@ -121,7 +121,7 @@
 {/snippet}
 
 {#snippet way()}
-    {#if flow.kind === "others" && flow.way !== null}
+    {#if flow.kind === "others"}
         <span class="shrink-0 text-muted" aria-label={flow.way}>{WAY_ARROW[flow.way]}</span>
     {/if}
 {/snippet}

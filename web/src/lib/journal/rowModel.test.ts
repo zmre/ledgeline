@@ -1,6 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {dec, type MixedAmount} from "#lib/domain/money.js";
 import type {Amount, AmountStyle, ISODate, Posting, Transaction, TxnStatus} from "#lib/domain/types.js";
+import {autoSale} from "#lib/testing/autoRow.js";
 import {
     accountFlow,
     accountsText,
@@ -119,7 +120,7 @@ describe("UNIT rowModel", () => {
 
     describe("accountFlow in one account's register", () => {
         const CHECKING = "assets:bank:checking";
-        const others = (accounts: string[], way: "to" | "from" | null) => ({kind: "others", accounts, way});
+        const others = (accounts: string[], way: "to" | "from") => ({kind: "others", accounts, way});
         const entry = (...postings: [string, Amount][]) =>
             txn(
                 1,
@@ -158,15 +159,37 @@ describe("UNIT rowModel", () => {
             expect(accountFlow(paycheck, null)).toEqual(accountFlow(paycheck));
         });
 
-        it("says no way when the account gave one commodity and took another, or came out even", () => {
+        it("shows every account where nothing says which way the money went", () => {
             const exchange = txn(1, "2026-07-01", [
                 {account: CHECKING, amounts: [usd(-500)]},
                 {account: CHECKING, amounts: [eur(400)]},
                 {account: "equity:conversion", amounts: [usd(500), eur(-400)]},
             ]);
-            expect(accountFlow(exchange, CHECKING)).toEqual(others(["equity:conversion"], null));
+            expect(accountFlow(exchange, CHECKING)).toEqual({kind: "list", accounts: [CHECKING, "equity:conversion"]});
             const even = entry([CHECKING, usd(500)], ["expenses:food", usd(0)], [CHECKING, usd(-500)]);
-            expect(accountFlow(even, CHECKING)).toEqual(others(["expenses:food"], null));
+            expect(accountFlow(even, CHECKING)).toEqual(accountFlow(even));
+        });
+
+        it("counts what an automatic rule adds to the account, and shows no account only a rule posts to", () => {
+            const sale = autoSale();
+            const amounts = (account: string) => txnFlowAmounts(sale, account).map((amount) => amount.qty);
+            // The rule posts to an account the entry doesn't write.
+            expect(accountFlow(sale, "liabilities:tax")).toEqual(others(["revenue:sales", "assets:checking"], "to"));
+            expect(amounts("liabilities:tax")).toEqual([dec(33333, 3)]);
+            // And adds to one that it does.
+            expect(accountFlow(sale, "assets:checking")).toEqual(others(["revenue:sales"], "from"));
+            expect(amounts("assets:checking")).toEqual([dec(366663, 3)]);
+        });
+
+        it("counts the fee that lot tracking splits off a transfer", () => {
+            const coins = (qty: number): Amount => ({commodity: "BTC", qty: dec(qty, 2), style: {...eurStyle, decimalPoint: "."}});
+            const bare = entry(["assets:wallet", coins(-100)], ["assets:wallet", coins(-1)], ["assets:exchange", coins(100)], ["expenses:fees", coins(1)]);
+            const sent: Transaction = {
+                ...bare,
+                postings: bare.postings.map((posting, at) => (at === 1 ? {...posting, lot: {role: "dispose", generated: true, lots: []}} : posting)),
+            };
+            expect(accountFlow(sent, "assets:wallet")).toEqual(others(["assets:exchange", "expenses:fees"], "to"));
+            expect(txnFlowAmounts(sent, "assets:wallet")).toEqual([coins(101)]);
         });
 
         it("offers an account that shows for the category, never the one left out", () => {
@@ -209,7 +232,6 @@ describe("UNIT rowModel", () => {
             expect(accountsText(accountFlow(paycheck))).toBe("assets:bank:checking · assets:retirement:401k · income:salary");
             expect(accountsText(accountFlow(groceries, "liabilities:cc:visa"))).toBe("→ expenses:food:groceries");
             expect(accountsText(accountFlow(paycheck, CHECKING))).toBe("← assets:retirement:401k · income:salary");
-            expect(accountsText({kind: "others", accounts: ["expenses:food"], way: null})).toBe("expenses:food");
         });
     });
 

@@ -379,31 +379,31 @@ impl JournalFilter {
             .then_some(account)
     }
 
-    /// The one account the search names: written in full, or the one all that a
-    /// query's account terms pick are in, when they pick it too.
+    /// The one account a query's account terms name: what all that they pick is
+    /// in, when they pick it and everything below it. Plain text names none, as
+    /// it is found in other accounts and in comments too.
     fn searched_account(&self, classes: &Classes) -> Option<String> {
-        match &self.search {
-            Search::None => None,
-            Search::Text(text) => classes
+        let Search::Query(query) = &self.search else {
+            return None;
+        };
+        let named = query.options.query.names_account()?;
+        let mut picked = classes.names().filter(|name| named(name));
+        let first = picked.next()?.to_string();
+        let shared = picked.try_fold(first, |shared, name| {
+            let whole = shared
+                .split(':')
+                .zip(name.split(':'))
+                .take_while(|(a, b)| a == b)
+                .map(|(part, _)| part)
+                .collect::<Vec<_>>();
+            (!whole.is_empty()).then(|| whole.join(":"))
+        })?;
+        let whole = named(&shared)
+            && classes
                 .names()
-                .find(|name| text.contains(':') && name.to_lowercase() == *text)
-                .map(str::to_string),
-            Search::Query(query) => {
-                let named = query.options.query.names_account()?;
-                let mut picked = classes.names().filter(|name| named(name));
-                let first = picked.next()?.to_string();
-                let shared = picked.try_fold(first, |shared, name| {
-                    let whole = shared
-                        .split(':')
-                        .zip(name.split(':'))
-                        .take_while(|(a, b)| a == b)
-                        .map(|(part, _)| part)
-                        .collect::<Vec<_>>();
-                    (!whole.is_empty()).then(|| whole.join(":"))
-                })?;
-                named(&shared).then_some(shared)
-            }
-        }
+                .filter(|name| account_matches(&shared, name))
+                .all(|name| named(name));
+        whole.then_some(shared)
     }
 
     /// Whether a posting on `account` counts under the account selection —
@@ -708,6 +708,11 @@ mod tests {
     assets:bank one:joint   $-200
     assets:bank one:own     $-100
 
+2026-04-03 Petty cash
+    assets:petty        $20
+    assets:petty:tin    $30
+    assets:checking
+
 2026-04-02 Move
     assets:bank two:own      $500
     assets:checking
@@ -763,12 +768,21 @@ mod tests {
             ("acct:'bank one'", Some("assets:bank one")),
             ("acct:one:own", Some("assets:bank one:own")),
             ("acct:assets", Some("assets")),
-            ("Assets:Checking", Some("assets:checking")),
+            ("'acct:^assets:bank one(:|$)'", Some("assets:bank one")),
+            ("acct:^assets:petty(:|$)", Some("assets:petty")),
+            ("acct:assets:petty:tin$", Some("assets:petty:tin")),
+            (
+                "acct:assets:checking not:acct:food",
+                Some("assets:checking"),
+            ),
             // Two accounts, though both are in `assets`.
             ("acct:bank", None),
             ("acct:own", None),
             ("acct:checking acct:card", None),
             ("expr:'acct:checking AND acct:food'", None),
+            // The parent alone, or not all that is below it.
+            ("acct:^assets:petty$", None),
+            ("acct:assets:petty not:acct:tin", None),
             ("acct:food", None),
             ("acct:nosuch", None),
             ("not:acct:checking", None),
@@ -777,7 +791,7 @@ mod tests {
             ("amt:>200", None),
             // Found as text anywhere.
             ("checking", None),
-            ("assets:check", None),
+            ("assets:checking", None),
         ] {
             assert_eq!(register(&[], search).as_deref(), of, "{search}");
         }

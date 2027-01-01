@@ -52,9 +52,9 @@ When the journal shows one bank account, card or other asset or liability accoun
 - `→ expenses:food` is money that went out of the account you chose.
 - `← income:salary` is money that came into it.
 
-A split drawn on one line shows all of its other accounts. If you chose a parent, such as `assets:bank`, every account below it is left out too. A move between two of them still shows both, as nothing else would be left.
+A split drawn on one line shows all of its other accounts. If you chose a parent, such as `assets:bank`, every account below it is left out too. A move between two of them still shows both, as nothing else would be left. So does a row with no one way the money went, such as an exchange of dollars for euros inside the account: it shows every account and the size of the whole transaction, as in the full list.
 
-This happens when you choose the account in the filter bar, follow a link from a report, or search for that account only, such as `acct:checking`. With several accounts chosen, or an income or expense account, every account shows as usual.
+This happens when you choose the account in the filter bar, follow a link from a report, or search for that account only with `acct:`, such as `acct:checking`. Plain text such as `checking` can find other transactions too, so it doesn't count. With several accounts chosen, or an income or expense account, every account shows as usual.
 
 The amount is what went into or out of your account. For a $5,000 salary with $1,000 of tax taken off, that is the $4,000 that arrived.
 
