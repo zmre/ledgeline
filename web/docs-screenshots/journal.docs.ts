@@ -44,10 +44,10 @@ test("filter bar: account picker open", async ({page}) => {
 });
 
 test("transaction editor", async ({page}) => {
-    // The review card in single mode: the edit button opens it on the paycheck.
+    // The review card in single mode: Edit details, on the selected row, opens it on the paycheck.
     const row = page.locator("tbody tr").filter({hasText: "Acme"}).first();
-    await row.hover();
-    await row.getByRole("button", {name: "Edit whole transaction"}).click();
+    await row.locator("td").first().click();
+    await row.getByRole("button", {name: "Edit details"}).click();
     const dialog = page.getByRole("dialog", {name: "Edit transaction"});
     const card = dialog.getByTestId("review-card");
     await expect(card).toBeFocused();

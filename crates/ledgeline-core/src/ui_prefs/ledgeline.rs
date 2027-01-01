@@ -71,7 +71,8 @@ pub const ENGINE: Spec = Spec {
 /// `autoSortJournal` is here because date order is a house rule of one set of
 /// books (a pre-commit `hledger check ordereddates`), not of every ledger.
 /// `importExplicitCosts` too: how conversions are written is a bookkeeping
-/// practice of one set of books.
+/// practice of one set of books. So is what `*` means, for
+/// `reconcileMarksCleared`.
 ///
 /// `journalRows` and `journalAmounts` are here because business
 /// books want posting lines and debit/credit columns where a household ledger
@@ -103,6 +104,7 @@ pub const PINNABLE: &[&str] = &[
     "returnIncomeAccounts",
     "autoSortJournal",
     "importExplicitCosts",
+    "reconcileMarksCleared",
     "journalRows",
     "journalAmounts",
     "journalAutoRunning",
@@ -253,6 +255,9 @@ const SPECS: &[Spec] = &[
     // conversion cost hledger infers written out (`@@`), or implicit as the
     // rules made it.
     flag("importExplicitCosts", true),
+    // Give each entry a reconciliation ticks a `*`. For people who use the
+    // mark for something else; the dates and tags say it without.
+    flag("reconcileMarksCleared", true),
     // Which engine reads statements through rules files: Ledgeline's own,
     // falling back to hledger for what it doesn't run, or hledger for
     // everything. Hidden (no setting shows it), for comparing the two by

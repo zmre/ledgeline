@@ -553,3 +553,74 @@ async fn a_failed_alias_move_leaves_every_file_as_it_was() {
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(tree.all(), before);
 }
+
+/// Take out of `body` what differs with the journal's text: which reading of it
+/// this is, and the tags a posting has from its account.
+fn forget_text(body: &mut Value) {
+    match body {
+        Value::Object(fields) => {
+            for name in ["generation", "fingerprint"] {
+                fields.remove(name);
+            }
+            fields.values_mut().for_each(forget_text);
+        }
+        Value::Array(items) => {
+            items.retain(|item| item[0] != "original");
+            items.iter_mut().for_each(forget_text);
+        }
+        _ => {}
+    }
+}
+
+/// The tags are the import's own notes. Review, matching, the breakdowns and
+/// the tags offered while typing say the same with them and without.
+#[tokio::test]
+async fn name_tags_change_nothing_outside_the_import() {
+    let book = "\
+account assets:checking        ; type: C, original: Everyday%2C Joint
+account assets:savings         ; type: C, original: Rainy Day
+account expenses:groceries     ; type: X, original: Food, original: Food:Market
+account expenses:unknown       ; type: X, original: Misc
+
+2026-05-02 * Corner Shop
+    expenses:groceries      $12.50
+    assets:checking
+
+2026-05-03 Corner Shop
+    expenses:unknown         $8.25
+    assets:checking
+
+2026-05-04 To savings
+    assets:checking       $-500.00
+    expenses:unknown       $500.00
+
+2026-05-05 From checking
+    assets:savings         $500.00
+    expenses:unknown      $-500.00
+";
+    let bare: String = book
+        .lines()
+        .map(|line| line.split(", original:").next().unwrap_or(line))
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    let (tagged, plain) = (
+        Tree::new(&[("main.journal", book)]),
+        Tree::new(&[("main.journal", &bare)]),
+    );
+    for uri in [
+        "/api/review/queue?kind=unknowns&today=2026-05-31",
+        "/api/review/queue?kind=recents&today=2026-05-31",
+        "/api/matches?today=2026-05-31",
+        "/api/journal/summary",
+        "/api/insights?start=2026-05-01&end=2026-05-31",
+        "/api/tags",
+    ] {
+        let ((status, mut with), (_, mut without)) =
+            (get(&tagged, uri).await, get(&plain, uri).await);
+        assert_eq!(status, StatusCode::OK, "{uri}: {with}");
+        for body in [&mut with, &mut without] {
+            forget_text(body);
+        }
+        assert_eq!(with, without, "{uri}");
+    }
+}

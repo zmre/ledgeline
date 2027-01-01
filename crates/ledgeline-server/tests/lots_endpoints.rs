@@ -4,6 +4,8 @@
 //!
 //! Every journal here is invented.
 
+mod common;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -50,6 +52,7 @@ async fn request(
     uri: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value, String) {
+    let uri = common::as_read(state, method, uri).await;
     let builder = Request::builder()
         .method(method)
         .uri(uri)
@@ -265,7 +268,9 @@ commodity VTI
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{text}");
-    assert_eq!(body, json!({"changed": true, "method": "FIFO"}));
+    assert_eq!(body["changed"], true);
+    assert_eq!(body["method"], "FIFO");
+    assert_eq!(body["undo"]["what"], "Lots tracked for VTI");
     let file = std::fs::read_to_string(&path).expect("read back");
     assert!(file.starts_with("commodity VTI  ; lots: FIFO\n"), "{file}");
 
@@ -293,7 +298,8 @@ commodity VTI
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{text}");
-    assert_eq!(body, json!({"changed": true}));
+    assert_eq!(body["changed"], true);
+    assert_eq!(body.get("method"), None);
     let file = std::fs::read_to_string(&path).expect("read back");
     assert!(file.starts_with("commodity VTI\n"), "{file}");
 }

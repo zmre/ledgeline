@@ -48,6 +48,7 @@ import type {ReplayReport, StagedOverride, StagedRef, StagedSink, StagedTxn} fro
 import {createStagedEdits} from "./stagedEdits.svelte";
 import {keptTypeFor} from "./qbJournalModel";
 import type {StagedRunKind} from "./stagedReview";
+import {importAsking} from "#lib/reconcile/guard.svelte.js";
 import {dataView, type DataView} from "#lib/stores/loadState.js";
 import {createResource} from "#lib/stores/resource.svelte.js";
 
@@ -82,9 +83,10 @@ let requestedMode = $state<QbNameMode | null>(null);
 export const preview = createResource<string, QbPreview>((serverUrl, stageId) => readPreview(serverUrl, stageId));
 
 /** Keyed on the request body itself: the stage, and which changed rows are to be replaced. */
-export const commit = createResource<QbJournalCommitBody, QbCommitResult>(async (serverUrl, body) =>
-    decodeQbCommitResult(await new LedgelineApi(serverUrl, {timeoutMs: QB_JOURNAL_COMMIT_TIMEOUT_MS}).qbJournalCommit(body))
-);
+export const commit = createResource<QbJournalCommitBody, QbCommitResult>(async (serverUrl, body) => {
+    const api = new LedgelineApi(serverUrl, {timeoutMs: QB_JOURNAL_COMMIT_TIMEOUT_MS});
+    return decodeQbCommitResult(await importAsking((intoReconciled) => api.qbJournalCommit({...body, ...intoReconciled})));
+});
 
 /** Which stage `preview` was last asked to load — so `ensurePreview` fetches once per stage, not once per render. */
 let previewKey = $state<string | null>(null);

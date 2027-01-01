@@ -337,6 +337,7 @@ fn the_import_subcommand_documents_every_flag() {
         "--sort",
         "--dry-run",
         "--update-changed",
+        "--into-reconciled",
     ] {
         assert!(help.contains(flag), "`{flag}` must be documented:\n{help}");
     }
@@ -735,6 +736,89 @@ fn a_dry_run_writes_nothing_at_all() {
     assert!(!tree.path("import/.latest.bank.csv").exists());
 }
 
+/// Entries for a month that is already reconciled weren't on its statement. They
+/// are marked so, and the balance there is corrected.
+#[test]
+fn entries_for_a_reconciled_period_go_in_and_its_balance_is_corrected() {
+    require_hledger!();
+    let tree = Tree::split_year();
+    let target = tree.path("2026/2026.journal");
+    let text = std::fs::read_to_string(&target).expect("target");
+    let closed = "\n2026-12-31 * Statement balance  ; assert:, reconciled:2026-12-31, \
+                  statement:5668.05\n    assets:bank:checking  $0.00 = $5,668.05\n";
+    std::fs::write(&target, text + closed).expect("write");
+
+    let done = tree.import(&tree.standard_args());
+    assert!(done.status.success(), "{}", transcript(&done));
+    let text = std::fs::read_to_string(&target).expect("target");
+    assert_eq!(text.matches("outstanding:2026-12-31").count(), 2, "{text}");
+    assert!(text.contains("statement:5668.05\n"), "{text}");
+    assert!(text.contains("= $7,277.55\n"), "{text}");
+    assert!(
+        stdout(&done).contains(
+            "assets:bank:checking: this adds entries dated up to Dec 31, 2026, when you \
+             reconciled this account."
+        ),
+        "{}",
+        stdout(&done)
+    );
+    hledger_checks(&tree.path("main.journal"));
+}
+
+/// A balance written by hand is nobody's to correct, so an import that would
+/// make it wrong writes nothing.
+#[test]
+fn entries_before_a_balance_written_by_hand_are_refused() {
+    require_hledger!();
+    let tree = Tree::split_year();
+    let target = tree.path("2026/2026.journal");
+    let text = std::fs::read_to_string(&target).expect("target");
+    let balance = "\n2026-12-31 Year end\n    assets:bank:checking  $0.00 = $5,668.05\n";
+    std::fs::write(&target, text + balance).expect("write");
+    let before = tree.snapshot();
+
+    let refused = tree.import(&tree.standard_args());
+    assert!(!refused.status.success(), "{}", transcript(&refused));
+    let said = stderr(&refused);
+    assert!(
+        said.contains("holds $5668.05 on Dec 31, 2026") && said.contains("in 2026.journal, line "),
+        "{said}"
+    );
+    assert_eq!(changed(&before, &tree.snapshot()), Vec::<String>::new());
+}
+
+/// A dry run of what would be refused fails the same way, for a script to see.
+#[test]
+fn a_dry_run_of_what_would_be_refused_fails() {
+    require_hledger!();
+    let tree = Tree::split_year();
+    let target = tree.path("2026/2026.journal");
+    let text = std::fs::read_to_string(&target).expect("target");
+    let balance = "\n2026-12-31 Year end\n    assets:bank:checking  $0.00 = $5,668.05\n";
+    std::fs::write(&target, text + balance).expect("write");
+    let mut args = tree.standard_args();
+    args.push("--dry-run");
+    let refused = tree.import(&args);
+    assert!(!refused.status.success(), "{}", transcript(&refused));
+    assert!(
+        stderr(&refused).contains("holds $5668.05 on Dec 31, 2026"),
+        "{}",
+        stderr(&refused)
+    );
+}
+
+/// `hledger check` of `journal` and nothing else.
+fn hledger_checks(journal: &Path) {
+    let output = Command::new("hledger")
+        .arg("--no-conf")
+        .arg("-f")
+        .arg(journal)
+        .arg("check")
+        .output()
+        .expect("runs");
+    assert!(output.status.success(), "{}", transcript(&output));
+}
+
 /// A back-dated import leaves the journal out of date order, and `--sort` puts
 /// it back — in the same run, without a second command.
 #[test]
@@ -883,8 +967,8 @@ fn balance_after_import(tree: &Tree) -> String {
         .expect("the refusal names the computed balance")
         .1;
     after
-        .split_once(',')
-        .expect("the computed balance is followed by the difference")
+        .split_once(" on ")
+        .expect("the computed balance is followed by its date")
         .0
         .trim()
         .trim_start_matches('$')

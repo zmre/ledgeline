@@ -3,6 +3,8 @@
 // with its edits intact, and a generation change re-validates the queue.
 
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {ChangeCancelled} from "#lib/api/editFailure.js";
+import {LedgelineApi} from "#lib/api/native.js";
 import {connectFakeEngine} from "#lib/testing/fakeEngine.js";
 import {deferred, queueItemWire, queuePageWire, reviewTxnWire, serveReview, similarWire, txnFixture} from "#lib/testing/reviewFixture.js";
 import type {ReviewForm} from "#lib/review/types.js";
@@ -324,6 +326,23 @@ describe("UNIT review saves — after the run is closed", () => {
         await review.settled();
         expect(batches(seen)).toEqual([1, 2, 3]);
         expect(editing.notice?.message).toBe("2 reviewed transactions weren't saved: transaction #1 changed");
+    });
+
+    it("says a save failed though the one before it was backed out of", async () => {
+        const seen = serveReview({
+            queue: () => page("unknowns", [1, 2]),
+            batch: () => new Response("transaction #2 changed", {status: 409}),
+        });
+        await review.open("unknowns");
+        // The person answers "Don't save" to the first.
+        const asked = vi.spyOn(LedgelineApi.prototype, "batchTransactions").mockRejectedValueOnce(new ChangeCancelled());
+        const saves = [review.save([TAG]), review.save([TAG])];
+        review.close();
+        expect((await Promise.all(saves)).map((result) => result.ok)).toEqual([false, false]);
+        await review.settled();
+        asked.mockRestore();
+        expect(batches(seen)).toEqual([2]);
+        expect(editing.notice).toEqual({kind: "conflict", message: "1 reviewed transaction wasn't saved: transaction #2 changed"});
     });
 
     it("stops asking an engine it can't reach, and counts what is left as unsaved", async () => {

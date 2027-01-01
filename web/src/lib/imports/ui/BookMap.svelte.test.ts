@@ -315,6 +315,25 @@ describe("COMPONENT BookMap: reconciled totals", () => {
         expect(screen.queryByTestId("book-matches-yes")).toBeNull();
     });
 
+    it("tells what is reconciled apart from the whole balance", async () => {
+        const whole = {
+            names: ["Everyday"],
+            account: "assets:bank:everyday",
+            inFile: "$2400.00",
+            inBooks: "$2400.00",
+            difference: null,
+            isKnown: true,
+            records: [],
+            recordsTotal: 0,
+            fromStart: true,
+            message: "",
+        };
+        await mount("match-whole", {reconciled: [entry], arrival: bookArrival({balances: [whole]})});
+        expect(screen.getByTestId("book-reconciled").textContent).toContain("Reconciled in the QIF file through May 31, 2025, balance $980.00.");
+        const [said] = screen.getAllByTestId("book-sum").map((row) => row.textContent?.trim());
+        expect(said).toMatch(/^Counting everything, reconciled or not, its balance is the same as in .*: \$2,400\.00\.$/);
+    });
+
     it("asks about each account's own total, first, and y says it matches", async () => {
         await mount("match-1", {reconciled: [entry]});
         expect(current()).toBe("Everyday");
@@ -331,6 +350,7 @@ describe("COMPONENT BookMap: reconciled totals", () => {
         await mount("match-2", {reconciled: [entry]});
         await press("n");
         expect(screen.getByTestId("book-mismatch-help").textContent).toContain("You can still import");
+        expect(screen.getByTestId("book-mismatch-help").textContent).toContain("Reconcile page");
         expect(current()).toBe("Everyday");
         expect(screen.getByTestId<HTMLButtonElement>("qb-commit").disabled).toBe(false);
     });

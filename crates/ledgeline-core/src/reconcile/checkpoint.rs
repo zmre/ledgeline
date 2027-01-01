@@ -9,6 +9,7 @@ use crate::model::{
     AccountName, Amount, BalanceAssertion, Commodity, Journal, LotMarks, Posting, PostingType,
     SourcePos, Status, Tindex, Transaction,
 };
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -49,20 +50,28 @@ impl OwnTag {
         if posting.comment.is_empty() {
             return Self::None;
         }
-        // A posting that was never in a file has only its comment.
-        let parsed;
-        let tags = if posting.tags.is_empty() && posting.comment.contains(':') {
-            parsed = crate::parse::parse_tags(&posting.comment);
-            &parsed
-        } else {
-            &posting.tags
-        };
-        match tag_value(tags, RECONCILED).and_then(date_of) {
+        let tags = own_tags(posting);
+        match tag_value(&tags, RECONCILED).and_then(date_of) {
             Some(date) => Self::Reconciled(date),
-            None if tag_value(tags, OUTSTANDING).is_some() => Self::Outstanding,
+            None if tag_value(&tags, OUTSTANDING).is_some() => Self::Outstanding,
             None => Self::None,
         }
     }
+}
+
+/// `posting`'s own tags. One that was never in a file has only its comment,
+/// which is read as the parser reads it: a line at a time.
+fn own_tags(posting: &Posting) -> Cow<'_, [(String, String)]> {
+    if posting.tags.is_empty() && posting.comment.contains(':') {
+        let lines = posting.comment.lines();
+        return Cow::Owned(lines.flat_map(crate::parse::parse_tags).collect());
+    }
+    Cow::Borrowed(&posting.tags)
+}
+
+/// The date in `posting`'s own tag `name`, if it holds one.
+pub(super) fn own_date(posting: &Posting, name: &str) -> Option<String> {
+    tag_value(&own_tags(posting), name).and_then(date_of)
 }
 
 /// The ISO date `value` holds, if it holds one.
@@ -229,7 +238,12 @@ impl Checkpoints {
     }
 
     /// [`first_from`](Self::first_from), as its place in [`all`](Self::all).
-    fn first_at(&self, account: &str, commodity: &Commodity, date: &str) -> Option<usize> {
+    pub(super) fn first_at(
+        &self,
+        account: &str,
+        commodity: &Commodity,
+        date: &str,
+    ) -> Option<usize> {
         self.covering(account)
             .filter_map(|(name, all)| {
                 let from = all.partition_point(|&at| self.all[at].date.as_str() < date);
@@ -237,6 +251,19 @@ impl Checkpoints {
                 later.find(|&at| self.applies(at, name, account, commodity))
             })
             .min()
+    }
+
+    /// The first statement `posting` is on because of its date, as its place in
+    /// [`all`](Self::all).
+    pub(super) fn covering_period(
+        &self,
+        txn: &Transaction,
+        posting: &Posting,
+        commodity: &Commodity,
+    ) -> Option<usize> {
+        let date = effective_date(txn, posting);
+        let first = self.first_at(&posting.account.0, commodity, date)?;
+        (!self.all[first].only_tagged).then_some(first)
     }
 
     /// Whether only tagged postings are on the first statement on or after
@@ -285,6 +312,21 @@ impl Checkpoints {
             || self
                 .latest(&posting.account.0, commodity)
                 .is_some_and(|newest| self.on_statement(txn, posting, commodity, &newest.date))
+    }
+
+    /// The first day whose statement `posting` is on, by the rule of
+    /// [`on_statement`](Self::on_statement), or `None` when it is on none.
+    pub(crate) fn on_from(
+        &self,
+        txn: &Transaction,
+        posting: &Posting,
+        commodity: &Commodity,
+    ) -> Option<String> {
+        let date = effective_date(txn, posting);
+        on_from(&OwnTag::of(posting), date, || {
+            self.only_tagged(&posting.account.0, commodity, date)
+        })
+        .map(str::to_string)
     }
 
     /// [`statement_total`](Self::statement_total) of every checkpoint, in the
@@ -352,6 +394,21 @@ impl Checkpoints {
         totals
     }
 
+    /// The checkpoint before `all()[at]` over the same postings.
+    pub(crate) fn before(&self, at: usize) -> Option<usize> {
+        let this = &self.all[at];
+        self.by_account
+            .get(&this.account.0)?
+            .iter()
+            .copied()
+            .take_while(|&other| other < at)
+            .filter(|&other| {
+                let other = &self.all[other];
+                other.commodity == this.commodity && other.inclusive == this.inclusive
+            })
+            .last()
+    }
+
     /// The checkpoints that cover the same postings, oldest first: one run per
     /// account, commodity and whether they take in subaccounts.
     fn runs(&self) -> Vec<Vec<usize>> {
@@ -384,19 +441,38 @@ impl Checkpoints {
         journal: &Journal,
         checkpoint: &Checkpoint,
     ) -> Result<Dec, DecError> {
+        self.total_on(
+            journal,
+            &checkpoint.account.0,
+            checkpoint.inclusive,
+            &checkpoint.commodity,
+            &checkpoint.date,
+        )
+    }
+
+    /// What the rule says is on a statement of `account` on `date`, added up,
+    /// whether or not there is a checkpoint for it.
+    ///
+    /// # Errors
+    /// [`DecError`] when the sum overflows.
+    pub fn total_on(
+        &self,
+        journal: &Journal,
+        account: &str,
+        inclusive: bool,
+        commodity: &Commodity,
+        date: &str,
+    ) -> Result<Dec, DecError> {
         journal
             .transactions
             .iter()
             .flat_map(|txn| txn.postings.iter().map(move |posting| (txn, posting)))
             .filter(|(_, posting)| {
-                let (account, inclusive) = (&checkpoint.account.0, checkpoint.inclusive);
                 posting.generated.is_none() && covers(account, inclusive, &posting.account.0)
             })
-            .filter(|(txn, posting)| {
-                self.on_statement(txn, posting, &checkpoint.commodity, &checkpoint.date)
-            })
+            .filter(|(txn, posting)| self.on_statement(txn, posting, commodity, date))
             .try_fold(Dec::zero(), |total, (_, posting)| {
-                total.add(quantity_in(posting, &checkpoint.commodity)?)
+                total.add(quantity_in(posting, commodity)?)
             })
     }
 }

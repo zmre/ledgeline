@@ -241,6 +241,7 @@
                         journalId={importStore.journalId}
                         balance={importStore.balance}
                         balanceAccount={importStore.balanceAccount}
+                        balanceDate={importStore.balanceDate}
                         writeAssertion={importStore.writeAssertion}
                         busy={importStore.formBusy}
                         onRetry={pressed(() => void importStore.retryStage())}
@@ -250,6 +251,7 @@
                         onJournal={(value) => importStore.setJournalId(value)}
                         onBalance={(value) => importStore.setBalance(value)}
                         onBalanceAccount={(value) => importStore.setBalanceAccount(value)}
+                        onBalanceDate={(value) => importStore.setBalanceDate(value)}
                         onWriteAssertion={(value) => importStore.setWriteAssertion(value)}
                         onSubmit={pressed(submit)}
                     />

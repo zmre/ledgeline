@@ -17,16 +17,17 @@ Review is available when the journal can be edited. See [Editing transactions](i
 
 Two buttons sit next to **Add transaction** above the journal table. Each shows how many transactions it would bring up, and is disabled when that number is zero.
 
-![The journal toolbar with Review Unknowns 8 and Review Recents 17 boxed, above rows with an amber stripe on uncategorized transactions and a faint stripe on unreviewed ones](images/review-buttons.png)
+![The journal toolbar with Categorize 8 and Check new entries 17 boxed, above rows with an amber stripe on uncategorized transactions and a faint stripe on unreviewed ones](images/review-buttons.png)
 
-**Review Unknowns** brings up every uncategorized transaction, newest first. A transaction counts as uncategorized when one of its postings goes to an unknown account, the same check the [Problems](problems.md) drawer makes, so the two counts agree. That includes a transaction you tagged reviewed by hand but never categorized. It leaves out one whose Uncategorized finding you [hid in Problems](problems.md#ignoring-problems), with a `problems:` tag or the **Ignore problems through** date.
+**Categorize** brings up every uncategorized transaction, newest first. A transaction counts as uncategorized when one of its postings goes to an unknown account, the same check the [Problems](problems.md) drawer makes, so the two counts agree. That includes a transaction you tagged reviewed by hand but never categorized. It leaves out one whose Uncategorized finding you [hid in Problems](problems.md#ignoring-problems), with a `problems:` tag or the **Ignore problems through** date.
 
-**Review Recents** brings up transactions that have no `reviewed:` tag at all, newest first, up to 50. It includes uncategorized ones that haven't been reviewed.
+**Check new entries** brings up transactions that have no `reviewed:` tag at all, newest first, up to 50. It includes uncategorized ones that haven't been reviewed.
 
 Both queues share one lookback window, 365 days by default. A transaction older than that is left alone in both, so you aren't asked about a three-year-old charge unless you widen the window under [settings](#settings). Neither queue includes:
 
 - future-dated transactions;
 - transactions tagged `reviewed:ignore`;
+- transactions you have [reconciled](reconciling.md) against a statement, unless their category is still unknown;
 - forecast transactions that `~` periodic rules generate;
 - transactions in files Ledgeline can't write to, which the run reports as "N not editable".
 
@@ -95,7 +96,7 @@ When a suggestion is strong, meaning at least half of the evidence agrees, it is
 
 Up to two weaker suggestions appear beside the first. In the account field, <kbd>Tab</kbd> fills in the selected suggestion without saving. Press it again to cycle to the next one. When every suggestion is weak, none is selected until you press <kbd>Tab</kbd>.
 
-On a categorized card in Review Recents, a chip appears only when the account disagrees with a strong history, and it reads "usually food:coffee". It is never selected for you, so the one-keystroke accept can't recategorize a transaction unless you <kbd>Tab</kbd> to it first.
+On a categorized card in Check new entries, a chip appears only when the account disagrees with a strong history, and it reads "usually food:coffee". It is never selected for you, so the one-keystroke accept can't recategorize a transaction unless you <kbd>Tab</kbd> to it first.
 
 The one-keystroke accept never changes similar transactions. To change them, use the checkboxes described next.
 
@@ -124,8 +125,8 @@ A change to an amount, or adding or removing a posting, isn't offered to similar
 
 Applying a change to similar transactions that are also in the queue updates the queue at once.
 
-- In Review Unknowns, a queued transaction that the change categorized leaves the run. Recategorize the first of ten Blue Bottle charges, check the other nine, and the run ends on the summary: "1 reviewed · 9 fixed via similar".
-- In Review Recents, those transactions stay in the run, because they still haven't been reviewed. Their cards show the change and an "updated from card 1" note, so each one is a single **Reviewed**.
+- In Categorize, a queued transaction that the change categorized leaves the run. Recategorize the first of ten Blue Bottle charges, check the other nine, and the run ends on the summary: "1 reviewed · 9 fixed via similar".
+- In Check new entries, those transactions stay in the run, because they still haven't been reviewed. Their cards show the change and an "updated from card 1" note, so each one is a single **Reviewed**.
 
 The position and total in the top bar update to match. Ledgeline also re-checks the queue after each save, so an edit made in another window or in a text editor shows up without reopening the review.
 
@@ -170,11 +171,11 @@ Changes to the description, accounts, tags and comment rewrite only those parts 
 
 ## Settings
 
-The ▾ beside **Review Recents** opens the review settings. In the review, ⋯ → **Settings** opens the same panel.
+The ▾ beside **Check new entries** opens the review settings. In the review, ⋯ → **Settings** opens the same panel.
 
-![The review settings popover: Review Recents takes 50 at most, Look back 365 days, and a toggle for marking unreviewed rows in the journal](images/review-settings.png)
+![The review settings popover: Check new entries takes 50 at most, Look back 365 days, and a toggle for marking unreviewed rows in the journal](images/review-settings.png)
 
-- **Review Recents takes** sets how many transactions Review Recents brings up, from 1 to 1000. The default is 50.
+- **Check new entries takes** sets how many transactions Check new entries brings up, from 1 to 1000. The default is 50.
 - **Look back** sets the window both queues use, in days. The default is 365. 0 means no limit.
 - **Mark unreviewed rows in the journal** turns the row stripes on or off.
 
@@ -185,7 +186,7 @@ The settings are saved in Ledgeline's `ui-prefs.toml`, not in the journal, and a
 The journal table marks rows with a thin stripe on their left edge:
 
 - **Amber** for an uncategorized transaction inside the lookback window.
-- **Faint** for a transaction inside the window with no `reviewed:` tag. These are what Review Recents would bring up.
+- **Faint** for a transaction inside the window with no `reviewed:` tag. These are what Check new entries would bring up.
 - **None** for reviewed and ignored transactions, and for anything outside the window or dated in the future.
 
 Old history stays unmarked. The same stripe shows on the left edge of each card in the narrow-window layout. Turn the stripes off under [settings](#settings).
@@ -243,7 +244,7 @@ Every key the review uses is listed under "Review" in [Keyboard shortcuts](keybo
 
 ## Reviewing during an import
 
-The same review runs on an import before it is written, with **Review Unknowns** and **Review All**. There, **Remember as a rule** saves to the import's own rules file, and the live check runs over the statement you are importing. See [Review before writing](../imports/new-transactions.md#review-before-writing).
+The same review runs on an import before it is written, with **Categorize** and **Review All**. There, **Remember as a rule** saves to the import's own rules file, and the live check runs over the statement you are importing. See [Review before writing](../imports/new-transactions.md#review-before-writing).
 
 ## Related pages
 

@@ -78,6 +78,10 @@
                 </p>
             {/if}
 
+            {#each commit.corrected as period, at (at)}
+                <p class="text-sm" data-testid="imports-corrected">{period.message}</p>
+            {/each}
+
             <ImportMatches
                 since={importSince(commit.journalWritten, commit.imported, (sortMoved ?? 0) + commit.ordering.sorted > 0)}
                 imported={commit.journalWritten === null ? 0 : commit.imported}

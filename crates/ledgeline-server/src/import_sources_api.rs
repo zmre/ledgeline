@@ -285,7 +285,8 @@ fn run_entries(
     let entries = wire_txns(&view, &staged, None, |at| {
         let (position, row) = page[at];
         let classification = book::classification_word(&row.classification);
-        StagedPlace::Qb(position, row.id.clone(), classification)
+        let marked = row.flags.contains(&Some(true));
+        StagedPlace::Qb(position, row.id.clone(), classification, marked)
     });
     Ok(WireEntries {
         total: wanted.len(),

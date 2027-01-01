@@ -38,10 +38,13 @@ const MODIFIER_ORDER = ["ctrl", "alt", "meta", "shift"] as const;
  * The one printable exception is a digit read from the physical key (see
  * `physicalKey`): there Shift did not pick the character, it is part of the
  * chord, so `Ctrl+Shift+1` is `ctrl+shift+1` and not `ctrl+!`.
+ *
+ * Shift doesn't change what the space bar types either, so with it held the
+ * key goes by name, and `shift+Space` can be bound apart from `" "`.
  */
 export function chordToken(event: KeyEventLike): string {
     const digit = physicalKey(event);
-    const key = digit ?? commandKey(event);
+    const key = digit ?? (event.key === " " && event.shiftKey ? "Space" : commandKey(event));
     const keepShift = digit !== undefined || key.length !== 1;
     const parts: string[] = [];
     if (event.ctrlKey) parts.push("ctrl");

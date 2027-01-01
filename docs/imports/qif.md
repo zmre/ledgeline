@@ -97,7 +97,7 @@ What you say about a parent covers its children: with `Food` as `expenses:food`,
 
 A file exported from a single account, with no account list, takes its account name from its `Opening Balance` line, or failing that from the file name.
 
-[Review Unknowns and Review All](quickbooks.md#review-before-importing) work as they do for QuickBooks.
+[Categorize and Review All](quickbooks.md#review-before-importing) work as they do for QuickBooks.
 
 ## Did everything arrive?
 
@@ -130,7 +130,7 @@ A file that begins in the middle of an account's history is compared for its own
 
 ### Compare the balances
 
-The result lists what each account holds now, to check against the app the file came from. If one differs, look first for entries you had in your journal before, and for records left out.
+The result lists what each account holds now, to check against the app the file came from. If one differs, look first for entries you had in your journal before, and for records left out. If a reconciled balance doesn't match your statement, open the account on the [Reconcile page](../journal/reconciling.md), which helps you find what differs.
 
 ## What gets written
 
@@ -206,6 +206,8 @@ hledger has no reconciled mark, so Ledgeline records what the file says is recon
 
 Everything in checking through January 12 is reconciled, except the groceries. `statement:` is the total of what is reconciled, so it should be the balance on the statement you last reconciled. The `= $760.00` is the balance of the whole account, with the groceries in it. `from-import:` says that Ledgeline worked these figures out. If someone later changes, adds or deletes an entry from before that day by hand, hledger stops and reports the difference.
 
+Your next statement picks up from there on the [Reconcile](../journal/reconciling.md) page. You can also reopen the imported one there and check it against the paper. Once you have, the balance is yours: the `from-import:` tag goes, and later imports don't change it.
+
 To see an account's reconciled balance from a terminal, leave out what is outstanding:
 
 ```sh
@@ -218,7 +220,7 @@ Each account's row gives its last reconciled day and balance before you import, 
 
 > Checking: reconciled in the QIF file through Jan 12, 2026, balance $800.00. Does that match your last statement?
 
-Compare it with the statement, and answer **Yes** or **No**. Either way you can import: the answer is for you, and isn't written. When the file has a last statement of its own with another figure for that day, the row says so. The figure is lower or higher than the statement's when:
+That balance is what is reconciled, so it can be far from what the account holds now. The line under it is the [whole balance](#balances-that-differ), reconciled or not. Compare the reconciled one with the statement, and answer **Yes** or **No**. Either way you can import: the answer is for you, and isn't written. When the file has a last statement of its own with another figure for that day, the row says so. The figure is lower or higher than the statement's when:
 
 - a reconciled record [can't be read](#records-it-cant-read) and is left out, which the panel tells you;
 - the account's opening balance was never reconciled in the source app;

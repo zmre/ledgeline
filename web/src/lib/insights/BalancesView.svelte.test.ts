@@ -81,6 +81,14 @@ describe("COMPONENT BalancesView", () => {
         expect(within(listRow("liabilities:card")).queryByText(/As of 2026-08-20/)).not.toBeNull();
     });
 
+    it("leads from each account to its statement, in the currency on screen", async () => {
+        mount();
+        const href = (account: string) => within(listRow(account)).getByTestId("balance-reconcile").getAttribute("href");
+        expect(href("assets:bank:checking")).toBe("/reconcile?account=assets%3Abank%3Achecking&commodity=%24");
+        expect(href("liabilities:card")).toContain("liabilities%3Acard");
+        await tick();
+    });
+
     it("marks a figure a balance assertion confirmed", () => {
         mount(view([summary("$", USD, [row("assets:bank:checking", 300_100, "2026-02-01", true), row("assets:bank:savings", 100)], [])]));
         expect(within(listRow("assets:bank:checking")).queryByText(/checked/)).not.toBeNull();

@@ -1,5 +1,5 @@
 // The New Transactions screen's review wiring, end to end
-// against a fake engine: a dry run offers Review Unknowns, the overlay opens
+// against a fake engine: a dry run offers Categorize, the overlay opens
 // over the staged transactions, "Remember as a rule" checks the rule live and
 // saves it before the card, the dry run then re-runs with the card's override,
 // and closing leaves the edits counted beside Write changes. The same story
@@ -121,7 +121,7 @@ describe("COMPONENT NewTransactionsPanel — review before writing", () => {
 
         // `u`, once the dry run is on screen.
         await press("u");
-        await vi.waitFor(() => expect(screen.getByRole("dialog", {name: "Review Unknowns"})).toBeTruthy());
+        await vi.waitFor(() => expect(screen.getByRole("dialog", {name: "Categorize"})).toBeTruthy());
         expect(review.source).toBe("staged");
 
         await fireEvent.input(accountField(), {target: {value: "expenses:home:supplies"}});

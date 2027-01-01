@@ -27,7 +27,7 @@
     //     the "warn that it changed and how" half of the feature — the engine
     //     already refuses to overwrite a conflicting row, but silently refusing
     //     is not the same as telling anyone it happened.
-    //  6. Review before writing: Review Unknowns / Review All
+    //  6. Review before writing: Categorize / Review All
     //     above the write button, with `u`/`r`, and what review has queued
     //     beside it. Optional, and never a gate on the write. Absent when the
     //     host passes no `review` (the panel's own tests, an older engine).
@@ -149,6 +149,16 @@
                 {/if}
 
                 <UnusedByRules arrival={run.arrival} saved={false} />
+
+                {#if run.refused !== null}
+                    <div class="alert items-start rounded-box py-2 text-sm alert-warning" role="alert" data-testid="imports-refused">
+                        <span class="break-words">This can't be imported as it is. {run.refused}</span>
+                    </div>
+                {/if}
+
+                {#each run.corrected as period, at (at)}
+                    <p class="text-sm" data-testid="imports-corrected">{period.message}</p>
+                {/each}
 
                 {#each unavailableNotes(run) as note (note)}
                     <div class="alert items-start rounded-box py-2 text-sm alert-warning" role="alert" data-testid="imports-unavailable">

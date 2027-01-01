@@ -41,14 +41,17 @@
 //!
 //! # Rows and markers
 //!
-//! Every review transaction is the `/api/journal/rows` row shape plus two
+//! Every review transaction is the `/api/journal/rows` row shape plus three
 //! markers ([`ReviewRow`]), which the journal rows themselves now carry too:
 //!
 //! - `unknown` — the transaction is in the Unknowns sense: a posting
 //!   to an uncategorised account (one an `=` rule generated included — its
 //!   `generated` names the rule), and not `reviewed:ignore`;
 //! - `reviewed` — it carries a `reviewed` tag of any value, `ignore`
-//!   included, so it is not "unreviewed".
+//!   included, so it is not "unreviewed";
+//! - `reconciled` — the bank has seen it
+//!   ([`Reconciled::entry`]). Recents leaves such an entry out unless it is
+//!   `unknown` too.
 //!
 //! # Posting positions in a batch
 //!
@@ -59,7 +62,7 @@
 //! counts served postings instead; the batch follows the engine's own
 //! [`EditOp::SetPostingAccount`].
 
-use crate::edit_api::{bound, json_body, lock_editor, redacted, save_and_publish};
+use crate::edit_api::{bound, describe, json_body, lock_editor, redacted, save_change};
 // The batch wire, its checks and the review row live in `ledgeline-core`,
 // shared with the import's review step; re-exported for this crate's routes.
 use crate::error::AppError;
@@ -68,6 +71,7 @@ use crate::journal_api::{
     to_bytes,
 };
 use crate::reports_api::{self, parse_date, today_utc};
+use crate::undo_api::{Undoable, counted};
 use crate::{AppState, Snapshot, generation_of, if_none_match_hits};
 use axum::Json;
 use axum::body::{Body, Bytes};
@@ -80,6 +84,7 @@ pub(crate) use ledgeline_core::edit_wire::{
     BatchEditIn, EditOpIn, MAX_BATCH, ReviewRow, WireSuggestion, apply_edits, check_edits, stale,
 };
 use ledgeline_core::model::{Journal, Tindex};
+use ledgeline_core::reconcile::Reconciled;
 use ledgeline_core::review::{
     self, QueueKind, QueueOpts, ReviewIndex, ReviewState, is_unknown, similarity_key,
 };
@@ -127,9 +132,9 @@ pub(crate) struct ReviewWindow {
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReviewCounts {
-    /// How many editable transactions Review Unknowns would queue.
+    /// How many editable transactions Categorize would queue.
     unknown: usize,
-    /// How many Review Recents would queue: its total, capped at `limit`.
+    /// How many Check new entries would queue: its total, capped at `limit`.
     unreviewed_recent: usize,
     /// How many more unknowns qualify but live in a file that cannot be
     /// written.
@@ -856,6 +861,8 @@ pub(crate) struct BatchRequest {
 struct BatchBody<'a> {
     generation: &'a str,
     edited: Vec<ReviewTxn<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    undo: Option<Undoable>,
 }
 
 /// `POST /api/transactions/batch` — apply every edit as one: one lock,
@@ -898,6 +905,16 @@ fn batch_locked(state: &AppState, request: &BatchRequest) -> Result<Bytes, AppEr
 
     let mut guard = lock_editor(state)?;
     let editor = bound(&mut guard)?;
+    // What one edit did is worth naming; more are counted.
+    let before = match edits.as_slice() {
+        [edit] => editor
+            .journal()
+            .transactions
+            .iter()
+            .find(|txn| txn.index == edit.index())
+            .cloned(),
+        _ => None,
+    };
     let indices = apply_edits(editor, edits)?;
     // An edit in place adds, removes and reorders nothing, so every index
     // still names its transaction — unless a new date puts it back in order
@@ -912,7 +929,11 @@ fn batch_locked(state: &AppState, request: &BatchRequest) -> Result<Bytes, AppEr
     } else {
         indices
     };
-    save_and_publish(state, &mut guard)?;
+    let what = match indices.as_slice() {
+        [index] => describe(state, editor, before.as_ref(), index.0),
+        _ => counted(indices.len(), "transaction", "changed"),
+    };
+    let undo = save_change(state, &mut guard, what)?;
 
     // Read back under the lock: the snapshot just published and the editor's
     // text agree.
@@ -923,21 +944,23 @@ fn batch_locked(state: &AppState, request: &BatchRequest) -> Result<Bytes, AppEr
         .collect();
     let snapshot = state.snapshot();
     drop(guard);
-    edited_body(&snapshot, &indices, fingerprints)
+    edited_body(&snapshot, &indices, fingerprints, undo)
 }
 
 /// The batch's `200` body over the new `snapshot`. The markers are judged
-/// directly ([`is_unknown`], [`ReviewState::of`]) rather than through the new
+/// directly ([`is_unknown`], [`ReviewState::of`], [`Reconciled`]) rather than through the new
 /// snapshot's review index, which nothing has needed yet and the batch should
 /// not wait for.
 fn edited_body(
     snapshot: &Snapshot,
     indices: &[Tindex],
     fingerprints: Vec<Option<String>>,
+    undo: Option<Undoable>,
 ) -> Result<Bytes, AppError> {
     to_bytes(&BatchBody {
         generation: generation_of(&snapshot.etag),
         edited: edited_txns(snapshot, indices, fingerprints),
+        undo,
     })
 }
 
@@ -953,6 +976,7 @@ pub(crate) fn edited_txns<'s>(
     let classes = snapshot.view.classes(journal);
     let declared = snapshot.view.declared(journal);
     let context = RowContext::new(journal, &declared);
+    let settled = Reconciled::of(journal);
     indices
         .iter()
         .zip(fingerprints)
@@ -964,6 +988,7 @@ pub(crate) fn edited_txns<'s>(
                     context.row(txn, Vec::new()),
                     Some(&state),
                     is_unknown(txn, &classes),
+                    settled.entry(txn),
                 ),
                 fingerprint,
             })

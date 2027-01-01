@@ -13,11 +13,13 @@ import {journalView, resetJournalView} from "#lib/stores/journalView.svelte.js";
 import {connectFakeEngine, FAKE_ENGINE, FAKE_JOURNAL_INFO} from "#lib/testing/fakeEngine.js";
 import {summaryBody, wireRow} from "#lib/testing/journalViewFixture.js";
 import {transferHalf} from "#lib/testing/matchFixture.js";
-import {rowActions} from "./rowAction.svelte";
+import {queueItemWire, reviewTxnWire} from "#lib/testing/reviewFixture.js";
+import {quickEdit} from "./quickEdit.svelte";
 import TransactionTable from "./TransactionTable.svelte";
 
 const FILTER = {from: null, to: null, accounts: new Set<string>(), query: ""};
-const foods = (index: number) => wireRow(transferHalf(index, "2026-11-02", "Whole Foods", "expenses:groceries", 8412));
+const foodsTxn = (index: number) => transferHalf(index, "2026-11-02", "Whole Foods", "expenses:groceries", 8412);
+const foods = (index: number) => wireRow(foodsTxn(index));
 const rent = (index: number) => wireRow(transferHalf(index, "2026-11-01", "Rent", "expenses:rent", 150000));
 const gas = (index: number) => wireRow(transferHalf(index, "2026-10-30", "Gas", "expenses:car", 4000));
 
@@ -51,6 +53,11 @@ beforeEach(async () => {
         const method = init?.method ?? "GET";
         const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), {status}));
         if (path.endsWith("/api/transactions")) return Promise.resolve(new Response("", {status: 405}));
+        if (path.endsWith("/api/review/item/2")) return json({generation, item: queueItemWire(foodsTxn(2))});
+        if (path.endsWith("/api/transactions/batch")) {
+            writes.push(`${method} ${path} ${String(init?.body)}`);
+            return json({generation, edited: [reviewTxnWire(foodsTxn(2))]});
+        }
         if (method === "PATCH" || method === "DELETE") {
             writes.push(`${method} ${path}`);
             return Promise.resolve(new Response(null, {status: 204}));
@@ -70,7 +77,7 @@ afterEach(() => {
     Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
     vi.unstubAllGlobals();
     keymap.reset();
-    rowActions.reset();
+    quickEdit.reset();
 });
 
 const field = (): HTMLInputElement => {
@@ -110,7 +117,8 @@ describe("COMPONENT TransactionTable when the journal changes under an edit", ()
         await serve([foods(2), rent(1)], "g2");
         expect(field().value).toBe("Groceries");
         await fireEvent.keyDown(field(), {key: "Enter"});
-        await vi.waitFor(() => expect(writes).toEqual(["PATCH /api/transactions/2"]));
+        await vi.waitFor(() => expect(writes).toHaveLength(1));
+        expect(writes[0]).toContain('POST /api/transactions/batch {"edits":[{"index":2,"fingerprint":"fp-2-0"');
         expect(editing.notice).toBeNull();
     });
 

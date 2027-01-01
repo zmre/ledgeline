@@ -94,6 +94,7 @@ mod projection_cache;
 mod projections_api;
 mod qb_accounts_api;
 mod qb_journal_api;
+mod reconcile_api;
 mod reload_problem;
 mod reports_api;
 mod review_api;
@@ -104,6 +105,7 @@ mod sync;
 mod tickers;
 mod ui_prefs;
 mod ui_prefs_api;
+mod undo_api;
 mod update_api;
 mod workbook_sandbox;
 mod yahoo;
@@ -548,6 +550,8 @@ pub struct AppState {
     /// report editing disabled). Held behind an `Arc<Mutex<…>>` so every clone
     /// shares one editor and writers serialize on it.
     editor: Arc<Mutex<Option<JournalEditor>>>,
+    /// The last few saved changes, for taking them back (see [`undo_api`]).
+    undo: Arc<undo_api::UndoLog>,
     /// Why the last re-read of the journal failed, until one succeeds. The
     /// snapshot is then still the last good one.
     reload_problem: Arc<Mutex<Option<reload_problem::ReloadProblem>>>,
@@ -700,6 +704,7 @@ impl AppState {
                 &book_cache,
             ))),
             editor: Arc::new(Mutex::new(None)),
+            undo: Arc::default(),
             reload_problem: Arc::default(),
             rules_writes: Arc::new(tokio::sync::Mutex::new(())),
             stages: Arc::new(stage::StageArea::new(app_dirs.temp_dir.clone())),
@@ -766,6 +771,7 @@ impl AppState {
         Self {
             inner: Arc::new(ArcSwap::from_pointee(snapshot)),
             editor: Arc::new(Mutex::new(Some(editor))),
+            undo: Arc::default(),
             reload_problem: Arc::default(),
             rules_writes: Arc::new(tokio::sync::Mutex::new(())),
             stages: Arc::new(stage::StageArea::new(app_dirs.temp_dir.clone())),
@@ -1962,6 +1968,44 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // wins over `{index}` above; it writes the journal, so it stays above
         // the `route_layer` with the rest of the write path.
         .route("/api/transactions/batch", post(review_api::batch))
+        // Taking the last changes back: what there is to undo, and undoing
+        // one. It writes the journal, so it stays above the `route_layer`.
+        .route("/api/edit/undo", get(undo_api::list).post(undo_api::undo))
+        // Matching an account to its statement, and changing a period that is
+        // already matched (see `reconcile_api`). They write the journal and a
+        // file beside it, so they stay above the `route_layer`.
+        .route("/api/reconcile/accounts", get(reconcile_api::accounts))
+        .route("/api/reconcile/session", get(reconcile_api::session))
+        .route(
+            "/api/reconcile/draft",
+            axum::routing::put(reconcile_api::save_draft)
+                .delete(reconcile_api::discard_draft)
+                .route_layer(axum::extract::DefaultBodyLimit::max(
+                    reconcile_api::MAX_BODY_BYTES,
+                )),
+        )
+        .route(
+            "/api/reconcile/explain",
+            post(reconcile_api::explain).route_layer(axum::extract::DefaultBodyLimit::max(
+                reconcile_api::MAX_BODY_BYTES,
+            )),
+        )
+        .route(
+            "/api/reconcile/adjust",
+            post(reconcile_api::adjust).route_layer(axum::extract::DefaultBodyLimit::max(
+                reconcile_api::MAX_BODY_BYTES,
+            )),
+        )
+        .route(
+            "/api/reconcile/finish",
+            post(reconcile_api::finish).route_layer(axum::extract::DefaultBodyLimit::max(
+                reconcile_api::MAX_BODY_BYTES,
+            )),
+        )
+        .route("/api/reconcile/remove", post(reconcile_api::remove))
+        .route("/api/reconcile/changed", get(reconcile_api::changed))
+        .route("/api/reconcile/check", post(reconcile_api::check))
+        .route("/api/reconcile/absorb", post(reconcile_api::absorb))
         // The review queues, similar transactions, and the payee and
         // tag completions (see `review_api`).
         .route("/api/review/queue", get(review_api::queue))

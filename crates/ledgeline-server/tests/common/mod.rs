@@ -348,3 +348,32 @@ pub fn relative_slash(root: &Path, path: &Path) -> String {
         .collect::<Vec<_>>()
         .join("/")
 }
+
+/// `uri`, naming the text the entry it changes has now (`?fingerprint=`), as
+/// every client does. Any other request is left as it is, and so is a `uri`
+/// that already has a query.
+pub async fn as_read(state: &ledgeline::AppState, method: &str, uri: &str) -> String {
+    let index = uri
+        .strip_prefix("/api/transactions/")
+        .and_then(|index| index.parse::<u32>().ok())
+        .filter(|_| method != "GET");
+    let Some(index) = index else {
+        return uri.to_string();
+    };
+    let request = axum::http::Request::builder()
+        .uri(format!("/api/review/item/{index}"))
+        .body(axum::body::Body::empty())
+        .expect("request builds");
+    let response = tower::ServiceExt::oneshot(ledgeline::router_with_state(state.clone()), request)
+        .await
+        .expect("router responds");
+    let bytes = http_body_util::BodyExt::collect(response.into_body())
+        .await
+        .expect("body collects")
+        .to_bytes();
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    answer["item"]["fingerprint"].as_str().map_or_else(
+        || uri.to_string(),
+        |token| format!("{uri}?fingerprint={token}"),
+    )
+}

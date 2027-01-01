@@ -17,7 +17,7 @@ import type {Amount, AmountStyle, ISODate, Posting, Transaction} from "#lib/doma
 import {keymap} from "#ui/keys/keymap.svelte.js";
 import {showRows} from "#lib/testing/journalViewFixture.js";
 import TransactionTable from "./TransactionTable.svelte";
-import {rowActions} from "./rowAction.svelte";
+import {quickEdit} from "./quickEdit.svelte";
 
 const style: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
 const usd = (cents: number): Amount => ({commodity: "$", qty: dec(cents, 2), style});
@@ -51,7 +51,7 @@ afterEach(() => {
     vi.unstubAllGlobals();
     Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
     keymap.reset();
-    rowActions.reset();
+    quickEdit.reset();
 });
 
 /** Press a key the way the window listener would see it. */

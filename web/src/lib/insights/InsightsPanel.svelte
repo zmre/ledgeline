@@ -9,6 +9,11 @@
          While an account is pinned, its balance line over the filter's DATE
          range takes the pie's place.
 
+     From `md` it is built to be short, so transactions show under it: every
+     control sits in the header line, the figures stand in a column beside the
+     chart, and the chart is `--ll-insights-body` tall, a fifth of the window
+     within limits. Below `md` all of it stacks.
+
      Collapsed state persists in settings.insightsOpen and the active tab in
      settings.insightsTab; the header row stays visible with the active view's
      headline figure even when collapsed.
@@ -38,8 +43,11 @@
     import {runningSeries} from "#lib/stores/runningSeries.svelte.js";
     import {settings, type InsightsTab} from "#lib/stores/settings.svelte.js";
     import RefreshFailed from "#ui/components/RefreshFailed.svelte";
+    import {belowMd} from "#ui/ui/appWidth.svelte.js";
     import BalancesView from "./BalancesView.svelte";
     import BigNumbers from "./BigNumbers.svelte";
+    import ChartControls from "./ChartControls.svelte";
+    import {ChartScope} from "./chartScope.svelte.js";
     import ChartWidget from "./ChartWidget.svelte";
     import DepthSlider from "./DepthSlider.svelte";
     import {leadOf} from "./series";
@@ -169,6 +177,13 @@
     let depth = $state(2);
     const max = $derived(summary?.maxDepth ?? 1);
 
+    /** What the Activity chart shows, for its controls and the chart alike. */
+    const scope = new ChartScope(() => summary);
+    /** The controls in the header line and the figures beside the chart; stacked below `md`. */
+    const wide = $derived(!belowMd());
+    /** Whether Activity has its chart up: a failure in its place has nothing for the chart's controls to change. */
+    const charted = $derived(settings.insightsTab === "activity" && homeError === null && (summaryError === null || summary !== null));
+
     // The collapse toggle, as an iOS app menu action.
     registerNativeActions(
         () => [
@@ -183,16 +198,74 @@
     );
 </script>
 
-<section class="collapse-arrow collapse bg-base-200" data-testid="insights-panel">
+{#snippet views()}
+    <div role="tablist" class="tabs-box tabs w-fit tabs-xs">
+        {#each TABS as tab (tab.id)}
+            <button
+                type="button"
+                role="tab"
+                class="tab {settings.insightsTab === tab.id ? 'tab-active' : ''}"
+                aria-selected={settings.insightsTab === tab.id}
+                onclick={() => (settings.insightsTab = tab.id)}
+            >
+                {tab.label}
+            </button>
+        {/each}
+    </div>
+    <CommoditiesControl
+        {offer}
+        {choice}
+        onChoose={choose}
+        openKey="C"
+        keyGroup="Journal"
+        testid="insights-commodities"
+        compact={wide}
+        refusal={settings.insightsTab === "balances" ? balancesOffer.refusal : choiceOffer(null, "error", homeError).refusal}
+    />
+{/snippet}
+
+{#snippet chart()}
+    <ChartWidget {summary} {scope} {depth} conversion={commodity} drawHint={(offer?.showIn.length ?? 0) > 0} />
+{/snippet}
+
+{#snippet depthSlider(inline: boolean)}
+    <!-- Keyed on max: the slider can mount while the summary is still loading (max=1),
+         and the browser clamps the input's value to that max without updating the
+         bound state; remounting once the real max arrives re-applies `depth`
+         (same guard as reports/ui/ReportControls.svelte). -->
+    {#key max}
+        <DepthSlider bind:depth {max} {inline} />
+    {/key}
+{/snippet}
+
+<!-- Above the table's sticky header (z-10), which the Commodities menu hangs over,
+     and under the filter bar's menus (z-20): the box is a stacking context. -->
+<section class="collapse-arrow collapse z-[15] bg-base-200" data-testid="insights-panel">
     <input
         type="checkbox"
         checked={settings.insightsOpen}
         onchange={(e) => (settings.insightsOpen = e.currentTarget.checked)}
         aria-label="Toggle insights panel"
     />
-    <div class="collapse-title flex min-h-0 items-center justify-between gap-2 py-3 pr-10">
+    <div class={["collapse-title flex min-h-0 items-center gap-x-4 pr-10", wide && settings.insightsOpen ? "py-2" : "py-3"]}>
         <h2 class="text-sm font-semibold tracking-tight">Insights</h2>
-        <span class="text-sm">
+        <!-- daisyUI's collapse lays its checkbox (z-1) over the whole title, so a
+             control here sits above it. Only the controls do: a click between
+             them still opens and closes the box. -->
+        {#if wide && settings.insightsOpen}
+            <div
+                class="pointer-events-none relative z-[2] flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 *:pointer-events-auto"
+                data-testid="insights-controls"
+            >
+                {@render views()}
+                {#if charted}
+                    <span class="mx-1 h-4 border-l border-base-content/15" aria-hidden="true"></span>
+                    <ChartControls {scope} />
+                    <div class="ml-1">{@render depthSlider(true)}</div>
+                {/if}
+            </div>
+        {/if}
+        <span class="ml-auto shrink-0 text-sm">
             <span class="mr-1 text-muted">{headline.label}</span>
             <span class="font-semibold {signClass(headline.sign)}">{headline.text}</span>
         </span>
@@ -205,40 +278,14 @@
          `max` is guarded with them because `maxAccountDepth` is another full
          pass and only the slider reads it.
 
-         The HEADER above stays outside the guard on purpose: showing the active
-         view's headline figure while collapsed is the point of collapsing rather
-         than hiding.
-
-         The TAB STRIP is inside the content rather than beside the title for a
-         mechanical reason, not a stylistic one: daisyUI's collapse lays its
-         checkbox over the whole title row, so a button up there would toggle the
-         panel instead of switching views. -->
-    <div class="collapse-content flex flex-col gap-4">
+         The headline stays outside the guard on purpose: showing the active
+         view's figure while collapsed is the point of collapsing rather than
+         hiding. -->
+    <div class={["collapse-content flex flex-col [--ll-insights-body:clamp(9.5rem,20dvh,16rem)]", wide ? "gap-2" : "gap-4"]}>
         {#if settings.insightsOpen}
-            <div class="flex flex-wrap items-center gap-2">
-                <div role="tablist" class="tabs-box tabs w-fit tabs-xs">
-                    {#each TABS as tab (tab.id)}
-                        <button
-                            type="button"
-                            role="tab"
-                            class="tab {settings.insightsTab === tab.id ? 'tab-active' : ''}"
-                            aria-selected={settings.insightsTab === tab.id}
-                            onclick={() => (settings.insightsTab = tab.id)}
-                        >
-                            {tab.label}
-                        </button>
-                    {/each}
-                </div>
-                <CommoditiesControl
-                    {offer}
-                    {choice}
-                    onChoose={choose}
-                    openKey="C"
-                    keyGroup="Journal"
-                    testid="insights-commodities"
-                    refusal={settings.insightsTab === "balances" ? balancesOffer.refusal : choiceOffer(null, "error", homeError).refusal}
-                />
-            </div>
+            {#if !wide}
+                <div class="flex flex-wrap items-center gap-2">{@render views()}</div>
+            {/if}
             {#if meta !== undefined && meta.unpriced.length > 0}
                 <p class="text-xs text-muted" data-testid="insights-unpriced">
                     No price reaches {meta.unpriced.map(commodityName).join(", ")}, so {meta.unpriced.length === 1 ? "it stays" : "they stay"} as recorded.
@@ -271,15 +318,19 @@
                 {#if summaryError !== null}
                     <RefreshFailed error={new Error(summaryError)} onRetry={() => journalView.retry()} />
                 {/if}
-                <BigNumbers {summary} />
-                <ChartWidget {summary} {depth} conversion={commodity} drawHint={(offer?.showIn.length ?? 0) > 0} />
-                <!-- Keyed on max: the slider can mount while the summary is still loading (max=1),
-                     and the browser clamps the input's value to that max without updating the
-                     bound state; remounting once the real max arrives re-applies `depth`
-                     (same guard as reports/ui/ReportControls.svelte). -->
-                {#key max}
-                    <DepthSlider bind:depth {max} />
-                {/key}
+                {#if wide}
+                    <div class="flex min-h-(--ll-insights-body) gap-6">
+                        <BigNumbers {summary} column />
+                        <div class="flex min-w-0 flex-1 items-center">{@render chart()}</div>
+                    </div>
+                {:else}
+                    <BigNumbers {summary} />
+                    <div>
+                        <div class="mb-2 flex flex-wrap items-center gap-2"><ChartControls {scope} /></div>
+                        {@render chart()}
+                    </div>
+                    {@render depthSlider(false)}
+                {/if}
             {/if}
         {/if}
     </div>

@@ -109,3 +109,18 @@ describe("COMPONENT ProblemsDrawer transfer-matching fixes", () => {
         expect(screen.queryByTestId("problem-fix")).toBeNull();
     });
 });
+
+describe("COMPONENT ProblemsDrawer on a reconciled period that changed", () => {
+    it("leads to what changed, and closes to show it", async () => {
+        show([finding("reconciled-changed", 4, "March 31 no longer matches your Checking statement.")]);
+        const link = screen.getByTestId("problem-reconcile");
+        expect(link.getAttribute("href")).toBe("/reconcile?changed=1");
+        await fireEvent.click(link);
+        expect(state.drawerOpen).toBe(false);
+    });
+
+    it("offers nothing on a read-only journal", () => {
+        show([finding("reconciled-changed", 4, "March 31 no longer matches your Checking statement.")], false);
+        expect(screen.queryByTestId("problem-reconcile")).toBeNull();
+    });
+});

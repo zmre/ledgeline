@@ -56,7 +56,10 @@ fn to_ai(error: AppError) -> AiError {
             AiError::BadRequest(message)
         }
         AppError::NotFound(message) => AiError::NotFound(message),
-        AppError::Conflict(message) => AiError::Conflict(message),
+        // Nothing the assistant does imports, so it never gets the question.
+        AppError::Conflict(message) | AppError::IntoReconciled(message) => {
+            AiError::Conflict(message)
+        }
         AppError::EditingDisabled(message) => AiError::EditingDisabled(message),
         AppError::Unavailable(message) => AiError::Unavailable(message),
         AppError::NotDownloaded(message) => AiError::NotDownloaded(message),
@@ -198,7 +201,9 @@ impl AssistantHost for LedgelineHost {
     }
 
     fn save_and_publish(&self, slot: &mut Option<JournalEditor>) -> Result<(), AiError> {
-        crate::edit_api::save_and_publish(&self.0, slot).map_err(to_ai)
+        crate::edit_api::save_change(&self.0, slot, "Assistant's change".to_string())
+            .map(drop)
+            .map_err(to_ai)
     }
 
     fn resync_from_disk(&self, slot: &mut Option<JournalEditor>) -> Result<(), AiError> {

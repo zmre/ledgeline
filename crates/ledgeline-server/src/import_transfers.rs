@@ -57,7 +57,7 @@ use ledgeline_core::qif_import::{
     TRANSIT_DAYS, is_record_id, is_spelt_alike, is_transfer_id, transfer_ids,
 };
 use ledgeline_core::reconcile::checkpoint::is_checkpoint;
-use ledgeline_core::reconcile::{OUTSTANDING, RECONCILED, readable_date, set_tag};
+use ledgeline_core::reconcile::{OUTSTANDING, RECONCILED, set_tag, words::date as readable_date};
 use ledgeline_core::reimport::{self, ID_TAG, RowClassification};
 use ledgeline_core::reports::account_types::AccountType;
 use ledgeline_core::reports::periods::add_days;

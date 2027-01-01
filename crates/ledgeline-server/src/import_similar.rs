@@ -26,7 +26,7 @@ use ledgeline_core::import::lookalikes::{self, Same};
 use ledgeline_core::model::{Journal, Tindex, Transaction};
 use ledgeline_core::qb_journal::ImportSource;
 use ledgeline_core::reconcile::checkpoint::is_checkpoint;
-use ledgeline_core::reconcile::readable_date;
+use ledgeline_core::reconcile::words::date as readable_date;
 use ledgeline_core::reimport::{self, RowClassification};
 use ledgeline_core::reports::account_types::AccountType;
 use serde::{Deserialize, Serialize};

@@ -15,7 +15,7 @@ import {journalView, resetJournalView} from "#lib/stores/journalView.svelte.js";
 import {connectFakeEngine, FAKE_ENGINE} from "#lib/testing/fakeEngine.js";
 import {summaryBody, VIEW_GENERATION, wireRow} from "#lib/testing/journalViewFixture.js";
 import {txnModal} from "./edit/modalState.svelte";
-import {rowActions} from "./rowAction.svelte";
+import {quickEdit} from "./quickEdit.svelte";
 import TransactionTable from "./TransactionTable.svelte";
 
 const USD: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
@@ -83,7 +83,7 @@ afterEach(() => {
     Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
     Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
     keymap.reset();
-    rowActions.reset();
+    quickEdit.reset();
     resetJournalView();
 });
 

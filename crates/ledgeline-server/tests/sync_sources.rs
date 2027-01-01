@@ -800,6 +800,51 @@ async fn overlapping_csvs_import_their_overlap_once_by_date() {
     assert!(tree.staging_is_empty());
 }
 
+/// A statement in a folder that can't be written to can't be corrected once the
+/// rows are in. What was imported is still kept, or it would come in again.
+#[cfg(unix)]
+#[tokio::test]
+async fn rows_whose_statement_can_not_be_saved_come_in_once() {
+    use std::os::unix::fs::PermissionsExt;
+    require_hledger!();
+    let tree = Tree::new();
+    let rules = DATE_RULES.replace("assets:bank:checking", "assets:bank:closed");
+    tree.write("imports/dates.csv.rules", &rules);
+    tree.write(
+        "closed/august.journal",
+        "2026-08-31 * Statement balance  ; assert:, reconciled:2026-08-31, statement:0.00\n    \
+         assets:bank:closed  $0.00 = $0.00\n",
+    );
+    let journal = tree.read("sample.journal") + "\ninclude closed/august.journal\n";
+    tree.write("sample.journal", &journal);
+    tree.write(
+        "inbox/one.csv",
+        "date,id,amount,description\n2026-08-01,a,-10,Late row\n",
+    );
+    tree.add(json!({
+        "kind": "csv", "label": "Dated", "watch": "inbox",
+        "rules": "imports/dates.csv.rules", "target": "sample.journal"
+    }))
+    .await;
+    let allow = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(tree.path("closed"), mode).expect("set");
+    };
+    allow(0o555);
+    let first = tree.run("dated").await;
+    allow(0o755);
+    assert_eq!(first["lastResult"]["imported"], 1, "{first}");
+    assert_eq!(tree.dedup("dated")["latest"], "2026-08-01\n");
+    tree.write(
+        "inbox/two.csv",
+        "date,id,amount,description\n2026-08-01,a,-10,Late row\n2026-08-02,b,-20,Next row\n",
+    );
+    tree.run("dated").await;
+    let journal = tree.read("sample.journal");
+    assert_eq!(count(&journal, "Late row"), 1, "{journal}");
+    assert_eq!(count(&journal, "Next row"), 1, "{journal}");
+}
+
 /// The seed goes in: rows hledger's state says were imported (by another
 /// device, say) are skipped, and the state that comes back holds them all.
 #[tokio::test]

@@ -1,5 +1,5 @@
 // QuickBooks imports get review too: once every account is
-// mapped, Review Unknowns and Review All open a staged run over the built
+// mapped, Categorize and Review All open a staged run over the built
 // transactions, with `u`/`r`; its saves are held for the Import and counted
 // beside it. No "Remember as a rule": an alias has no payee to write a rule for.
 //
@@ -54,7 +54,7 @@ afterEach(() => {
 });
 
 describe("COMPONENT QbJournalPanel — review", () => {
-    it("offers Review Unknowns and Review All with their counts once every account is mapped", async () => {
+    it("offers Categorize and Review All with their counts once every account is mapped", async () => {
         await mount("qb-review-1", preview("qb-review-1"));
         expect(screen.getByTestId("imports-review-unknowns-count").textContent).toBe("2");
         expect(screen.getByTestId("imports-review-all-count").textContent).toBe("3");

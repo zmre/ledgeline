@@ -2193,6 +2193,7 @@ describe("UNIT nativeDecode — journal identity (which ledger is on screen)", (
         outsideFiles: [],
         reloadError: null,
         closedAccounts: new Map(),
+        reconciled: false,
     };
 
     it("reads closedAccounts as account → date, dropping a non-date, and absent as none", () => {
@@ -2344,6 +2345,7 @@ describe("UNIT nativeDecode — QuickBooks Journal preview (qb_journal_api.rs)",
             review: null,
             fill: null,
             similar: 0,
+            refused: null,
             // An engine that predates keeping QuickBooks names only ever renamed.
             mode: "rename",
             defaultMode: "rename",

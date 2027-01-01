@@ -15,6 +15,12 @@
 //!   `{ "description"?, "status"?, "postings"?: [{ "index", "account" }] }`, each
 //!   touching only its own field on disk.
 //!
+//! The last three take `?fingerprint=<token>`: the text the client last read at
+//! that index (`GET /api/review/item/{index}` answers it). An index is only a
+//! place, and an entry added above moves another one into it, so a token that
+//! no longer fits is a `409` and nothing is written, and a request without one
+//! is a `400`. It is compared under the same lock the write is made under.
+//!
 //! # JSON contract (native, camelCase, mirroring the SPA)
 //! An amount's exact quantity uses the same `Dec` shape as the report endpoints:
 //! `{ "mantissa": "<base-10 string>", "places": <number> }` (string mantissa so a
@@ -82,13 +88,14 @@
 //! redacted, what deliberately is not, and why.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::sync::MutexGuard;
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use ledgeline_core::edit::{EditOp, InsertPosition};
+use ledgeline_core::edit::{EditOp, Fingerprint, InsertPosition, SavedChange};
 use ledgeline_core::model::{
     Amount, CostKind, Journal, Posting, PostingType, Status, Tindex, Transaction,
 };
@@ -103,17 +110,24 @@ use crate::AppState;
 use crate::error::{AppError, editing_disabled};
 use crate::redact::Redactor;
 use crate::reports_api::WireDec;
+use crate::undo_api::{UndoLog, Undoable, counted, describe_edit, named};
 // The request wire, its checks and builders live in `ledgeline-core`, shared
 // with the import's review step; re-exported for this crate's other routes.
 pub(crate) use ledgeline_core::edit_wire::{
     AddRequest, MAX_DESCRIPTION_BYTES, NONE, StatusIn, TAB, WireDecIn, build_transaction,
     check_text, dec_from_wire, infer_style, refuse_generated,
 };
-use ledgeline_core::edit_wire::{generated_conflict, lots_generated_conflict};
+use ledgeline_core::edit_wire::{generated_conflict, lots_generated_conflict, stale};
 
 // ===========================================================================
 // Request body
 // ===========================================================================
+
+/// Which text of the entry a change is for: the one the client read.
+#[derive(Deserialize)]
+pub(crate) struct AsRead {
+    fingerprint: Option<String>,
+}
 
 /// The `PATCH /api/transactions/{index}` request body: a surgical partial edit
 /// applying an optional new `description` and/or any number of per-posting
@@ -214,6 +228,9 @@ struct NativeTransaction {
 pub(crate) struct AddResponse {
     index: u32,
     transaction: NativeTransaction,
+    /// The change to undo; absent when nothing was written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    undo: Option<Undoable>,
 }
 
 /// The `DELETE /api/transactions/{index}` 200 response.
@@ -222,6 +239,8 @@ pub(crate) struct AddResponse {
 pub(crate) struct DeleteResponse {
     deleted_index: u32,
     remaining: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    undo: Option<Undoable>,
 }
 
 // ===========================================================================
@@ -260,8 +279,9 @@ pub(crate) async fn add_transaction(
 pub(crate) async fn delete_transaction(
     State(state): State<AppState>,
     Path(index): Path<u32>,
+    Query(read): Query<AsRead>,
 ) -> Result<Json<DeleteResponse>, AppError> {
-    let response = redacted(&state, delete_transaction_locked(&state, index))?;
+    let response = redacted(&state, delete_transaction_locked(&state, index, &read))?;
     Ok(Json(response))
 }
 
@@ -274,10 +294,14 @@ pub(crate) async fn delete_transaction(
 pub(crate) async fn replace_transaction(
     State(state): State<AppState>,
     Path(index): Path<u32>,
+    Query(read): Query<AsRead>,
     payload: Result<Json<AddRequest>, JsonRejection>,
 ) -> Result<Json<AddResponse>, AppError> {
     let request = json_body(payload)?;
-    let response = redacted(&state, replace_transaction_locked(&state, index, &request))?;
+    let response = redacted(
+        &state,
+        replace_transaction_locked(&state, index, &read, &request),
+    )?;
     Ok(Json(response))
 }
 
@@ -290,10 +314,14 @@ pub(crate) async fn replace_transaction(
 pub(crate) async fn patch_transaction(
     State(state): State<AppState>,
     Path(index): Path<u32>,
+    Query(read): Query<AsRead>,
     payload: Result<Json<PatchRequest>, JsonRejection>,
 ) -> Result<Json<AddResponse>, AppError> {
     let request = json_body(payload)?;
-    let response = redacted(&state, patch_transaction_locked(&state, index, &request))?;
+    let response = redacted(
+        &state,
+        patch_transaction_locked(&state, index, &read, &request),
+    )?;
     Ok(Json(response))
 }
 
@@ -311,6 +339,39 @@ pub(crate) async fn patch_transaction(
 /// already use.
 pub(crate) fn bound(slot: &mut Option<JournalEditor>) -> Result<&mut JournalEditor, AppError> {
     slot.as_mut().ok_or_else(editing_disabled)
+}
+
+/// `index` in `editor`, when its text is still what the client read.
+pub(crate) fn current(
+    editor: &JournalEditor,
+    index: u32,
+    fingerprint: &str,
+) -> Result<Tindex, AppError> {
+    match text_at(editor, index)? {
+        token if token != fingerprint => Err(stale(index).into()),
+        _ => Ok(Tindex(index)),
+    }
+}
+
+/// The fingerprint token of the entry at `index`, a `404` when there is none.
+fn text_at(editor: &JournalEditor, index: u32) -> Result<String, AppError> {
+    editor
+        .transaction_fingerprint(Tindex(index))
+        .as_ref()
+        .map(Fingerprint::token)
+        .ok_or_else(|| EditError::TransactionNotFound(index).into())
+}
+
+/// [`current`] for the routes that take the token as a query.
+fn as_read(editor: &JournalEditor, index: u32, read: &AsRead) -> Result<Tindex, AppError> {
+    let Some(fingerprint) = &read.fingerprint else {
+        text_at(editor, index)?;
+        return Err(AppError::BadRequest(format!(
+            "say which text of transaction #{index} this is for: ?fingerprint=, from \
+             /api/review/item/{index}"
+        )));
+    };
+    current(editor, index, fingerprint)
 }
 
 // ===========================================================================
@@ -370,7 +431,7 @@ fn add_transaction_locked(state: &AppState, request: &AddRequest) -> Result<AddR
     let insert_pos = insertion_index(editor.journal(), &transaction, position);
 
     editor.add_transaction(&transaction, position)?;
-    save_and_publish(state, &mut guard)?;
+    let undo = save_change(state, &mut guard, named("Added", &transaction))?;
 
     let editor = bound(&mut guard)?;
     let added = editor
@@ -383,31 +444,45 @@ fn add_transaction_locked(state: &AppState, request: &AddRequest) -> Result<AddR
     Ok(AddResponse {
         index: added.index.0,
         transaction: native_transaction(added),
+        undo,
     })
 }
 
-fn delete_transaction_locked(state: &AppState, index: u32) -> Result<DeleteResponse, AppError> {
+fn delete_transaction_locked(
+    state: &AppState,
+    index: u32,
+    read: &AsRead,
+) -> Result<DeleteResponse, AppError> {
     let mut guard = lock_editor(state)?;
-    bound(&mut guard)?.delete_transaction(Tindex(index))?;
-    save_and_publish(state, &mut guard)?;
+    let editor = bound(&mut guard)?;
+    let tindex = as_read(editor, index, read)?;
+    let what = find_transaction(editor, index).map(|txn| named("Deleted", txn));
+    editor.delete_transaction(tindex)?;
+    let undo = save_change(state, &mut guard, what.unwrap_or_default())?;
 
     Ok(DeleteResponse {
         deleted_index: index,
         remaining: bound(&mut guard)?.transaction_count(),
+        undo,
     })
 }
 
 fn replace_transaction_locked(
     state: &AppState,
     index: u32,
+    read: &AsRead,
     request: &AddRequest,
 ) -> Result<AddResponse, AppError> {
     refuse_generated(request)?;
     let mut guard = lock_editor(state)?;
     let editor = bound(&mut guard)?;
+    as_read(editor, index, read)?;
 
     let transaction = build_transaction(editor.journal(), request)?;
-    let redated = find_transaction(editor, index).is_some_and(|old| old.date != transaction.date);
+    let before = find_transaction(editor, index).cloned();
+    let redated = before
+        .as_ref()
+        .is_some_and(|old| old.date != transaction.date);
     if request.lots_as_sent {
         editor.replace_transaction_with_lots(Tindex(index), &transaction)?;
     } else {
@@ -422,7 +497,8 @@ fn replace_transaction_locked(
     } else {
         index
     };
-    save_and_publish(state, &mut guard)?;
+    let what = describe(state, editor, before.as_ref(), index);
+    let undo = save_change(state, &mut guard, what)?;
 
     let updated = find_transaction(bound(&mut guard)?, index).ok_or_else(|| {
         AppError::Internal("could not locate the replaced transaction after saving".to_string())
@@ -430,16 +506,19 @@ fn replace_transaction_locked(
     Ok(AddResponse {
         index: updated.index.0,
         transaction: native_transaction(updated),
+        undo,
     })
 }
 
 fn patch_transaction_locked(
     state: &AppState,
     index: u32,
+    read: &AsRead,
     request: &PatchRequest,
 ) -> Result<AddResponse, AppError> {
     let mut guard = lock_editor(state)?;
     let editor = bound(&mut guard)?;
+    as_read(editor, index, read)?;
     if let Some(description) = &request.description {
         check_text("a description", description, MAX_DESCRIPTION_BYTES, TAB)?;
     }
@@ -454,7 +533,9 @@ fn patch_transaction_locked(
     };
     let changed =
         request.description.is_some() || request.status.is_some() || !request.postings.is_empty();
+    let mut undo = None;
     if changed {
+        let before = find_transaction(editor, index).cloned();
         // The surgical ops mutate the editor one at a time; if a later one fails
         // after an earlier one committed to memory, re-sync from disk so the
         // in-memory editor and the served snapshot never diverge from the file.
@@ -462,7 +543,8 @@ fn patch_transaction_locked(
             resync_from_disk(state, &mut guard)?;
             return Err(error.into());
         }
-        save_and_publish(state, &mut guard)?;
+        let what = describe(state, editor, before.as_ref(), index);
+        undo = save_change(state, &mut guard, what)?;
     }
 
     let updated =
@@ -470,13 +552,27 @@ fn patch_transaction_locked(
     Ok(AddResponse {
         index: updated.index.0,
         transaction: native_transaction(updated),
+        undo,
     })
+}
+
+/// What the edit pending in `editor` did to transaction `index`
+/// ([`describe_edit`]).
+pub(crate) fn describe(
+    state: &AppState,
+    editor: &JournalEditor,
+    before: Option<&Transaction>,
+    index: u32,
+) -> String {
+    let snapshot = state.snapshot();
+    let classes = snapshot.view.classes(&snapshot.journal);
+    describe_edit(editor, before, Tindex(index), &classes)
 }
 
 /// `transaction` with its lots settled for writing
 /// ([`ledgeline_core::lot_writer::settle_lots`]), a `400` for a lot that
 /// cannot be written.
-fn settled(
+pub(crate) fn settled(
     journal: &Journal,
     existing: Option<&Transaction>,
     transaction: &Transaction,
@@ -587,6 +683,8 @@ pub(crate) struct ImportWrite {
     pub(crate) labels: Vec<String>,
     /// The entries that close a reconciled period.
     pub(crate) checkpoints: Vec<CheckpointSpec>,
+    /// The statements `additions` make match, and later ones they are on too.
+    pub(crate) restated: reconcile::Restated,
 }
 
 impl ImportWrite {
@@ -611,8 +709,12 @@ pub(crate) struct ImportWritten {
     pub(crate) touched: Vec<std::path::PathBuf>,
     /// How many transactions the `autoSortJournal` preference moved.
     pub(crate) sorted: usize,
+    /// How many entries it added, or wrote over the transfers in them.
+    imported: usize,
     pub(crate) replaced_ids: Vec<String>,
     pub(crate) declared: crate::qb_accounts_api::WireQbDeclared,
+    /// [`ImportWrite::restated`].
+    restated: reconcile::Restated,
 }
 
 /// Write an import in one edit and one save: it all lands, or no file changes.
@@ -622,8 +724,9 @@ pub(crate) struct ImportWritten {
 /// account declarations, tags on existing entries, replacements, the entries those
 /// make needless out, additions, then the entries that close a reconciled period, which need everything else in place to know what
 /// the books hold. The ones of earlier periods that it adds entries before are
-/// corrected first ([`reconcile::keep`]). A multi-year import has thousands of additions, so they are
-/// one bulk edit ([`JournalEditor::add_transactions`]), not one reparse each.
+/// corrected first ([`reconcile::keep`]). A multi-year import has thousands of
+/// additions, so they are one bulk edit ([`JournalEditor::add_transactions`]),
+/// not one reparse each.
 ///
 /// With `autoSortJournal` on, the files this changed are then put in date
 /// order, as [`keep_sorted`] does. The rows are placed in order already, but
@@ -644,10 +747,18 @@ pub(crate) struct ImportWritten {
 /// transactions it was. One that belongs to none of them says how many there
 /// were instead.
 ///
+/// # A period that is already reconciled
+///
+/// New entries go in beside it, marked as not on its statement. One that
+/// changes an entry on a statement a person reconciled is refused without
+/// `into_reconciled`, with [`AppError::IntoReconciled`], which says what it
+/// would change.
+///
 /// On any failure the editor is re-synced from disk, so what it holds and what
 /// is served never diverge from the files.
 pub(crate) fn write_import(
     state: &AppState,
+    into_reconciled: bool,
     edits: &[crate::review_api::BatchEditIn],
     position: InsertPosition,
     plan: &mut PlanImport<'_>,
@@ -656,7 +767,15 @@ pub(crate) fn write_import(
     let mut refused = BTreeSet::new();
     let written = loop {
         let editor = bound(&mut guard)?;
-        match apply_import(state, editor, edits, position, plan, &refused) {
+        match apply_or_ask(
+            state,
+            editor,
+            into_reconciled,
+            edits,
+            position,
+            plan,
+            &refused,
+        ) {
             Ok(written) => break written,
             Err(ImportFailure::Checkpoints(accounts))
                 if accounts.iter().any(|account| !refused.contains(account)) =>
@@ -671,9 +790,85 @@ pub(crate) fn write_import(
         }
     };
     if !written.touched.is_empty() {
-        save_and_publish(state, &mut guard)?;
+        let updated = written.replaced_ids.len() + edits.len();
+        let what = if written.imported > 0 {
+            counted(written.imported, "transaction", "imported")
+        } else {
+            counted(updated.max(1), "transaction", "updated by an import")
+        };
+        save_change(state, &mut guard, what)?;
     }
     Ok(written)
+}
+
+/// Refuse what [`write_import`] would refuse, and ask what it would ask, having
+/// made the edit on a copy. Nothing is written.
+///
+/// # Errors
+/// As [`write_import`].
+pub(crate) fn try_import(
+    state: &AppState,
+    into_reconciled: bool,
+    position: InsertPosition,
+    plan: &mut PlanImport<'_>,
+) -> Result<(), AppError> {
+    let held = bound(&mut *lock_editor(state)?)?.clone();
+    let mut refused = BTreeSet::new();
+    loop {
+        let mut editor = held.clone();
+        match apply_or_ask(
+            state,
+            &mut editor,
+            into_reconciled,
+            &[],
+            position,
+            plan,
+            &refused,
+        ) {
+            Ok(_) => return Ok(()),
+            Err(ImportFailure::Checkpoints(accounts))
+                if accounts.iter().any(|account| !refused.contains(account)) =>
+            {
+                refused.extend(accounts);
+            }
+            Err(failure) => return Err(failure.into()),
+        }
+    }
+}
+
+/// [`apply_import`], and an error with the question to ask first, unless it may
+/// go `into_reconciled` periods.
+fn apply_or_ask(
+    state: &AppState,
+    editor: &mut JournalEditor,
+    into_reconciled: bool,
+    edits: &[crate::review_api::BatchEditIn],
+    position: InsertPosition,
+    plan: &mut PlanImport<'_>,
+    refused: &BTreeSet<String>,
+) -> Result<ImportWritten, ImportFailure> {
+    let before = (!into_reconciled).then(|| Arc::clone(editor.journal()));
+    let written = apply_import(state, editor, edits, position, plan, refused)?;
+    if let Some(before) = before {
+        ask_first(&before, editor, &written.restated)?;
+    }
+    Ok(written)
+}
+
+/// An error with the question to ask, when a statement a person reconciled
+/// `before` no longer matches what `editor` holds. The entries of `restated`
+/// are what those were missing.
+fn ask_first(
+    before: &Journal,
+    editor: &JournalEditor,
+    restated: &reconcile::Restated,
+) -> Result<(), ImportFailure> {
+    let affected = reconcile::affected_by_import(before, editor.journal(), restated)
+        .map_err(AppError::from)?;
+    match reconcile::into_reconciled(&affected) {
+        Some(question) => Err(AppError::IntoReconciled(question).into()),
+        None => Ok(()),
+    }
 }
 
 /// Why [`apply_import`] stopped.
@@ -710,7 +905,7 @@ fn apply_import(
     plan: &mut PlanImport<'_>,
     refused: &BTreeSet<String>,
 ) -> Result<ImportWritten, ImportFailure> {
-    let before = reconcile::Standing::of(editor.journal())
+    let before = reconcile::keep::Standing::of(editor.journal())
         .map_err(|error| AppError::from(EditError::from(error)))?;
     // While every index these name still means what it meant when the client
     // read it.
@@ -721,12 +916,33 @@ fn apply_import(
     let declared = crate::qb_accounts_api::apply_declarations(editor, write.declarations)?;
     apply_tags(editor, &write.tags)
         .map_err(|error| labeled(error, "changing the entries you have".to_string()))?;
-    apply_replacements(editor, &write.replacements)
-        .map_err(|(label, error)| labeled(error, format!("transaction {label}")))?;
+    apply_replacements(editor, &write.replacements, &write.removals).map_err(
+        |(label, error)| {
+            // An entry the journal has stops adding up with these: say which.
+            let replaced = write.replacements.iter();
+            let gone = replaced.clone().map(|replacement| replacement.index);
+            let gone: Vec<Tindex> = gone.chain(write.removals.iter().copied()).collect();
+            let new = replaced.map(|replacement| &replacement.transaction);
+            if let EditError::Unbalanced(_) = error
+                && let Ok(with) = editor.read_with(&gone, new.chain(&write.additions))
+                && let Err(why) = before.still_adds_up(&with)
+            {
+                return AppError::BadRequest(why.to_string());
+            }
+            labeled(error, format!("transaction {label}"))
+        },
+    )?;
     editor
         .delete_transactions(&write.removals)
         .map_err(|error| labeled(error, "joining a transfer".to_string()))?;
     apply_additions(editor, &write.additions, position).map_err(|(index, error)| {
+        // As above.
+        if let (None, EditError::Unbalanced(_)) = (index, &error)
+            && let Ok(with) = editor.read_with(&[], &write.additions)
+            && let Err(why) = before.still_adds_up(&with)
+        {
+            return AppError::BadRequest(why.to_string());
+        }
         let context = match index {
             Some(index) => {
                 let label = write
@@ -773,8 +989,10 @@ fn apply_import(
             .map(std::path::Path::to_path_buf)
             .collect(),
         sorted,
+        imported: write.additions.len() + write.replacements.len() - write.replaced_ids.len(),
         replaced_ids: write.replaced_ids,
         declared,
+        restated: write.restated,
     })
 }
 
@@ -816,12 +1034,14 @@ fn sort_changed(editor: &mut JournalEditor) -> usize {
 }
 
 /// Make each of `replacements`, in one edit, and name the one that can't be made
-/// by its label.
+/// by its label. What `removals` hold is in those, so it goes in the same edit:
+/// counted twice, it would make balances wrong that are right afterwards.
 fn apply_replacements(
     editor: &mut JournalEditor,
     replacements: &[Replacement],
+    removals: &[Tindex],
 ) -> Result<(), (String, EditError)> {
-    let tags: Vec<(Tindex, Vec<EditOp>)> = replacements
+    let mut tags: Vec<(Tindex, Vec<EditOp>)> = replacements
         .iter()
         .map(|replacement| {
             // An update the export asks for is the app's write, not the user's
@@ -845,12 +1065,30 @@ fn apply_replacements(
             ))
         })
         .collect::<Result<_, _>>()?;
+    let journal = editor.journal();
+    let emptied = removals.iter().filter_map(|&index| {
+        let position = crate::import_marks::position_of(journal, index)?;
+        let emptied = emptied(journal.transactions[position].clone());
+        Some((index, vec![EditOp::Replace(Box::new(emptied))]))
+    });
+    tags.extend(emptied);
     apply_tags(editor, &tags).map_err(|error| match error {
         EditError::BulkTransaction { index, source } if index < replacements.len() => {
             (replacements[index].label.clone(), *source)
         }
         error => (format!("batch of {}", replacements.len()), error),
     })
+}
+
+/// `transaction` with nothing in its lines.
+fn emptied(mut transaction: Transaction) -> Transaction {
+    for posting in &mut transaction.postings {
+        posting.balance_assertion = None;
+        for amount in &mut posting.amounts {
+            amount.quantity.mantissa = 0;
+        }
+    }
+    transaction
 }
 
 /// Call the core bulk [`JournalEditor::add_transactions`] once and unwrap its
@@ -913,7 +1151,7 @@ pub(crate) fn keep_sorted(
         })
 }
 
-fn find_transaction(editor: &JournalEditor, index: u32) -> Option<&Transaction> {
+pub(crate) fn find_transaction(editor: &JournalEditor, index: u32) -> Option<&Transaction> {
     editor
         .journal()
         .transactions
@@ -940,7 +1178,22 @@ fn apply_patch(
     Ok(())
 }
 
-/// Save the editor's pending edit and republish the read snapshot.
+/// [`save_change`] for a caller with nothing to say about what it changed.
+///
+/// `pub(crate)`: shared with `qb_journal_api`'s commit route, which needs the
+/// same discard-and-resync behavior after a save that did not land.
+pub(crate) fn save_and_publish(
+    state: &AppState,
+    slot: &mut Option<JournalEditor>,
+) -> Result<(), AppError> {
+    save_change(state, slot, "Journal changed".to_string()).map(drop)
+}
+
+/// Save the editor's pending edit, republish the read snapshot, and keep what
+/// the save changed so it can be undone ([`crate::undo_api`]), described as
+/// `what`. Answers the change to undo, or `None` when no file's text changed.
+///
+/// The one place an edit is written, so every edit can be undone.
 ///
 /// On success the snapshot is rebuilt from the edited journal. On ANY save
 /// failure (notably [`EditError::ExternalChange`]) the in-memory edit is
@@ -950,18 +1203,39 @@ fn apply_patch(
 /// then returned (a `409` tells the client to re-fetch/retry), UNLESS the
 /// re-sync itself failed, in which case its `500` wins: that is the more serious
 /// condition and the one the user has to act on.
-///
-/// `pub(crate)`: shared with `qb_journal_api`'s commit route, which needs the
-/// same discard-and-resync behavior after a save that did not land.
-pub(crate) fn save_and_publish(
+pub(crate) fn save_change(
     state: &AppState,
     slot: &mut Option<JournalEditor>,
-) -> Result<(), AppError> {
+    what: String,
+) -> Result<Option<Undoable>, AppError> {
+    save_keeping(state, slot, |log, journal, change| {
+        log.record(journal, what, change)
+    })
+}
+
+/// [`save_change`] for a further save of the same action: undoing `onto` takes
+/// this one back too.
+pub(crate) fn save_more(
+    state: &AppState,
+    slot: &mut Option<JournalEditor>,
+    onto: &Undoable,
+) -> Result<Option<Undoable>, AppError> {
+    save_keeping(state, slot, |log, journal, change| {
+        log.extend(onto, journal, change)
+    })
+}
+
+fn save_keeping(
+    state: &AppState,
+    slot: &mut Option<JournalEditor>,
+    keep: impl FnOnce(&UndoLog, &std::path::Path, SavedChange) -> Undoable,
+) -> Result<Option<Undoable>, AppError> {
     let editor = bound(slot)?;
+    let change = editor.pending_change();
     match editor.save() {
         Ok(()) => {
             state.replace_journal(editor.journal());
-            Ok(())
+            Ok(change.map(|change| keep(&state.undo, editor.path(), change)))
         }
         Err(error) => {
             resync_from_disk(state, slot)?;
@@ -1094,7 +1368,11 @@ fn editor_poisoned() -> AppError {
 /// predecessor (the latest transaction dated `<=` the new one, last such in file
 /// order ⇒ `predecessor + 1`); with no predecessor it lands AT the earliest
 /// transaction's position (inserted just before it); an empty journal lands at 0.
-fn insertion_index(journal: &Journal, txn: &Transaction, position: InsertPosition) -> usize {
+pub(crate) fn insertion_index(
+    journal: &Journal,
+    txn: &Transaction,
+    position: InsertPosition,
+) -> usize {
     let transactions = &journal.transactions;
     let len = transactions.len();
     match position {
@@ -1384,7 +1662,7 @@ mod tests {
             "QB-200 — 2024-02-02 Bad".to_string(),
         ];
 
-        let error = write_import(&state, &[], InsertPosition::Append, &mut |_, _| {
+        let error = write_import(&state, false, &[], InsertPosition::Append, &mut |_, _| {
             Ok(ImportWrite {
                 additions: vec![good.clone(), bad.clone()],
                 labels: labels.clone(),
@@ -1433,7 +1711,7 @@ mod tests {
             ],
         );
 
-        let error = write_import(&state, &[], InsertPosition::Append, &mut |_, _| {
+        let error = write_import(&state, false, &[], InsertPosition::Append, &mut |_, _| {
             Ok(ImportWrite {
                 additions: vec![bad.clone()],
                 ..ImportWrite::default()

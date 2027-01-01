@@ -12,15 +12,17 @@
         the journal to `expenses:` should not blank the cash panel.
      2. One commodity at a time, never summed across them. Nothing here needs a
         `P` directive, so a stale or missing price cannot make this read zero.
-     3. The account lists SCROLL inside a fixed height. From `md` the journal
-        page is one window tall with only the transaction table scrolling,
-        so every pixel this box takes comes straight out of the table.
+     3. The account lists SCROLL inside a fixed height, so a book with many
+        accounts never pushes the transactions down the page. From `md` that is
+        `--ll-insights-body` (InsightsPanel), the height of the chart beside
+        them, and the two lists stand side by side from `lg`.
 
      4. WHILE AN ACCOUNT IS PINNED, THE PIE IS ITS BALANCE LINE.
         The pin decides it — clicking a row pins, ✕ on the pin
         chip unpins — and there is no separate toggle. Unlike the list, the
         line follows the journal's DATE range: it describes the rows on screen.
-        It takes the pie's place and its `lg` breakpoint, a little wider. While
+        It takes the pie's place and its `lg` breakpoint, and as much width as
+        the lists: a line needs width more than a circle does. While
         a new answer loads, the last line for the same account stays up rather
         than flashing the pie.
 
@@ -37,8 +39,11 @@
     import {filters} from "#lib/stores/filters.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
+    import {reconcileHref} from "#lib/reconcile/href.js";
     import AccountBalanceRow from "./AccountBalanceRow.svelte";
     import BalanceTrend from "./BalanceTrend.svelte";
+    import FigureColumn, {type Figure} from "./FigureColumn.svelte";
+    import {belowMd} from "#ui/ui/appWidth.svelte.js";
 
     // view: the engine's answer for the WHOLE journal as of today, every
     // commodity at once (`/api/balances/cash`), so switching currency is local.
@@ -99,17 +104,13 @@
         filters.focusAccount(account, commodities.length > 1 ? commodity : null);
     }
 
-    interface Tile {
-        label: string;
-        value: string;
-        valueClass: string;
-        testid: string;
-    }
+    /** The figures, the chart and the lists side by side; stacked below `md`. */
+    const wide = $derived(!belowMd());
 
     // "Short-term" is accurate however the journal is tagged: an account with no
     // `bsterm:` defaults to current, exactly as the balance sheet defaults it,
     // so an untagged journal's figures cover everything it has.
-    const tiles: Tile[] = $derived([
+    const tiles: Figure[] = $derived([
         {label: "Cash on hand", value: fmt(summary.totalCash), valueClass: signClass(shownSign(summary.totalCash, style)), testid: "balances-cash"},
         {
             label: "Short-term liabilities",
@@ -169,6 +170,7 @@
                         overdrawn={negativeIsWrong && shownSign(entry.qty, style) < 0}
                         dotColor={pin === null ? colorOf.get(entry.account) : undefined}
                         pinned={pin?.account === entry.account}
+                        reconcile={reconcileHref({account: entry.account, commodity})}
                         onOpen={() => openAccount(entry.account)}
                     />
                 {/each}
@@ -177,7 +179,7 @@
     </section>
 {/snippet}
 
-<div class="flex flex-col gap-3" data-testid="balances-view">
+{#snippet controls()}
     <div class="flex flex-wrap items-center gap-3">
         {#if commodities.length > 1}
             <select class="select w-24 select-xs" value={commodity} onchange={(e) => (chosenCommodity = e.currentTarget.value)} aria-label="Balance currency">
@@ -198,74 +200,94 @@
         </label>
         <span class="ml-auto text-xs text-muted">as of {asOf}</span>
     </div>
+{/snippet}
 
-    <!-- Same `stats` treatment as the activity tab's big numbers so the two
-         views read as siblings. Side by side from `sm`; below it the three
-         figures did not fit across a phone and the row scrolled sideways, so
-         they stack, each as one compact label … figure line (a stacked tile
-         would cost ~140px of the table's height on exactly the screens with
-         least to spare).
-         Hidden while an account is pinned: the view is then about that one
-         account, and whole-journal totals beside its line only confuse. -->
-    {#if pin === null}
-        <div class="stats w-full stats-vertical bg-base-200 shadow-none sm:stats-horizontal" data-testid="balances-tiles">
-            {#each tiles as tile (tile.label)}
-                <div class="stat flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-1.5 sm:grid sm:py-2" data-testid={tile.testid}>
-                    <div class="stat-title text-xs">{tile.label}</div>
-                    <div class="stat-value min-w-0 font-mono text-lg [overflow-wrap:anywhere] tabular-nums md:text-2xl {tile.valueClass}">{tile.value}</div>
-                </div>
-            {/each}
-        </div>
+<!-- The pinned account's line, in the pie's place. Both are hidden below `lg`,
+     where the lists need the width. -->
+{#snippet chart(height: string)}
+    {#if pin !== null}
+        {#if pinnedTrend !== null}
+            <BalanceTrend series={pinnedTrend} {height} />
+        {:else if trendError !== null}
+            <p class="py-6 text-center text-xs text-error-text">Couldn't chart {pin.account}: {trendError.message}</p>
+        {:else}
+            <div class="flex h-full items-center justify-center" aria-label="Loading balance line"><span class="loading loading-spinner"></span></div>
+        {/if}
+    {:else}
+        <PieChart data={slices} key="account" label="account" value={(d) => d.value} cRange={slices.map((d) => d.color)} padAngle={0.02} legend={false}>
+            {#snippet tooltip()}
+                <Tooltip.Root>
+                    {#snippet children({data})}
+                        {@const d = data as Slice}
+                        <div class="flex items-center gap-2 text-xs">
+                            <span class="inline-block h-2 w-2 rounded-full" style="background:{d.color}"></span>
+                            <span class="text-muted">{d.account}</span>
+                            <span class="font-semibold">{d.formatted}</span>
+                        </div>
+                    {/snippet}
+                </Tooltip.Root>
+            {/snippet}
+        </PieChart>
     {/if}
+{/snippet}
 
-    <div class="flex gap-4">
-        {#if pin !== null}
-            <!-- The pinned account's line, in the pie's place: hidden below `lg`
-                 like the pie, so the transaction table keeps its height on a
-                 small window; `w-80` against the pie's `w-56`, because a line
-                 needs width more than a circle does. -->
-            <div class="hidden h-48 w-80 shrink-0 lg:block" data-testid="balances-line">
-                {#if pinnedTrend !== null}
-                    <BalanceTrend series={pinnedTrend} />
-                {:else if trendError !== null}
-                    <p class="py-6 text-center text-xs text-error-text">Couldn't chart {pin.account}: {trendError.message}</p>
+{#snippet nothing()}
+    <p class="flex-1 py-6 text-center text-sm text-muted">
+        No cash or short-term liability accounts hold {commodity}. Declare your bank and card accounts with
+        <code class="text-xs">type: C</code>
+        and <code class="text-xs">type: L</code> to see them here.
+    </p>
+{/snippet}
+
+<div class="flex flex-col gap-3" data-testid="balances-view">
+    {#if wide}
+        <div class="flex h-(--ll-insights-body) gap-6">
+            <!-- Hidden while an account is pinned: the view is then about that one
+                 account, and whole-journal totals beside its line only confuse. -->
+            {#if pin === null}<FigureColumn figures={tiles} testid="balances-tiles" />{/if}
+            {#if pin !== null}
+                <div class="hidden min-w-0 flex-1 lg:block" data-testid="balances-line">{@render chart("h-[calc(var(--ll-insights-body)-1.75rem)]")}</div>
+            {:else if !nothingHeld && slices.length > 0}
+                <div class="hidden w-(--ll-insights-body) shrink-0 lg:block" data-testid="balances-pie">{@render chart("")}</div>
+            {/if}
+            <div class="flex min-w-0 flex-1 flex-col gap-1">
+                {@render controls()}
+                {#if nothingHeld}
+                    {@render nothing()}
                 {:else}
-                    <div class="flex h-full items-center justify-center" aria-label="Loading balance line"><span class="loading loading-spinner"></span></div>
+                    <div class={["grid min-h-0 flex-1 content-start gap-x-6 overflow-y-auto pr-1", pin === null && "lg:grid-cols-2"]}>
+                        {@render list("Cash", cash, true)}
+                        {@render list("Liabilities", liabilities, false)}
+                    </div>
                 {/if}
             </div>
-        {:else if !nothingHeld && slices.length > 0}
-            <div class="hidden h-48 w-56 shrink-0 lg:block" data-testid="balances-pie">
-                <PieChart data={slices} key="account" label="account" value={(d) => d.value} cRange={slices.map((d) => d.color)} padAngle={0.02} legend={false}>
-                    {#snippet tooltip()}
-                        <Tooltip.Root>
-                            {#snippet children({data})}
-                                {@const d = data as Slice}
-                                <div class="flex items-center gap-2 text-xs">
-                                    <span class="inline-block h-2 w-2 rounded-full" style="background:{d.color}"></span>
-                                    <span class="text-muted">{d.account}</span>
-                                    <span class="font-semibold">{d.formatted}</span>
-                                </div>
-                            {/snippet}
-                        </Tooltip.Root>
-                    {/snippet}
-                </PieChart>
+        </div>
+    {:else}
+        {@render controls()}
+        <!-- Same `stats` treatment as the activity tab's big numbers so the two
+             views read as siblings. Side by side from `sm`; below it the three
+             figures did not fit across a phone and the row scrolled sideways, so
+             they stack, each as one compact label … figure line. -->
+        {#if pin === null}
+            <div class="stats w-full stats-vertical bg-base-200 shadow-none sm:stats-horizontal" data-testid="balances-tiles">
+                {#each tiles as tile (tile.label)}
+                    <div class="stat flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-1.5 sm:grid sm:py-2" data-testid={tile.testid}>
+                        <div class="stat-title text-xs">{tile.label}</div>
+                        <div class="stat-value min-w-0 font-mono text-lg [overflow-wrap:anywhere] tabular-nums {tile.valueClass}" data-figure>{tile.value}</div>
+                    </div>
+                {/each}
             </div>
         {/if}
         {#if nothingHeld}
-            <p class="flex-1 py-6 text-center text-sm text-muted">
-                No cash or short-term liability accounts hold {commodity}. Declare your bank and card accounts with
-                <code class="text-xs">type: C</code>
-                and <code class="text-xs">type: L</code> to see them here.
-            </p>
+            {@render nothing()}
         {:else}
-            <!-- The scroll container. Bounded in vh so it shrinks with the
-                 window rather than pushing the transaction table off screen. -->
-            <div class="max-h-48 min-w-0 flex-1 overflow-y-auto pr-1 sm:max-h-56">
+            <!-- The scroll container, bounded so the transactions stay near. -->
+            <div class="max-h-48 min-w-0 overflow-y-auto pr-1 sm:max-h-56">
                 {@render list("Cash", cash, true)}
                 {@render list("Liabilities", liabilities, false)}
             </div>
         {/if}
-    </div>
+    {/if}
 
     <!-- The guess, said out loud. Accounts kept out by their own `bsterm:` tag
          are NOT listed here — the owner wrote that tag and knows. These were

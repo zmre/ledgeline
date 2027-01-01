@@ -20,20 +20,48 @@
 //!
 //! [`checkpoint`] reads and builds these; [`flags`] works out what to write for
 //! the reconciled marks another app exported, and [`keep`] keeps the periods
-//! closed before it right.
+//! closed before an import right; [`periods`] tells whether each
+//! still matches its statement, and [`entries`] which entries that settles.
+//! [`overview`](mod@overview) lists the accounts there are
+//! to reconcile. [`session`] is one statement to tick entries against, [`finish`](mod@finish) closes it and takes it back, and [`absorb`]
+//! changes a closed period without making it false. [`explain`](mod@explain)
+//! says what a difference could be, [`adjust`](mod@adjust) writes it off, and
+//! [`draft`] keeps the ticks of one that isn't finished.
 //!
 //! The tags are named here and nowhere else.
 
+pub mod absorb;
+pub mod adjust;
 pub mod checkpoint;
+pub mod draft;
+pub mod entries;
+pub mod explain;
+pub mod finish;
 pub mod flags;
 pub mod keep;
+pub mod overview;
+pub mod periods;
+pub mod session;
+pub mod words;
 
-pub use checkpoint::{Checkpoint, CheckpointSpec, Checkpoints, checkpoint_entry};
-pub use flags::{
-    AccountFlags, Corrected, FlagPlan, FlaggedEntry, HeldLines, LineTag, NoCheckpoint, Place,
-    plan_flags, plan_flags_with, set_tag,
+pub use absorb::{
+    Affected, Restated, Touched, affected, affected_by_import, into_reconciled, set_aside, settle,
+    settle_added,
 };
-pub use keep::{KeepError, Standing, readable_date};
+pub use adjust::{Adjust, adjust, usual_account};
+pub use checkpoint::{Checkpoint, CheckpointSpec, Checkpoints, checkpoint_entry};
+pub use draft::{Draft, Drafts, Tick};
+pub use entries::Reconciled;
+pub use explain::{Explained, Fix, Idea, explain};
+pub use finish::{Books, Finish, Finished, finish, open, remove};
+pub use flags::{
+    AccountFlags, Checks, Corrected, Effect, FlagPlan, FlaggedEntry, HeldLines, LineTag,
+    NoCheckpoint, Place, plan_flags, plan_flags_with, set_tag,
+};
+pub use keep::KeepError;
+
+pub use overview::{AccountKind, Newest, Standing, overview};
+pub use session::{Ask, Group, Locked, Previous, ReconcileError, Row, Session};
 
 /// On a posting: the date of the statement it is on. On a checkpoint: the date
 /// of the statement it closes.
@@ -58,6 +86,17 @@ pub const FROM_IMPORT: &str = "from-import";
 /// On a checkpoint: hledger's own convention for an entry that is there for its
 /// balance assertion.
 pub const ASSERT: &str = "assert";
+
+/// Every tag here is written by Ledgeline to say what is on a statement, and is
+/// not one a person tags entries with.
+pub const TAGS: [&str; 6] = [
+    RECONCILED,
+    OUTSTANDING,
+    STATEMENT,
+    ONLY_TAGGED,
+    FROM_IMPORT,
+    ASSERT,
+];
 
 /// A checkpoint's description.
 pub const DESCRIPTION: &str = "Statement balance";

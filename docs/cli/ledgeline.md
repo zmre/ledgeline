@@ -61,11 +61,13 @@ You don't have to write the command by hand. Set the import up on the New Transa
 | `--statement N`             | Which account to import from a file that holds several, counting from 1. Default: the first.                                                |
 | `--balance AMOUNT`          | The statement's closing balance. If the journal wouldn't match it, nothing is written. Needs `--balance-account`.                           |
 | `--balance-account ACCOUNT` | The account that balance is for.                                                                                                            |
-| `--write-assertion`         | Also write the balance into the journal as a balance assertion.                                                                             |
+| `--balance-date DATE`       | The day that balance is for. Left out, it is the date the file gives for its balance, or that of its newest row.                            |
+| `--write-assertion`         | Also record the statement in the journal: a `Statement balance` entry, with what the bank hadn't seen by then tagged `outstanding:`.        |
 | `--strict`                  | Write nothing if the rules file doesn't use a check number or a memo the statement has. Without it, they are listed.                          |
 | `--fill-details`            | Also add this statement's notes, check numbers and tags to transactions imported before that have none.                                     |
 | `--sort`                    | Put the journal back in date order if the import left it out of order.                                                                      |
-| `--dry-run`                 | Say what would be imported, and write nothing.                                                                                              |
+| `--into-reconciled`         | Import even when it changes an entry on a statement you have [reconciled](../journal/reconciling.md). Without it, nothing is written and it says which. |
+| `--dry-run`                 | Say what would be imported, and write nothing. Fails with the reason if the import would be refused.                                        |
 
 Running the same import twice is safe. The second run finds nothing new and appends 0 transactions. See [Re-downloading a statement](../imports/new-transactions.md#re-downloading-a-statement).
 

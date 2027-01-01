@@ -283,15 +283,15 @@
             {/if}
             {#if matches === false}
                 <p class="basis-full text-muted" data-testid="book-mismatch-help">
-                    You can still import, and compare this account with your statement afterwards: look for an entry one of them has and the other doesn't. If
-                    the app you exported from shows a different figure for that day, the file may be old. Export it again and read it here.
+                    You can still import. Afterwards, open this account on the Reconcile page with your statement beside you, and it helps you find what
+                    differs. If the app you exported from shows a different figure for that day, the file may be old. Export it again and read it here.
                 </p>
             {/if}
         </div>
     {/if}
     {#if sum !== null}
         <p class={["pl-7 text-sm", sum.message === "" ? "text-muted" : sum.isKnown ? "" : "font-medium text-warning"]} data-testid="book-sum">
-            {sameBalanceWords(sum, app) ?? withDigitsGrouped(sum.message)}
+            {sameBalanceWords(sum, app, reconciled !== null) ?? withDigitsGrouped(sum.message)}
         </p>
     {/if}
     {#if open === "kind"}

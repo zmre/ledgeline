@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use ledgeline_core::Dec;
 use ledgeline_core::edit::render_amount;
 use ledgeline_core::model::{Journal, Posting, PostingType, Tindex, Transaction};
-use ledgeline_core::reconcile::readable_date;
+use ledgeline_core::reconcile::words::date as readable_date;
 use ledgeline_core::reimport::ID_TAG;
 use ledgeline_core::reports::account_types::AccountType;
 use ledgeline_core::view::Classes;

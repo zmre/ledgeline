@@ -21,7 +21,7 @@
 //! screen when something goes wrong, so they pass through a
 //! [`Redactor`](crate::redact::Redactor) that rewrites the paths we know.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,15 +32,17 @@ use serde_json::Value;
 use crate::aliases;
 use crate::book_import;
 use crate::convert::{self, ConvertError, Tabular};
-use crate::decimal::{Dec, MAX_RENDER_PLACES};
-use crate::edit::Fingerprint;
+use crate::decimal::Dec;
+use crate::edit::{Fingerprint, JournalEditor};
 use crate::edit_wire::BatchEditIn;
 use crate::hledger::{Hledger, Invocation, Output};
 use crate::hledger_conf;
 use crate::journals::JournalTarget;
 use crate::location::{JournalLocation, NoLocalPath};
-use crate::model::{Journal, Status, Transaction};
+use crate::model::{Commodity, Journal, Status, Transaction};
 use crate::qb_journal::{self, ImportSource, QbJournal};
+use crate::reconcile;
+use crate::reconcile::keep::{KeepError, Standing};
 use crate::redact::Redactor;
 use crate::reimport::{self, RowClassification};
 use crate::rules::exec::{Conversion, Dedup, ExecError, dedup};
@@ -60,6 +62,7 @@ use super::headless::{
 use super::host::{EditorGuard, ImportHost, SPREADSHEETS_UNSUPPORTED, bound, set_statuses};
 use super::review::{self, StagedPlace, StagedText, WireOverride, WireRecords, WireStagedTxn};
 use super::stage::{self, RUN_BARE, RUN_WITH_LATEST, Stage, StageId};
+use super::statement::{self, Checked, Landed, WireBalance, WireCorrected};
 
 /// Longest accepted statement balance / account string. Both are echoed into
 /// error messages and one of them is written into a journal, so both are bounded
@@ -90,18 +93,11 @@ pub const MAX_ID_DIFFS: usize = 8;
 /// desktop window must not be hostage to a hung child.
 pub const IMPORT_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Wall-clock budget for the two balance verifications, which parse the journal
-/// through a pipe and compute one account's running total.
-pub const BALANCE_TIMEOUT: Duration = Duration::from_secs(60);
-
 /// hledger's `-I`, spelled out.
 ///
 /// It goes on **exactly one** invocation — [`import_invocation`], the only one
 /// that reads a target file in isolation — and the argument for it is at that
 /// function, at length, because the next reader's instinct will be to delete it.
-///
-/// [`verify_balance`] and [`check_assertion`] deliberately carry neither, and
-/// `no_balance_invocation_ignores_assertions` pins that.
 ///
 /// The long spelling is used so the argv says what it does; `-I` is the same
 /// flag and hledger accepts both.
@@ -209,6 +205,12 @@ pub struct WireProposal {
     /// It goes over every row the rules read, those the journal has already
     /// among them.
     pub arrival: Option<Check>,
+    /// The reconciled periods new rows are dated in, and what a commit does
+    /// there.
+    pub corrected: Vec<WireCorrected>,
+    /// Why a commit would refuse this and import nothing, or `null`: a balance in
+    /// the journal, or the bank's own, would be wrong.
+    pub refused: Option<String>,
 }
 
 /// The account rewrites the forwarded aliases performed on this import.
@@ -447,28 +449,6 @@ pub struct WireFieldDiff {
     pub incoming: String,
 }
 
-/// The statement-balance reconciliation.
-///
-/// **All three amounts are in ONE representation** — the commodity hledger
-/// reported for the account, applied to every field, both numerals at the same
-/// scale. They are shown side by side, so `2949.80` (what the user typed) beside
-/// `$2949.80` (what hledger answered) read as a mismatch at a glance even when
-/// `matches` was `true`. See [`reconcile`].
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WireBalance {
-    /// What the user typed, rendered in the commodity and at the scale of
-    /// `computed`.
-    pub statement: String,
-    /// What hledger computed over journal + proposed.
-    pub computed: String,
-    pub matches: bool,
-    /// `statement - computed`, in the same commodity, or `null` when either side
-    /// is not a number this engine can subtract (a multi-commodity balance, most
-    /// likely).
-    pub difference: Option<String>,
-}
-
 /// `POST /api/import/commit` — what was written.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -495,6 +475,8 @@ pub struct WireCommit {
     /// the file has nothing to look for. What was imported is written all the
     /// same.
     pub arrival_failed: Option<String>,
+    /// As [`WireProposal::corrected`], of those that were.
+    pub corrected: Vec<WireCorrected>,
 }
 
 /// Whether the journal is still in date order after the import, and what a
@@ -559,6 +541,10 @@ pub struct WireDryRunRequest {
     pub balance: Option<String>,
     #[serde(default)]
     pub balance_account: Option<String>,
+    /// The day it is the balance of. Left out, it is the day the file gives
+    /// for it, or that of its newest row ([`statement::asked`]).
+    #[serde(default)]
+    pub balance_date: Option<String>,
     /// Review edits to staged transactions, applied to the
     /// regenerated proposal after a fingerprint check. Absent means none.
     #[serde(default)]
@@ -584,6 +570,15 @@ pub struct WireCommitRequest {
     pub write_assertion: bool,
     #[serde(default)]
     pub journal_edits: Vec<BatchEditIn>,
+    /// Go ahead though a review edit changes an entry on a statement that is
+    /// already reconciled. Without it such a commit is refused
+    /// ([`ImportError::IntoReconciled`]) and writes nothing.
+    #[serde(default)]
+    pub into_reconciled: bool,
+    /// Nobody is there to read a refusal: a bank's entries go in though a
+    /// balance written in the journal is not true with them.
+    #[serde(skip)]
+    pub unattended: bool,
     /// Also give the entries this statement's rows were imported as before what
     /// they are missing. In the same write as `journalEdits`.
     #[serde(default)]
@@ -618,7 +613,7 @@ pub fn plain_field(value: &str, what: &str) -> Result<String, ImportError> {
 ///
 /// For the balance ACCOUNT, which plays two roles and is checked for both. It
 /// becomes a positional query argument to `hledger balance`, and it is also
-/// written verbatim into the posting line [`assertion_lines`] appends to the
+/// written verbatim into the posting line [`statement::record`] adds to the
 /// journal — so anything that changes where hledger thinks the NAME ends is a
 /// correctness problem, not tidiness.
 ///
@@ -633,7 +628,7 @@ pub fn plain_field(value: &str, what: &str) -> Result<String, ImportError> {
 ///    This is the same defect `rules::account_comment_warning` exists for,
 ///    arriving through a different door, and it is not hypothetical: it has
 ///    already put real transactions into an account named for its own comment.
-///    It can even pass the [`check_assertion`] gate — a phantom account has a
+///    It could even pass the balance check — a phantom account has a
 ///    zero balance, so asserting `$0` against it succeeds and the line lands.
 /// 3. **Two spaces in a row.** That *is* the separator between an account name
 ///    and its amount on a posting line, so `assets:bank  checking` would be read
@@ -645,7 +640,7 @@ pub fn plain_field(value: &str, what: &str) -> Result<String, ImportError> {
 /// **`#` is deliberately NOT refused**, for the reason it is not flagged in a
 /// rules file either: `assets:card #1234` is a plausible account name. The
 /// reasoning is in fact *stronger* here. `#` opens a comment in a journal only
-/// at the very start of a line, and [`assertion_lines`] always writes the
+/// at the very start of a line, and [`statement::record`] always writes the
 /// account indented by four spaces, so it can never land in that column.
 /// Confirmed against hledger 1.52: `assets:card #1234` round-trips through
 /// `hledger accounts` intact.
@@ -1171,9 +1166,7 @@ impl ImportRun {
 ///
 /// The import aborts on a journal that is correct. The place that assertion is
 /// meaningful is the root, where it is still evaluated and still protects the
-/// user — by `hledger check`, by every report Ledgeline renders, and by
-/// [`verify_balance`] and [`check_assertion`], both of which read the **root**
-/// for exactly this reason.
+/// user — by `hledger check` and by every report Ledgeline renders.
 ///
 /// Two things the flag does *not* cost, both verified against 1.52 rather than
 /// assumed:
@@ -1321,288 +1314,6 @@ pub fn reported_count(stderr: &str, verb: &str) -> Option<usize> {
         .and_then(|token| token.parse().ok())
 }
 
-/// Verify a statement balance over **the whole journal tree + the proposed
-/// entries**, as one journal.
-///
-/// # Why the ROOT and not the file being written
-///
-/// `root` is the journal Ledgeline was opened with — the one that `include`s
-/// everything — and it is deliberately **not** the import's target. The two are
-/// different journals and only one of them can answer this question.
-///
-/// A statement balance is a claim about an account, and an account's balance
-/// accumulates across every file in the tree. In the split-year layout, with
-/// `main.journal` including `2025/2025.journal` and `2026/2026.journal`, the
-/// checking balance after a $5 coffee is $895.00 at the root and $-5.00 in the
-/// 2026 fragment alone. Reading the target gave the user the second number and
-/// told them their statement did not match — a silent wrong answer, and one
-/// that also refused correct balances through [`check_assertion`].
-///
-/// `include <root>` + the proposed entries is exactly *what the tree will look
-/// like once this import lands*, with no double counting: the proposed entries
-/// are hledger's dry-run stdout, which by definition is not in the target yet,
-/// and the target is reached through the root's own `include`. After the import
-/// has been applied [`write_assertion`] passes an empty `proposed` for the same
-/// reason — the entries are in the target by then, and the root sees them there.
-///
-/// **No `-I` here, and that is the point.** At the root an assertion is
-/// evaluated in the context it was written for, so it is meaningful: a failure
-/// is real information and answers `None` ("not known") below. Only
-/// [`import_invocation`], which reads a fragment on its own, may disable them.
-///
-/// # Why this is not two `-f` flags
-///
-/// Balance ASSERTIONS do not aggregate across multiple `-f` files. This is a
-/// silent wrong answer, not an error (fact 3 in `docs/development/imports-internals.md`),
-/// re-verified against hledger 1.52 while building this:
-///
-/// ```text
-/// $ hledger -f main.journal -f new.journal balance assets:bank:checking
-/// Balance assertion failed … the asserted balance is: $930.00
-///                            but the calculated balance is: $-20.00
-///
-/// $ printf 'include /abs/main.journal\n' | cat - new.journal | hledger -f- balance …
-///              $930.00  assets:bank:checking
-/// ```
-///
-/// The second file's assertions never saw the first file's balances. So
-/// verification hands hledger **one** journal on stdin, through
-/// [`Invocation::stdin`], and there is exactly one `-f` on the command line.
-/// `tests/import_endpoints.rs` asserts the difference directly.
-///
-/// # Why an `include` line rather than the journal's bytes
-///
-/// The obvious concatenation is `cat journal proposed`. Taken literally
-/// that breaks any journal with an `include` in it: a journal read from stdin
-/// has no directory of its own, so hledger resolves relative includes against
-/// the **process's working directory** — verified, and it fails with
-/// `No files were matched by: sub/inc.journal`. `Invocation` deliberately offers
-/// no way to set a working directory (a per-call `cwd` is one more thing a
-/// subprocess invariant could be built around and then forgotten).
-///
-/// So the first line is `include <ABSOLUTE PATH>`, the other form
-/// verified to give the correct combined balance (a wrapper of `include`
-/// lines), delivered through the pipe
-/// instead of a temp file. It is still one journal and still one `-f`, which is
-/// the property fact 3 is about, and it is strictly more faithful: `Y`,
-/// `apply account` and `commodity` scoping stay per-file exactly as they are when
-/// hledger reads the journal normally.
-///
-/// # Why the account is anchored and escaped
-///
-/// hledger reads an account argument as a case-insensitive regular expression.
-/// `assets:Bank (Chase)` would match nothing, and `assets:bank` its
-/// subaccounts too, so the balance read back could be another account's.
-/// `^NAME$` is the account itself, as the assertion a commit writes checks it.
-///
-/// # Errors
-/// hledger couldn't be run, or the books have no account of that name
-/// ([`require_account`]).
-pub fn verify_balance(
-    hledger: &Hledger,
-    root: &Path,
-    proposed: &str,
-    account: &str,
-) -> Result<Option<String>, ImportError> {
-    let output = run(
-        hledger
-            .invoke(["-f", "-", "balance"])
-            .arg(format!("^{}$", regex::escape(account)))
-            .args(["--no-total", "--flat", "-O", "csv"])
-            .stdin(concatenated(root, proposed).into_bytes())
-            .timeout(BALANCE_TIMEOUT),
-        "compute the combined balance",
-    )?;
-    // A FAILED command and an empty result mean different things, and collapsing
-    // them is how a reconciliation reports a confident `0.00` for a balance it
-    // never computed. hledger exits non-zero here when an assertion inside the
-    // combined journal fails — which is real information, not an absence — so
-    // that case answers `None` ("not known"), while a query that simply matched
-    // no account answers `Some("0")`, which is that account's true balance
-    // once the books are known to have it.
-    if !output.success() {
-        return Ok(None);
-    }
-    if let Some(balance) = balance_from_csv(&output.stdout_lossy(), account) {
-        return Ok(Some(balance));
-    }
-    let listed = run(
-        hledger
-            .invoke(["-f", "-", "accounts"])
-            .stdin(concatenated(root, proposed).into_bytes())
-            .timeout(BALANCE_TIMEOUT),
-        "list the accounts",
-    )?;
-    if !listed.success() {
-        return Ok(None);
-    }
-    require_account(listed.stdout_lossy().lines(), account)?;
-    Ok(Some("0".to_string()))
-}
-
-/// Refuse `account` unless it is one of `known`, the accounts declared or
-/// posted to: a misspelt name has no balance, which would read as zero. The
-/// refusal suggests the account it was probably meant to be when only one
-/// ends with, or else contains, what was typed.
-///
-/// An account that holds lots is posted to as `ACCOUNT:{…}`, so it counts too.
-///
-/// # Errors
-/// [`ImportError::BadRequest`] naming the account.
-fn require_account<'a>(
-    known: impl IntoIterator<Item = &'a str>,
-    account: &str,
-) -> Result<(), ImportError> {
-    let known: BTreeSet<&str> = known
-        .into_iter()
-        .map(|name| name.split_once(":{").map_or(name, |(base, _)| base))
-        .collect();
-    if known.contains(account) {
-        return Ok(());
-    }
-    let typed = account.to_lowercase();
-    let only = |like: &dyn Fn(&str) -> bool| {
-        let mut found = known.iter().filter(|name| like(&name.to_lowercase()));
-        found.next().filter(|_| found.next().is_none())
-    };
-    let hint = only(&|name| name.ends_with(&typed))
-        .or_else(|| only(&|name| name.contains(&typed)))
-        .map(|name| format!("; did you mean {name}?"))
-        .unwrap_or_default();
-    Err(ImportError::BadRequest(format!(
-        "the books have no account {} to check the statement balance against{hint}",
-        quoted(account),
-    )))
-}
-
-/// [`verify_balance`] on whichever engine the plan runs.
-///
-/// On the native engine the question is answered by core over the journal as
-/// it will stand: the whole tree, read from the root, with `proposed` appended
-/// to the target exactly as a commit appends it, lots processed as hledger
-/// processes them on every read. A tree that doesn't read, an entry that
-/// doesn't balance or an assertion that fails is "not known" (`None`), as
-/// hledger's non-zero exit is.
-///
-/// # Errors
-/// The target can't be read, hledger couldn't be run, or the books have no
-/// account of that name ([`require_account`]).
-pub fn plan_balance(
-    plan: &Plan,
-    proposed: &str,
-    account: &str,
-) -> Result<Option<String>, ImportError> {
-    match &plan.engine {
-        PlanEngine::Hledger(hledger) => {
-            verify_balance(hledger, &plan.root_journal, proposed, account)
-        }
-        PlanEngine::Native(_) => Ok(match native_tree(plan, proposed)? {
-            Ok(journal) if tree_problem(&journal).is_none() => {
-                match engine::account_balance(&journal, account) {
-                    Some(balance) => Some(balance),
-                    None => {
-                        let posted = journal.transactions.iter().flat_map(|txn| &txn.postings);
-                        let declared = journal.accounts.iter().map(|decl| &decl.name);
-                        require_account(
-                            posted
-                                .map(|posting| &posting.account)
-                                .chain(declared)
-                                .map(|name| name.0.as_str()),
-                            account,
-                        )?;
-                        Some("0".to_string())
-                    }
-                }
-            }
-            _ => None,
-        }),
-    }
-}
-
-/// What `hledger check` would refuse in the tree with `extra` appended to the
-/// target, natively: a journal that doesn't read, an entry that doesn't
-/// balance, a balance assertion that fails. `None` when it holds.
-///
-/// # Errors
-/// The target can't be read.
-pub fn native_check(plan: &Plan, extra: &str) -> Result<Option<String>, ImportError> {
-    Ok(match native_tree(plan, extra)? {
-        Ok(journal) => tree_problem(&journal),
-        Err(problem) => Some(problem),
-    })
-}
-
-/// The journal tree as it will stand once `extra` is appended to the
-/// plan's target, read from the root through the vault (so `include`s, and
-/// each file's own directives, read as they will), with lots processed.
-/// The inner `Err` is the parser's complaint.
-fn native_tree(
-    plan: &Plan,
-    extra: &str,
-) -> Result<Result<Arc<crate::model::Journal>, String>, ImportError> {
-    let mut overrides = std::collections::HashMap::new();
-    let appended = appended_text(extra);
-    if !appended.is_empty() {
-        let vault = plan.location.vault();
-        let text = read_text(&**vault, &plan.target_path).map_err(journal_unreadable)?;
-        overrides.insert(
-            plan.target_path.clone(),
-            format!(
-                "{text}{}",
-                in_journal_terminator(text.as_bytes(), &appended)
-            ),
-        );
-    }
-    Ok(plan
-        .location
-        .reparse(&overrides)
-        .map(|journal| crate::lots::apply_shared(&Arc::new(journal)))
-        .map_err(|error| error.to_string()))
-}
-
-/// The first thing `hledger check` refuses in `journal`, if anything: an
-/// unbalanced entry, then a failed balance assertion.
-fn tree_problem(journal: &crate::model::Journal) -> Option<String> {
-    match crate::parse::check_transaction_balances(journal) {
-        Err(error) => return Some(error.to_string()),
-        Ok(unbalanced) => {
-            if let Some(problem) = unbalanced.first() {
-                return Some(problem.message());
-            }
-        }
-    }
-    match crate::assertions::check_balance_assertions(journal) {
-        Err(error) => Some(error.to_string()),
-        Ok(failures) => failures.first().map(ToString::to_string),
-    }
-}
-
-/// The single journal handed to hledger on stdin: the **root** journal by
-/// absolute `include`, then the proposed entries. See [`verify_balance`].
-///
-/// The root is written as `dunce::simplified` spells it: on Windows the
-/// canonical root is a `\\?\C:\…` verbatim path, which hledger would echo into
-/// every diagnostic it prints about the tree.
-pub fn concatenated(root: &Path, proposed: &str) -> String {
-    format!(
-        "include {}\n\n{proposed}\n",
-        dunce::simplified(root).display()
-    )
-}
-
-/// `account`'s balance out of `hledger balance -O csv` output. Its row by
-/// exact name: hledger's match ignores case.
-///
-/// CSV rather than the human table so nothing here is scraping prose, and
-/// `--no-total` so the only rows are accounts. `None` when it has no row: a
-/// balance of zero, or no such account.
-pub fn balance_from_csv(csv: &str, account: &str) -> Option<String> {
-    let name = format!("\"{}\",", account.replace('"', "\"\""));
-    csv.lines()
-        .find_map(|line| line.strip_prefix(&name))
-        .map(|balance| balance.trim().trim_matches('"').to_string())
-}
-
 /// A money string split into the **commodity that surrounds it** and the
 /// numeral inside it: `$2,945.05`, `-1234.5`, `2945.05 USD`, `$-5.00`.
 ///
@@ -1617,11 +1328,8 @@ pub fn balance_from_csv(csv: &str, account: &str) -> Option<String> {
 /// An amount with no commodity is not an amount without a commodity: it is an
 /// amount in the *empty* commodity. `assets:bank:checking  0 = 2949.80` asserts
 /// 2949.80 of nothing, hledger computes 0 for it, and the assertion fails on
-/// every later `hledger check`, a trap
-/// arriving in our own output rather than in a user's rules file. So
-/// [`Amount::has_commodity`] is a question this module has to be able to ask,
-/// and [`Amount::wrap`] is how the commodity hledger itself reported is carried
-/// onto the number the user typed. See [`assertion_lines`].
+/// every later `hledger check`. So a number typed without one takes the
+/// commodity the account holds: see [`super::statement`].
 ///
 /// # The shape, and the trap it is shaped around
 ///
@@ -1660,14 +1368,10 @@ impl Amount {
         }
     }
 
-    /// Does this amount name a commodity at all? `false` is the trap.
-    pub fn has_commodity(&self) -> bool {
-        !self.prefix.is_empty() || !self.suffix.is_empty()
-    }
-
-    /// `text` wrapped in THIS amount's commodity: `$` around `2945.05`.
-    pub fn wrap(&self, text: &str) -> String {
-        format!("{}{text}{}", self.prefix, self.suffix)
+    /// The commodity it names, or the empty one when it names none.
+    pub fn commodity(&self) -> Commodity {
+        let named = format!("{}{}", self.prefix, self.suffix);
+        Commodity(named.trim().trim_matches('"').to_string())
     }
 }
 
@@ -1721,121 +1425,6 @@ pub fn is_anglo_numeral(number: &str) -> bool {
             .split(',')
             .enumerate()
             .all(|(at, group)| (at == 0 || group.len() == 3) && !group.is_empty())
-}
-
-/// `value` as decimal text at exactly `places` fractional digits, padding with
-/// zeros when it has fewer.
-///
-/// `Dec` has no `Display` — it is a wire type whose mantissa and scale are
-/// carried verbatim — so the one place that needs human-readable money renders
-/// it here.
-///
-/// The reconciliation renders both of its sides at one scale, so `2949.8` typed
-/// into the form and `$2949.80` computed by hledger do not sit beside each other
-/// looking like two different numbers. **Below [`MAX_RENDER_PLACES`] it never
-/// truncates**: a `places` under the value's own scale keeps the value's,
-/// because dropping a digit to make two numbers look alike is how a 5-cent gap
-/// disappears from a screen.
-///
-/// # Total by construction
-///
-/// Both the requested `places` **and** the value's own scale are clamped to
-/// [`MAX_RENDER_PLACES`], because both feed a `"0".repeat(…)`: either one left
-/// as a bare `u32` turns a short request into a proportional allocation. That is
-/// the defect `convert::ofx` was carrying, where a 345-byte statement rendered
-/// to 20 MB, and this was the worse instance of it — two unbounded repeats
-/// rather than one. The bound is the engine's single copy, shared with
-/// `edit::render_dec` and `assertions::render_dec`; it is imported, never
-/// restated.
-///
-/// Past the bound a render is a **different number**, which is the same trade
-/// those two renderers make and the reason the clamp is documented rather than
-/// silent. Nothing on this route can reach it today — every [`Dec`] here comes
-/// from `Dec::parse`, which caps scale at `MAX_PARSE_PLACES` — but a renderer is
-/// not entitled to assume its caller validated anything, and this one is called
-/// with a scale derived from *two* values rather than one.
-pub fn render_money_at(value: Dec, places: u32) -> String {
-    let scale = value.places.min(MAX_RENDER_PLACES);
-    let wanted = places.min(MAX_RENDER_PLACES);
-    let pad = usize::try_from(wanted.saturating_sub(scale)).unwrap_or(0);
-    let places = usize::try_from(scale.max(wanted)).unwrap_or(0);
-    let digits = format!("{}{}", value.mantissa.unsigned_abs(), "0".repeat(pad));
-    let padded = if digits.len() <= places {
-        format!("{}{digits}", "0".repeat(places + 1 - digits.len()))
-    } else {
-        digits
-    };
-    let (whole, fraction) = padded.split_at(padded.len() - places);
-    let sign = if value.mantissa < 0 { "-" } else { "" };
-    if places == 0 {
-        format!("{sign}{whole}")
-    } else {
-        format!("{sign}{whole}.{fraction}")
-    }
-}
-
-/// The reconciliation the UI shows: what the user said, what hledger computed,
-/// and the gap — **all three in one representation**.
-///
-/// `computed: None` means hledger could not give us a number at all. That
-/// reports an EMPTY string rather than `"0"` — a zero is a real balance and this
-/// is the absence of one — and it never claims a match.
-///
-/// # Why one representation is a correctness requirement, not tidiness
-///
-/// These strings are rendered side by side ("your statement says X; the journal
-/// plus these transactions computes to Y"). They used to be formatted
-/// differently on each side: the user typed `2949.80`, hledger answered
-/// `$2949.80`, and a screen showing both read as a mismatch at a glance while
-/// `matches` said otherwise. A user who trusts their eyes over the badge then
-/// re-types a balance that was already right.
-///
-/// So the commodity **hledger reported for the account** wins, is applied to
-/// every field, and both numerals are rendered at the same scale. hledger's
-/// rather than the user's because it is the journal's own, and it is the one a
-/// balance assertion would be written in ([`assertion_lines`]) — echoing `USD`
-/// back at a journal kept in `$` would be a prettier way of saying something
-/// untrue. The user's own commodity is the fallback for a computed balance that
-/// carries none, and a bare pair stays bare, which is right for a journal that
-/// genuinely has no commodity.
-///
-/// When either side is not one amount — a multi-commodity balance, most likely —
-/// both are reported **verbatim**, `difference` is `null` and no match is
-/// claimed. There is no single commodity to render them in and no one number to
-/// be off by, and inventing either is the wrong-answer class this whole function
-/// is shaped around.
-pub fn reconcile(statement: &str, computed: Option<String>) -> WireBalance {
-    let verbatim = |computed: String| WireBalance {
-        statement: statement.to_string(),
-        computed,
-        matches: false,
-        difference: None,
-    };
-    let Some(computed) = computed else {
-        return verbatim(String::new());
-    };
-    let (Some(typed), Some(reported)) = (split_amount(statement), split_amount(&computed)) else {
-        return verbatim(computed);
-    };
-    let (Some(typed_value), Some(reported_value)) = (typed.value(), reported.value()) else {
-        return verbatim(computed);
-    };
-    let Ok(difference) = typed_value.sub(reported_value) else {
-        return verbatim(computed);
-    };
-
-    let commodity = if reported.has_commodity() {
-        &reported
-    } else {
-        &typed
-    };
-    let places = typed_value.places.max(reported_value.places);
-    WireBalance {
-        statement: commodity.wrap(&render_money_at(typed_value, places)),
-        computed: commodity.wrap(&render_money_at(reported_value, places)),
-        matches: difference.is_zero(),
-        difference: Some(commodity.wrap(&render_money_at(difference, places))),
-    }
 }
 
 /// Both homes an account alias can live in — the `hledger.conf` in force and
@@ -1927,7 +1516,7 @@ pub struct Plan {
     pub target: PathBuf,
     /// The journal Ledgeline was opened with: the root of the `include` tree the
     /// target is part of. This is what balances and assertions are reckoned
-    /// against — see [`verify_balance`].
+    /// against: see [`super::statement`].
     pub root_journal: PathBuf,
     pub rules: PathBuf,
     /// The chosen rules file, as discovery handed it back: what
@@ -2064,6 +1653,13 @@ impl Plan {
             conf,
             redactor,
         })
+    }
+
+    /// Whether the rules may write a balance on a new entry, from a bank's
+    /// running-balance column. They may when that can't be told.
+    pub(super) fn can_give_balances(&self) -> bool {
+        let rules = self.rules_doc.text().to_lowercase();
+        rules.contains("balance") || rules.contains("include")
     }
 
     /// The destination's directory in the vault — where `.latest.NAME` lives —
@@ -2536,6 +2132,15 @@ pub fn run_dry_run(
     state: &dyn ImportHost,
     request: &WireDryRunRequest,
 ) -> Result<WireDryRun, ImportError> {
+    dry_run(state, request, false)
+}
+
+/// [`run_dry_run`], for nobody to read when `unattended`.
+fn dry_run(
+    state: &dyn ImportHost,
+    request: &WireDryRunRequest,
+    unattended: bool,
+) -> Result<WireDryRun, ImportError> {
     let plan = Plan::resolve(state, request)?;
     // Before hledger reads the rules, so an edit landing during the run makes
     // this token stale rather than the preview silently newer than it.
@@ -2588,28 +2193,13 @@ pub fn run_dry_run(
     let entries = reviewed.text.as_str();
     let count = reviewed.count;
 
-    let balance = request
-        .balance
-        .as_deref()
-        .map(|statement| {
-            let statement = plain_field(statement, "statement balance")?;
-            let account = request
-                .balance_account
-                .as_deref()
-                .map(|account| argument_field(account, "balance account"))
-                .transpose()?
-                .ok_or_else(|| {
-                    ImportError::BadRequest(
-                        "a statement balance needs the account it is a balance OF".to_string(),
-                    )
-                })?;
-            // The ROOT, not the file being written: the balance the user is
-            // reconciling against their statement is the tree's, and in a split
-            // layout the target holds only part of it. See `verify_balance`.
-            let computed = plan_balance(&plan, entries, &account)?;
-            Ok::<_, ImportError>(reconcile(&statement, computed))
-        })
-        .transpose()?;
+    let rows = bare.as_ref().map_or(&proposal, |bare| &bare.entries);
+    let asked = statement::asked(&plan, request, rows)?;
+    let Checked {
+        balance,
+        corrected,
+        refused,
+    } = statement::check(state, &plan, asked.as_ref(), entries, unattended)?;
 
     let arrival = arrival(
         &plan,
@@ -2628,6 +2218,7 @@ pub fn run_dry_run(
             .root_journal_id()
             .filter(|id| id != &request.journal_id),
         write_assertion: false,
+        into_reconciled: false,
         sort: false,
         dry_run: false,
         reviewed_edits: request.overrides.len(),
@@ -2671,6 +2262,8 @@ pub fn run_dry_run(
         cli_note: cli_note(cli.reviewed_edits),
         rules_revision,
         arrival,
+        corrected,
+        refused,
     })))
 }
 
@@ -3546,7 +3139,7 @@ pub fn stage_failed(error: std::io::Error) -> ImportError {
 ///
 /// So a failed catch-up **rolls the journal back** to the bytes read a moment
 /// earlier under the write mutex, and reports. The commit becomes all-or-nothing
-/// for that failure, which is the property [`preflight_assertion`] already
+/// for that failure, which is the property [`statement::require_match`] already
 /// established for a mistyped balance. If the roll-back itself fails, the error
 /// says so in as many words and names the duplication risk, because that is a
 /// state a person has to be told about rather than one to paper over.
@@ -3562,24 +3155,49 @@ pub fn run_commit(
     review::check_override_count(request.plan.overrides.len())?;
     check_journal_edit_indices(state, &request.journal_edits)?;
 
-    // Sequencing rule 4: a statement balance that would not hold refuses the
-    // WHOLE commit, before the CSV is written and before the import runs. See
-    // `preflight_assertion`.
-    if request.write_assertion {
-        preflight_assertion(&plan, &request.plan)?;
-    }
-
     // Stale review edits refuse the WHOLE commit before anything is
     // written, the CSV included. The overrides are checked against the same
     // proposal the dry run regenerates (one more preview, only when there are
     // overrides); the journal edits' fingerprints against the editor. Both are
     // checked again at the point of writing, under the locks that make it
     // stick — this is so a stale edit costs nothing, not what makes it safe.
-    if !request.plan.overrides.is_empty() {
-        preflight_overrides(state, &plan, &request.plan)?;
+    //
+    // A statement balance that does not match refuses the whole commit here
+    // too, against that same proposal.
+    // New rows can come before a balance the journal gives. The ones that close
+    // a statement are put right; any other refuses the import. So does a
+    // balance of the bank's on a new row, when the books come to another. With
+    // nobody to refuse to, only a statement that can't be put right does.
+    let fits = if request.unattended {
+        statement::closes_a_period(&plan)?
+    } else {
+        plan.can_give_balances() || has_assertions(&state.books().raw)
+    };
+    let records = request.write_assertion && request.plan.balance.is_some();
+    let mut balance = None;
+    let mut rows = None;
+    if (fits || records || !request.plan.overrides.is_empty())
+        && let Some(preflight) = preflight(state, &plan, &request.plan)?
+    {
+        if records {
+            balance = statement::asked(&plan, &request.plan, &preflight.rows)?;
+        }
+        if let Some(asked) = &balance {
+            statement::require_match(state, &plan, asked, &preflight.reviewed.text)?;
+        }
+        rows = Some(preflight.reviewed.text);
     }
-    if !request.journal_edits.is_empty() {
-        preflight_journal_edits(state, &request.journal_edits)?;
+    let edited = if request.journal_edits.is_empty() {
+        None
+    } else {
+        let (edited, question) = preflight_journal_edits(state, &request.journal_edits)?;
+        if let Some(question) = question.filter(|_| !request.into_reconciled) {
+            return Err(ImportError::IntoReconciled(question));
+        }
+        Some(edited)
+    };
+    if fits && let Some(rows) = &rows {
+        statement::require_room(state, &plan, edited, rows, request.unattended)?;
     }
 
     // A broken import state stops the import here, before the CSV is written.
@@ -3736,9 +3354,16 @@ pub fn run_commit(
         eprintln!("ledgeline: the journal could not be re-read after an import: {error}");
     }
 
-    if request.write_assertion {
-        write_assertion(&plan, &request.plan, &pin)?;
-    }
+    let corrected = statement::land(
+        state,
+        &plan,
+        &Landed {
+            before: &before,
+            added: !appended.is_empty(),
+            asked: balance.as_ref(),
+            unattended: request.unattended,
+        },
+    )?;
 
     // The status sync, and it is deliberately the LAST write: the rows it
     // touches are ones this import did not import, so nothing above depends on
@@ -3821,6 +3446,7 @@ pub fn run_commit(
         journal_edited,
         arrival,
         arrival_failed,
+        corrected,
     })
 }
 
@@ -3889,18 +3515,25 @@ pub fn check_journal_edit_indices(
     })
 }
 
-/// The commit's override check, before anything is written: the proposal the
-/// dry run would regenerate right now, with the overrides applied (and
-/// discarded). See [`run_commit`].
-pub fn preflight_overrides(
+/// What a commit would append if it ran now.
+struct Preflight {
+    reviewed: Reviewed,
+    /// Every row of the statement, imported before or not.
+    rows: String,
+}
+
+/// What a commit checks before anything is written: the proposal the dry run
+/// would regenerate right now, with the overrides applied. `None` when there
+/// is no proposal. See [`run_commit`].
+fn preflight(
     state: &dyn ImportHost,
     plan: &Plan,
     request: &WireDryRunRequest,
-) -> Result<(), ImportError> {
+) -> Result<Option<Preflight>, ImportError> {
     let proposed = propose(plan, Run::WithState, &plan.aliases.merged)?;
     // A refusal here is the real import's refusal too, and it says so better.
     if !proposed.ok {
-        return Ok(());
+        return Ok(None);
     }
     let proposal = proposed.entries;
     let bare = bare_proposal(plan)?;
@@ -3908,22 +3541,48 @@ pub fn preflight_overrides(
     let entries = outcome
         .matched()
         .map_or(proposal.as_str(), |ids| ids.entries.as_str());
-    reviewed(state, entries, 0, &request.overrides).map(|_| ())
+    let reviewed = reviewed(state, entries, 0, &request.overrides)?;
+    let rows = bare.map_or(proposal, |bare| bare.entries);
+    Ok(Some(Preflight { reviewed, rows }))
+}
+
+/// Whether `journal` gives a balance anywhere.
+pub(super) fn has_assertions(journal: &Journal) -> bool {
+    let mut lines = journal.transactions.iter().flat_map(|txn| &txn.postings);
+    lines.any(|posting| posting.balance_assertion.is_some())
 }
 
 /// The commit's journal-edit check, before anything is written: every
-/// fingerprint still current, every index there. Cheap — no op is built.
+/// fingerprint still current, every index there, and the edits made to a copy,
+/// which comes back with what to ask first when they change a statement a person
+/// reconciled.
 pub fn preflight_journal_edits(
     state: &dyn ImportHost,
     edits: &[BatchEditIn],
-) -> Result<(), ImportError> {
+) -> Result<(JournalEditor, Option<String>), ImportError> {
     let guard = state.lock_editor()?;
     let editor = guard.as_ref().ok_or_else(crate::import::editing_disabled)?;
     let indices: Vec<_> = edits.iter().map(BatchEditIn::index).collect();
     for (edit, current) in edits.iter().zip(editor.transaction_fingerprints(&indices)) {
         crate::edit_wire::check_fingerprint(edit, current.as_ref())?;
     }
-    Ok(())
+    let mut edited = editor.clone();
+    let before = Standing::of(editor.journal()).map_err(kept)?;
+    crate::edit_wire::apply_edits(&mut edited, edits)?;
+    before.keep(&mut edited).map_err(kept)?;
+    before.still_passes(edited.journal()).map_err(kept)?;
+    let nothing = reconcile::Restated::new();
+    let affected = reconcile::affected_by_import(editor.journal(), edited.journal(), &nothing)
+        .map_err(|error| ImportError::BadRequest(error.to_string()))?;
+    Ok((edited, reconcile::into_reconciled(&affected)))
+}
+
+/// Why the balances of the journal can't be kept true.
+pub(super) fn kept(error: impl Into<KeepError>) -> ImportError {
+    match error.into() {
+        KeepError::Edit(error) => error.into(),
+        error => ImportError::BadRequest(error.to_string()),
+    }
 }
 
 /// The review edits a commit saved, and what it takes to take them back: the
@@ -3933,6 +3592,8 @@ pub struct HeldEdits<'a> {
     pub guard: EditorGuard<'a>,
     pub undo: Vec<(VaultPath, Vec<u8>)>,
     pub vault: Arc<dyn Vault>,
+    /// What the host keeps of the save, for a person to undo.
+    kept: Option<u64>,
 }
 
 impl HeldEdits<'_> {
@@ -3966,6 +3627,11 @@ impl HeldEdits<'_> {
                     .map(|error| format!("{} ({})", path, error.kind()))
             })
             .collect();
+        // Left there it could never be undone, and trying would take every
+        // earlier change to the same files with it.
+        if let Some(kept) = self.kept {
+            state.forget_save(kept);
+        }
         let _ = state.resync_from_disk(&mut self.guard);
         failed
     }
@@ -3982,6 +3648,7 @@ pub fn save_journal_edits<'a>(
 ) -> Result<HeldEdits<'a>, ImportError> {
     let mut guard = state.lock_editor()?;
     let editor = bound(&mut guard)?;
+    let before = Standing::of(editor.journal()).map_err(kept)?;
     // In memory, all or nothing: on any error the editor is unchanged.
     crate::edit_wire::apply_edits(editor, edits)?;
     let filled: Vec<details::Found> = fill(editor.journal())
@@ -4000,6 +3667,10 @@ pub fn save_journal_edits<'a>(
     {
         state.resync_from_disk(&mut guard)?;
         return Err(error.into());
+    }
+    if let Err(error) = before.keep(editor) {
+        state.resync_from_disk(&mut guard)?;
+        return Err(kept(error));
     }
     let vault = Arc::clone(editor.vault());
     let undo = editor
@@ -4023,8 +3694,13 @@ pub fn save_journal_edits<'a>(
         }
     };
     // Re-syncs from disk itself on a failed save, which writes nothing.
-    state.save_and_publish(&mut guard)?;
-    Ok(HeldEdits { guard, undo, vault })
+    let kept = state.save_and_publish(&mut guard)?;
+    Ok(HeldEdits {
+        guard,
+        undo,
+        vault,
+        kept,
+    })
 }
 
 /// `error`, after putting back any review edits `held` saved — saying so when
@@ -4133,282 +3809,6 @@ pub fn journal_unreadable(error: std::io::Error) -> ImportError {
     )
 }
 
-/// The statement balance and the account it is a balance of, both validated, or
-/// `None` when this request carried no balance at all.
-pub fn assertion_fields(
-    request: &WireDryRunRequest,
-) -> Result<Option<(String, String)>, ImportError> {
-    let (Some(statement), Some(account)) = (&request.balance, &request.balance_account) else {
-        return Ok(None);
-    };
-    Ok(Some((
-        plain_field(statement, "statement balance")?,
-        argument_field(account, "balance account")?,
-    )))
-}
-
-/// The newest transaction date in `text`, as our own parser reads it.
-pub fn newest_date(text: &str) -> Option<String> {
-    crate::parse_journal(text, "journal")
-        .ok()?
-        .transactions
-        .into_iter()
-        .map(|txn| txn.date)
-        .max()
-}
-
-/// One assertion transaction, in the shape `hledger close --assert` produces —
-/// **carrying its commodity**.
-///
-/// # Why the commodity is the whole of this function
-///
-/// `assets:bank:checking  0 = 2949.80` is not an assertion that the account
-/// holds 2949.80 dollars. An amount with no commodity is an amount in the
-/// *empty* commodity, so hledger reads that line as "the balance in commodity
-/// `""` is 2949.80", computes 0, and the assertion fails — on the import that
-/// wrote it and on every `hledger check` afterwards. Verified against hledger
-/// 1.52, with the journal in `$` and `2949.80` typed into the form:
-///
-/// ```text
-/// 4 |     assets:bank:checking               0 = 2949.80
-/// Balance assertion failed in assets:bank:checking
-/// In commodity ""  ... the asserted balance is: 2949.80
-///                      but the calculated balance is: 0
-/// ```
-///
-/// That is the trap
-/// `rules/matching.rs` exists to score other people's rules files against —
-/// arriving in output this module writes itself. A statement balance is typed by
-/// hand into a form whose placeholder is `2945.05`, so a bare number is the
-/// normal case rather than the exotic one.
-///
-/// So the commodity is resolved in this order:
-///
-/// 1. **what the user typed.** `$2949.80` is them being explicit and is used as
-///    they wrote it, even if it disagrees with the journal — in which case
-///    `hledger check` refuses it below and says so in its own words, which is
-///    better than us quietly overriding what they asked for.
-/// 2. **the commodity hledger computed for that account**, over the journal plus
-///    the entries not yet in it. This is the journal's own commodity for the very
-///    account being asserted, which is the only commodity the assertion could
-///    hold in. A *bare* computed balance is an answer too, not a failure: a
-///    journal that genuinely carries no commodity wants a bare assertion and
-///    gets one.
-/// 3. otherwise the assertion is **REFUSED**. A silently-wrong assertion is
-///    worse than no assertion: it is one line, in a file the user did not write,
-///    that fails every check from then on.
-pub fn assertion_lines(
-    date: &str,
-    account: &str,
-    statement: &Amount,
-    computed: Option<&Amount>,
-) -> Result<String, ImportError> {
-    let commodity = if statement.has_commodity() {
-        statement
-    } else {
-        computed.ok_or_else(|| {
-            ImportError::BadRequest(
-                "Ledgeline could not tell which currency this balance is in, so it did not write \
-                 an assertion: that account has no balance to take one from. An \
-                 amount with no currency asserts a balance in a currency of its own, which would \
-                 fail every later `hledger check`. Type the balance with its symbol (for example \
-                 `$2945.05`), or check the account name."
-                    .to_string(),
-            )
-        })?
-    };
-    let sign = if statement.negative { "-" } else { "" };
-    let asserted = commodity.wrap(&format!("{sign}{}", statement.number));
-    // `0` as the posting amount is what `hledger close --assert` writes: the
-    // transaction balances trivially. It carries the commodity too, so the
-    // posting and its assertion are amounts in the same one.
-    Ok(format!(
-        "{date} assert balances  ; assert:\n    {account}    {} = {asserted}\n",
-        commodity.wrap("0")
-    ))
-}
-
-/// The assertion transaction this request asks for, decided against the journal
-/// **as it will stand** once `proposed` is part of it.
-///
-/// `proposed` is the entries that are not in the file yet: the dry-run's own
-/// stdout when this runs before the import, and empty afterwards. Both the date
-/// and the commodity are read from that combined view, so the pre-flight check
-/// and the write produce the same transaction rather than two that could differ.
-///
-/// The date is the newest transaction date rather than today's: the assertion is
-/// a statement about the balance *after everything in this file*, and taking it
-/// from the data makes the write deterministic and the test for it stable.
-///
-/// # The one place the TARGET is read on purpose
-///
-/// The date comes from `plan.target`, not from the root, and that is not the
-/// oversight the rest of this module was. The assertion is appended to the
-/// target, so it is dated after the target's own last entry; and the root of a
-/// split layout holds no transactions at all, so asking it for a newest date
-/// would refuse every assertion in exactly the layouts this fix is about. The
-/// *commodity* and the check still come from the root, via [`verify_balance`]
-/// and [`check_assertion`], because those are balance questions and the date is
-/// not.
-pub fn plan_assertion(
-    plan: &Plan,
-    request: &WireDryRunRequest,
-    proposed: &str,
-) -> Result<Option<String>, ImportError> {
-    let Some((statement, account)) = assertion_fields(request)? else {
-        return Ok(None);
-    };
-    let text =
-        read_text(&**plan.location.vault(), &plan.target_path).map_err(journal_unreadable)?;
-    let date = newest_date(&format!("{text}\n{proposed}")).ok_or_else(|| {
-        ImportError::BadRequest(
-            "a balance assertion needs at least one transaction to be dated after".to_string(),
-        )
-    })?;
-    let typed = split_amount(&statement).ok_or_else(|| {
-        ImportError::BadRequest(format!(
-            "{} is not a balance Ledgeline can assert: it must be one amount, written with `.` for \
-             the decimal point",
-            quoted(&statement)
-        ))
-    })?;
-    let computed = plan_balance(plan, proposed, &account)?
-        .as_deref()
-        .and_then(split_amount);
-    assertion_lines(&date, &account, &typed, computed.as_ref()).map(Some)
-}
-
-/// Put `assertion` to `hledger check` as ONE journal — the **root**, the entries
-/// not yet in it, and the assertion — by the same one-`-f` mechanism
-/// [`verify_balance`] uses, never two `-f` flags (fact 3).
-///
-/// The root for the same reason `verify_balance` uses it: an assertion is a
-/// claim about a balance, and a balance is a property of the tree. Checking it
-/// against the target alone refused correct statement balances outright in any
-/// split layout — the fragment's own start-of-year assertion fails there first,
-/// and the user is told their number is wrong when hledger never got as far as
-/// looking at it.
-///
-/// No `--ignore-assertions` here, obviously: evaluating an assertion is the
-/// entire job. That it can be evaluated *truthfully* is what reading the root
-/// buys.
-///
-/// `Ok(None)` means it holds. `Ok(Some(stderr))` means hledger refused it and
-/// carries its own words, redacted; the caller phrases what that cost.
-pub fn check_assertion(
-    plan: &Plan,
-    proposed: &str,
-    assertion: &str,
-) -> Result<Option<String>, ImportError> {
-    let hledger = match &plan.engine {
-        PlanEngine::Hledger(hledger) => hledger,
-        PlanEngine::Native(_) => {
-            return Ok(native_check(plan, &format!("{proposed}\n{assertion}"))?
-                .map(|problem| plan.redactor.apply(&problem)));
-        }
-    };
-    let output = run(
-        hledger
-            .invoke(["-f", "-", "check"])
-            .stdin(
-                concatenated(&plan.root_journal, &format!("{proposed}\n{assertion}")).into_bytes(),
-            )
-            .timeout(BALANCE_TIMEOUT),
-        "check the statement balance",
-    )?;
-    Ok((!output.success()).then(|| plan.redactor.apply(&output.stderr_lossy())))
-}
-
-/// Refuse a statement balance that would not hold — **before anything at all is
-/// written**.
-///
-/// This runs against the dry-run's own proposed entries, which are exactly what
-/// the real import is about to append, so it can answer the question the commit
-/// used to answer only afterwards: the import was applied and *then* the
-/// assertion failed, leaving the client an error and the journal changed. That
-/// is honest but not recoverable in one click. Here the whole commit is
-/// all-or-nothing for the failure users actually hit — a mistyped balance —
-/// while [`write_assertion`] still re-checks the exact bytes it appends, because
-/// what makes it safe to write is that hledger agreed to *that text*.
-pub fn preflight_assertion(plan: &Plan, request: &WireDryRunRequest) -> Result<(), ImportError> {
-    if assertion_fields(request)?.is_none() {
-        return Ok(());
-    }
-    let proposed = propose(plan, Run::WithState, &plan.aliases.merged)?;
-    // A refused dry run means the real import is about to refuse for the same
-    // reason, and its message is the one that names the offending row.
-    // Nothing has been written either way, so let it speak.
-    if !proposed.ok {
-        return Ok(());
-    }
-    let entries = proposed.entries;
-    let Some(assertion) = plan_assertion(plan, request, &entries)? else {
-        return Ok(());
-    };
-    match check_assertion(plan, &entries, &assertion)? {
-        None => Ok(()),
-        Some(stderr) => Err(ImportError::BadRequest(format!(
-            "the statement balance does not match what this import would produce, so NOTHING was \
-             written — not the CSV, not the journal. {}:\n{}",
-            plan.engine.said(),
-            crate::import::tool_output_tail(&stderr)
-        ))),
-    }
-}
-
-/// Append the statement balance as an assertion transaction.
-///
-/// **Verified before it is written**, not after: the exact transaction is handed
-/// to `hledger check` on stdin, concatenated with the journal. So a balance that
-/// does not reconcile leaves the journal exactly as the import produced it,
-/// rather than gaining a line that makes every subsequent `hledger check` fail.
-/// [`preflight_assertion`] has normally refused already, before the import ran at
-/// all; this is what guarantees the property for the bytes that actually land.
-///
-/// Pinned to `current`, the journal exactly as the import left it, so the
-/// assertion is never appended through a swapped-in link or onto an edit the
-/// check above did not see.
-pub fn write_assertion(
-    plan: &Plan,
-    request: &WireDryRunRequest,
-    current: &Revision,
-) -> Result<(), ImportError> {
-    let Some(assertion) = plan_assertion(plan, request, "")? else {
-        return Ok(());
-    };
-    if let Some(stderr) = check_assertion(plan, "", &assertion)? {
-        return Err(ImportError::BadRequest(format!(
-            "the statement balance does not match the journal, so no assertion was written. The \
-             import itself was applied. {}:\n{}",
-            plan.engine.said(),
-            crate::import::tool_output_tail(&stderr)
-        )));
-    }
-
-    let vault = plan.location.vault();
-    let text = read_text(&**vault, &plan.target_path).map_err(journal_unreadable)?;
-    let separator = if text.ends_with('\n') { "\n" } else { "\n\n" };
-    let added = in_journal_terminator(text.as_bytes(), &format!("{separator}{assertion}"));
-    vault
-        .replace(
-            &plan.target_path,
-            format!("{text}{added}").as_bytes(),
-            current,
-        )
-        .map(|_| ())
-        .map_err(|error| match error {
-            VaultError::Changed { .. } => ImportError::Conflict(
-                "the journal changed on disk after the import landed, so the balance assertion \
-                 was not written. The import itself was applied."
-                    .to_string(),
-            ),
-            other => ImportError::Internal(format!(
-                "the balance assertion could not be written: {}. The import itself was applied.",
-                other.kind()
-            )),
-        })
-}
-
 /// Re-sort the journal file at `journal_path` in place ([`sort::plan`] then
 /// [`sort::apply`]) and return how many transactions moved; `0`, with
 /// nothing written, when it is already in order. `journal_id` names the file
@@ -4473,6 +3873,7 @@ pub struct CliRun<'a> {
     /// 2026.journal` is noise, and because the flag's default is precisely that.
     pub root_journal: Option<&'a str>,
     pub write_assertion: bool,
+    pub into_reconciled: bool,
     pub sort: bool,
     pub dry_run: bool,
     /// How many review overrides the screen's import carries.
@@ -4515,8 +3916,12 @@ pub fn cli_argv(run: &CliRun<'_>) -> Vec<String> {
     if let Some(account) = run.plan.balance_account.as_deref() {
         push("--balance-account", account);
     }
+    if let Some(date) = run.plan.balance_date.as_deref() {
+        push("--balance-date", date);
+    }
     for (chosen, flag) in [
         (run.write_assertion, "--write-assertion"),
+        (run.into_reconciled, "--into-reconciled"),
         (run.sort, "--sort"),
         (run.dry_run, "--dry-run"),
     ] {
@@ -4575,6 +3980,7 @@ pub fn headless_request(import: &HeadlessImport) -> WireDryRunRequest {
         journal_id: import.journal_id.clone(),
         balance: None,
         balance_account: None,
+        balance_date: None,
         overrides: Vec::new(),
         private_dir: Some(import.csv_dir.clone()),
     }
@@ -4681,6 +4087,13 @@ pub fn stage_statement(
         .map_err(|error| {
             ImportError::Internal(format!("could not stage this upload: {}", error.kind()))
         })?;
+    if let Some(date) = tabular
+        .statement
+        .as_ref()
+        .and_then(|statement| statement.balance_as_of.as_deref())
+    {
+        stage.remember_as_of(date);
+    }
     if let Some(rows) = audit_rows::count_rows(format, bytes, statement) {
         stage.count_rows(rows);
     }
@@ -4729,7 +4142,7 @@ pub fn headless_dry_run(
     import: &HeadlessImport,
 ) -> Result<HeadlessPreview, ImportError> {
     plant_seed(import)?;
-    Ok(match run_dry_run(state, &headless_request(import))? {
+    Ok(match dry_run(state, &headless_request(import), true)? {
         WireDryRun::Proposed(proposal) => HeadlessPreview::Proposed {
             count: proposal.count,
             entries: proposal.entries,
@@ -4754,6 +4167,9 @@ pub fn headless_commit(
             plan: headless_request(import),
             write_assertion: false,
             journal_edits: Vec::new(),
+            // No edits, so there is nothing to ask.
+            into_reconciled: true,
+            unattended: true,
             fill_details: false,
         },
     )?
@@ -4842,7 +4258,7 @@ pub fn clip_row(row: &[String]) -> Vec<String> {
 /// of the two was lying.
 ///
 /// The invocations that do *not* get them are the balance ones
-/// ([`verify_balance`], [`preflight_assertion`]). Those read a journal, and a
+/// ([`super::statement`]). Those read a journal, and a
 /// journal's accounts are already the names it was written with — hledger
 /// applies the journal's own `alias` directives when it reads them, exactly as
 /// it always has. Adding `--alias` there would apply the mapping a second time,
@@ -4942,7 +4358,10 @@ mod staging_tests {
         fn lock_editor(&self) -> Result<EditorGuard<'_>, ImportError> {
             Err(crate::import::editing_disabled())
         }
-        fn save_and_publish(&self, _: &mut Option<JournalEditor>) -> Result<(), ImportError> {
+        fn save_and_publish(
+            &self,
+            _: &mut Option<JournalEditor>,
+        ) -> Result<Option<u64>, ImportError> {
             Err(crate::import::editing_disabled())
         }
         fn resync_from_disk(&self, _: &mut Option<JournalEditor>) -> Result<(), ImportError> {
@@ -4995,44 +4414,5 @@ mod staging_tests {
             .get(&StageId::parse(&id).expect("a stage id"))
             .expect("held");
         assert_eq!(staged.upload_name(), "inbox.csv");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_statement_account_must_be_in_the_books() {
-        let known = [
-            "assets:bank:checking",
-            "assets:bank:checking:joint",
-            "assets:broker:{2026-01-02, $5}",
-            "liabilities:Visa",
-        ];
-        let said = |typed: &str| match require_account(known, typed) {
-            Ok(()) => None,
-            Err(ImportError::BadRequest(message)) => Some(message),
-            Err(_) => panic!("{typed}: another error"),
-        };
-        // The second is posted to only through its lots.
-        for there in ["assets:bank:checking", "assets:broker", "liabilities:Visa"] {
-            assert_eq!(said(there), None, "{there}");
-        }
-        for (typed, hint) in [
-            // The one that ends with it, before the two that contain it.
-            ("checking", Some("assets:bank:checking")),
-            ("visa", Some("liabilities:Visa")),
-            ("assets:bank", None),
-            ("assets:chequing", None),
-        ] {
-            let message = said(typed).expect("refused");
-            assert!(message.contains(typed), "{message}");
-            assert_eq!(
-                message.split_once("did you mean ").map(|(_, name)| name),
-                hint.map(|name| format!("{name}?")).as_deref(),
-                "{message}"
-            );
-        }
     }
 }

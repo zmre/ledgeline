@@ -175,7 +175,7 @@ Of the aliases, only plain ones count. A `/regex/` alias in your journal is neve
 
 ## Review before importing
 
-Once every account is mapped, **Review Unknowns** and **Review All** appear above **Import**. They open the same card-by-card [review](../journal/review.md) as a CSV import, over the transactions the export would write. Press <kbd>u</kbd> or <kbd>r</kbd> to open them from the keyboard.
+Once every account is mapped, **Categorize** and **Review All** appear above **Import**. They open the same card-by-card [review](../journal/review.md) as a CSV import, over the transactions the export would write. Press <kbd>u</kbd> or <kbd>r</kbd> to open them from the keyboard.
 
 A QuickBooks transaction counts as uncategorized when its account maps to an unknown account, such as an alias that sends QuickBooks' Uncategorized Expense to `expenses:unknown`. You can categorize, rename and mark transactions reviewed, and fix similar ones already in your journal. Nothing is written until you press **Import**, and **Import** is always available. See [Review before writing](new-transactions.md#review-before-writing) for how the write applies your edits.
 

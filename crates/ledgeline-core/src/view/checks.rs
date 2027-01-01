@@ -4,7 +4,8 @@
 //! [`wire::journal_to_all_diagnostics`]), the hledger 2 `assert` rules
 //! ([`assert_findings`]), then the LOCAL rules: five that used to run in the
 //! browser over the whole downloaded journal (`web/src/lib/checks/rules.ts`),
-//! then transfer matching's three:
+//! then transfer matching's three, a closed account's and a reconciled
+//! period's:
 //!
 //! | rule                  | severity | anchor      |
 //! |-----------------------|----------|-------------|
@@ -17,6 +18,7 @@
 //! | `broken-match`        | warning  | transaction |
 //! | `unusual-clearing`    | info     | transaction |
 //! | `posted-after-closed` | warning  | transaction |
+//! | `reconciled-changed`  | warning  | transaction |
 //!
 //! The six recognition rules are [`recognition_findings`], a separate
 //! pass because they read the recognition file and `closed-through` as well
@@ -47,6 +49,7 @@ use crate::matching::{
 };
 use crate::model::{Journal, Status, Transaction};
 use crate::projections::is_generated;
+use crate::reconcile::{Checkpoints, periods};
 use crate::reports::AccountType;
 use crate::wire::{self, WireDiagnostic};
 use serde::Serialize;
@@ -451,6 +454,25 @@ fn posted_after_closed<'a>(
         })
 }
 
+/// A reconciled period whose entries no longer add up to its statement
+/// ([`crate::reconcile::periods`]), on the entry that closed it. A change
+/// carries into every later statement; only the first is named.
+fn reconciled_changed(journal: &Journal, today: &str) -> Vec<Finding> {
+    let checkpoints = Checkpoints::find(journal);
+    periods::check_periods(journal, &checkpoints)
+        .iter()
+        .enumerate()
+        .filter_map(|(at, period)| {
+            Some(Finding::txn(
+                period.checkpoint.position,
+                "reconciled-changed",
+                Severity::Warning,
+                periods::describe(journal, &checkpoints, at, period, today)?,
+            ))
+        })
+        .collect()
+}
+
 /// The local rules over `journal`, in rule order (all `pending` findings,
 /// then all `uncategorized`, …), as of the client's `today`.
 ///
@@ -488,6 +510,7 @@ pub fn local_findings(journal: &Journal, classes: &Classes, today: &str) -> Vec<
             journal,
             &crate::accounts::closed::declared_closed(&journal.accounts),
         ))
+        .chain(reconciled_changed(journal, today))
         .collect()
 }
 

@@ -248,3 +248,27 @@ describe("COMPONENT DryRunPanel — what the rules file leaves out", () => {
         expect(screen.queryByTestId("imports-unused")).toBeNull();
     });
 });
+
+describe("COMPONENT DryRunPanel — a reconciled period", () => {
+    it("says what the import does to it before anything is written", () => {
+        const message = "assets:checking: this adds entries dated up to Jan 17, 2026, when you reconciled this account.";
+        mount({...dryRun(null), corrected: [{account: "assets:checking", date: "2026-01-17", message}]} as DryRunResult);
+        expect(screen.getByTestId("imports-corrected").textContent).toBe(message);
+        expect((screen.getByTestId("imports-write-changes") as HTMLButtonElement).disabled).toBe(false);
+        expect(screen.queryByTestId("imports-refused")).toBeNull();
+    });
+
+    it("names each statement of an account", () => {
+        const corrected = ["Jan 17, 2026", "Feb 17, 2026"].map((date) => ({account: "assets:checking", date, message: `Dated up to ${date}.`}));
+        mount({...dryRun(null), corrected} as DryRunResult);
+        expect(screen.getAllByTestId("imports-corrected").map((said) => said.textContent)).toEqual(corrected.map((period) => period.message));
+    });
+
+    it("says why nothing can be imported before the write is tried", () => {
+        const refused = "The bank says assets:checking held $990.00 on Jan 20, 2026.";
+        mount({...dryRun(null), refused} as DryRunResult);
+        const said = screen.getByTestId("imports-refused").textContent;
+        expect(said).toContain("This can't be imported as it is.");
+        expect(said).toContain(refused);
+    });
+});

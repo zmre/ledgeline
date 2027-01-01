@@ -12,9 +12,21 @@
 
 export type TxnModalMode = "add" | "edit";
 
+/** What a new transaction starts with, when whoever opens the editor knows some of it. */
+export interface AddSeed {
+    /** `YYYY-MM-DD`. */
+    date: string;
+    /** The account its second posting is to; the first is left for the category. */
+    account: string;
+    commodity: string;
+    /** That posting's amount as typed, or blank. */
+    amount: string;
+}
+
 let open = $state(false);
 let mode = $state<TxnModalMode>("add");
 let targetIndex = $state<number | null>(null);
+let seed = $state.raw<AddSeed | null>(null);
 /** Bumped per open, so the page mounts a fresh editor even when one open follows another. */
 let nonce = $state(0);
 
@@ -33,10 +45,15 @@ export const txnModal = {
     get nonce(): number {
         return nonce;
     },
-    /** Open the editor on a blank card, to add a new transaction. */
-    openAdd(): void {
+    /** What a new transaction starts with, or null for a blank one. */
+    get seed(): AddSeed | null {
+        return seed;
+    },
+    /** Open the editor to add a new transaction: blank, or with what `from` knows filled in. */
+    openAdd(from: AddSeed | null = null): void {
         mode = "add";
         targetIndex = null;
+        seed = from;
         nonce += 1;
         open = true;
     },

@@ -68,7 +68,8 @@ describe("UNIT review decoders", () => {
     it("reads the rows' markers, defaulting them only when absent", () => {
         expect(decodeRow({...wireRow(CARD), unknown: true, reviewed: false})).toMatchObject({unknown: true, reviewed: false});
         // A forecast row (projections) carries none.
-        expect(decodeRow(wireRow(CARD))).toMatchObject({unknown: false, reviewed: false});
+        expect(decodeRow(wireRow(CARD))).toMatchObject({unknown: false, reviewed: false, reconciled: false});
+        expect(decodeRow({...wireRow(CARD), reconciled: true})).toMatchObject({reconciled: true});
         expect(() => decodeRow({...wireRow(CARD), unknown: "yes"})).toThrow(ApiShapeError);
     });
 

@@ -354,6 +354,10 @@ export interface BalanceCheck {
      * field rather than something derived from this one being "0.00".
      */
     readonly difference: string | null;
+    /** The day it is the balance of. */
+    readonly date: string | null;
+    /** What else the engine has to say of it, as sentences. */
+    readonly note: string | null;
 }
 
 /** One clearing status a re-downloaded statement moved: an authorization hold that settled. */
@@ -583,6 +587,23 @@ export interface DryRunOk {
     readonly skippedByRules: number | null;
     /** Which of the file's own check numbers and memos the rules file uses, or null when it has none, or no lines to count. */
     readonly arrival: Arrival | null;
+    /** The reconciled periods new rows are dated in, and what a write does there. An account can have several. */
+    readonly corrected: readonly CorrectedPeriod[];
+    /**
+     * Why a write would import nothing: a balance would be wrong. Null when
+     * none would. The write is still offered, because the answer can be out of
+     * date and the server looks again.
+     */
+    readonly refused: string | null;
+}
+
+/** A reconciled period that an import adds entries to. */
+export interface CorrectedPeriod {
+    readonly account: string;
+    /** The statement's date. */
+    readonly date: string;
+    /** All of it in words, account and date too. */
+    readonly message: string;
 }
 
 /** One account rewrite an alias performed on this import. */
@@ -715,6 +736,8 @@ export interface CommitResult {
     readonly journalEdited: number;
     /** As {@link DryRunOk.arrival}, looked for in the journal as saved. */
     readonly arrival: Arrival | null;
+    /** As {@link DryRunOk.corrected}, of those that were. */
+    readonly corrected: readonly CorrectedPeriod[];
     /** Why `arrival` couldn't be worked out, though the import was written. */
     readonly arrivalFailed: string | null;
 }
@@ -897,6 +920,8 @@ export interface QbPreview {
     readonly fill: BookFill | null;
     /** How many of the new entries look like ones the journal has from somewhere else. */
     readonly similar: number;
+    /** Why an import would be refused as things are, such as a balance in the journal it would make wrong. Null when it wouldn't be. */
+    readonly refused: string | null;
 }
 
 /** What a name in a whole-book export is, as the engine tells them apart. */
