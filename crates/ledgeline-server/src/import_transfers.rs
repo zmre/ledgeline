@@ -1798,7 +1798,14 @@ pub(crate) fn take_over(row: &mut Classified, sides: &[Side]) {
     for Side { entry, line: at } in sides {
         let at = *at;
         for posting in &entry.postings {
-            if posting.account != split.postings[at].account {
+            // A line has one day, and another account's isn't this one's.
+            let is_other = posting.account != split.postings[at].account;
+            let undated = without_days(posting);
+            let posting = match is_other || split.postings[at].date.is_some() {
+                true => &undated,
+                false => posting,
+            };
+            if is_other {
                 // The split's own line has another amount than this one had, and
                 // where all of it goes on to another account there is none.
                 match own_line {
@@ -1880,6 +1887,19 @@ pub(crate) fn say_above(comment: &mut String, gone: &[Side]) {
     let above: Vec<&str> = above.filter(|line| !line.trim().is_empty()).collect();
     if !above.is_empty() {
         say(comment, &format!("\n{}\n", above.join("\n")));
+    }
+}
+
+/// `posting` on its entry's day.
+fn without_days(posting: &Posting) -> Posting {
+    let days = ["date", "date2"].into_iter();
+    Posting {
+        comment: days.fold(posting.comment.clone(), |text, tag| {
+            retagged(&text, tag, None)
+        }),
+        date: None,
+        date2: None,
+        ..posting.clone()
     }
 }
 
