@@ -9,6 +9,8 @@ mod common;
 
 #[path = "qif_endpoints/balances.rs"]
 mod balances;
+#[path = "qif_endpoints/mine.rs"]
+mod mine;
 #[path = "qif_endpoints/pieces.rs"]
 mod pieces;
 #[path = "qif_endpoints/signs.rs"]

@@ -814,14 +814,18 @@ pub(crate) fn told(
     told
 }
 
-/// The days on which something is said of what each account comes to.
-fn checked_days(journal: &Journal) -> HashMap<&str, BTreeSet<&str>> {
-    let mut days: HashMap<&str, BTreeSet<&str>> = HashMap::new();
+/// The days on which something is said of what each account comes to, and whether that
+/// is with all that is under it.
+type CheckedDays<'a> = HashMap<(&'a str, bool), BTreeSet<&'a str>>;
+
+fn checked_days(journal: &Journal) -> CheckedDays<'_> {
+    let mut days: CheckedDays<'_> = HashMap::new();
     for txn in &journal.transactions {
-        let checks = txn.postings.iter();
-        for line in checks.filter(|line| line.balance_assertion.is_some()) {
-            let of = days.entry(&line.account.0).or_default();
-            of.insert(effective_date(txn, line));
+        for line in &txn.postings {
+            if let Some(check) = &line.balance_assertion {
+                let of = days.entry((&line.account.0, check.inclusive)).or_default();
+                of.insert(effective_date(txn, line));
+            }
         }
     }
     days
@@ -829,16 +833,16 @@ fn checked_days(journal: &Journal) -> HashMap<&str, BTreeSet<&str>> {
 
 /// Give `line` of `entry` the day that its account's own register has, unless it has
 /// one, or a balance check between the two would be wrong then.
-fn give_day(
-    entry: &mut Transaction,
-    line: usize,
-    date: &str,
-    checked: &HashMap<&str, BTreeSet<&str>>,
-) {
+fn give_day(entry: &mut Transaction, line: usize, date: &str, checked: &CheckedDays<'_>) {
     let posting = &entry.postings[line];
     let between = (entry.date.as_str().min(date))..=(entry.date.as_str().max(date));
-    let days = checked.get(posting.account.0.as_str());
-    let is_checked = days.is_some_and(|days| days.iter().any(|day| between.contains(day)));
+    let account = posting.account.0.as_str();
+    let above = account.match_indices(':').map(|(end, _)| &account[..end]);
+    let with_all_under = above.chain([account]).map(|account| (account, true));
+    let is_checked = with_all_under.chain([(account, false)]).any(|of| {
+        let days = checked.get(&of);
+        days.is_some_and(|days| days.iter().any(|day| between.contains(day)))
+    });
     if posting.date.is_some() || entry.date == date || is_checked {
         return;
     }

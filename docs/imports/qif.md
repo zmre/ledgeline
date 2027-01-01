@@ -232,6 +232,7 @@ Some accounts get their marks and no balance entry, and the panel says which:
 - Shares in an investment account. Its cash is recorded like a bank account's.
 - An account your journal already has reconciled through a later day.
 - An account where the balance can't be shown to hold on that day, because its last transaction by then comes from a CSV file or from a file outside the journal's folder. The panel says so in the result.
+- An account whose last reconciled day has a line of an entry from a later day. A paycheck of January 8 puts money in savings, and savings has it on January 5. hledger counts that line on the 5th, but it is written below everything of that day, so a balance check there would miss it. This happens to a few accounts when the two sides of a transfer have different dates.
 
 Some investment actions, such as `DivX`, move money through another account and nothing in their own. A reconciled mark on one of those has no line to go on. The panel counts them.
 

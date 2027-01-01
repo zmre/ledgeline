@@ -2613,6 +2613,12 @@ pub(crate) fn replacement_for(
         ..incoming.clone()
     };
     transaction.comment = details::with_note(&transaction, incoming);
+    // It is each transfer that the file has as one with it.
+    for id in reimport::ids_of(incoming, reimport::ID_TAG) {
+        if index.get(id).is_none() {
+            transaction.comment = import_transfers::with_id(&transaction.comment, id);
+        }
+    }
     matches!(
         reimport::classify(index, id, &transaction, false),
         RowClassification::Conflicting { .. }

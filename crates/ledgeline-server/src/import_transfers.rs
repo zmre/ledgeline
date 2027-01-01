@@ -199,6 +199,36 @@ pub(crate) struct InBooks {
     /// The id that the register of the line's account has it under, for a line of a
     /// split.
     pub(crate) id: Option<String>,
+    pub(crate) moves: Moves,
+}
+
+/// What a line moves, by the names of the file: into which account, and from which.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Moves {
+    to: String,
+    from: String,
+    amount: (i128, u32),
+}
+
+impl Moves {
+    fn of(moved: &Moved<'_>) -> Self {
+        let amount = moved.amount.normalized();
+        Self {
+            to: moved.name.to_string(),
+            from: moved.from.to_string(),
+            amount: (amount.mantissa, amount.places),
+        }
+    }
+
+    /// How many of the ids of `entry` say that it has this transfer.
+    pub(crate) fn ids_in(&self, entry: &Transaction) -> usize {
+        let amount = Dec::new(self.amount.0, self.amount.1);
+        let is_it = |id: &&str| {
+            near(&entry.date, WINDOW_DAYS)
+                .any(|(_, date)| is_transfer_id(id, &date, &self.to, &self.from, amount))
+        };
+        ids_of(entry).into_iter().filter(is_it).count()
+    }
 }
 
 /// A line of the journal's with the account and amount of one of a new entry.
@@ -1513,7 +1543,8 @@ impl<'a> Joining<'a> {
                     .flat_map(|(_, date)| by_date.get(&*date).cloned().unwrap_or_default())
                     .filter_map(|position| line_of(position, &moved))
                     .collect();
-                ((row, line), InBooks { places, id })
+                let moves = Moves::of(&moved);
+                ((row, line), InBooks { places, id, moves })
             })
             .collect()
     }
