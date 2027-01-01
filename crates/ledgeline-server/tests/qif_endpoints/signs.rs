@@ -213,40 +213,6 @@ async fn a_reversal_is_not_taken_for_the_transfer_it_reverses() {
     }
 }
 
-/// As above, but the entry that is there was written without its minus by version 0.5.1, and
-/// brought up to date since or not. Later files know both it and its opposite.
-#[tokio::test]
-async fn an_updated_entry_stays_itself_beside_its_opposite() {
-    let bought = invested(4, "Buy", "I1.00\nQ1\nT1.00\n");
-    for action in ["XIn", "XOut"] {
-        let moved =
-            |amount: &str| invested(5, action, &format!("T{amount}\nL[Checking]\n$10.00\n"));
-        for later in [["-100.00", "100.00"], ["100.00", "-100.00"]] {
-            for is_updated in [true, false] {
-                let case = format!("{action} {later:?} {is_updated}");
-                let tree = Tree::with_journal(ALIASES);
-                import_all(&tree, &[&broker(&(bought.clone() + &moved("100.00")))]).await;
-                let read = broker(&(bought.clone() + &moved("-100.00")));
-                let update = [("updateChanged", json!(is_updated))];
-                let stage_id = stage_text(&tree, &read).await;
-                let (status, said) = commit_with(&tree, &stage_id, &update).await;
-                assert_eq!(status, StatusCode::OK, "{case}{said}");
-
-                let file = broker(&(bought.clone() + &later.map(&moved).concat()));
-                for new in [1, 0] {
-                    let stage_id = stage_text(&tree, &file).await;
-                    let shown = preview(&tree, &stage_id).await;
-                    assert_eq!(shown["idMatches"]["new"], new, "{case}{shown}");
-                    assert_eq!(shown["idMatches"]["conflicting"], json!([]), "{case}");
-                    commit(&tree, &stage_id).await;
-                    assert_eq!(held_in(&tree, "assets:broker"), "-1", "{case}");
-                }
-                assert_all_there(&tree, &[&file]).await;
-            }
-        }
-    }
-}
-
 /// Every fee has a minus and the purchase has none. Each of them is listed.
 #[tokio::test]
 async fn fees_that_all_have_a_minus_are_listed() {

@@ -282,20 +282,22 @@ pub fn under_earlier_names<'a>(
 /// other way now, so it has another id, and would be added beside the old entry. All that
 /// were alike then have theirs, or two of them could have one. None of them does when each
 /// old entry is one that a record without a minus still has by that id: another with a
-/// minus is its reversal, which isn't there yet. An old entry can have been brought up to
-/// date since, and then it is the one with a minus.
+/// minus is its reversal, which isn't there yet.
 #[must_use]
 pub fn under_earlier_ids(parsed: &QbJournal, index: &IdIndex<'_>) -> Option<QbJournal> {
-    let moves: HashMap<&str, Dec> = parsed
-        .transactions
-        .iter()
-        .filter_map(|txn| Some((txn.id.as_str(), txn.postings.first()?.amount)))
-        .collect();
+    let is_there = |id: &str| index.get(id).is_some();
     let earlier: HashMap<&str, &str> = parsed
         .earlier_ids
         .iter()
-        .filter_map(|alike| earlier_of(alike, &moves, index))
+        .filter(|alike| {
+            let now: HashSet<&String> = alike.iter().map(|(now, _)| now).collect();
+            let then: HashSet<&String> = alike.iter().map(|(_, then)| then).collect();
+            // What only one of the versions gives an id.
+            now.difference(&then).all(|id| !is_there(id))
+                && then.difference(&now).any(|id| is_there(id))
+        })
         .flatten()
+        .map(|(now, then)| (now.as_str(), then.as_str()))
         .collect();
     if earlier.is_empty() {
         return None;
@@ -322,43 +324,6 @@ pub fn under_earlier_ids(parsed: &QbJournal, index: &IdIndex<'_>) -> Option<QbJo
         })
         .collect();
     Some(parsed)
-}
-
-/// The id now and the earlier one of each of `alike`, when `index` has them under the
-/// earlier ones. `moves` is what each record moves in the account it was read from.
-fn earlier_of<'a>(
-    alike: &'a [(String, String)],
-    moves: &HashMap<&str, Dec>,
-    index: &IdIndex<'_>,
-) -> Option<Vec<(&'a str, &'a str)>> {
-    let now: Vec<&str> = alike.iter().map(|(now, _)| now.as_str()).collect();
-    let then: Vec<&str> = alike.iter().map(|(_, then)| then.as_str()).collect();
-    let (ids_now, ids_then): (HashSet<&str>, HashSet<&str>) = (
-        now.iter().copied().collect(),
-        then.iter().copied().collect(),
-    );
-    let is_there = |id: &str| index.get(id).is_some();
-    // The earlier version gave no record such an id.
-    let has_minus = |id: &str| !ids_then.contains(id);
-    if now.iter().any(|id| has_minus(id) && is_there(id)) {
-        return None;
-    }
-    let with_minus = now.iter().find(|id| has_minus(id));
-    let with_minus = with_minus.and_then(|id| moves.get(id));
-    // An imported entry starts with the account it was read from.
-    let is_updated = |id: &str| {
-        let first = index.get(id).and_then(|(held, _)| held.postings.first());
-        let amount = first.and_then(|line| line.amounts.first());
-        amount.is_some_and(|amount| with_minus == Some(&amount.quantity))
-    };
-    if then.iter().any(|id| is_updated(id)) {
-        let (mut now, mut then) = (now, then);
-        now.sort_by_key(|id| !has_minus(id));
-        then.sort_by_key(|id| (!is_updated(id), is_there(id)));
-        return Some(now.into_iter().zip(then).collect());
-    }
-    let is_old = then.iter().any(|id| !ids_now.contains(id) && is_there(id));
-    is_old.then(|| now.into_iter().zip(then).collect())
 }
 
 /// A suggested journal account for each of `unmapped` (source account names
