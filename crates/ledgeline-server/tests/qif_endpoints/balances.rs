@@ -1211,6 +1211,40 @@ async fn a_mark_that_is_there_is_not_given_to_another_entry() {
     assert_nothing_new(&tree, &[&all("X"), &only("X")], false).await;
 }
 
+/// A file pairs two paychecks with their halves another way than one that came before it, and
+/// has all of Savings' as reconciled. Checking's own lines are open, and stay so.
+#[tokio::test]
+async fn a_mark_on_another_entry_leaves_its_other_lines_open() {
+    let paycheck = |payee: &str| {
+        format!("D1/5/26\nT900.00\nP{payee}\nS[Savings]\n$-100.00\nSSalary\n$1000.00\n^\n")
+    };
+    let checking = |mark: &str| {
+        // More of it is reconciled than isn't, so what isn't is what gets a tag.
+        let food = |amount: &str| record("1/6/26", amount, mark, "Cafe", "Food");
+        let food = ["-5.00", "-6.00", "-7.00", "-8.00"].map(food).concat();
+        paycheck("Acme") + &paycheck("Shop") + &food
+    };
+    let savings = |mark: &str| {
+        let pay = format!("D1/5/26\nT100.00\nC{mark}\nPPay\nS[Checking]\n$100.00\n^\n");
+        pay + &record("1/5/26", "100.00", "X", "Moved", "[Checking]")
+    };
+    let all = |mark: &str| registers(&[("Checking", &checking(mark)), ("Savings", &savings(mark))]);
+    for is_read_alone in [false, true] {
+        let tree = Tree::with_journal(&aliases());
+        import_all(&tree, &[&all("")]).await;
+        if is_read_alone {
+            import_all(&tree, &[&registers(&[("Savings", &savings(""))])]).await;
+        }
+        import_and_fill(&tree, &all("X")).await;
+        let text = tree.journal_text();
+        let open = text.lines().filter(|line| line.contains("outstanding:"));
+        let open: Vec<&str> = open.collect();
+        assert_eq!(open.len(), 2, "{is_read_alone}\n{text}");
+        let is_checking = |line: &&str| line.contains(CHECKING);
+        assert!(open.iter().all(is_checking), "{text}");
+    }
+}
+
 /// A split takes over two transfers that were there, one on the day of a statement and one
 /// after it. It is dated before both, so putting the file in order moves it to the other
 /// side of the statement's balance. The same import closes a period of the card's.

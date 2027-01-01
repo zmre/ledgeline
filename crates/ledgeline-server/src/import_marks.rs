@@ -475,7 +475,7 @@ pub(crate) fn carried_flags(
 }
 
 /// Add `flags`, which are about `from`, to those `known` of the same lines in
-/// `to` that `is_free` says can get one.
+/// `to` that `is_free` says can get one. The others keep what they have.
 fn add_flags(
     known: &mut [Option<bool>],
     is_free: impl Fn(Option<bool>) -> bool,
@@ -488,7 +488,7 @@ fn add_flags(
         .into_iter()
         .zip(carried_flags(from, flags, &lines, false))
     {
-        known[at] = flag;
+        known[at] = flag.or(known[at]);
     }
 }
 
