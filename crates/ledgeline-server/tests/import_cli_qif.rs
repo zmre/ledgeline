@@ -226,7 +226,15 @@ fn both_refuse(tree: &Tree, books: &str, more: &[&str]) -> String {
     assert!(!dry.status.success(), "{}", transcript(&dry));
     let real = tree.import(&args);
     assert!(!real.status.success(), "{}", transcript(&real));
-    let said = |output: &Output| String::from_utf8_lossy(&output.stderr).into_owned();
+    // Without log lines: each starts with the time. CI's Linux sandbox has no
+    // CA certificates, and a warning says so at every run.
+    let said = |output: &Output| -> String {
+        String::from_utf8_lossy(&output.stderr)
+            .lines()
+            .filter(|line| !line.contains("Z  WARN "))
+            .map(|line| format!("{line}\n"))
+            .collect()
+    };
     assert_eq!(said(&dry), said(&real));
     assert_eq!(tree.journal_text(), before);
     said(&dry)
