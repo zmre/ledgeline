@@ -757,14 +757,21 @@ enum Target {
     Uncategorized,
 }
 
-/// The only one of `accounts` whose name is `name` but for case and spaces.
-fn alike<'a>(accounts: &'a HashSet<String>, name: &str) -> Option<&'a str> {
+/// Whether two names differ in no more than case and spaces.
+#[must_use]
+pub fn is_spelt_alike(one: &str, other: &str) -> bool {
     let plain = |name: &str| {
         let words: Vec<&str> = name.split_whitespace().collect();
         words.join(" ").to_lowercase()
     };
-    let wanted = plain(name);
-    let mut found = accounts.iter().filter(|account| plain(account) == wanted);
+    one == other || plain(one) == plain(other)
+}
+
+/// The only one of `accounts` whose name is `name` but for case and spaces.
+fn alike<'a>(accounts: &'a HashSet<String>, name: &str) -> Option<&'a str> {
+    let mut found = accounts
+        .iter()
+        .filter(|account| is_spelt_alike(account, name));
     let only = found.next().filter(|_| found.next().is_none())?;
     Some(only.as_str())
 }
