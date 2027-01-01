@@ -1063,3 +1063,32 @@ async fn a_changed_half_of_the_same_day_is_asked_about_first() {
     let text = tree.journal_text();
     assert_eq!(shown["similar"], 1, "{shown}\n{text}");
 }
+
+/// `LFees/Home|[Checking]/Work`: a fee and the account that paid it have a class each.
+#[tokio::test]
+async fn the_classes_of_a_fee_and_of_its_account_are_both_there() {
+    let journal = format!(
+        "{}alias Broker = assets:broker\nalias Fees = expenses:fees\n\n",
+        aliases()
+    );
+    for (category, classes) in [
+        ("Fees/Home|[Checking]", &["Home"][..]),
+        ("Fees|[Checking]/Work", &["Work"]),
+        ("Fees/Home|[Checking]/Work", &["Home", "Work"]),
+        ("Fees/Home|[Checking]/Home", &["Home"]),
+    ] {
+        let tree = Tree::with_journal(&journal);
+        let file = format!(
+            "!Account\nNBroker\nTInvst\n^\n!Type:Invst\n\
+             D3/2/26\nNMiscExpX\nT2.00\nL{category}\n$2.00\n^\n"
+        );
+        let result = commit(&tree, &stage_text(&tree, &file).await).await;
+        assert_eq!(result["arrival"]["missing"], json!([]), "{category}");
+        let text = tree.journal_text();
+        let there: Vec<&str> = ["Home", "Work"]
+            .into_iter()
+            .filter(|class| text.contains(&format!("class: {class}")))
+            .collect();
+        assert_eq!(there, classes, "{category}\n{text}");
+    }
+}

@@ -40,6 +40,7 @@
 use crate::decimal::Dec;
 use crate::model::{Posting, Transaction};
 use crate::qb_journal::{IgnoredLines, QbJournal, QbTransaction, RecordFix};
+use crate::qif::{is_miscellaneous, two_sides};
 
 use super::register_sums::Sum;
 use serde::{Deserialize, Serialize};
@@ -625,7 +626,7 @@ pub fn check(parsed: &QbJournal, entries: &Entries<'_>, known: &Known<'_>) -> Op
             others.extend(left.into_iter().cloned());
             match field.whole.chars().next() {
                 Some('N') if !record.investment => numbers.push(field.clone()),
-                Some('L') => classes.extend(class_in(field)),
+                Some('L') => classes.extend(classes_in(field, record.action.as_ref())),
                 _ => {}
             }
         }
@@ -1404,7 +1405,10 @@ fn record(section: &Section, header: &str, lines: &[(usize, &str)]) -> Option<Ra
             continue;
         }
         match code {
-            'L' => record.classes.extend(class_in(&lines[0])),
+            'L' => {
+                let classes = classes_in(&lines[0], record.action.as_ref());
+                record.classes.extend(classes);
+            }
             'N' if !investment => record.numbers.push(lines[0].clone()),
             _ => {}
         }
@@ -1446,12 +1450,19 @@ fn same_value(value: &str) -> String {
     }
 }
 
-/// The class a category line says.
-fn class_in(line: &RawText) -> Option<RawText> {
-    class_of(&line.text).map(|class| RawText {
-        text: class.to_string(),
-        ..line.clone()
-    })
+/// The classes a category line says. A fee's can have two parts with one each:
+/// `Fees/Class|[Checking]/Class`.
+fn classes_in(line: &RawText, action: Option<&RawText>) -> Vec<RawText> {
+    let parts = two_sides(&line.text)
+        .filter(|_| is_miscellaneous(action.map(|action| action.text.as_str())))
+        .map_or_else(|| vec![line.text.as_str()], |(a, b)| vec![a, b]);
+    let classes = parts.into_iter().filter_map(class_of);
+    classes
+        .map(|class| RawText {
+            text: class.to_string(),
+            ..line.clone()
+        })
+        .collect()
 }
 
 fn is_dated(value: &str) -> bool {

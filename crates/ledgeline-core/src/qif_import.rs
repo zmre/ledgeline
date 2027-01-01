@@ -1406,11 +1406,10 @@ fn investment(
     let (purpose, class) = match record.purpose.as_deref() {
         Some(raw) => {
             let (purpose, of_purpose) = names.target(Some(raw), register, base.opening);
-            let class = if of_purpose.is_empty() {
-                class
-            } else {
-                of_purpose
-            };
+            let more = class
+                .into_iter()
+                .filter(|class| !of_purpose.contains(class));
+            let class = of_purpose.iter().cloned().chain(more).collect();
             (Some(purpose), class)
         }
         None => (None, class),
