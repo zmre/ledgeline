@@ -36,14 +36,14 @@ fn books_open_when_nobody_reads_the_log() {
     );
 }
 
-/// It has no window, so it never takes the keyboard from the app in use.
+/// It has no window, and needs the window system only to export a PDF.
 #[cfg(all(target_os = "macos", feature = "gui"))]
 #[test]
-fn a_server_is_never_the_active_app() {
+fn a_server_that_exports_nothing_is_no_app() {
     let scratch = tempfile::tempdir().expect("a scratch folder");
     let mut server = Command::new(env!("CARGO_BIN_EXE_ledgeline-invoicer"));
     server.args(["--server", "--port", "0"]);
-    ledgeline_shell::locked_books::testing::assert_in_background(
+    ledgeline_shell::locked_books::testing::assert_not_an_app(
         server,
         "LEDGELINE_INVOICER_TOKEN",
         &FakeWorld::new(scratch.path()),

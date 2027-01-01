@@ -28,6 +28,7 @@ import {execFileSync} from "node:child_process";
 import {readFileSync, existsSync, rmSync, writeFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {expect, test, type Page} from "@playwright/test";
+import {appKind} from "../../../packages/ui/src/testing/appKind";
 import {API_TOKEN, COPY, SERVER_URL} from "../playwright.config";
 
 const FIXED_NOW = new Date(2026, 10, 17, 12, 0, 0); // local 2026-11-17, the fixture's clock
@@ -240,6 +241,13 @@ test.describe("the invoicer over the accrual fixture (:5199)", () => {
         expect(draft.status(), await draft.text()).toBe(200);
         expect(((await draft.json()) as {destination: string}).destination).toBe("temp");
         expect(read("invoices/2026-11-17 Customer X Invoice 108.md")).toBe(before);
+
+        // Two at once.
+        const both = await Promise.all(
+            [108, 108].map((number) => request.post(`${SERVER_URL}/api/invoices/${number}/pdf`, {headers: {Authorization: `Bearer ${API_TOKEN}`}, data: {}}))
+        );
+        for (const answer of both) expect(answer.status(), await answer.text()).toBe(200);
+        expect(["BackgroundOnly", null], "it never comes to the front").toContain(appKind(SERVER_URL));
     });
 
     test("the Send panel exports a sent invoice and keeps the earlier PDF", async ({page}) => {

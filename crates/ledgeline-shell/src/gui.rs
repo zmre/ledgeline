@@ -71,6 +71,7 @@ pub mod companion;
 pub mod file_assoc;
 mod protected;
 mod quit;
+mod server_loop;
 #[cfg(any(target_os = "windows", test))]
 mod win32;
 
@@ -78,6 +79,7 @@ pub use protected::{
     LOCK_BOOKS_SCRIPT, PROTECTED_FILE_ENDINGS, UNLOCK_PATH, open_off_the_loop, open_protected,
     show_protected_error,
 };
+pub use server_loop::{LoopProxy, ServerEvent, ServerLoop};
 
 /// A window, menu or webview that could not be built. The message is the
 /// whole story ("creating webview: …"), for the app to show or log.
@@ -1250,27 +1252,6 @@ pub fn build_event_loop<T: 'static>() -> EventLoop<T> {
         builder.with_msg_hook(win32::msg_hook);
     }
     builder.build()
-}
-
-/// The event loop of a server, which has one only to export PDFs: it has no window to
-/// show.
-///
-/// On macOS it stays a program in the background. tao makes every app the active one
-/// when it launches, also one without a Dock icon, and that takes the keyboard from the
-/// app in use. For a user who isn't logged in, as on a build machine, macOS 15 ends the
-/// process there. tao's own switch for it isn't enough: macOS then still makes the app
-/// active when no other is.
-#[must_use]
-pub fn build_server_event_loop<T: 'static>() -> EventLoop<T> {
-    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
-    let mut event_loop = EventLoopBuilder::<T>::with_user_event().build();
-    #[cfg(target_os = "macos")]
-    {
-        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS as _};
-        event_loop.set_activation_policy(ActivationPolicy::Prohibited);
-        event_loop.set_activate_ignoring_other_apps(false);
-    }
-    event_loop
 }
 
 /// An app's window icon, as PNG files the app embeds (`include_bytes!`), RGBA

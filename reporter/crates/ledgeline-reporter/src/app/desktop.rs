@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use ::mbr::errors::PdfError as MbrPdfError;
 use ::mbr::pdf_export::{
@@ -21,7 +21,8 @@ use ::mbr::pdf_export::{
 };
 use ledgeline_shell::AppDirs;
 use ledgeline_shell::gui as shell;
-use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
+use ledgeline_shell::gui::LoopProxy;
+use tao::event_loop::EventLoopWindowTarget;
 
 use super::APP;
 use super::native::{Capabilities, Native, NativeRequest, PrintJob, Printed, Reply};
@@ -73,19 +74,19 @@ pub(super) fn pick_books() -> Option<PathBuf> {
 
 /// The API's [`Native`]: posts each request to the loop.
 pub(crate) struct LoopNative<E: 'static> {
-    proxy: Mutex<EventLoopProxy<E>>,
+    proxy: LoopProxy<E>,
     wrap: fn(NativeEvent) -> E,
     caps: Capabilities,
 }
 
 impl<E: 'static> LoopNative<E> {
     pub(crate) fn new(
-        proxy: EventLoopProxy<E>,
+        proxy: impl Into<LoopProxy<E>>,
         wrap: fn(NativeEvent) -> E,
         caps: Capabilities,
     ) -> Self {
         Self {
-            proxy: Mutex::new(proxy),
+            proxy: proxy.into(),
             wrap,
             caps,
         }
@@ -98,8 +99,7 @@ impl<E: Send + 'static> Native for LoopNative<E> {
     }
 
     fn submit(&self, request: NativeRequest) {
-        let proxy = self.proxy.lock().unwrap_or_else(PoisonError::into_inner);
-        let _ = proxy.send_event((self.wrap)(NativeEvent::Request(request)));
+        self.proxy.send((self.wrap)(NativeEvent::Request(request)));
     }
 
     fn pick_folder(&self) -> Result<Option<PathBuf>, String> {
@@ -136,14 +136,11 @@ impl<E: Send + 'static> Native for LoopNative<E> {
 
 /// The sink MBR's exports report through: back into the loop.
 pub(crate) fn export_sink<E: Send + 'static>(
-    proxy: EventLoopProxy<E>,
+    proxy: impl Into<LoopProxy<E>>,
     wrap: fn(NativeEvent) -> E,
 ) -> ExportSink {
-    let proxy = Mutex::new(proxy);
-    Arc::new(move |event| {
-        let proxy = proxy.lock().unwrap_or_else(PoisonError::into_inner);
-        let _ = proxy.send_event(wrap(NativeEvent::Export(event)));
-    })
+    let proxy = proxy.into();
+    Arc::new(move |event| proxy.send(wrap(NativeEvent::Export(event))))
 }
 
 /// Where the export's hidden webview keeps its WebView2 profile (Windows):

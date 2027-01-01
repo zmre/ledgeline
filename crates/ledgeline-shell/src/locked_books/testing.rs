@@ -263,11 +263,11 @@ pub fn assert_helper_runs_first(mut program: Command, scratch: &Path) {
     assert!(output.status.success());
 }
 
-/// Assert that macOS lists `server` (see [`start`]) as a program in the background: it
-/// never becomes the active app, which takes the keyboard from the one in use and ends
-/// the process of a user who isn't logged in. Such a user's isn't listed at all.
+/// Assert that macOS doesn't know `server` (see [`start`]) as an app, also once it has
+/// opened books: it only becomes one to export a PDF. An app takes part in what the
+/// window system does, and macOS 15 ends that of a user who isn't logged in.
 #[cfg(target_os = "macos")]
-pub fn assert_in_background(server: Command, token_env: &str, world: &FakeWorld) {
+pub fn assert_not_an_app(server: Command, token_env: &str, world: &FakeWorld) {
     let mut server = start(server, token_env, world);
     let (said, lines) = mpsc::channel();
     let readers = [
@@ -278,21 +278,14 @@ pub fn assert_in_background(server: Command, token_env: &str, world: &FakeWorld)
             .map(|from| read_lines(from, said.clone())),
         server.0.stderr.take().map(|from| read_lines(from, said)),
     ];
-    // Until tao has done what it does for any app, which includes making it active.
-    while !lines
-        .recv_timeout(PATIENCE)
-        .expect("the app launches")
-        .contains("Completed `applicationDidFinishLaunching`")
-    {}
-    let asked = |arguments: &[&str]| {
-        let answer = Command::new("/usr/bin/lsappinfo").args(arguments).output();
-        String::from_utf8_lossy(&answer.expect("macOS has it").stdout).into_owned()
-    };
-    let found = asked(&["find", &format!("pid={}", server.0.id())]);
-    if let Some((app, _)) = found.split_once("-\"") {
-        let listed = asked(&["info", app]);
-        assert!(listed.contains(r#"type="BackgroundOnly""#), "{listed}");
-    }
+    let (port, _) = port_of(&lines);
+    let opened = post(port, "/api/locked-books/unlock", &with_password(PASSWORD));
+    assert!(opened.contains(r#""result":"ok""#), "{opened}");
+    let listed = Command::new("/usr/bin/lsappinfo")
+        .args(["find", &format!("pid={}", server.0.id())])
+        .output()
+        .expect("macOS has it");
+    assert_eq!(String::from_utf8_lossy(&listed.stdout).trim(), "");
     drop(server);
     readers.into_iter().flatten().for_each(|reader| {
         reader.join().expect("read");

@@ -2,9 +2,9 @@
 //! and posture as the window's, on a fixed port ([`DEFAULT_SERVER_PORT`]),
 //! printing the token the way Ledgeline's `--server` does.
 //!
-//! In a desktop build the main thread runs a windowless tao event loop
-//! beside the server, so `POST /api/export/pdf` can print (as the e2e suite
-//! asks). Where the platform can't print (Linux with no display) or in a
+//! In a desktop build `POST /api/export/pdf` can print too (as the e2e suite
+//! asks): from the first one on, the main thread runs a tao event loop without
+//! a window (`ledgeline_shell::gui::ServerLoop`). Where the platform can't print (Linux with no display) or in a
 //! server-only build, the server runs alone and that route answers `503`.
 
 use std::path::PathBuf;
@@ -217,56 +217,36 @@ fn begin(state: &AppState, launch: &Launch) -> Result<PathBuf, String> {
 
 #[cfg(feature = "gui")]
 mod export_loop {
-    //! `--server`'s windowless event loop (desktop builds): the server on the
-    //! runtime, PDF exports on this thread, out when the server stops.
+    //! `--server` in a desktop build: the server on the runtime, PDF exports on
+    //! this thread, out when the server stops.
 
     use std::sync::Arc;
 
-    use ledgeline_shell::gui;
-    use tao::event::Event;
-    use tao::event_loop::ControlFlow;
-    use tao::platform::run_return::EventLoopExtRunReturn as _;
+    use ledgeline_shell::gui::{ServerEvent, ServerLoop};
 
-    use super::super::desktop::{self, DesktopHost, LoopNative, NativeEvent};
+    use super::super::desktop::{self, DesktopHost, LoopNative};
     use super::super::native::Native;
     use super::{Setup, serve};
 
-    enum HostEvent {
-        Native(NativeEvent),
-        Stopped(Result<(), String>),
-    }
-
     pub(super) fn run(runtime: tokio::runtime::Runtime, setup: Setup) -> Result<(), String> {
-        let mut event_loop = gui::build_server_event_loop::<HostEvent>();
+        let exports = ServerLoop::default();
         let native: Arc<dyn Native> = Arc::new(LoopNative::new(
-            event_loop.create_proxy(),
-            HostEvent::Native,
+            exports.proxy(),
+            ServerEvent::Work,
             desktop::capabilities(false),
         ));
         let mut host = DesktopHost::new(
-            desktop::export_sink(event_loop.create_proxy(), HostEvent::Native),
+            desktop::export_sink(exports.proxy(), ServerEvent::Work),
             &setup.app_dirs,
         );
-        let stopped = event_loop.create_proxy();
+        let stopped = exports.proxy();
         runtime.spawn(async move {
-            let result = serve(setup, Some(native)).await;
-            let _ = stopped.send_event(HostEvent::Stopped(result));
+            stopped.send(ServerEvent::Stopped(serve(setup, Some(native)).await));
         });
-        let mut outcome = Ok(());
-        event_loop.run_return(|event, target, control_flow| {
-            *control_flow = ControlFlow::Wait;
-            match event {
-                Event::UserEvent(HostEvent::Native(event)) => host.handle(target, event),
-                Event::UserEvent(HostEvent::Stopped(result)) => {
-                    outcome = result;
-                    *control_flow = ControlFlow::Exit;
-                }
-                _ => {}
-            }
-        });
+        let outcome = exports.run(|target, event| host.handle(target, event));
         drop(host);
         runtime.shutdown_timeout(std::time::Duration::from_secs(2));
-        outcome
+        outcome.unwrap_or(Ok(()))
     }
 }
 
