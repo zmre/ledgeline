@@ -84,12 +84,12 @@ describe("UNIT bookArrival", () => {
         expect(offBalances({balances: null})).toEqual([]);
     });
 
-    it("says that an account may be off when a record can mean two things", () => {
+    it("says that an account has something to look at when its balance is the same", () => {
         const fee = {line: 7, date: "1/6'26", payee: "", amount: "$-25.00", why: "unsure"} as const;
         const one = sum({isKnown: false, records: [fee], recordsTotal: 1, message: "1 of its records has a minus."});
         const some = arrival({balances: [sum(), one]});
         expect([offBalances(some), unsureBalances(some)]).toEqual([[], [one]]);
-        expect(arrivalHeadline(some, true)).toBe("1 account may not have the balance it has in the app the file is from");
+        expect(arrivalHeadline(some, true)).toBe("Everything arrived, but 1 account has entries to check");
         expect(sameBalanceWords(one, "Quicken")).toBeNull();
     });
 

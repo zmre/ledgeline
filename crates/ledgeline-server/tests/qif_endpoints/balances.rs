@@ -150,6 +150,77 @@ async fn regular_transfers_are_there_once_from_one_file_or_two() {
     }
 }
 
+/// Money goes to savings and comes back, and each half is weeks from the other. What
+/// the accounts come to is right, and what they had in between isn't.
+#[tokio::test]
+async fn transfers_that_are_written_twice_are_said_when_they_cancel_out() {
+    let file = registers(&[
+        (
+            "Checking",
+            &[
+                opening("Checking", "1000.00"),
+                record("2/1/26", "-300.00", "", "Transfer", "[Savings]"),
+                record("6/1/26", "300.00", "", "Transfer", "[Savings]"),
+            ]
+            .concat(),
+        ),
+        (
+            "Savings",
+            &[
+                opening("Savings", "500.00"),
+                record("2/21/26", "300.00", "", "Transfer", "[Checking]"),
+                record("6/21/26", "-300.00", "", "Transfer", "[Checking]"),
+            ]
+            .concat(),
+        ),
+    ]);
+    let tree = Tree::with_journal(&aliases());
+    for sums in balances(&tree, &file).await {
+        assert_eq!(sums.len(), 2, "{sums:?}");
+        for sum in &sums {
+            assert_eq!(sum["difference"], Value::Null, "{sum}");
+            assert_eq!(sum["isKnown"], false, "{sum}");
+            assert_eq!(whys(sum), ["twice", "twice"], "{sum}");
+            assert_eq!(
+                sum["message"],
+                "2 transfers are in it twice, because their two halves don't match. They cancel \
+                 out, so what it comes to is right, but not what it had in between."
+            );
+        }
+    }
+}
+
+/// A file that is imported again says what it did the first time: the person changed
+/// nothing.
+#[tokio::test]
+async fn a_difference_the_import_made_is_not_the_persons() {
+    let paycheck = "D1/5/26\nT800.00\nPAcme Payroll\nS[Savings]\n$-100.00\nS[Savings]\n\
+                    $-100.00\nSSalary\n$1000.00\n^\n";
+    let file = registers(&[
+        (
+            "Checking",
+            &format!("{}{paycheck}", opening("Checking", "1000.00")),
+        ),
+        (
+            "Savings",
+            &format!("{}{}", opening("Savings", "50.00"), into_savings("")),
+        ),
+    ]);
+    let tree = Tree::with_journal(&aliases());
+    let [before, after, again] = balances(&tree, &file).await;
+    for sums in [&before, &after, &again] {
+        let [savings] = off(sums)[..] else {
+            panic!("{sums:?}");
+        };
+        assert_eq!(savings["account"], SAVINGS);
+        assert_eq!(savings["difference"], "$100.00", "{savings}");
+        assert_eq!(savings["isKnown"], false, "{savings}");
+        assert_eq!(whys(savings), ["one-sided"], "{savings}");
+        let message = savings["message"].as_str().expect("words");
+        assert!(!message.contains("you changed"), "{message}");
+    }
+}
+
 /// The other account's register doesn't have the transfer.
 #[tokio::test]
 async fn a_transfer_that_one_register_lacks_is_said_of_that_account() {

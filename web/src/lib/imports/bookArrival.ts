@@ -58,7 +58,10 @@ export function offBalances({balances}: Pick<Arrival, "balances">): readonly Arr
     return (balances ?? []).filter(({difference}) => difference !== null);
 }
 
-/** Those that may not: the sign of one of their records can mean two things. */
+/**
+ * Those that do, but have something to look at: a record whose sign can mean two things,
+ * or transfers that are there twice and cancel out.
+ */
 export function unsureBalances({balances}: Pick<Arrival, "balances">): readonly ArrivalSum[] {
     return (balances ?? []).filter(({difference, records}) => difference === null && records.length > 0);
 }
@@ -66,7 +69,7 @@ export function unsureBalances({balances}: Pick<Arrival, "balances">): readonly 
 /** One of its records, or of the user's entries: `Line 42` or `Yours`. */
 export const oddPlace = ({line}: ArrivalSum["records"][number]): string => (line === null ? "Yours" : `Line ${line}`);
 
-/** That an account comes to what it does in `app`: null when it doesn't or may not, which `message` says. */
+/** That an account comes to what it does in `app`: null when it doesn't, or has something to look at, which `message` says. */
 export function sameBalanceWords({difference, fromStart, inFile, records}: ArrivalSum, app: string): string | null {
     if (difference !== null || records.length > 0) return null;
     return fromStart ? `Its balance is the same as in ${app}: ${groupDigits(inFile)}.` : `The file has the same for these days: ${groupDigits(inFile)}.`;
@@ -83,7 +86,8 @@ export function arrivalHeadline(arrival: Arrival, saved: boolean): string {
     }
     const unsure = unsureBalances(arrival).length;
     if (unsure > 0) {
-        return `${counted(unsure, "account")} may not have the balance ${unsure === 1 ? "it has" : "they have"} in the app the file is from`;
+        const but = `but ${counted(unsure, "account")} ${unsure === 1 ? "has" : "have"} entries to check`;
+        return saved ? `Everything arrived, ${but}` : `Everything in the file will arrive, ${but}`;
     }
     const {matched, skipped} = arrival.transactions;
     const apart = [

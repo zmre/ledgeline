@@ -5,7 +5,8 @@
 //! those records become put money in the journal's account for it, and so do
 //! the entries of the other registers that have a transfer with it. When the two
 //! differ, something is in the journal twice, or isn't there, whatever ids the
-//! entries have.
+//! entries have. Transfers that are there twice are said even when they cancel out:
+//! the balance was another one in between.
 //!
 //! The totals are the file's own lines, as [`super::audit`] counts them, and
 //! nothing the reader made of them. Which entry a record became only says where a
@@ -212,7 +213,8 @@ pub fn compare(
             if is == should_be {
                 continue;
             }
-            if entry.is_the_persons && (!own.is_empty() || !entry.names(account, known)) {
+            let is_changed = entry.is_the_persons && is != entry.read_in(account, known)?;
+            if is_changed && (!own.is_empty() || !entry.names(account, known)) {
                 let all = changed.entry(account).or_insert_with(Dec::zero);
                 *all = all.add(is.sub(should_be)?)?;
                 continue;
@@ -282,7 +284,7 @@ pub fn compare(
             let loose = loose.iter().filter(|loose| loose.account == account);
             let mut loose: Vec<&Loose<'_>> = loose.collect();
             if difference.is_zero() {
-                loose.clear();
+                loose.retain(|loose| loose.why == Why::Twice);
             }
             loose.extend(unsure.iter().filter(|loose| loose.account == account));
             loose.sort_by_key(|loose| match loose.at {
@@ -567,6 +569,18 @@ impl<'a> Entry<'a> {
         lines.filter_map(only_quantity).collect()
     }
 
+    /// What the file has for `account` in its records, those of other registers too.
+    fn read_in(&self, account: &str, known: &Known<'_>) -> Result<Dec, DecError> {
+        let lines = self.read.iter().flat_map(|read| &read.postings);
+        let lines = lines.filter(|line| {
+            let name = known.names.get(line.account.as_str());
+            name.is_some_and(|name| known.whole(name) == account)
+        });
+        lines
+            .map(|line| line.amount)
+            .try_fold(Dec::zero(), Dec::add)
+    }
+
     /// The names of the file's that its records move something in, that go to
     /// `account`.
     fn names(&self, account: &str, known: &Known<'_>) -> bool {
@@ -751,6 +765,12 @@ fn message(
         .into_iter()
         .flatten(),
     );
+    if difference.is_zero() && count(Why::Twice) > 0 {
+        said.push(
+            "They cancel out, so what it comes to is right, but not what it had in between."
+                .to_string(),
+        );
+    }
     if !changed.is_zero() && !difference.is_zero() {
         said.push(match changed == difference {
             true => "That is what you changed in its entries.".to_string(),
