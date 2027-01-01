@@ -3974,6 +3974,27 @@ async fn import_and_list(tree: &Tree, file: &str) -> Vec<[(String, i64); 2]> {
         .collect()
 }
 
+impl RandomBooks {
+    /// Whether two accounts each have a record with more to it than a transfer to the
+    /// other.
+    fn has_splits_both_ways(&self) -> bool {
+        let has_one = |from: usize, to: usize| {
+            let to = self.accounts[to].0;
+            let is_split = |record: &str| {
+                let is_trade = ["NBuyX", "NSellX", "NDivX"]
+                    .iter()
+                    .any(|a| record.contains(a));
+                record.contains(&format!("S[{to}]"))
+                    || (is_trade && record.contains(&format!("L[{to}]")))
+            };
+            self.records[from].split("^\n").any(is_split)
+        };
+        [(0, 1), (0, 2), (1, 2)]
+            .iter()
+            .any(|&(a, b)| has_one(a, b) && has_one(b, a))
+    }
+}
+
 /// Whether some of `listed` add up to `extra`, in each account.
 fn is_explained(books: &RandomBooks, extra: [i64; 3], listed: &[[(String, i64); 2]]) -> bool {
     assert!(listed.len() < 16, "too many to try");
@@ -4103,12 +4124,14 @@ async fn for_seeds<F: Future<Output = ()> + Send + 'static>(
         while running.len() < 6
             && let Some(seed) = seeds.next()
         {
-            running.spawn(one(seed));
+            let run = tokio::spawn(one(seed));
+            running.spawn(async move { (seed, run.await) });
         }
         let Some(done) = running.join_next().await else {
             break;
         };
-        done.expect("one run");
+        let (seed, done) = done.expect("a result");
+        assert!(done.is_ok(), "seed {seed} fails");
     }
 }
 
@@ -4201,12 +4224,21 @@ async fn books_from_every_order(seed: u64) {
                 assert_differences_are_said(&tree, &books.file(&[at])).await;
             }
         }
-        assert!(
-            books.late || is_explained(&books, extra, &listed),
-            "seed {seed} {order:?}: {extra:?} too much, and {listed:?} listed\n{files:#?}\n{}\n{}",
-            once.journal_text(),
-            tree.journal_text()
-        );
+        if !books.late && !is_explained(&books, extra, &listed) {
+            // In one file, two splits of a day get a half each of a plain transfer between
+            // them. From two files that stays one, and the accounts say what is left.
+            assert!(
+                books.has_splits_both_ways(),
+                "seed {seed} {order:?}: {extra:?} too much, and {listed:?} listed\n{files:#?}\n{}\n{}",
+                once.journal_text(),
+                tree.journal_text()
+            );
+            for at in (0..3).filter(|_| !is_shared) {
+                if !books.records[at].is_empty() && books.accounts[at].0 != "Broker" {
+                    assert_differences_are_said(&tree, &books.file(&[at])).await;
+                }
+            }
+        }
         // All of it again, in one file.
         import_and_list(&tree, &all).await;
         assert_eq!(
