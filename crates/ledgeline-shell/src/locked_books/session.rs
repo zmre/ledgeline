@@ -44,8 +44,13 @@ pub(super) const STATE_DIR: &str = "locked-books";
 const GATE_FILE: &str = "gate.lock";
 const LEASE_EXTENSION: &str = "lease";
 pub(super) const MARKER_FILE: &str = "unlocked-by-us.json";
-/// How often to try for a gate whose folder keeps being tidied away.
-const GATE_ATTEMPTS: usize = 100;
+/// How long to wait, in all, for a gate whose folder keeps being tidied away. Not a
+/// number of tries: on a busy computer those are soon used up, while whoever tidies
+/// hasn't had its turn.
+const GATE_PATIENCE: Duration = Duration::from_secs(3);
+/// How long between the first two tries. It doubles each time, up to the longest.
+const GATE_PAUSE: Duration = Duration::from_micros(50);
+const LONGEST_GATE_PAUSE: Duration = Duration::from_millis(10);
 /// How long a file somebody is ejecting may take to go.
 const LEAVING: Duration = Duration::from_secs(3);
 const BETWEEN_LOOKS: Duration = Duration::from_millis(50);
@@ -587,36 +592,51 @@ struct Gate {
 impl Gate {
     /// Wait for the gate of `folder`, making the folder if need be.
     fn enter(folder: &Path) -> io::Result<Self> {
-        let path = folder.join(GATE_FILE);
-        for _ in 0..GATE_ATTEMPTS {
-            let made = make_private_dirs(folder).and_then(|()| {
-                File::options()
-                    .create(true)
-                    .truncate(false)
-                    .write(true)
-                    .open(&path)
-            });
-            let lock = match made {
-                Ok(lock) => lock,
-                Err(error) if is_being_removed(&error) => continue,
-                Err(error) => return Err(error),
-            };
-            lock.lock()?;
-            // The one before us may have tidied the file away while we waited,
-            // and then a lock on it keeps nobody out.
-            let same = std::fs::metadata(&path).is_ok_and(|now| {
-                lock.metadata()
-                    .is_ok_and(|held| FileIdentity::of(&now) == FileIdentity::of(&held))
-            });
-            if same {
-                return Ok(Self {
-                    folder: folder.to_path_buf(),
-                    _lock: lock,
-                });
-            }
-        }
-        Err(io::Error::other("the folder keeps being removed"))
+        keep_trying(|| Self::try_to_enter(folder))
     }
+
+    /// `None` if the one before us tidied the folder away at that moment.
+    fn try_to_enter(folder: &Path) -> io::Result<Option<Self>> {
+        let path = folder.join(GATE_FILE);
+        let made = make_private_dirs(folder).and_then(|()| {
+            File::options()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&path)
+        });
+        let lock = match made {
+            Ok(lock) => lock,
+            Err(error) if is_being_removed(&error) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        lock.lock()?;
+        // It may also have gone while we waited, and then a lock on it keeps nobody
+        // out.
+        let same = std::fs::metadata(&path).is_ok_and(|now| {
+            lock.metadata()
+                .is_ok_and(|held| FileIdentity::of(&now) == FileIdentity::of(&held))
+        });
+        Ok(same.then(|| Self {
+            folder: folder.to_path_buf(),
+            _lock: lock,
+        }))
+    }
+}
+
+/// `attempt` until it answers, with a pause after each that doesn't.
+fn keep_trying<T>(mut attempt: impl FnMut() -> io::Result<Option<T>>) -> io::Result<T> {
+    // Only the pauses count: an attempt may rightly wait long for another app.
+    let (mut paused, mut pause) = (Duration::ZERO, GATE_PAUSE);
+    while paused < GATE_PATIENCE {
+        if let Some(answer) = attempt()? {
+            return Ok(answer);
+        }
+        std::thread::sleep(pause);
+        paused += pause;
+        pause = (pause * 2).min(LONGEST_GATE_PAUSE);
+    }
+    Err(io::Error::other("the folder keeps being removed"))
 }
 
 /// Whether a file couldn't be made because its folder was being removed at that
@@ -775,6 +795,14 @@ mod tests {
             }
         });
         assert!(!folder.exists(), "the last one tidied it away");
+    }
+
+    /// On a busy computer, every try can come too late for quite a while.
+    #[test]
+    fn a_gate_is_waited_for_by_time_and_not_by_tries() {
+        let free = Instant::now() + Duration::from_millis(200);
+        let tried = keep_trying(|| Ok((Instant::now() >= free).then_some("entered")));
+        assert_eq!(tried.expect("there is time"), "entered");
     }
 
     /// As on Windows, where nobody can read a file somebody else has locked.
