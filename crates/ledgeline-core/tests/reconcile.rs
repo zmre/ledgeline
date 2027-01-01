@@ -674,6 +674,20 @@ fn a_mark_that_moves_between_equal_lines_changes_nothing() {
     }
 }
 
+/// A line that somebody typed is another one: the file doesn't have it, so its mark
+/// isn't the file's.
+#[test]
+fn the_mark_of_a_line_that_was_typed_is_not_the_files() {
+    let mut books = editor(&format!(
+        "commodity $1,000.00\n\n2026-01-05 typed\n    {CHECKING}  $100.00  ; \
+         reconciled:2026-01-31\n    income:pay\n\n"
+    ));
+    import(&mut books, &entry("2026-01-05", "first", "", "100.00"));
+    import(&mut books, &entry("2026-01-05", "first", "* ", "100.00"));
+    assert_eq!(reconciled(books.journal(), CHECKING), ["typed", "first"]);
+    assert_checks_pass(books.journal());
+}
+
 #[test]
 fn a_reconciled_line_of_units_is_tagged_without_a_checkpoint() {
     let mut books = editor("");

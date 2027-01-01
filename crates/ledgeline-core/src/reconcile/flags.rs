@@ -389,7 +389,8 @@ impl<'a> Group<'a> {
     /// Among lines of one day and amount that the journal has, give the source's
     /// marks to those that are reconciled already. They can stand in for each other:
     /// two equal transfers can be the other way round in the next file. As many are
-    /// reconciled as the source says, so there is nothing to change.
+    /// reconciled as the source says, so there is nothing to change. A line that the
+    /// source says nothing about is another one, which a person typed.
     fn settle_alike(&mut self, checkpoints: &Checkpoints) {
         let mut alike: HashMap<(&str, i128, u32), Vec<usize>> = HashMap::new();
         for (at, line) in self.lines.iter().enumerate() {
@@ -408,7 +409,8 @@ impl<'a> Group<'a> {
             }
             let is_recorded = |at: &usize| self.is_recorded(&self.lines[*at], checkpoints);
             let open = said.into_iter().filter(|at| !is_recorded(at));
-            let has_it = others.into_iter().filter(is_recorded);
+            let is_known = |at: &usize| self.lines[*at].flag == Some(false);
+            let has_it = others.into_iter().filter(is_known).filter(is_recorded);
             for (open, has_it) in open.zip(has_it).collect::<Vec<_>>() {
                 self.lines[open].flag = self.lines[has_it].flag.replace(true);
             }
