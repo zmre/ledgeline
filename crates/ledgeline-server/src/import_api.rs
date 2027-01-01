@@ -861,7 +861,7 @@ fn stage_upload(
     // why — so a truncated file is refused BY NAME here rather than falling
     // through to the CSV rules screen.
     if let Some(parsed) = detect_book(state, name, bytes) {
-        return stage_qb_journal(state, name, parsed?);
+        return stage_qb_journal(state, name, bytes, parsed?);
     }
     let StagedStatement {
         id,
@@ -933,10 +933,9 @@ fn per_account_name(upload: &str, hint: &str) -> String {
 /// Parses eagerly, exactly as the CSV branch converts eagerly — a stage
 /// response has always meant "this upload was fully validated", and a
 /// truncated export is refused HERE, by name, rather than staged and refused
-/// later. The parsed [`ledgeline_core::qb_journal::QbJournal`] is kept (not
-/// the raw bytes: nothing downstream ever re-parses them, since this pipeline
-/// never shells out to hledger over this file) so the two follow-up routes
-/// (`qb_journal_api::preview`/`commit`) do not re-parse it.
+/// later. The parsed [`ledgeline_core::qb_journal::QbJournal`] is kept so the
+/// follow-up routes (`qb_journal_api::preview`/`commit`) do not re-parse it,
+/// and the bytes only of a format that can be read again with fixes.
 ///
 /// `preview`/`candidates`/`statement` are left at their empty defaults:
 /// `qb_journal_api::preview` is the dedicated route for the parsed groups and
@@ -946,10 +945,12 @@ fn per_account_name(upload: &str, hint: &str) -> String {
 fn stage_qb_journal(
     state: &AppState,
     name: &str,
+    bytes: &[u8],
     parsed: QbJournal,
 ) -> Result<WireStage, AppError> {
     let format = parsed.source.stage_format();
-    let (id, _staged) = state.qb_stages().put(parsed).ok_or_else(|| {
+    let file = crate::qb_journal_api::StagedFile::of(name, bytes, &parsed);
+    let (id, _staged) = state.qb_stages().put(parsed, file).ok_or_else(|| {
         AppError::Internal("the operating system's random source is unavailable".to_string())
     })?;
 
@@ -2075,6 +2076,31 @@ pub struct CliImport {
     #[arg(long)]
     update_changed: bool,
 
+    /// Also give the entries imported before what they are missing of what the
+    /// file says: a note, a check number, a class or tag, and whether each is
+    /// reconciled. Only what is empty is filled. A date, a payee, a category,
+    /// an amount or a note of your own is never changed.
+    #[arg(long)]
+    fill_details: bool,
+
+    /// QIF and QMTF files only: import the rest of a file when some of its
+    /// records can't be read (no date, an amount that isn't a number). Without
+    /// it, such a file is refused with a list of those records, and nothing is
+    /// written. With it, they are listed and left out.
+    #[arg(long)]
+    skip_problems: bool,
+
+    /// Refuse to import if a note, a check number or a transaction in the file
+    /// wouldn't be in the journal afterwards. Ledgeline counts them from the
+    /// file's own lines and always says what is missing; with this it is an
+    /// error, and nothing is written.
+    ///
+    /// For a CSV or a bank's file, that includes a note or a check number the
+    /// rules file doesn't use. Refused for an export whose lines Ledgeline
+    /// doesn't count.
+    #[arg(long)]
+    strict: bool,
+
     /// QuickBooks Journal exports only: `keep` writes QuickBooks' own account
     /// names (made safe to write) and declares each with a type; `rename`
     /// maps each through the journal's aliases. Defaults to whichever the
@@ -2123,6 +2149,13 @@ pub struct CliImportReport {
     pub count: usize,
     /// The statement-balance reconciliation, when one was asked for.
     pub balance: Option<String>,
+    /// The check numbers and memos in the file's own lines, and which of them
+    /// the rules file uses, a line each. Empty when the file has none.
+    pub arrival: Vec<String>,
+    /// As [`CliQbReport::filled`].
+    pub filled: Vec<String>,
+    /// As [`CliQbReport::incomplete`].
+    pub incomplete: Option<String>,
     /// `None` on `--dry-run`, where the whole point is that there is nothing to
     /// report because nothing was written.
     pub written: Option<CliImportWritten>,
@@ -2160,8 +2193,8 @@ pub struct CliImportWritten {
 /// decides everything else about rendering.
 #[derive(Debug, Clone)]
 pub enum CliRunReport {
-    Csv(CliImportReport),
-    QbJournal(CliQbReport),
+    Csv(Box<CliImportReport>),
+    QbJournal(Box<CliQbReport>),
 }
 
 /// What a `ledgeline import` run against a QuickBooks Journal export did —
@@ -2198,6 +2231,17 @@ pub struct CliQbReport {
     pub conflicts: Vec<CliQbConflict>,
     /// `--update-changed` was given.
     pub update_changed: bool,
+    /// The records left out because they can't be read (`--skip-problems`).
+    pub problems: Vec<ledgeline_core::qb_journal::ImportProblem>,
+    /// What the source says is reconciled, and what the run does about it, one
+    /// line per account. Empty for a source that doesn't say.
+    pub reconciled: Vec<String>,
+    /// What `--fill-details` adds to the entries already there, in words.
+    /// Empty without it.
+    pub filled: Vec<String>,
+    /// How many of the new entries look like ones the journal has from
+    /// elsewhere. They are added all the same.
+    pub similar: usize,
     /// How many of `conflicts` `--update-changed` would replace: an id
     /// carried by more than one transaction, or one differing only in what an
     /// update keeps (status, code, secondary date, header comment), is not.
@@ -2212,6 +2256,13 @@ pub struct CliQbReport {
     pub tagged: Vec<String>,
     /// Accounts the declare step left alone, and why.
     pub left_alone: Vec<(String, String)>,
+    /// What the file's own lines hold and where it went, in words: from the
+    /// journal's files once they are written, else from what would be. Empty
+    /// for an export whose lines aren't counted.
+    pub arrival: Vec<String>,
+    /// `--strict` was given, and not everything is in the journal's files. Why
+    /// the run fails though it wrote.
+    pub incomplete: Option<String>,
     /// `None` on `--dry-run`.
     pub written: Option<CliQbWritten>,
 }
@@ -2375,10 +2426,10 @@ fn cli_import(state: &AppState, args: &CliImport) -> Result<CliRunReport, AppErr
 
     if let Some(parsed) = detect_book(state, &name, &bytes) {
         return cli_import_qb_journal(state, args, parsed?, &name, &journal_id, &root_id)
-            .map(CliRunReport::QbJournal);
+            .map(|report| CliRunReport::QbJournal(Box::new(report)));
     }
     cli_import_csv(state, args, &location, &journal_id, &root_id, &name, &bytes)
-        .map(CliRunReport::Csv)
+        .map(|report| CliRunReport::Csv(Box::new(report)))
 }
 
 /// The CSV/OFX/spreadsheet branch of [`cli_import`] — everything
@@ -2426,6 +2477,12 @@ fn cli_import_csv(
                 .to_string(),
         ));
     }
+    if args.skip_problems {
+        return Err(AppError::BadRequest(
+            "--skip-problems only applies to a QIF or QMTF file; this input is not one."
+                .to_string(),
+        ));
+    }
     let output = args.output.as_deref().expect("checked above");
     let rules = args.rules.as_deref().expect("checked above");
 
@@ -2437,6 +2494,15 @@ fn cli_import_csv(
         .statement
         .map_or(0, |n| usize::try_from(n - 1).unwrap_or(usize::MAX));
     let staged = stage_upload(state, name, bytes, statement)?;
+    if args.strict
+        && ledgeline_core::convert::detect(name, bytes).is_ok_and(SourceFormat::is_spreadsheet)
+    {
+        return Err(AppError::BadRequest(
+            "--strict compares the journal with the file's own lines, and a spreadsheet has none; \
+             save it as a CSV, or leave --strict out."
+                .to_string(),
+        ));
+    }
     let chosen = (!staged.statements.is_empty()).then_some(staged.statement_index);
 
     let request = WireDryRunRequest {
@@ -2450,7 +2516,7 @@ fn cli_import_csv(
         overrides: Vec::new(),
         private_dir: None,
     };
-    let command = cli_invocation(&CliRun {
+    let mut command = cli_invocation(&CliRun {
         input: name,
         statement: chosen,
         plan: &request,
@@ -2460,8 +2526,25 @@ fn cli_import_csv(
         dry_run: args.dry_run,
         reviewed_edits: 0,
     });
+    if args.strict {
+        command.push_str(" --strict");
+    }
+    if args.fill_details {
+        command.push_str(" --fill-details");
+    }
 
-    let (count, status, balance) = match run_dry_run(state, &request)? {
+    let filled = |ids: Option<&WireIdMatches>, done: bool| {
+        let counts = ids
+            .filter(|_| args.fill_details)
+            .map(|ids| &ids.fill.counts);
+        counts.map_or_else(Vec::new, |counts| {
+            let added = counts.added(done);
+            let added =
+                added.unwrap_or_else(|| "nothing is missing from the entries you have".to_string());
+            std::iter::once(added).chain(counts.left()).collect()
+        })
+    };
+    let (count, status, balance, arrival, ids) = match run_dry_run(state, &request)? {
         WireDryRun::Failed(failed) => {
             return Err(AppError::BadRequest(format!(
                 "the import preview failed and nothing was written:\n{}",
@@ -2485,11 +2568,27 @@ fn cli_import_csv(
                     balance.difference.as_deref().unwrap_or("not a number"),
                 )));
             }
+            if let Some(check) = proposal.arrival.as_ref().filter(|_| args.strict)
+                && !check.is_complete()
+            {
+                return Err(AppError::BadRequest(format!(
+                    "the rules file {} doesn't use everything in this file, so nothing was \
+                     written:\n{}",
+                    quoted(&request.rules_id),
+                    check.missing_report().join("\n")
+                )));
+            }
             let balance = proposal
                 .balance
                 .as_ref()
                 .map(|balance| format!("{} matches the journal", balance.computed));
-            (proposal.count, proposal.status, balance)
+            (
+                proposal.count,
+                proposal.status,
+                balance,
+                proposal.arrival,
+                proposal.id_matches,
+            )
         }
     };
 
@@ -2499,6 +2598,9 @@ fn cli_import_csv(
             status,
             count,
             balance,
+            arrival: told(arrival.as_ref(), false),
+            filled: filled(ids.as_ref(), false),
+            incomplete: None,
             written: None,
         });
     }
@@ -2510,6 +2612,7 @@ fn cli_import_csv(
             plan: request,
             write_assertion: args.write_assertion,
             journal_edits: Vec::new(),
+            fill_details: args.fill_details,
         },
     )?;
 
@@ -2536,6 +2639,16 @@ fn cli_import_csv(
         status,
         count,
         balance,
+        // A file with nothing to count, or whose rows were all there already,
+        // is as complete as it can be.
+        incomplete: (args.strict && arrival.is_some())
+            .then(|| incomplete(commit.arrival.as_ref(), commit.arrival_failed.as_deref()))
+            .flatten(),
+        arrival: match &commit.arrival_failed {
+            Some(why) => vec![unread_again(why)],
+            None => told(commit.arrival.as_ref(), true),
+        },
+        filled: filled(commit.id_matches.as_ref(), true),
         written: Some(CliImportWritten {
             csv: commit.csv_written,
             journal: commit.journal_written,
@@ -2543,6 +2656,14 @@ fn cli_import_csv(
             in_order: commit.ordering.in_order || sorted.is_some(),
             sorted,
         }),
+    })
+}
+
+/// [`audit_rows::report`](ledgeline_core::import::audit_rows::report) of a check
+/// there may not be.
+fn told(check: Option<&ledgeline_core::import::audit::Check>, saved: bool) -> Vec<String> {
+    check.map_or_else(Vec::new, |check| {
+        ledgeline_core::import::audit_rows::report(check, saved)
     })
 }
 
@@ -2624,6 +2745,18 @@ fn cli_import_qb_journal(
         )));
     }
 
+    if !parsed.problems.is_empty() && !args.skip_problems {
+        return Err(unread_refusal(&parsed.problems));
+    }
+
+    if args.strict && parsed.raw.is_none() {
+        return Err(AppError::BadRequest(format!(
+            "--strict compares the journal with the file's own lines, and Ledgeline doesn't count \
+             those of a {}; leave it out.",
+            export_noun(parsed.source)
+        )));
+    }
+
     let requested = crate::qb_journal_api::parse_mode(args.names.as_deref())?;
     let list = args
         .account_list
@@ -2643,6 +2776,9 @@ fn cli_import_qb_journal(
             sort: args.sort,
             dry_run: args.dry_run,
             update_changed: args.update_changed,
+            fill_details: args.fill_details,
+            skip_problems: args.skip_problems,
+            strict: args.strict,
             names: mode.as_str(),
             account_list: list.as_ref().map(|(shown, _)| shown.as_str()),
         },
@@ -2656,7 +2792,24 @@ fn cli_import_qb_journal(
         }
     });
 
-    let report = crate::qb_journal_api::classify_report(state, &parsed, Some(mode), &declaring)?;
+    let scope = crate::qb_journal_api::UpdateScope::all_if(args.update_changed);
+    let naming = crate::qb_journal_api::Naming {
+        batch,
+        declaring,
+        list: list_ref,
+        fill: args.fill_details,
+        ..Default::default()
+    };
+    let report =
+        crate::qb_journal_api::classify_report(state, &parsed, Some(mode), &naming, &scope)?;
+    if let Some(check) = report.arrival.as_ref().filter(|_| args.strict)
+        && !check.is_complete()
+    {
+        return Err(AppError::BadRequest(format!(
+            "not everything in this file would be in the journal, so nothing was written:\n{}",
+            check.missing_report().join("\n")
+        )));
+    }
     let transaction_count = parsed.transactions.len();
     let posting_count = parsed
         .transactions
@@ -2678,29 +2831,47 @@ fn cli_import_qb_journal(
             conflicting: report.conflicting,
             conflicts: report.conflicts,
             update_changed: args.update_changed,
+            problems: parsed.problems,
+            reconciled: report.marks.sentences(),
+            filled: report
+                .fill
+                .map_or_else(Vec::new, |fill| fill.sentences(false)),
+            similar: report.similar,
             updatable: report.updatable,
             names: mode.as_str(),
             account_list,
-            declared: batch.declare.iter().map(|decl| decl.name.clone()).collect(),
-            tagged: batch
-                .add_tags
+            declared: naming
+                .batch
+                .declare
                 .iter()
-                .map(|(name, _)| name.clone())
+                .map(|decl| decl.name.clone())
                 .collect(),
-            left_alone: batch
+            tagged: naming
+                .batch
+                .changes
+                .iter()
+                .map(|change| change.account.clone())
+                .collect(),
+            left_alone: naming
+                .batch
                 .skipped
                 .iter()
                 .map(|skip| (skip.account.clone(), skip.reason.clone()))
                 .collect(),
+            arrival: report
+                .arrival
+                .map(|check| check.report(false))
+                .unwrap_or_default(),
+            incomplete: None,
             written: None,
         });
     }
 
-    let declared = crate::qb_accounts_api::write_batch(state, batch)?;
     let commit = crate::qb_journal_api::commit_journal(
         state,
         &parsed,
         Some(mode),
+        &naming,
         args.update_changed,
         &crate::qb_journal_api::QbReview::default(),
     )?;
@@ -2746,16 +2917,32 @@ fn cli_import_qb_journal(
         conflicting: report.conflicting,
         conflicts: report.conflicts,
         update_changed: args.update_changed,
+        problems: parsed.problems,
+        reconciled: commit.marks.sentences(),
+        filled: commit
+            .filled
+            .map_or_else(Vec::new, |fill| fill.sentences(true)),
+        similar: report.similar,
         updatable: report.updatable,
         names: mode.as_str(),
         account_list,
-        declared: declared.declared,
-        tagged: declared.tagged,
-        left_alone: declared
+        declared: commit.declared.declared,
+        tagged: commit.declared.tagged,
+        left_alone: commit
+            .declared
             .skipped
             .into_iter()
             .map(|skip| (skip.account, skip.reason))
             .collect(),
+        incomplete: args
+            .strict
+            .then(|| incomplete(commit.arrival.as_ref(), commit.arrival_failed.as_deref()))
+            .flatten(),
+        arrival: match (commit.arrival, commit.arrival_failed) {
+            (Some(check), _) => check.report(true),
+            (None, Some(why)) => vec![unread_again(&why)],
+            (None, None) => Vec::new(),
+        },
         written: Some(CliQbWritten {
             journals,
             imported: commit.imported,
@@ -2766,11 +2953,56 @@ fn cli_import_qb_journal(
     })
 }
 
+fn unread_again(why: &str) -> String {
+    format!("couldn't be checked afterwards: {why}")
+}
+
+/// Why a `--strict` run that wrote has failed, or `None`. `failed` is why the
+/// journal couldn't be looked in: then nothing is known to be missing.
+fn incomplete(
+    arrival: Option<&ledgeline_core::import::audit::Check>,
+    failed: Option<&str>,
+) -> Option<String> {
+    if let Some(why) = failed {
+        return Some(format!(
+            "the import was written, but whether everything in the file is in the journal \
+             couldn't be checked afterwards (--strict): {why}"
+        ));
+    }
+    let complete = arrival.is_none_or(ledgeline_core::import::audit::Check::is_complete);
+    (!complete).then(|| {
+        "the import was written, but not everything in the file could be found in the journal \
+         afterwards (--strict)"
+            .to_string()
+    })
+}
+
+/// Every record a file holds that can't be read. A script has nobody to ask
+/// whether the rest is worth having without them, so it has to say so.
+fn unread_refusal(problems: &[ledgeline_core::qb_journal::ImportProblem]) -> AppError {
+    let (count, them) = match problems.len() {
+        1 => ("1 record".to_string(), "it"),
+        many => (format!("{many} records"), "them"),
+    };
+    let list: Vec<String> = problems
+        .iter()
+        .map(|problem| format!("  {}", problem.to_string().replace('\n', "\n  ")))
+        .collect();
+    AppError::BadRequest(format!(
+        "{count} in this file can't be read, so nothing was written:\n{}\nCorrect {them} in the \
+         file, or give --skip-problems to import the rest without {them}.",
+        list.join("\n")
+    ))
+}
+
 /// The switches [`qb_cli_invocation`] echoes.
 struct QbCliFlags<'a> {
     sort: bool,
     dry_run: bool,
     update_changed: bool,
+    fill_details: bool,
+    skip_problems: bool,
+    strict: bool,
     names: &'static str,
     account_list: Option<&'a str>,
 }
@@ -2885,6 +3117,9 @@ fn qb_cli_invocation(
         sort,
         dry_run,
         update_changed,
+        fill_details,
+        skip_problems,
+        strict,
         names,
         account_list,
     } = flags;
@@ -2904,6 +3139,15 @@ fn qb_cli_invocation(
     }
     if update_changed {
         argv.push("--update-changed".to_string());
+    }
+    if fill_details {
+        argv.push("--fill-details".to_string());
+    }
+    if skip_problems {
+        argv.push("--skip-problems".to_string());
+    }
+    if strict {
+        argv.push("--strict".to_string());
     }
     // The mode the run resolved to, always: the journal's default can change
     // once the import has written, and the line must reproduce this run.
@@ -4444,6 +4688,9 @@ mod tests {
                 })
                 .collect(),
             held_behind_latest: 0,
+            rows: Vec::new(),
+            missing: Vec::new(),
+            listed: Vec::new(),
         };
 
         let redactor = Redactor::default();

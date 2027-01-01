@@ -102,6 +102,24 @@ export interface AliasListing {
     readonly files: readonly AliasFile[];
 }
 
+/** An alias whose name moves, or moved, onto its account. */
+export interface MovedAlias {
+    readonly name: string;
+    readonly account: string;
+}
+
+/** An alias that stays, and why. */
+export interface KeptAlias extends MovedAlias {
+    /** A sentence. */
+    readonly message: string;
+}
+
+/** `GET`/`POST /api/import/original-names`: names kept on the accounts instead of in aliases. */
+export interface AliasMove {
+    readonly moved: readonly MovedAlias[];
+    readonly kept: readonly KeptAlias[];
+}
+
 /** `GET /api/import/capabilities` — what this screen may offer at all. */
 /** The engine imports run on: Ledgeline's own rules engine, or hledger when the hidden `engine` preference asks for it. */
 export type ImportEngine = "native" | "hledger";
@@ -417,6 +435,93 @@ export interface IdMatches {
     readonly conflicting: readonly Conflict[];
     /** How many there are — `conflicting` may be capped by the engine. */
     readonly conflictingTotal: number;
+    /** What the rows the journal holds are missing of this statement; on a commit asked to fill it in, what they got. Null from an older engine. */
+    readonly fill: (FillCounts & {readonly list: readonly FoundEntry[]}) | null;
+}
+
+/** What entries imported before are missing of what their file says, counted. */
+export interface FillCounts {
+    /** Entries that get a note, a number, a class or a tag. */
+    readonly entries: number;
+    readonly notes: number;
+    readonly checkNumbers: number;
+    readonly classes: number;
+    readonly tags: number;
+    /** What the file says and an entry doesn't get, because it has something else there. */
+    readonly kept: number;
+    /** Entries that would gain something, in a file Ledgeline doesn't change. */
+    readonly notEditable: number;
+}
+
+/** One thing an entry gains, or doesn't because something else is there. */
+export interface FoundDetail {
+    readonly kind: "note" | "check-number" | "class" | "tag";
+    readonly text: string;
+    /** The account of the line it is about, or null for the entry. */
+    readonly account: string | null;
+}
+
+/** An entry imported before, and what its file says that it doesn't. */
+export interface FoundEntry {
+    readonly index: number;
+    readonly date: string;
+    readonly description: string;
+    readonly added: readonly FoundDetail[];
+    readonly kept: readonly FoundDetail[];
+    readonly editable: boolean;
+}
+
+/** What an account gains. */
+export interface FoundAccount {
+    readonly account: string;
+    readonly note: string | null;
+    /** `tax: Schedule A`. */
+    readonly tags: readonly string[];
+}
+
+/** `POST /api/import/qb-journal/{stageId}/details`: one page of the entries a fill changes, and every account it does. */
+export interface FoundPage {
+    /** How many entries there are on every page together. */
+    readonly total: number;
+    readonly entries: readonly FoundEntry[];
+    readonly accounts: readonly FoundAccount[];
+}
+
+/** A new entry of a file, and the entry of the journal that it looks like. */
+export interface SimilarEntry {
+    readonly id: string;
+    readonly date: string;
+    readonly description: string;
+    readonly amount: string;
+    /** The account both move. */
+    readonly account: string;
+    readonly existing: {readonly index: number; readonly date: string; readonly description: string; readonly amount: string};
+    /** What the two have in common. `transfer`: they may be the two sides of one. */
+    readonly same: readonly ("payee" | "date" | "amount" | "transfer")[];
+    /** The new one takes the place of the journal's when they are the same, so it is added all the same. */
+    readonly replaces: boolean;
+    /** The new one isn't added unless the user says that it is another. */
+    readonly leftOut: boolean;
+    /** What saying that they are the same does, in a sentence or a few. */
+    readonly ifSame: string;
+}
+
+/** `POST /api/import/qb-journal/{stageId}/similar`: one page of them. */
+export interface SimilarPage {
+    /** How many there are on every page together. */
+    readonly total: number;
+    readonly entries: readonly SimilarEntry[];
+}
+
+/** What filling in missing details changes, or changed, in the entries and accounts a journal has. */
+export interface BookFill extends FillCounts {
+    /** Accounts that get a note or a tax tag. */
+    readonly accounts: number;
+    /** Lines newly recorded as reconciled. */
+    readonly marked: number;
+    /** What is recorded of what the source says is reconciled, once it is filled in. */
+    readonly reconciled: readonly QbReconciled[];
+    readonly reconciledNotes: readonly string[];
 }
 
 /** A successful dry run: what hledger would write, and everything that must be seen before it is. */
@@ -476,6 +581,8 @@ export interface DryRunOk {
     readonly reviewUnavailable: string | null;
     /** CSV records the rules file itself dropped (an `if … skip`, an `end`), or null when none were. */
     readonly skippedByRules: number | null;
+    /** Which of the file's own check numbers and memos the rules file uses, or null when it has none, or no lines to count. */
+    readonly arrival: Arrival | null;
 }
 
 /** One account rewrite an alias performed on this import. */
@@ -606,6 +713,10 @@ export interface CommitResult {
     readonly overrides: number;
     /** Existing journal transactions edited in the same write. */
     readonly journalEdited: number;
+    /** As {@link DryRunOk.arrival}, looked for in the journal as saved. */
+    readonly arrival: Arrival | null;
+    /** Why `arrival` couldn't be worked out, though the import was written. */
+    readonly arrivalFailed: string | null;
 }
 
 /** `POST /api/import/sort` — how many transactions the confirmed re-sort moved. */
@@ -732,21 +843,13 @@ export interface QbListType {
     readonly note: string;
 }
 
-/** `POST /api/import/qb-journal/declare` — what was written. */
-export interface QbDeclareResult {
-    readonly declared: readonly string[];
-    readonly tagged: readonly string[];
-    readonly skipped: readonly {readonly account: string; readonly reason: string}[];
-    readonly files: readonly string[];
-}
-
 /**
- * `GET /api/import/qb-journal/{stageId}` — a staged export's parsed groups,
+ * `POST /api/import/qb-journal/{stageId}/preview` — a staged export's parsed groups,
  * its date-format guess, and which accounts are still unmapped.
  *
- * Read-only and idempotent: calling it again after adding an alias through
- * the existing `PUT /api/aliases/{*journalId}` is how `unmappedAccounts`
- * shrinks, and `idMatches` goes from null to populated once it is empty.
+ * Read-only and idempotent: asking again with more answers is how
+ * `unmappedAccounts` shrinks, and `idMatches` goes from null to populated
+ * once it is empty.
  */
 export interface QbPreview {
     readonly stageId: string;
@@ -776,8 +879,217 @@ export interface QbPreview {
     readonly sample: readonly QbSample[];
     /** Null while any account is unmapped — nothing can be built (and so nothing classified) without one. */
     readonly idMatches: QbIdMatches | null;
-    /** Every built transaction as a review card, keyed by Trans #. Empty while any account is unmapped. */
-    readonly txns: readonly StagedTxn[];
+    /** How many entries a review would cover; null while any account is unmapped. `QbEntries` lists them. */
+    readonly review: QbReviewCounts | null;
+    /** How many records of the file can't be read, and so are left out. */
+    readonly problemCount: number;
+    /** The first of them, in file order. */
+    readonly problems: readonly QbProblem[];
+    /** What the export says is reconciled, an account at a time. */
+    readonly reconciled: readonly QbReconciled[];
+    /** Marks the import doesn't keep, in words. */
+    readonly reconciledNotes: readonly string[];
+    /** Every name an entry uses, a parent before what is under it. Empty from an engine that predates it. */
+    readonly sources: readonly BookSource[];
+    /** Whether everything in the file's own lines would be in the journal, or null for a source whose lines aren't counted. */
+    readonly arrival: Arrival | null;
+    /** What the entries imported before are missing of this file. Null while a name has no account. */
+    readonly fill: BookFill | null;
+    /** How many of the new entries look like ones the journal has from somewhere else. */
+    readonly similar: number;
+}
+
+/** What a name in a whole-book export is, as the engine tells them apart. */
+export type SourceKind =
+    | "bank"
+    | "cash"
+    | "credit-card"
+    | "other-asset"
+    | "other-liability"
+    | "investment"
+    | "tracked"
+    | "income"
+    | "expense"
+    | "equity"
+    | "opening-balance"
+    | "adjustment"
+    | "transfers"
+    | "no-category";
+
+/** One name in a whole-book export: an account, a category, or the other side of a transfer. */
+export interface BookSource {
+    readonly name: string;
+    /** Null for a source that says nothing about its accounts, such as QuickBooks. */
+    readonly role: "account" | "transfer-target" | "category" | "derived" | null;
+    readonly kind: SourceKind | null;
+    /** What the file holds, what to ask about, or the rest. */
+    readonly group: "accounts" | "check" | "sure";
+    readonly check: {readonly reason: string; readonly message: string} | null;
+    readonly description: string | null;
+    readonly entries: number;
+    readonly firstDate: string;
+    readonly lastDate: string;
+    /** A plain number, or null when it is too large to add up. */
+    readonly total: string | null;
+    readonly account: string | null;
+    /** What says it is `account`; null when that is only a suggestion. */
+    readonly answeredBy: string | null;
+    /** The balance the file itself gives it, from its last statement. */
+    readonly statement: {readonly date: string; readonly balance: string} | null;
+}
+
+/** One entry that uses a name, to tell what the name is for. */
+export interface SourceExample {
+    readonly date: string;
+    readonly payee: string;
+    readonly memo: string | null;
+    readonly number: string | null;
+    readonly amount: string | null;
+    /** The other names in the entry, as the file has them. */
+    readonly others: readonly string[];
+}
+
+/** An account the export has reconciled entries in. */
+export interface QbReconciled {
+    readonly account: string;
+    /** What the export calls it. */
+    readonly sources: readonly string[];
+    /** The date of its last reconciled entry. */
+    readonly through: string | null;
+    /** What is reconciled by then, added up, as the journal writes amounts. */
+    readonly balance: string | null;
+    /** All of what the import does about it, in words. */
+    readonly message: string;
+}
+
+/** What an {@link ArrivalMissing} is. */
+export type ArrivalPart = "transaction" | "note" | "check-number" | "class" | "line";
+
+/** Something in the file's own lines that isn't in the journal. */
+export interface ArrivalMissing {
+    readonly part: ArrivalPart;
+    /** 1-based, in the file. */
+    readonly line: number;
+    readonly text: string;
+    /** The record's date and payee as the file has them. */
+    readonly date: string;
+    readonly payee: string;
+    /** Its entry was in the journal before this import, which leaves it alone. */
+    readonly earlier: boolean;
+}
+
+/** One kind of thing, counted. `inFile` is the sum of the others. */
+export interface ArrivalTally {
+    readonly inFile: number;
+    readonly inBooks: number;
+    /** The other half of a transfer that another record has already. */
+    readonly joined: number;
+    /** In a record left out because the journal had an entry of its own for it. */
+    readonly matched: number;
+    /** In a record that is left out because it can't be read. */
+    readonly skipped: number;
+    readonly missing: number;
+}
+
+/** Why a record, or an entry of the journal's, makes a balance another one. */
+export type ArrivalWhy = "twice" | "one-sided" | "category" | "left-out" | "lost" | "again" | "other" | "unsure";
+
+/** One account's own records in the file, added up, and what the journal has in it for the same days. */
+export interface ArrivalSum {
+    /** What the file calls it: several when they became one. */
+    readonly names: readonly string[];
+    readonly account: string;
+    readonly inFile: string;
+    readonly inBooks: string;
+    /** How much more the journal has. Null when they are the same. */
+    readonly difference: string | null;
+    /** All of it is of the user's doing: what they changed, or left out. */
+    readonly isKnown: boolean;
+    /**
+     * What makes the difference, and what can be another amount (`unsure`), which can be
+     * there without one. `line` is null for an entry of the journal's.
+     */
+    readonly records: readonly {
+        readonly line: number | null;
+        readonly date: string;
+        readonly payee: string;
+        readonly amount: string;
+        readonly why: ArrivalWhy;
+    }[];
+    readonly recordsTotal: number;
+    /** The file has where the account starts, so `inFile` is its balance in the app the file is from. */
+    readonly fromStart: boolean;
+    /** How much, and why. */
+    readonly message: string;
+}
+
+/** What the file's own lines hold, compared with the journal. */
+export interface Arrival {
+    readonly transactions: ArrivalTally;
+    readonly notes: ArrivalTally;
+    readonly checkNumbers: ArrivalTally;
+    readonly classes: ArrivalTally;
+    /** The first of them, in file order. */
+    readonly missing: readonly ArrivalMissing[];
+    readonly missingTotal: number;
+    /** How many of those are in entries the journal had before this import. */
+    readonly missingEarlier: number;
+    /** Lines nothing uses, and why. */
+    readonly leftOut: readonly {readonly section: string; readonly code: string; readonly lines: readonly number[]; readonly reason: string}[];
+    /** Each account of the file whose records are counted. Null when the user's answers have changed what they come to. */
+    readonly balances: readonly ArrivalSum[] | null;
+}
+
+/** An account's balance once the import is in the journal, to compare with the app it came from. */
+export interface BookBalance {
+    /** What the export calls it: several when they became one account. */
+    readonly names: readonly string[];
+    readonly account: string;
+    readonly balance: string;
+    /** It holds shares too: `balance` is its cash. */
+    readonly cashOnly: boolean;
+}
+
+/** How many entries each kind of review covers. */
+export interface QbReviewCounts {
+    readonly all: number;
+    /** Those whose category is unknown. */
+    readonly unknown: number;
+}
+
+/** `POST /api/import/qb-journal/{stageId}/entries`: one page of the entries an import would write. */
+export interface QbEntries {
+    /** How many there are on every page together. */
+    readonly total: number;
+    readonly entries: readonly StagedTxn[];
+}
+
+/** One record of a whole-book export that can't be read. */
+export interface QbProblem {
+    /** Names it in a fix, and stays the same when the file is read again. */
+    readonly id: string;
+    /** 1-based, in the file. */
+    readonly line: number;
+    readonly account: string | null;
+    /** The record as the file has it, a field per line. */
+    readonly text: string;
+    /** What is wrong, as a phrase: `no date`. */
+    readonly reason: string;
+    /** What a fix has to say, or null when only the file can be corrected. */
+    readonly fix: "date" | "amount" | null;
+    /** What the account's balance is without, when the record says. */
+    readonly amount: string | null;
+    /** The source says it is reconciled. */
+    readonly reconciled: boolean;
+}
+
+/** What a record that can't be read should have said. */
+export interface BookFix {
+    readonly id: string;
+    /** `YYYY-MM-DD`. */
+    readonly date?: string;
+    /** A plain number. */
+    readonly amount?: string;
 }
 
 /** One `include`d file a commit touched, and whether it is still in date order after the write. */
@@ -805,8 +1117,28 @@ export interface QbCommitResult {
     readonly updatedIds: readonly string[];
     readonly idMatches: QbIdMatches;
     readonly ordering: QbOrdering;
+    /** How many records of the file can't be read, and so are left out. */
+    readonly problemCount: number;
+    /** The first of them, in file order. */
+    readonly problems: readonly QbProblem[];
+    /** What the export says is reconciled, an account at a time. */
+    readonly reconciled: readonly QbReconciled[];
+    /** Marks the import didn't keep, in words. */
+    readonly reconciledNotes: readonly string[];
+    /** Whether everything in the file's own lines is in the journal as saved, or null for a source whose lines aren't counted. */
+    readonly arrival: Arrival | null;
+    /** Why `arrival` couldn't be worked out, though the import was written. */
+    readonly arrivalFailed: string | null;
+    /** The accounts the export holds, with their balances now. */
+    readonly balances: readonly BookBalance[];
     /** Review overrides applied to the written transactions. */
     readonly overrides: number;
     /** Existing journal transactions edited in the same write. */
     readonly journalEdited: number;
+    /** What was filled in, or null when that wasn't asked for. */
+    readonly filled: BookFill | null;
+    /** How many new entries weren't added, because the journal had them from somewhere else. */
+    readonly same: number;
+    /** Each of those, beside the journal's own. */
+    readonly leftOut: readonly SimilarEntry[];
 }

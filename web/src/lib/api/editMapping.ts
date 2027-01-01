@@ -564,12 +564,12 @@ export function isCardTag(name: string): boolean {
 }
 
 /**
- * The engine's reading of one comma segment (`parse.rs tag_in_segment`): a
- * tag when any word precedes its first `:` — the last such word is the name.
+ * The name of the tag in one comma segment, or null: the text touching the
+ * first `:` that has any before it (`parse.rs tag_name_span`), so `ref : 5`
+ * is not a tag.
  */
-function isTagSegment(segment: string): boolean {
-    const colon = segment.indexOf(":");
-    return colon >= 0 && segment.slice(0, colon).trim() !== "";
+export function tagName(segment: string): string | null {
+    return /([^\s:]+):/.exec(segment)?.[1] ?? null;
 }
 
 /**
@@ -581,9 +581,8 @@ export function commentTagNames(comment: string): ReadonlySet<string> {
     const names = new Set<string>();
     for (const line of comment.split("\n")) {
         for (const segment of line.split(",")) {
-            if (!isTagSegment(segment)) continue;
-            const words = segment.slice(0, segment.indexOf(":")).trim().split(/\s+/);
-            names.add(words[words.length - 1]);
+            const name = tagName(segment);
+            if (name !== null) names.add(name);
         }
     }
     return names;
@@ -594,7 +593,7 @@ function lineFreeText(line: string): string {
     return line
         .trim()
         .split(",")
-        .filter((segment) => !isTagSegment(segment))
+        .filter((segment) => tagName(segment) === null)
         .map((segment) => segment.trim())
         .filter((segment) => segment !== "")
         .join(", ");

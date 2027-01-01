@@ -49,6 +49,8 @@ The last line says "after this fee, checking holds $5,360.55, as on the March st
 
 In Ledgeline, [running balances](../journal/running-balances.md) show each assertion as passing or failing next to the balance, and [narrow to the gap](../journal/running-balances.md#narrow-to-the-gap) jumps to the date range where a failing assertion went wrong.
 
+When you import books from Quicken, Banktivity, YNAB or GnuCash, Ledgeline records what they say is reconciled this way, with a tag on the entries that weren't. See [Reconciled entries](../imports/qif.md#reconciled-entries).
+
 ## Cleared and pending status
 
 hledger also lets you mark each transaction's status: `*` for **cleared** (it appears on the statement) and `!` for **pending** (you've entered it but the bank hasn't processed it yet, such as an uncashed check). Many people mark entries cleared as they tick them off a statement.

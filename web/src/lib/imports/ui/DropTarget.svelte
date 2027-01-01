@@ -27,6 +27,7 @@
         formats,
         busy,
         rejection,
+        compact = false,
         onFile,
     }: {
         /** Extensions the engine says it reads, e.g. `["csv","ofx"]`. Drives `accept` and the copy. */
@@ -35,6 +36,8 @@
         busy: boolean;
         /** A file refused before upload (a `.pdf`, an extension this engine does not read). */
         rejection: string | null;
+        /** One line: a file is on screen below, and this is only the way to another. */
+        compact?: boolean;
         onFile: (file: File) => void;
     } = $props();
 
@@ -101,9 +104,9 @@
 </script>
 
 <div
-    class="flex flex-col items-center gap-3 rounded-box border-2 border-dashed px-4 py-10 text-center transition-colors {over
-        ? 'border-primary bg-primary/10'
-        : 'border-base-content/25 bg-base-200'}"
+    class="flex items-center rounded-box border-2 border-dashed px-4 text-center transition-colors {compact
+        ? 'flex-wrap justify-center gap-x-4 gap-y-2 py-2'
+        : 'flex-col gap-3 py-10'} {over ? 'border-primary bg-primary/10' : 'border-base-content/25 bg-base-200'}"
     role="presentation"
     data-testid="imports-drop-target"
     ondragenter={onDragEnter}
@@ -112,15 +115,19 @@
     ondrop={onDrop}
 >
     {#if busy}
-        <span class="loading loading-lg loading-spinner" aria-label="Reading the file"></span>
+        <span class={["loading loading-spinner", !compact && "loading-lg"]} aria-label="Reading the file"></span>
         <p class="text-sm text-muted">Reading the file…</p>
     {:else}
-        <h2 class="text-base font-semibold tracking-tight">Drop a statement here</h2>
-        <p class="max-w-lg text-sm text-muted">
-            Ledgeline reads {formatList(formats)}. It converts whatever you drop to one CSV, offers the rules file that fits it, and shows you every transaction
-            it proposes before anything is written.
-        </p>
-        <button type="button" class="btn btn-primary btn-sm" onclick={() => input?.click()}>Choose file…</button>
+        {#if compact}
+            <p class="text-sm text-muted">Another file? Drop it here.</p>
+        {:else}
+            <h2 class="text-base font-semibold tracking-tight">Drop a statement here</h2>
+            <p class="max-w-lg text-sm text-muted">
+                Ledgeline reads {formatList(formats)}. It converts whatever you drop to one CSV, offers the rules file that fits it, and shows you every
+                transaction it proposes before anything is written.
+            </p>
+        {/if}
+        <button type="button" class={["btn btn-sm", !compact && "btn-primary"]} onclick={() => input?.click()}>Choose file…</button>
         <input bind:this={input} type="file" class="hidden" multiple accept={acceptAttribute(formats)} onchange={onPick} />
     {/if}
 </div>

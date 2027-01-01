@@ -3,41 +3,35 @@
     // its QuickBooks name (made safe where it had to be), the type it will be
     // declared with, where that suggestion came from, and the tags and note
     // the declaration carries. Every type is the person's to confirm: a row
-    // with no suggestion has an empty picker, and Declare accounts (so also
-    // Import) waits until each row has one.
-    //
-    // Declaring goes through `POST /api/import/qb-journal/declare`, the
-    // engine's own writer; nothing here writes text.
+    // with no suggestion has an empty picker, and Import waits until each row has
+    // one. The import itself writes the declarations; nothing here does.
     import type {QbKeepPlan} from "../importTypes";
-    import {ACCOUNT_TYPE_CHOICES, canDeclareKept, keptTagsFor, keptTypeFor, tagsText, typeSourceLabel, untypedAccounts} from "../qbJournalModel";
+    import {ACCOUNT_TYPE_CHOICES, guessedAccounts, keptTagsFor, keptTypeFor, tagsText, typeSourceLabel, untypedAccounts} from "../qbJournalModel";
 
     let {
         plan,
         picks,
         onType,
-        declaring,
-        error,
-        onDeclare,
+        disabled,
     }: {
         plan: QbKeepPlan;
         /** The types picked so far, by export name. */
         picks: Readonly<Record<string, string>>;
         onType: (source: string, letter: string) => void;
-        declaring: boolean;
-        error: string | null;
-        onDeclare: () => void;
+        /** An import is being written. */
+        disabled: boolean;
     } = $props();
 
     const untyped = $derived(untypedAccounts(plan.accounts, picks).length);
-    const canDeclare = $derived(canDeclareKept(plan, picks));
+    const guessed = $derived(new Set(guessedAccounts(plan.accounts, picks).map((account) => account.source)));
     const listedDeclared = $derived(plan.declared);
 </script>
 
-<section class="flex flex-col gap-3 rounded-box border border-warning/40 p-3" aria-label="QuickBooks accounts to declare" data-testid="qb-keep">
-    <h2 class="text-sm font-semibold tracking-tight">Declare QuickBooks accounts</h2>
+<section class="flex flex-col gap-3 rounded-box border border-warning/40 p-3" aria-label="QuickBooks accounts to add" data-testid="qb-keep">
+    <h2 class="text-sm font-semibold tracking-tight">Accounts to add</h2>
     <p class="text-xs text-muted">
-        These accounts are written with their QuickBooks names. Each is declared once with a type, so reports know what it is: check each suggestion and change
-        any that is wrong. A sub-account inherits its parent's type and tags.
+        These accounts keep their QuickBooks names. Import declares each one with a type, so reports know what it is: check each suggestion and change any that
+        is wrong. A sub-account inherits its parent's type and tags.
     </p>
 
     {#if plan.sanitized.length > 0}
@@ -49,6 +43,13 @@
                 {/each}
             </ul>
         </div>
+    {/if}
+
+    {#if guessed.size > 0}
+        <p class="text-sm" data-testid="qb-keep-guessed">
+            {guessed.size === 1 ? "The type marked in amber is" : `The ${guessed.size} types marked in amber are`} only a guess: nothing but the entries says what
+            the account is. An Account List settles {guessed.size === 1 ? "it" : "them"}.
+        </p>
     {/if}
 
     {#if plan.accounts.length > 0}
@@ -75,10 +76,11 @@
                             <td>
                                 <select
                                     class="select-bordered select select-xs"
-                                    class:select-warning={type === null}
+                                    class:select-warning={type === null || guessed.has(account.source)}
+                                    data-look={type === null || guessed.has(account.source) ? "" : undefined}
                                     aria-label={`Type of ${account.name}`}
                                     value={type ?? ""}
-                                    disabled={declaring}
+                                    {disabled}
                                     onchange={(event) => onType(account.source, (event.currentTarget as HTMLSelectElement).value)}
                                     data-testid="qb-keep-type"
                                 >
@@ -109,9 +111,9 @@
                     <li>
                         <span class="font-mono">{account.name}</span>
                         {#if account.differs !== null}
-                            — left as written: {account.differs}
+                            : left as written, {account.differs}
                         {:else}
-                            — adds <span class="font-mono">{tagsText(account.addTags)}</span>
+                            adds <span class="font-mono">{tagsText(account.addTags)}</span>
                         {/if}
                     </li>
                 {/each}
@@ -119,16 +121,7 @@
         </div>
     {/if}
 
-    <div class="flex flex-wrap items-center gap-2">
-        <button type="button" class="btn btn-primary btn-sm" disabled={declaring || !canDeclare} onclick={onDeclare} data-testid="qb-declare">
-            {#if declaring}<span class="loading loading-xs loading-spinner"></span>{/if}
-            Declare accounts
-        </button>
-        {#if untyped > 0}
-            <span class="text-sm text-warning" role="status" data-testid="qb-keep-untyped">{untyped} account{untyped === 1 ? "" : "s"} still need a type.</span>
-        {/if}
-        {#if error !== null}
-            <span class="text-sm text-error-text" role="alert" data-testid="qb-declare-error">{error}</span>
-        {/if}
-    </div>
+    {#if untyped > 0}
+        <p class="text-sm font-medium" role="status" data-testid="qb-keep-untyped">{untyped} account{untyped === 1 ? "" : "s"} still need a type.</p>
+    {/if}
 </section>

@@ -4675,6 +4675,65 @@ async fn a_status_sync_writes_only_the_import_s_own_target() {
     );
 }
 
+/// Rules that learn to read more of a statement give the rest to the entries it
+/// was imported as before, once, and leave what the user wrote.
+#[tokio::test]
+async fn filling_in_adds_what_the_rules_read_now_to_the_entries_held() {
+    require_hledger!();
+    let tree = reimport_tree("bank.csv.rules");
+    import_statement(&tree, "first.ofx").await;
+    let journal = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    let mine = journal
+        .replace("COFFEE SHOP  ;", "Coffee with Ann  ;")
+        .replace("GROCERY MART  ;", "GROCERY MART  ; for the party,");
+    std::fs::write(tree.path("main.journal"), &mine).expect("write");
+    let rules = tree.path("import/bank.csv.rules");
+    let text = std::fs::read_to_string(&rules).expect("rules");
+    let more = text.replace(
+        "comment id:%fitid",
+        "comment read %fitid, id:%fitid\ncode %fitid",
+    );
+    assert_ne!(more, text);
+    std::fs::write(&rules, more).expect("write");
+    tree.state.reopen_editor();
+
+    let fill = |answer: &Value| {
+        let fill = &answer["idMatches"]["fill"];
+        ["entries", "notes", "checkNumbers", "kept"].map(|key| fill[key].as_u64().unwrap_or(99))
+    };
+    let preview = preview_statement(&tree, "first.ofx").await;
+    assert_eq!(fill(&preview), [2, 1, 2, 1], "{preview}");
+    assert_eq!(
+        preview["idMatches"]["fill"]["list"][1]["added"],
+        json!([{"kind": "check-number", "text": "FIT0002", "account": null}])
+    );
+    // Not without being asked.
+    import_statement(&tree, "first.ofx").await;
+    assert_eq!(
+        std::fs::read_to_string(tree.path("main.journal")).expect("journal"),
+        mine
+    );
+
+    let (_, staged) = upload(&tree, "first.ofx", statement("first.ofx")).await;
+    let id = staged["stageId"].as_str().expect("a stageId").to_string();
+    let mut body = dry_run_body(&id, "import/bank.csv.rules");
+    body["fillDetails"] = json!(true);
+    let (status, commit) = post(&tree, "/api/import/commit", body).await;
+    assert_eq!(status, StatusCode::OK, "{commit}");
+    assert_eq!(fill(&commit), [2, 1, 2, 1], "{commit}");
+    let filled = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    assert_eq!(
+        filled,
+        mine.replace(
+            "Coffee with Ann  ; id:",
+            "(FIT0001) Coffee with Ann  ; read FIT0001, id:"
+        )
+        .replace("GROCERY MART", "(FIT0002) GROCERY MART")
+    );
+    let preview = preview_statement(&tree, "first.ofx").await;
+    assert_eq!(fill(&preview), [0, 0, 0, 1], "{preview}");
+}
+
 /// Re-importing the identical statement is a no-op that says so.
 ///
 /// Without an id this is only true because `.latest` happens to cover it; with
@@ -4697,6 +4756,16 @@ async fn re_importing_the_same_statement_reports_every_row_unchanged() {
             "statusChangedTotal": 0,
             "conflicting": [],
             "conflictingTotal": 0,
+            "fill": {
+                "entries": 0,
+                "notes": 0,
+                "checkNumbers": 0,
+                "classes": 0,
+                "tags": 0,
+                "kept": 0,
+                "notEditable": 0,
+                "list": [],
+            },
         }),
         "the whole statement is already in the journal, and identically: {preview}"
     );
@@ -4780,6 +4849,75 @@ async fn the_same_statement_under_a_new_name_is_not_imported_twice() {
         after.contains("2026-01-05 * COFFEE SHOP"),
         "and the hold still settled:\n{after}"
     );
+}
+
+/// A QFX download with no rules file yet: draft one, save it, import. The
+/// check number is the code, the memo is beside the name, a row with neither
+/// is clean, and the same file again matches every row by its id, whatever
+/// the memo says.
+#[tokio::test]
+async fn a_first_qfx_import_keeps_check_numbers_and_memos() {
+    let tree = Tree::bare();
+    let row = |day: u8, rest: &str| {
+        format!(
+            "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>2026010{day}<TRNAMT>-4.50<FITID>F{day}{rest}</STMTTRN>\n"
+        )
+    };
+    let qfx = format!(
+        "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nENCODING:UTF-8\n\n\
+         <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD\n\
+         <BANKACCTFROM><ACCTID>1234<ACCTTYPE>CHECKING</BANKACCTFROM>\n\
+         <BANKTRANLIST>\n{}{}{}</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n",
+        row(5, "<CHECKNUM>1041<NAME>CHECK 1041"),
+        row(
+            6,
+            "<NAME>(K.17)HARBOR MARKET<MEMO>A, id:F7, 8841: PIER [12/31]"
+        ),
+        row(7, "<NAME>PIER 9"),
+    )
+    .into_bytes();
+
+    let (status, staged) = upload(&tree, "bank.qfx", qfx.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{staged}");
+    let rules_id = "import/bank.csv.rules";
+    let request = json!({
+        "stageId": staged["stageId"], "id": rules_id, "account1": "assets:bank:checking",
+    });
+    let (status, draft) = post(&tree, "/api/rules-create", request).await;
+    assert_eq!(status, StatusCode::OK, "{draft}");
+    let mut items = draft["doc"]["items"].clone();
+    for item in items.as_array_mut().expect("items") {
+        let item = item.as_object_mut().expect("an item");
+        for key in ["id", "line", "lines", "layout"] {
+            item.remove(key);
+        }
+    }
+    let save = json!({"revision": "", "items": items, "delete": []});
+    let (status, saved) = put(&tree, &format!("/api/rules/{rules_id}"), save).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+
+    let mut commit = dry_run_body(staged["stageId"].as_str().expect("a stageId"), rules_id);
+    commit["writeAssertion"] = json!(false);
+    let (status, done) = post(&tree, "/api/import/commit", commit).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["imported"], json!(3), "{done}");
+    let journal = std::fs::read_to_string(tree.path("main.journal")).expect("journal");
+    for header in [
+        "2026-01-05 (1041) CHECK 1041  ; id:F5\n",
+        "2026-01-06 () (K.17)HARBOR MARKET  ; id:F6, A, id :F7, 8841: PIER [12/31]\n",
+        "2026-01-07 PIER 9  ; id:F7\n",
+    ] {
+        assert!(journal.contains(header), "{header}\n{journal}");
+    }
+
+    // Under another name, so only the ids can recognise the rows.
+    let (_, staged) = upload(&tree, "again.qfx", qfx).await;
+    let mut again = dry_run_body(staged["stageId"].as_str().expect("a stageId"), rules_id);
+    again["csvPath"] = json!("import/again.csv");
+    let (status, preview) = post(&tree, "/api/import/dry-run", again).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["idMatches"]["unchanged"], json!(3), "{preview}");
+    assert_eq!(preview["count"], json!(0), "{preview}");
 }
 
 /// A status sync **never** reaches outside the file the import writes to.

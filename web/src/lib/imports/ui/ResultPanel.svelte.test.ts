@@ -21,6 +21,8 @@ function commit(ordering: CommitResult["ordering"]): CommitResult {
         idMatches: null,
         overrides: 0,
         journalEdited: 0,
+        arrival: null,
+        arrivalFailed: null,
     } as CommitResult;
 }
 
@@ -55,5 +57,33 @@ describe("COMPONENT ResultPanel — automatic date order", () => {
         show(commit({inOrder: false, moves: [MOVE], sorted: 0}));
         expect(screen.getByTestId("imports-out-of-order")).toBeTruthy();
         expect(screen.getByTestId("imports-auto-sort-link").getAttribute("href")).toContain("/settings?tab=journal");
+    });
+});
+
+describe("COMPONENT ResultPanel — what the rules file left out", () => {
+    it("says so when the count couldn't be made, and that the import was written", () => {
+        show({...commit({inOrder: true, moves: [], sorted: 0}), arrivalFailed: "main.journal can't be read"});
+        const said = screen.getByTestId("arrival-failed").textContent;
+        expect(said).toContain("The import was written");
+        expect(said).toContain("main.journal can't be read");
+    });
+
+    it("says which details of the file the journal doesn't have", () => {
+        const none = {inFile: 0, inBooks: 0, joined: 0, matched: 0, skipped: 0, missing: 0};
+        show({
+            ...commit({inOrder: true, moves: [], sorted: 0} as unknown as CommitResult["ordering"]),
+            arrival: {
+                transactions: {...none, inFile: 3, inBooks: 3},
+                notes: {...none, inFile: 1, missing: 1},
+                checkNumbers: none,
+                classes: none,
+                missing: [{part: "note", line: 7, text: "spring order", date: "2025-06-03", payee: "Fernwood Dairy", earlier: false}],
+                missingTotal: 1,
+                missingEarlier: 0,
+                leftOut: [],
+                balances: [],
+            },
+        });
+        expect(screen.getByTestId("imports-unused").textContent).toContain("The rules file doesn't use 1 memo, so your journal doesn't have it.");
     });
 });

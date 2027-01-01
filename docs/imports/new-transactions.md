@@ -61,6 +61,7 @@ Press **Test Import** to run a dry run. It writes nothing: Ledgeline works out w
 - a status line, and the proposed transactions exactly as they will be appended;
 - a warning if the import would silently drop rows dated on or before the last import from this CSV, as `hledger import` does. Rows your journal already holds by [id](#re-downloading-a-statement) aren't counted, because they aren't missing;
 - a note counting the rows a `skip` or `end` rule in your rules file dropped;
+- the check numbers and memos the statement has and the rules file doesn't use, with their lines. A rules file that never mentions a column isn't an error, so nothing else would tell you. Give the column a field in [Edit Rules](rules-editor.md), `code` for a check number and `comment` for a memo, if you want to keep them;
 - the balance check, if you gave a balance;
 - any accounts your [account aliases](../settings/account-aliases.md) would rename, measured by running the import with and without them;
 - a notice if a plain `hledger import` from a terminal would produce different account names, with a one-click fix that writes the matching `--alias` lines to `hledger.conf`;
@@ -201,6 +202,10 @@ The dry run lists the status changes and conflicts before you write anything. Ea
 Status changes only apply when the rules file sets a `status` field, and only to transactions in the file you are importing into. Rules files without an `id:` line keep hledger's date-based behaviour exactly.
 
 If Ledgeline can't read the transactions hledger proposes, it can't check their ids against the journal. The dry run then says so, gives the reason, and **Write changes** is disabled, because writing could duplicate rows you already have. The same reason explains when the review buttons are missing. [Matching a re-download by row id](../development/imports-internals.md#matching-a-re-download-by-row-id) has the details.
+
+### Fill in missing details
+
+When you change a rules file to keep more, a check number or a memo for example, the transactions you imported before don't have it. Import their statement again with the new rules. The dry run then offers to **Fill in missing details**, with a list of what each transaction would get. It adds a note, check number or tag only where the transaction has none, and changes nothing else. A transaction that already has something else there keeps it, and is counted. This needs the `id:` line above, and works on transactions in the file you are importing into. From a terminal, use `--fill-details`.
 
 ## Doing it from a terminal
 

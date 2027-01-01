@@ -6,7 +6,7 @@ import {describe, expect, it} from "vitest";
 import {qbStagedTxnWire, stagedTxnWire, txnFixture} from "#lib/testing/reviewFixture.js";
 import {ApiShapeError} from "./client";
 import {decodeCsvStagedTxn, decodeJournalRulePreview, decodeQbStagedTxn, decodeRulePreview, decodeStagedRecords} from "./importReviewDecode";
-import {decodeCommitResult, decodeDryRun, decodeQbPreview} from "./nativeDecode";
+import {decodeCommitResult, decodeDryRun, decodeQbEntries, decodeQbPreview} from "./nativeDecode";
 import {decodeKeySimilarSet, decodeSimilarSet} from "./reviewDecode";
 
 const DRY_RUN = {
@@ -93,8 +93,16 @@ describe("UNIT importReviewDecode — QuickBooks staged transactions", () => {
         expect(() => decodeQbStagedTxn(qbStagedTxnWire(txnFixture(1, "Office"), "1", {classification: "maybe"}), "t")).toThrow(/classification/);
     });
 
-    it("rides on the preview", () => {
-        const preview = decodeQbPreview({
+    it("come a page at a time, with how many there are", () => {
+        const page = decodeQbEntries({total: 7, entries: [qbStagedTxnWire(txnFixture(1, "Office"), "1042")]});
+        expect(page.total).toBe(7);
+        expect(page.entries.map((txn) => txn.ref)).toEqual([{kind: "qb", id: "1042"}]);
+        expect(() => decodeQbEntries(null)).toThrow(/expected an object/);
+        expect(() => decodeQbEntries({entries: []})).toThrow(/total/);
+    });
+
+    it("are counted by the preview", () => {
+        const preview = {
             stageId: "s1",
             transactionCount: 1,
             postingCount: 2,
@@ -102,9 +110,9 @@ describe("UNIT importReviewDecode — QuickBooks staged transactions", () => {
             unmappedAccounts: [],
             sample: [],
             idMatches: null,
-            txns: [qbStagedTxnWire(txnFixture(1, "Office"), "1042")],
-        });
-        expect(preview.txns.map((txn) => txn.ref)).toEqual([{kind: "qb", id: "1042"}]);
+        };
+        expect(decodeQbPreview({...preview, review: {all: 9, unknown: 2}}).review).toEqual({all: 9, unknown: 2});
+        expect(decodeQbPreview({...preview, review: null}).review).toBeNull();
     });
 });
 

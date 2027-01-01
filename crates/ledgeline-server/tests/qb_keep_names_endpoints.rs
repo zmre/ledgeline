@@ -433,9 +433,32 @@ async fn keep_mode_writes_names_that_need_changing_safely_and_lists_them() {
         "{text}"
     );
     assert!(text.contains("    Legacy Petty Cash"), "{text}");
-    assert!(!text.contains("(Legacy)"), "{text}");
-    assert!(!text.contains('#'), "{text}");
-    assert_eq!(declaration(&text, "Legacy Petty Cash").len(), 1, "{text}");
+    // What the export called them is kept on the declarations, and nowhere
+    // else: neither spelling is an account's name.
+    let petty_cash = declaration(&text, "Legacy Petty Cash");
+    assert_eq!(petty_cash.len(), 1, "{text}");
+    assert!(
+        petty_cash[0].contains("original: (Legacy) Petty Cash"),
+        "{text}"
+    );
+    let fees = declaration(&text, "6100 G&A:6130 Bank No.Fees, wire");
+    assert_eq!(fees.len(), 1, "{text}");
+    assert!(
+        fees[0].contains("original: 6100 G&A:6130 Bank #Fees wire"),
+        "{text}"
+    );
+    for odd in ["(Legacy)", "#"] {
+        assert!(
+            text.lines()
+                .filter(|line| line.contains(odd))
+                .all(|line| line.starts_with("account ")
+                    && line
+                        .split("  ;")
+                        .next()
+                        .is_some_and(|name| !name.contains(odd))),
+            "{text}"
+        );
+    }
 
     // Stable on a second run: the same names, nothing pending, nothing new.
     let again = tree.stage("odd-names.xlsx").await;
@@ -504,6 +527,48 @@ async fn keep_mode_never_redeclares_and_adds_the_lists_missing_tags_only_where_t
         ["account 3000 Member Equity  ; type: L"],
         "a declared type is never changed: {text}"
     );
+}
+
+/// The screen writes nothing before Import, so the types and the list's tags
+/// go in with the entries.
+#[tokio::test]
+async fn a_commit_declares_the_kept_accounts_and_adds_the_lists_tags_itself() {
+    let tree = Tree::with_journal(
+        "account Riverbank BUSINESS CHECKING (0002)\n\
+         \n\
+         2026-01-01 opening balances\n\
+         \x20   Riverbank BUSINESS CHECKING (0002)   $1000.00\n\
+         \x20   3000 Member Equity\n",
+    );
+    let stage = tree.stage("simple.xlsx").await;
+    tree.give_list(&stage, "account-list.xlsx").await;
+    let preview = tree.preview(&stage, None).await;
+    let accounts = preview["keep"]["accounts"].as_array().expect("accounts");
+    let mapping: serde_json::Map<String, Value> = accounts
+        .iter()
+        .map(|account| {
+            let answer = json!({ "account": account["name"], "type": account["type"] });
+            (
+                account["source"].as_str().expect("source").to_string(),
+                answer,
+            )
+        })
+        .collect();
+    let (status, body) = tree
+        .post(
+            "/api/import/qb-journal/commit",
+            json!({ "stageId": stage, "mode": "keep", "mapping": mapping }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let text = tree.journal_text();
+    assert_eq!(
+        declaration(&text, "Riverbank BUSINESS CHECKING (0002)"),
+        ["account Riverbank BUSINESS CHECKING (0002)  ; type:C"],
+        "{text}"
+    );
+    let equity = declaration(&text, "3000 Member Equity");
+    assert!(equity[0].contains("type:"), "{equity:?}");
 }
 
 #[tokio::test]

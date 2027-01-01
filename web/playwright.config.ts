@@ -167,6 +167,15 @@ export default defineConfig({
             url: "http://127.0.0.1:5089/",
             reuseExistingServer: false,
         },
+        {
+            // The whole-book import engine (e2e/bookImport.e2e.ts): an empty
+            // journal in target/e2e-book-import/, gitignored and staged fresh on
+            // every run, because the spec imports a Quicken file into it.
+            command: `rm -rf ../target/e2e-book-import && mkdir -p ../target/e2e-book-import && echo "; Staged by web/playwright.config.ts for the whole-book import e2e. Not a fixture." > ../target/e2e-book-import/main.journal && exec ${process.env.LEDGELINE_BIN ?? "../target/debug/ledgeline"} --server ../target/e2e-book-import/main.journal --port 5084 --allow-origin http://localhost:4173`,
+            env: ENGINE_ENV,
+            url: "http://127.0.0.1:5084/",
+            reuseExistingServer: false,
+        },
         {command: "bun run build && bun run preview", port: 4173},
     ],
     // With multiple webServers playwright does not infer baseURL from `port`.

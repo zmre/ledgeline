@@ -174,13 +174,17 @@ pub(crate) fn comment_with(comment: &str, tags: &[(&str, &str)]) -> String {
 }
 
 /// A transaction built by Ledgeline: no position, no file — placement is
-/// [`crate::edit::JournalEditor::add_transactions`]'s job.
+/// [`crate::edit::JournalEditor::add_transactions`]'s job. A `date:` tag in a
+/// posting's comment dates that posting, as it will once it is in a file.
 pub(crate) fn new_transaction(
     date: &str,
     description: &str,
     comment: String,
-    postings: Vec<Posting>,
+    mut postings: Vec<Posting>,
 ) -> Transaction {
+    for posting in &mut postings {
+        (posting.date, posting.date2) = crate::journal_text::posting_dates(&posting.comment, date);
+    }
     let tags = crate::parse::parse_tags(&comment);
     Transaction {
         account_prefix: None,
@@ -212,8 +216,6 @@ pub fn entry_for(rule: &PeriodicTransaction, recognized: &str, date: &str) -> Tr
             generated: None,
             elided: false,
             balance_assertion: None,
-            date: None,
-            date2: None,
             ..posting.clone()
         })
         .collect();

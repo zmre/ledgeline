@@ -554,21 +554,12 @@ fn numbers_suggest_a_type_by_their_leading_digit() {
 // ---------------------------------------------------------------------------
 
 fn posting(account: &str, cents: i128) -> QbPosting {
-    QbPosting {
-        account: account.to_string(),
-        amount: Dec::new(cents, 2),
-        memo: None,
-        class: None,
-        customer: None,
-        vendor: None,
-        name: None,
-        units: None,
-    }
+    QbPosting::new(account, Dec::new(cents, 2))
 }
 
 fn export(postings: &[(&str, i128)]) -> QbJournal {
-    QbJournal {
-        transactions: vec![QbTransaction {
+    QbJournal::new(
+        vec![QbTransaction {
             id: "1".into(),
             date: "2026-01-02".into(),
             transaction_type: "Journal Entry".into(),
@@ -577,14 +568,13 @@ fn export(postings: &[(&str, i128)]) -> QbJournal {
             postings: postings.iter().map(|(a, c)| posting(a, *c)).collect(),
             status: ImportStatus::Unmarked,
         }],
-        date_format: DateFormatGuess {
+        DateFormatGuess {
             format: "%m/%d/%Y".into(),
             confidence: 1.0,
             ambiguous: false,
         },
-        source: ImportSource::QuickBooks,
-        account_kinds: BTreeMap::new(),
-    }
+        ImportSource::QuickBooks,
+    )
 }
 
 fn journal(text: &str) -> Journal {
@@ -825,9 +815,22 @@ fn only_quickbooks_offers_keep() {
 }
 
 #[test]
-fn keep_account_prefers_an_existing_alias() {
-    let book = journal("alias 1010 Checking = assets:checking\n");
-    let aliases = crate::qb_import::plain_aliases(&book);
-    assert_eq!(keep_account("1010 Checking", &aliases), "assets:checking");
-    assert_eq!(keep_account("Loan #2", &aliases), "Loan No.2");
+fn a_kept_name_that_had_to_change_is_remembered() {
+    let parsed = export(&[("Loan #2", -100), ("1010 Checking", 100)]);
+    let plan = keep_plan(&parsed, &journal(""), None);
+    let tags = |at: usize| keep_declaration(&plan.pending[at], AccountType::Liability).tags;
+    assert_eq!(
+        tags(0),
+        [
+            ("type".to_string(), "L".to_string()),
+            ("original".to_string(), "Loan #2".to_string())
+        ]
+    );
+    assert_eq!(tags(1), [("type".to_string(), "L".to_string())]);
+
+    let kept = journal("account Loan No.2  ; type: L, original: Loan #2\n");
+    let plan = keep_plan(&parsed, &kept, None);
+    let pending: Vec<&str> = plan.pending.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(pending, ["1010 Checking"]);
+    assert_eq!(plan.aliased, 0);
 }

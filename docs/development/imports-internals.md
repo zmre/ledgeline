@@ -31,7 +31,14 @@ Statement conversion handles CSV/TSV/SSV, OFX/QFX/QBO, and xls/xlsx/xlsm/xlsb/od
 | `crates/ledgeline-core/src/rules/exec/` | The native rules engine: runs a rules file over CSV data the way hledger's CSV reader does |
 | `crates/ledgeline-core/src/convert/` | Statement preprocessors: `ofx`, `spreadsheet`, `delimited`, shared `encoding` |
 | `crates/ledgeline-core/src/reimport.rs` | Matching a re-downloaded statement against the journal by row id, and the four-way split that follows |
+| `crates/ledgeline-core/src/journal_text.rs` | Making a payee, memo, code or category name safe to write |
 | `crates/ledgeline-core/src/sort.rs` | Format-preserving date sort of a journal file |
+| `crates/ledgeline-core/src/reconcile/` | Reconciled periods: the tags, reading and writing the `Statement balance` entry, and working both out from an export's marks |
+| `crates/ledgeline-server/src/import_marks.rs` | Lining an export's marks up with the journal, and saying the result in words |
+| `crates/ledgeline-core/src/source_names.rs` | What an imported file calls each account: looking a name up, and the `original:` tags that remember it |
+| `crates/ledgeline-server/src/original_names_api.rs` | `/api/import/original-names`: moving names out of `alias` lines onto accounts |
+| `crates/ledgeline-core/src/import/sources.rs` | An imported file's names as a mapping screen lists them: what each is, how much it is used, and a few entries that show what it is for |
+| `crates/ledgeline-server/src/import_sources_api.rs` | The routes that screen asks: names with the answers so far, examples, entries, problems, and reading a corrected file |
 | `crates/ledgeline-core/src/journals.rs` | Ranking candidate target journals, by content only |
 | `crates/ledgeline-core/src/aliases.rs` | `alias` directives: forwarding them to `--alias`, and the one-line-wide span editor |
 | `crates/ledgeline-core/src/hledger_conf.rs` | `hledger.conf`: reading its `--alias` options, and the escaping rule for writing one |
@@ -488,6 +495,8 @@ $ hledger print -f bank.csv --rules bank.csv.rules -O json | jq '.[0].ttags'
 [["id","FIT0001"]]
 ```
 
+`NAME` and `MEMO` reach their columns as the bank wrote them, with one exception: `id:` where it would start a tag is written `id :`. A drafted file puts the memo in the comment after `id:%fitid`, and the id index reads every `id:` a transaction has, so a memo holding another row's id would make that row look already imported.
+
 A `FITID` reaches the `fitid` column **with its commas removed**. An hledger tag value ends at the first comma (verified against 2.0 and 1.52), and our own `parse::parse_tags` splits the same way. One credit union's Web Connect file writes `20260227 212165 561,516 1,041,790`, which hledger reads back as `20260227 212165 561`. Every row sharing that prefix then shares an id, so the second row is classified against the first and silently left out. `convert::ofx::tag_safe` strips the commas and collapses whitespace runs, and `a_fitid_with_commas_survives_as_a_whole_hledger_tag` pins it. A draft from `rules/generate.rs` writes `comment id:%fitid` whenever the data has a `fitid` column, so a rules file made by Ledgeline is on this path from its first import.
 
 The tag must also come through **our own** parser, and that is the part that matters. `parse.rs`'s
@@ -940,6 +949,359 @@ How to export the report and map accounts is on the user page, [Importing from Q
 
 Re-imports are deduplicated by QuickBooks' own Trans #, which every imported transaction carries as an `id:` tag. The commit uses the same id index as the CSV/OFX path's [re-download matching](#matching-a-re-download-by-row-id): a transaction whose id is already in the journal is left alone, and one whose id is present but whose content differs is reported as a conflict and never overwritten. That is why re-running "All dates" every time is safe, and it is the recommended practice.
 
+## What a source calls each account
+
+Quicken, QuickBooks and the rest name accounts their own way. `ledgeline_core::source_names` finds the journal account a name stands for, and says how to remember an answer. It looks in this order:
+
+1. The answer the user just gave, then an `original:` tag for that name.
+2. For the nearest name above it (`Auto` for `Auto:Fuel`) that has an answer, a tag or a plain alias: that account, and the rest of the name. A tag wins over an alias for the same name.
+3. An account declared under that very name.
+
+Names two accounts both claim have no answer. Only an account's own tag counts: hledger passes tags down to sub-accounts, where each would claim the name again. A category is never read as a child of an account with the same name.
+
+The commit request's `mapping` holds the answers, by the file's name for each account:
+
+```json
+{
+    "stageId": "f3a1…",
+    "mapping": {
+        "Checking": {"account": "assets:bank:joint"},
+        "Food": {"account": "expenses:food"},
+        "Old Loan": {"account": "liabilities:loan", "kind": "other-liability", "type": "L"}
+    }
+}
+```
+
+`kind` and `type` are only needed to overrule what the preview said a name is. Everything is written in one save: declarations, tags, then entries. `ImportWrite` carries all of it, so when any part is refused, every file stays as it was.
+
+- An account nothing declares is declared, with a type, `clearing:` when it is where transfers pass through, and the source's description of it as the note. The note comes first, so that it reads as text: `account assets:bank:joint  ; Joint account, type: C, original: Checking`.
+- A tag is written only when the journal would not already read the name that way. A name moved to another account loses its old tag.
+- An account already declared keeps what is written there. It gets the source's description only when it has no note.
+
+A tag's value ends at a comma, so commas become spaces, and names are compared after the same change. When that makes two names of one file the same and they belong to different accounts, the one with the comma is escaped: `original: Meals%2C Travel`. The response lists names that could still not be remembered in `notRemembered`, and what was written on accounts in `declared`:
+
+```json
+{
+    "imported": 1204,
+    "declared": {
+        "declared": ["assets:bank:joint", "liabilities:loan"],
+        "tagged": ["expenses:food"],
+        "skipped": [],
+        "files": ["accounts.journal"]
+    },
+    "notRemembered": []
+}
+```
+
+### The mapping screen's API
+
+All of these are under `/api/import/qb-journal/{stageId}`, for every whole-book source. None of them writes to the journal. The user's answers are not kept on the server: a request carries the ones made so far in `mapping`, in the commit's shape.
+
+| Request | Answers |
+| --- | --- |
+| `GET …?mode=` | The preview with nothing answered |
+| `POST …/preview` | The preview with `mapping` applied |
+| `GET …/examples?name=` | A few entries that use one name |
+| `POST …/entries` | The entries as review rows, a page at a time |
+| `POST …/details` | What the entries imported before are missing of the file, a page at a time |
+| `POST …/similar` | New entries that look like ones the journal has from somewhere else, a page at a time |
+| `GET …/problems?offset=&limit=` | The records that can't be read, a page at a time |
+| `PUT …` | The file read again, after the user corrected it |
+
+The preview stays small whatever the size of the file: it has the names and the counts, and no entries. The examples below come from one file with six entries and a seventh that can't be read. `mode` is `rename` or `keep` in the two `POST` bodies as in the query.
+
+**The preview.** `POST …/preview` with the answers so far. A name may have a `kind` and no `account` yet, which changes what is suggested for it. A commit refuses such a name.
+
+With `"suggested": true`, a name with no answer counts as going where it is suggested to, so `idMatches`, `review` and `arrival` are those of importing now. The screen always asks this way. `"fixes": [{"id": "…", "date": "2026-01-11"}]` corrects records that can't be read, each with a `date`, an `amount` or both, by the `id` it has in `problems`. The `entries` and commit requests take `fixes` too.
+
+```json
+{"mapping": {"Food": {"account": "expenses:food"}, "Checking": {"kind": "cash"}}}
+```
+
+Both previews have these among their fields. Two of the four `sources` are shown:
+
+```json
+{
+    "unmappedAccounts": ["Checking", "Gifts", "Old Savings"],
+    "sources": [
+        {
+            "name": "Food",
+            "role": "category",
+            "kind": "expense",
+            "group": "sure",
+            "check": null,
+            "description": "Groceries",
+            "entries": 4,
+            "firstDate": "2026-01-05",
+            "lastDate": "2026-01-08",
+            "total": "46.50",
+            "account": "expenses:food",
+            "answeredBy": "chosen",
+            "statement": null
+        },
+        {
+            "name": "Old Savings",
+            "role": "transfer-target",
+            "kind": "tracked",
+            "group": "check",
+            "check": {
+                "reason": "not-in-file",
+                "message": "Transfers name this account, but the file doesn't hold it. It may be closed, or left out of the export."
+            },
+            "description": null,
+            "entries": 1,
+            "firstDate": "2026-01-10",
+            "lastDate": "2026-01-10",
+            "total": "100.00",
+            "account": "assets:Old Savings",
+            "answeredBy": null,
+            "statement": null
+        }
+    ],
+    "review": null,
+    "problemCount": 1,
+    "problems": [
+        {
+            "id": "…",
+            "line": 53,
+            "account": "Checking",
+            "text": "D1/11/26\nTnothing\nPBad\nLFood",
+            "reason": "\"nothing\" isn't an amount",
+            "fix": "amount",
+            "amount": null,
+            "reconciled": false
+        }
+    ],
+    "arrival": null
+}
+```
+
+- `sources` has every name an entry uses, a parent before what is under it. `name` is the key of an answer in `mapping`.
+- `role` is `account`, `transfer-target`, `category` or `derived`, and `null` for a source that says nothing about its accounts, such as QuickBooks. `kind` is `bank`, `cash`, `credit-card`, `other-asset`, `other-liability`, `investment`, `tracked`, `income`, `expense`, `equity`, `opening-balance`, `adjustment`, `transfers` or `no-category`. It is the user's own once they chose one.
+- `group` is the part of the screen: `accounts` for what the file holds, `check` for what to ask about, `sure` for the rest. `check.reason` is `not-in-file`, `type-unknown`, `no-category`, `looks-like-transfers`, `name-suggests-other`, `mixed-signs`, `few-entries` or `claimed-twice`. An answer, or a kind alone, settles the check, so the name has another group in the next preview.
+- `total` is a plain decimal, or `null` when it is too large to add up.
+- `answeredBy` is `chosen`, `original`, `alias`, `same-name` or `kept`. It is `null` when `account` is only a suggestion.
+- `review` is `null` until every name has an account, like `idMatches`. Then it counts what a review would cover: `{"all": 6, "unknown": 1}`.
+- `problems` has the first 200, and `problemCount` counts them all. `fix` is what a correction has to say, or `null` when only the file can be corrected. An `id` stays the same when the file is read again.
+- `statement` is the balance the file itself gives an account, `{"date": "2026-01-31", "balance": "760.00"}`, from its last statement.
+- `arrival` is [the count of the file's own lines](#counting-a-files-own-lines), or `null` while a name has no account and for a file with no lines to count.
+
+**Examples.** `GET …/examples?name=Food` has up to five entries, newest first: the two newest, the oldest and the two largest. `memo` is the first memo that isn't the payee. A name that isn't in the file is a `400`. Two of this name's four:
+
+```json
+{
+    "name": "Food",
+    "examples": [
+        {"date": "2026-01-08", "payee": "Green Grocer", "memo": "refund", "number": null, "amount": "-2.00", "others": ["Checking"]},
+        {"date": "2026-01-06", "payee": "Green Grocer", "memo": "weekly shop", "number": "101", "amount": "41.50", "others": ["Checking"]}
+    ]
+}
+```
+
+**Entries.** `POST …/entries` lists what the import would write, built with `mapping`. It is a `400` while a name has no account.
+
+```json
+{
+    "mapping": {
+        "Checking": {"account": "assets:bank:joint"},
+        "Food": {"account": "expenses:food"},
+        "Gifts": {"account": "expenses:unknown"},
+        "Old Savings": {"account": "assets:bank:old"}
+    },
+    "show": "unknown",
+    "offset": 0,
+    "limit": 200
+}
+```
+
+```json
+{
+    "total": 1,
+    "entries": [
+        {
+            "index": 5,
+            "date": "2026-01-09",
+            "description": "Kite Shop",
+            "unknown": true,
+            "id": "qif-fb202e560461c48f",
+            "classification": "new",
+            "fingerprint": "6e-dea7a9986adab4c8",
+            "key": "kite shop",
+            "suggestions": []
+        }
+    ]
+}
+```
+
+- `show` is `all` (the default), `unknown`, for the entries whose category is unknown, or `added`, for those the import adds: not held already, nor probably the same as one that is. `ids` narrows it to those entries. `limit` is 200 unless given, and at most 1,000.
+- `total` counts every page. `index` is the entry's place among all of them, counted from 1, whatever page or `show` it came from.
+- Each entry is a whole review row, as `/api/review/queue` has it; the example leaves out its postings and tags. Its `id` and `fingerprint` go in the commit's `overrides`.
+
+**Missing details.** The preview's `fill` counts what the entries imported before are missing of what their file says: `entries`, `notes`, `checkNumbers`, `classes`, `tags`, `accounts` and `marked`, the lines that would be marked reconciled. `kept` counts what isn't added because something else is there, and `notEditable` the entries in a file Ledgeline doesn't change. `reconciled` and `reconciledNotes` in it are the preview's own two fields as they would be with the details filled in. `POST …/details` lists the entries, with `"kept": true` those that keep something of their own:
+
+```json
+{
+    "total": 1,
+    "entries": [
+        {
+            "index": 2,
+            "date": "2026-01-13",
+            "description": "Lunch out",
+            "added": [{"kind": "note", "text": "Lunch / with Ann", "account": null}],
+            "kept": [],
+            "editable": true
+        }
+    ],
+    "accounts": []
+}
+```
+
+A commit with `"fillDetails": true` adds them, in the same save as the import, and answers with `filled`. `import/details.rs` decides what one entry is missing. It pairs the entry's lines with the file's by account and amount, then by amount alone. `filling_in_only_ever_adds` checks that nothing written is lost and that the second time changes nothing. A bank statement's dry run has the same counts and list in `idMatches.fill`, and its commit takes `fillDetails` too.
+
+Filling in also marks lines reconciled that an ordinary import leaves alone. `plan_flags_with(…, HeldLines::Record)` plans those as a first import would have.
+
+**Probably the same.** The preview's `similar` counts the new entries that look like one the journal has from somewhere else, and `POST …/similar` lists them:
+
+```json
+{
+    "total": 1,
+    "entries": [
+        {
+            "id": "qif-2f03a57c7b60d46d",
+            "date": "2026-02-07",
+            "description": "MARKET 0042",
+            "amount": "$-42.10",
+            "account": "assets:bank:checking",
+            "existing": {"index": 1, "date": "2026-02-07", "description": "Corner Market", "amount": "$-42.10"},
+            "same": ["date", "amount"],
+            "replaces": false,
+            "leftOut": true,
+            "ifSame": "Nothing is added, and yours gets the file's id."
+        }
+    ]
+}
+```
+
+A commit leaves out only what it names: `"same": [{"id": "qif-2f03a57c7b60d46d", "index": 1}]`, with the `index` of the journal's entry from the list. That entry gets the id. Any other entry is added, so a screen that didn't show the list can't leave anything out. When a named pair isn't one the server finds by then, or its line isn't what it was when it was listed, the commit is a `409` and writes nothing. The answer has each pair it left out in `leftOut`, shaped as above, and their number in `same`. In `arrival`, `matched` counts them apart from `inBooks`.
+
+`import/lookalikes.rs` finds the pairs: the amount and the account have to be equal, and each entry is in one pair at most, the most alike first. `import_similar.rs` says which of the journal's entries it may look at. One with an id that the same source could have made (`ImportSource::can_have_made`) is never one of them, nor is one that can't be edited. An entry somebody typed that was matched to one line of it is looked at again for its other lines.
+
+A new entry is first compared by its line for the account whose register it is in. The screen leaves it out unless it is ticked (`leftOut`), if the journal has all that it moves between the person's accounts and the person's entry would get nothing but an id. Entries with a line for another register are then compared by any line. Those do more than what they look like, so they are listed and added. A new entry is compared even when it is a split that joins a transfer.
+
+`import_typed.rs` says what becomes of the person's entry (`Fit`), and `ifSame` says that in words. Each line of the new one for an account of the person's is looked for in their entry, then in their other entries from up to five days away (`import_transfers::Known::there`). A deposit that has it gets the id of the transfer. A line that is nowhere is written to their entry only when the person says that the two are the same, and only when that has one line left that is for none of their accounts: that line gets so much less. No line is ever taken out, and every `id:` the entry had stays (`import_typed::as_typed`). An entry that lacks a transfer which the journal has by itself can't be updated from the file (`Classified::is_apart`).
+
+A pair with `"same": ["transfer"]` is one that `import_transfers` made. Those are never `leftOut`. `replaces` says that the new entry is a split that takes the place of the journal's, so it is still one more entry imported. One new split can be in several of these pairs. A pair that can't be joined without losing something is a `400`: its entry has no id to itself, its lines aren't the transfer any more, or one has a date or a balance assertion. So is one line of the journal named for two new entries.
+
+**A transfer from two files.** `import_transfers::join` runs on the built entries of a QIF file. A plain transfer that is a line of a split in the journal is `Join::Into` it: it counts as unchanged, and the journal's entry gets its id. A split with transfers in it that the journal has is `Join::Over` them: it counts as new, is written over the first and the rest are deleted. All the entries are replaced in one edit and deleted in another, so the journal is read twice however many there are. The merged entry is made before the preview, so a review shows and edits what will be written. Each `Side` and `Line` holds what it was joined with as it was then. The commit looks at it again under the lock, after its own `journalEdits`, and is a `409` when it is something else. An entry with the ids of several sides is never updated from a plain one, which knows less.
+
+Joining two entries that aren't one transfer loses one of them, and nothing shows it. So the journal's entry has to be shown to be the other side:
+
+- Its id proves which of the source's accounts it was read from, and which two it is between. `qif_import::is_transfer_id` and `is_record_id` make the id again from the entry and compare. A resolved account proves nothing: two of the source's can be one account of the journal, and one can be under another.
+- Its line is for exactly the account the new side is from, has the same amount in the same commodity, and is no other transfer's. A line of the file that `mirrored` dropped in favour of another copy uses up a line too. Each transfer of a split has a line of its own. Versions before that wrote split lines without memos as one, so several transfers that add up to such a line are joined to it together.
+- The file doesn't have the entry's account as well. If it does, the file says what goes with what, and the id of the copy it dropped (`Origin::copies`) finds that.
+
+Two sides of different days are joined after that (`join_near`), up to `TRANSIT_DAYS` apart. The id then has to be right for the entry's own date, and one of the two registers has to go on before and after the other's day: only then does it show that its account has no such transfer that day. As many as can be paired are, and of all the ways to do that it is the one with the fewest days (`qif_import::halves`). To take the nearest first isn't enough: a weekly transfer that takes four days has the next one's half nearer than its own, and then the first and the last are left, years apart. The line gets a `date:` tag, unless a balance assertion for its account is between the two days. Whichever two of several are paired, each register's sum and statement are what they were. In one file `mirrored` does the same, and the entry has both ids from the start. There it also parts two of one day when more can be paired without them, as for a weekly transfer that takes a week. From two files those have one id, so they stay together, and the first and the last are named by the balance check.
+
+The first `id:` of an entry is its own, and those after it are of sides joined to it. Only the first says which record the entry is. The exact id of a record on an entry wins over anything that is worked out.
+
+What only looks like the other side is a `Maybe`: it is written, and listed. An entry whose id says that it is of the other register is listed even when its lines don't match any more. The most alike and nearest in date are paired first.
+
+Two tests make books at random. `a_file_per_account_comes_to_what_one_file_does` imports the registers in every order, and holds every account to what one file of all of them gives, or to a difference that is listed. `books_that_come_in_pieces_have_nothing_twice_that_was_not_listed` exports each register in parts, edits the journal between imports, and answers the lists. Nothing may be doubled, lost or changed that wasn't listed, and importing any file again must leave the journal byte for byte as it is. `LEDGELINE_JOIN_RUNS=3000` and `LEDGELINE_PIECES_RUNS=3000` run more of them than the suite does.
+
+Two things are left as they are. When two of the source's accounts are one account of the journal, nothing says which of them a line is of, so their transfers are listed and never joined. And `commodity_for` picks one currency for a file, so in books that hold euros bought with dollars a file in euros has to be imported into a journal whose default commodity is the euro.
+
+**Problems.** `GET …/problems?offset=200&limit=200` has the next ones after the preview's, in the same two fields, `problemCount` and `problems`. The limits are the same as for entries.
+
+**Reading the file again.** `PUT …` takes the corrected file as the upload that staged it did: its bytes, with its name in `X-Ledgeline-Filename`. The stage keeps its id and its Account List, so the answers made so far still apply.
+
+```json
+{"stageId": "a9abf057245e0b65f36cb0e8f4e01003", "format": "qif", "transactionCount": 7, "problemCount": 0}
+```
+
+A file from another source, or one that can't be read, is a `400`, and the stage keeps the file it had.
+
+A payee's suggestions come from every entry it has in the journal. `ReviewIndex::staged_suggester` looks each payee up once for a whole page, because looking it up for each entry took time that grew with the square of the entries. `a_whole_file_gets_the_suggestions_each_entry_gets_alone` holds it to what each entry gets when asked for alone.
+
+**The commit.** The screen makes one call, `qbJournalStore.commitStage`, from `commit()` in `QbJournalPanel.svelte`. Its `mapping` names every account on the page, suggestions included, so what is written is what was shown. The answer has `arrival` again, looked for in the saved files, `arrivalFailed` when those could not be read, and `balances`, what each of the file's accounts holds afterwards.
+
+### Counting a file's own lines
+
+Someone's notes once went missing in an import, and nothing said so. `import/audit.rs` counts a QIF file's transactions, notes, check numbers and classes from its raw lines, and compares each record's `D` and `T` with its entry, and `audit_rows.rs` the check numbers and memos of a CSV or OFX statement. Neither shares anything with the readers: a mistake made in both places would agree with itself. Each thing is then looked for in the entry its record became, by `id:` for QIF, and by amount and text for a statement. For QIF an id isn't enough: two records can't have the same line of an entry, so where a line is short one of them is missing, whatever ids the entry has.
+
+It runs on what would be written, and again on the files read back from disk after the save. A statement's rows are looked for in the whole journal as it was reopened, because a file with `include` lines can't be read by itself. `arrivalFailed` says why when that isn't possible. `--strict` makes anything missing an error. The tests break the reader on purpose, once for each way a note was ever lost, and check that the count names the line.
+
+An account can have every record and still come to something else: a transfer that was written twice has an entry for each of its records. So `import/register_sums.rs` adds up the raw `T` lines of each register, and what the journal has in its account from the first of their days to the last (`arrival.balances`). That second sum has the entries of the file and any other: a paycheck that got a line for money that was there already is only seen by what the account holds. A difference is then explained line by line. `why` is `twice` (each of two accounts has its own entry of a transfer), `one-sided` (its own register lacks it), `category`, `left-out`, `lost`, `again` (an entry of the journal's with the amount of one of the file's from up to five days away) or `other`. `unsure` is for a minus on an investment's fee or withdrawal that can be money out or money back: the record counts as it was read, so it can be there without a difference. A `twice` is said even when several cancel out and there is no difference, because the balance is wrong in between. `isKnown` is for a difference that is all of the person's doing: those don't fail `--strict`. An entry that was there before is the person's only when its account has something else in it than the reader makes of the file. A sub-account that the source has no name for is counted as a part of its account (`Known::parts`), if it holds money: an investment's shares aren't. The preview compares what the default answers give, so the screen drops the sums when an answer under "Probably the same" is changed, and the commit makes them again.
+
+**A minus on an investment.** Quicken writes an investment's total without a sign, even for a purchase, and its action says which way the money goes ([QIF on Wikipedia](https://en.wikipedia.org/wiki/Quicken_Interchange_Format)). GnuCash reads the total with its sign (`qif-to-gnc.scm`: `xtn-amt` for income, `(n- xtn-amt)` for `XOut`, `MiscExp` and `MargInt`), so there a minus turns the action round. KMyMoney (`mymoneyqifreader.cpp`) notes that the amount of `MargInt` "is positive, like other investment actions". Other exporters write the sign of the cash ([quicken-qdf-export](https://github.com/barberd/quicken-qdf-export/releases/tag/v1.2)). So `qif_import::given_back` looks for evidence before it reads a minus on a fee or a withdrawal as money back. The balance check has its own reading of the raw lines (`register_sums::Minus`), so that it can disagree with the importer. `LEDGELINE_SIGNS_RUNS=3000` runs more of the random books that hold the two to each other than the suite does.
+
+### Moving names out of aliases
+
+`GET /api/import/original-names` says which `alias` lines only a whole-book import uses, and `POST` moves them:
+
+```json
+{
+    "moved": [{"name": "Checking", "account": "assets:bank:joint", "journalId": "main.journal", "line": 2}],
+    "kept": [
+        {
+            "name": "Dining",
+            "account": "expenses:dining",
+            "journalId": "main.journal",
+            "line": 5,
+            "reason": "rules",
+            "message": "Bank imports may need it: bank.csv.rules can use this name."
+        }
+    ],
+    "declared": ["assets:bank:joint"],
+    "tagged": []
+}
+```
+
+`reason` is `pattern`, `entries`, `rules`, `outside`, `account` or `clash`. The journal is parsed without the lines and every account name compared, so an alias goes only when nothing reads differently. A rules file is taken to use a name when any account it assigns could be that name: `account2 %category`, a `fields` list with an account column, or an `include` of a file that can't be found could be any name, and keep every alias.
+
+## Reconciled marks from an export
+
+QIF, YNAB and GnuCash say of each line whether it is reconciled. `ledgeline_core::reconcile` turns that into plain hledger: one `Statement balance` entry per account and commodity, called a **checkpoint**, and a tag on the lines that need one. What it looks like is on the user page, [Reconciled entries](../imports/qif.md#reconciled-entries). Five tag names are used, each defined once in `reconcile/mod.rs`: `reconciled:`, `outstanding:`, `statement:`, `only-tagged:` and `from-import:`.
+
+A posting is reconciled as of a day by the first of these that applies:
+
+1. Its own `reconciled:DATE`: yes when `DATE` is that day or earlier.
+2. Its own `outstanding:`: no.
+3. It is dated after the day: no.
+4. The first checkpoint of its account on or after its date, up to the day: no when that has `only-tagged:`, or when there is none. Otherwise yes.
+
+`plan_flags` picks the shorter way to say an account's marks. It tags the outstanding lines when there are no more of them than reconciled ones, and the reconciled lines, with `only-tagged:`, otherwise. It also takes the second way when the journal has lines of its own in the period, because nothing says whether those are reconciled.
+
+A failing balance assertion makes hledger refuse the whole journal, so a checkpoint is written only when it is shown to pass. The commit makes every edit in one `JournalEditor`: tags, replaced entries, new entries, checkpoints, then the sort into date order. It then checks each new checkpoint against the running balance in hledger's own order. If one fails, the edits are thrown away and made again without it, keeping its account's tags. There is one save at the end, so a failure leaves every file as it was.
+
+Later imports add entries before earlier checkpoints: people export one file per account or per year. `reconcile/keep.rs` takes the `Standing` of every checkpoint before the edits and puts them right after the new entries are in, before the new checkpoints:
+
+- One tagged `from-import:` was worked out from entries, so both its figures are worked out again.
+- Without the tag, a person's `statement:` figure is the bank's and never changes. `plan_flags` tags the new lines so that they aren't on that statement (`reconciled:` the day after it, or `outstanding:`), and only the asserted balance moves. An import that would still change the statement's total is refused.
+- If every balance assertion passed before and one doesn't at the end, the import is refused. That covers assertions which are not checkpoints.
+
+A line added on the statement's own day goes below the checkpoint. It counts towards the statement, not the asserted balance.
+
+`tests/reconcile.rs` writes random marks and reads the same set back. With `LEDGELINE_HLEDGER_IMPORT_CHECK=1` it also runs `hledger check` on the result, with hledger 1 too when it is installed as `hledger1`.
+
+## Writing someone else's text
+
+A payee, a memo, a check number or a category name is outside text, and hledger's journal format has no escapes. `crates/ledgeline-core/src/journal_text.rs` holds the one rule for each place such text is written, checked against hledger 2.0.99 and 1.52.4:
+
+| Text | Problem | Written |
+| --- | --- | --- |
+| Payee `(K.17)HARBOR`, `(K.17 HARBOR` | Read as a code; unclosed, hledger refuses the journal | `() (K.17)HARBOR`, an empty code first |
+| Payee `* HARBOR` on an unmarked entry | Read as a status mark | `() * HARBOR` |
+| Memo `[12/31]` | Sets the posting's date | `[ 12/31]` |
+| Memo `8841: HARBOR`, `date: Friday` | A tag; hledger refuses a bad date | `8841 : HARBOR` |
+| Category `Food:`, `A::B`, `Food:{x}` | hledger 2 refuses the account name | `Food`, `A:B`, `Food:x` |
+| `;`, a line break | Starts a comment, ends the line | `,`, a space |
+
+The header rule is in the writer (`edit::format_header`) and in the native rules engine, so every write has it. The others are for importers only: what a person types into a comment may well be a tag. A memo column of hledger's own CSV is a journal comment already, so it is left alone too.
+
+Behind them, the editor's read-back guard compares every header field, comment, posting date, account and amount with what was meant, and refuses an edit that adds something only `FindingKind::Strict` would flag. `tests/journal_text.rs` writes arbitrary text and reads it back, and with `LEDGELINE_HLEDGER_WRITER_CHECK=1` compares 1,500 such entries with hledger's reading.
+
+hledger's own `print` and `import` leave the empty code out, so a bracketed payee imported *by hledger* (the fallback when Ledgeline's reader can't run a rules file) still becomes a code.
+
 ## Security
 
 A `PUT` keyed by a client-supplied path could **write anywhere**, which is worse than the read
@@ -1168,6 +1530,7 @@ cargo test -p ledgeline-core --test convert_tabular  # delimited + spreadsheet
 cargo test -p ledgeline-core --test matching         # rules-file scoring
 cargo test -p ledgeline-core --test sort             # format-preserving date sort
 cargo test -p ledgeline-core --test journals         # target ranking, by content only
+cargo test -p ledgeline-core --test journal_text     # outside text reads back as what was meant
 cargo test -p ledgeline-core --lib reimport          # the id classifier's four-way split
 cargo test -p ledgeline-core --test reimport         # …over the committed re-download corpus
 cargo test -p ledgeline --test prefs          # prefs store + hledger resolution
@@ -1181,6 +1544,7 @@ stays hermetic. `just hledger-checks` runs all of them:
 LEDGELINE_HLEDGER_RENDER_CHECK=1 cargo test -p ledgeline-core --test rules_hledger_render
 LEDGELINE_HLEDGER_MATCH_CHECK=1  cargo test -p ledgeline-core --test matching
 LEDGELINE_HLEDGER_GENERATE_CHECK=1 cargo test -p ledgeline-core --test rules_generate
+LEDGELINE_HLEDGER_WRITER_CHECK=1 cargo test -p ledgeline-core --test journal_text
 LEDGELINE_HLEDGER_REIMPORT_CHECK=1 cargo test -p ledgeline-core --test reimport
 LEDGELINE_HLEDGER_SORT_CHECK=1   cargo test -p ledgeline-core --test sort
 LEDGELINE_HLEDGER_LAYOUT_CHECK=1 cargo test -p ledgeline-core --test journals

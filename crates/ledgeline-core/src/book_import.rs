@@ -89,6 +89,33 @@ pub fn detect_and_parse_with(
 pub const EXTRA_EXTENSIONS: [&str; 2] = qif::EXTENSIONS;
 
 impl ImportSource {
+    /// Whether these exports say which lines are reconciled, apart from which
+    /// are cleared.
+    #[must_use]
+    pub const fn marks_reconciled(self) -> bool {
+        matches!(self, Self::Qif | Self::GnuCash | Self::Ynab)
+    }
+
+    /// Whether `id` can be one of this source's: an entry with it is one that
+    /// an earlier import wrote. A journal printed as CSV has the ids of the
+    /// journal it was, and those can be any. QuickBooks counts a company's
+    /// transactions, so one of its ids is a short number. A bank's reference can
+    /// be all digits too, but it is a long one, or starts with a zero.
+    #[must_use]
+    pub fn can_have_made(self, id: &str) -> bool {
+        match self {
+            Self::QuickBooks => {
+                (1..=7).contains(&id.len())
+                    && !id.starts_with('0')
+                    && id.bytes().all(|byte| byte.is_ascii_digit())
+            }
+            Self::HledgerCsv => true,
+            _ => id
+                .strip_prefix(crate::grouped_csv::prefix_of(self))
+                .is_some_and(|rest| rest.starts_with('-')),
+        }
+    }
+
     /// The app or format name a person recognises, for labels and messages.
     #[must_use]
     pub fn label(self) -> &'static str {
@@ -127,6 +154,27 @@ mod tests {
 
     fn not_quickbooks(_: &[u8]) -> Option<Result<QbJournal, QbJournalError>> {
         None
+    }
+
+    #[test]
+    fn an_id_says_which_source_can_have_made_it() {
+        use ImportSource::{GnuCash, HledgerCsv, Qif, QuickBooks, Ynab};
+        let made_by = |id: &str| -> Vec<ImportSource> {
+            [QuickBooks, Qif, GnuCash, Ynab]
+                .into_iter()
+                .filter(|source| source.can_have_made(id))
+                .collect()
+        };
+        assert_eq!(made_by("612"), [QuickBooks]);
+        // A bank's reference number, not a Trans #.
+        assert_eq!(made_by("20260105000123"), []);
+        assert_eq!(made_by("000612"), []);
+        assert_eq!(made_by("qif-36df0b8a146cb0a4"), [Qif]);
+        assert_eq!(made_by("gnucash-ab12"), [GnuCash]);
+        assert_eq!(made_by("ynab-0011-0"), [Ynab]);
+        assert_eq!(made_by("TRN-20260105"), []);
+        assert_eq!(made_by("qifty"), []);
+        assert!(HledgerCsv.can_have_made("anything"));
     }
 
     #[test]

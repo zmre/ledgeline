@@ -569,6 +569,8 @@ describe("UNIT commentTagNames", () => {
         expect([...commentTagNames("item: Discovery workshop")]).toEqual(["item"]);
         expect([...commentTagNames("rebalance, lot: A\nsecond line, due: 2026-10-15")]).toEqual(["lot", "due"]);
         expect([...commentTagNames("note words tag: v")]).toEqual(["tag"]);
+        expect([...commentTagNames("ref : 5 trip:sf")]).toEqual(["trip"]);
+        expect(commentTagNames("ref : 5, 12 :30").size).toBe(0);
         expect(commentTagNames("plain text, no tags").size).toBe(0);
         expect(commentTagNames("").size).toBe(0);
     });

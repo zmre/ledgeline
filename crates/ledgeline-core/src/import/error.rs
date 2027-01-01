@@ -123,6 +123,7 @@ impl From<EditError> for ImportError {
             // automatic write would have reached a shared file outside the
             // books (#157).
             | EditError::OutsideFolder { .. }
+            | EditError::CheckpointRefused { .. }
             | EditError::FromCsv { .. } => Self::BadRequest(message),
             EditError::TransactionNotFound(_) | EditError::PostingNotFound { .. } => {
                 Self::NotFound(message)

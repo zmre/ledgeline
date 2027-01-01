@@ -13,6 +13,7 @@ use crate::display::{MAX_DISPLAY_DECIMALS, format_amount};
 use crate::journal_meta::report_styles;
 use crate::model::{AmountStyle, Journal, Posting, PostingType, Transaction};
 use crate::projections::is_generated;
+use crate::reconcile::{self, checkpoint::is_checkpoint};
 use crate::reports::account_types::{infer_account_type, listed_account_type};
 use crate::reports::aggregate::slot_mut;
 use crate::reports::periods::add_months;
@@ -38,6 +39,8 @@ const HIDDEN_TAGS: &[&str] = &[
     "type",
     "date",
     "date2",
+    reconcile::RECONCILED,
+    reconcile::OUTSTANDING,
 ];
 
 /// Where an account's effective type comes from.
@@ -377,6 +380,10 @@ fn record<'j>(entry: &mut Usage<'j>, txn: &'j Transaction, posting: &'j Posting,
         );
         entry.dated.push((date, commodity, amount.quantity));
     }
+    // What closes a statement says so in tags, and nobody writes those by hand.
+    if is_checkpoint(txn) {
+        return;
+    }
     let names: BTreeSet<&str> = posting
         .tags
         .iter()
@@ -581,6 +588,20 @@ commodity $1,000.00
         assert_eq!(by_name(&all, "fitness:run").type_source, TypeSource::None);
         // Implied ancestors are listed too.
         assert!(all.iter().any(|a| a.name == "habits"));
+    }
+
+    #[test]
+    fn what_a_statement_is_recorded_with_is_not_a_recent_tag() {
+        let journal = parse_journal(
+            "2026-01-02 Pay  ; trip: rome\n    assets:bank  $5  ; outstanding:2026-01-31\n    equity\n\n\
+             2026-01-31 * Statement balance  ; assert:, reconciled:2026-01-31, statement:0.00, from-import:\n    \
+             assets:bank  $0 = $5\n",
+            "t",
+        )
+        .expect("parses");
+        let all = overview(&journal, "2026-02-01");
+        let recent = &by_name(&all, "assets:bank").recent_tags;
+        assert_eq!(*recent, [("trip".to_string(), 1)]);
     }
 
     #[test]

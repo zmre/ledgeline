@@ -57,19 +57,23 @@
 //!   editor in a `Mutex` in the next increment (no OS-level lock yet).
 
 use crate::decimal::{Dec, DecError};
+use crate::edit_wire::infer_style;
+use crate::journal_text::empty_code_needed;
 use crate::model::{
     AccountName, Amount, AmountStyle, BalanceAssertion, Commodity, CommoditySide, CostKind,
-    DigitGroups, Journal, Lot, LotCost, LotNotation, Posting, PostingType, Status, Tindex,
-    Transaction,
+    DigitGroups, FindingKind, Journal, Lot, LotCost, LotNotation, Posting, PostingType, Status,
+    Tindex, Transaction,
 };
 use crate::parse::{
     CsvConversions, DataSource, ParseError, ParsedJournal, check_transaction_balances, parse_tags,
-    resolve_source_file, split_account_amount, split_comment, tag_in_segment,
+    resolve_source_file, split_account_amount, split_comment, split_header_comment, tag_in_segment,
+    tag_name_span,
 };
+use crate::reconcile::{CheckpointSpec, Checkpoints, checkpoint_entry};
 use crate::vault::{LocalVault, Revision, Vault, VaultError, VaultPath};
 use ropey::Rope;
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
@@ -194,6 +198,18 @@ pub enum EditError {
     FromCsv {
         /// The CSV file, by its place in the journal's folder.
         file: String,
+    },
+    /// [`JournalEditor::add_checkpoints`] could not show that the balance
+    /// check of these accounts' statement entries passes where they would go.
+    /// hledger refuses a whole journal over one failing check, so nothing was
+    /// changed.
+    #[error(
+        "a balance check for {} could not be shown to pass, so nothing was written",
+        accounts.join(", ")
+    )]
+    CheckpointRefused {
+        /// The accounts, by name.
+        accounts: Vec<String>,
     },
     /// [`JournalEditor::edit_lines`] refused one line: it isn't the text the
     /// caller expected, sits inside a transaction or rule, or isn't (or would
@@ -381,6 +397,10 @@ pub enum EditOp {
         /// The value to add.
         value: String,
     },
+    /// The header's same-line comment, whole and tags included, as `text`. The
+    /// `;` lines under it stay. For a writer that has read the comment and
+    /// adds to it; a person's edit is [`Self::SetTxnComment`].
+    SetHeaderComment(String),
     /// The primary date, ISO `YYYY-MM-DD`. Only the date token
     /// changes, written in the separator the header already uses (`/`, `.`
     /// or `-`); the secondary date, the rest of the header and every posting
@@ -1335,6 +1355,7 @@ impl JournalEditor {
         let after = transaction_sources(&reparsed, &self.text_of(&texts))?;
         check_single_change(&before, &after)?;
         check_no_new_imbalance(&self.journal, &before, &reparsed, &after)?;
+        check_no_new_strict_finding(&self.journal, &reparsed)?;
         Ok(reparsed)
     }
 
@@ -1416,6 +1437,26 @@ impl JournalEditor {
         })?;
         file.rope = candidate;
         file.dirty = true;
+        self.journal = Arc::new(reparsed);
+        Ok(())
+    }
+
+    /// [`commit`](Self::commit) for several files at once.
+    fn commit_all(
+        &mut self,
+        candidates: BulkCandidates,
+        reparsed: Journal,
+    ) -> Result<(), EditError> {
+        for (key, candidate) in candidates {
+            let file = self.files.get_mut(&key).ok_or_else(|| {
+                EditError::Internal(format!(
+                    "no loaded buffer for source file {}",
+                    key.display()
+                ))
+            })?;
+            file.rope = candidate;
+            file.dirty = true;
+        }
         self.journal = Arc::new(reparsed);
         Ok(())
     }
@@ -1534,6 +1575,96 @@ impl JournalEditor {
         doc.verify(plan, &declared).map_err(refused)?;
         let expected = self.journal.transactions.len();
         self.apply(&key, Rope::from_str(&declared), expected)
+    }
+
+    /// Whether every account in the journal keeps its name, and every entry
+    /// what it says, with `aliases` taken out of their files. Changes nothing.
+    ///
+    /// # Errors
+    /// As [`remove_aliases`](Self::remove_aliases), but for a journal that
+    /// would not parse, which is `false`.
+    pub fn reads_same_without(
+        &mut self,
+        aliases: &[&crate::model::AliasDirective],
+    ) -> Result<bool, EditError> {
+        match self.without_aliases(aliases) {
+            Ok((_, reparsed)) => Ok(same_reading(&self.journal, &reparsed)),
+            Err(EditError::ParseInvalidAfterEdit(_)) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Take the lines of `aliases` out of their files, when that leaves the
+    /// journal reading the same. In memory like every edit, written by
+    /// [`save`](Self::save).
+    ///
+    /// # Errors
+    /// [`EditError::Unsupported`] when an account would get another name, or a
+    /// line is not the alias it was; [`EditError::Internal`] for a file that
+    /// isn't one of the journal's; [`EditError::ExternalChange`] when a file
+    /// changed since the parse; [`EditError::ParseInvalidAfterEdit`] when the
+    /// journal would not parse. On any error `self` is unchanged.
+    pub fn remove_aliases(
+        &mut self,
+        aliases: &[&crate::model::AliasDirective],
+    ) -> Result<(), EditError> {
+        let (texts, reparsed) = self.without_aliases(aliases)?;
+        if !same_reading(&self.journal, &reparsed) {
+            return Err(EditError::Unsupported(
+                "the journal would read differently without those aliases".to_string(),
+            ));
+        }
+        for (key, text) in texts {
+            if let Some(file) = self.files.get_mut(&key) {
+                file.rope = Rope::from_str(&text);
+                file.dirty = true;
+            }
+        }
+        self.journal = Arc::new(reparsed);
+        Ok(())
+    }
+
+    /// Each file's text without the lines of `aliases`, and the journal it all
+    /// reads as then.
+    fn without_aliases(
+        &mut self,
+        aliases: &[&crate::model::AliasDirective],
+    ) -> Result<(Vec<(PathBuf, String)>, Journal), EditError> {
+        let mut lines: HashMap<&Path, Vec<u32>> = HashMap::new();
+        for alias in aliases {
+            lines
+                .entry(&alias.source_file)
+                .or_default()
+                .push(alias.position.line);
+        }
+        let mut edited = Vec::new();
+        for (file, lines) in lines {
+            let path = self.source_path(file).ok_or_else(|| self.no_buffer(file))?;
+            let key = self.buffer(&path)?;
+            let doc = crate::aliases::AliasDoc::parse(&self.rope_for(&key)?.to_string());
+            let refused =
+                |error: crate::aliases::AliasError| EditError::Unsupported(error.to_string());
+            let edits = lines
+                .iter()
+                .map(|line| {
+                    let at = doc.lines().iter().find(|alias| alias.line == *line);
+                    at.map(|alias| crate::aliases::AliasEdit::Delete { index: alias.index })
+                })
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| {
+                    EditError::Unsupported("that line is no longer an alias".to_string())
+                })?;
+            let plan = crate::aliases::AliasPlan { edits };
+            let text = doc.apply(&plan).map_err(refused)?;
+            doc.verify(&plan, &text).map_err(refused)?;
+            edited.push((key, text));
+        }
+        let mut texts = self.rope_texts();
+        for (key, text) in &edited {
+            texts.insert(self.vault_path_of(key)?, text.clone());
+        }
+        let reparsed = self.reparse(&texts)?;
+        Ok((edited, reparsed))
     }
 
     /// Track `commodity`'s lots by `method` (`FIFO`, …), or stop tracking them
@@ -1731,6 +1862,7 @@ impl JournalEditor {
             ));
         }
         check_no_new_imbalance(&self.journal, &before, &reparsed, &after)?;
+        check_no_new_strict_finding(&self.journal, &reparsed)?;
         let followed: Vec<Tindex> = follow
             .iter()
             .map(|&index| {
@@ -2031,44 +2163,105 @@ impl JournalEditor {
     /// [`EditError::ParseInvalidAfterEdit`] if (unexpectedly) the result does not
     /// re-parse. On any error `self` is unchanged.
     pub fn delete_transaction(&mut self, index: Tindex) -> Result<(), EditError> {
-        let (source_file, start_span, end_span) = {
-            let txn = self
-                .find_transaction(index)
-                .ok_or(EditError::TransactionNotFound(index.0))?;
-            (
-                txn.source_file.clone(),
-                carried_comment_start(txn),
-                txn.source_span.1.line.saturating_sub(1) as usize,
-            )
-        };
-        let rope = self.rope_for(&source_file)?;
+        self.delete_transactions(&[index])
+    }
+
+    /// [`delete_transaction`](Self::delete_transaction) for each of `indices`,
+    /// as one edit with one reparse: they all go, or `self` is unchanged.
+    ///
+    /// # Errors
+    /// As [`delete_transaction`](Self::delete_transaction).
+    pub fn delete_transactions(&mut self, indices: &[Tindex]) -> Result<(), EditError> {
+        let removed = indices
+            .iter()
+            .map(|index| {
+                self.position_of(*index)
+                    .ok_or(EditError::TransactionNotFound(index.0))
+            })
+            .collect::<Result<BTreeSet<usize>, EditError>>()?;
+        if removed.is_empty() {
+            return Ok(());
+        }
+        let mut by_file: HashMap<&Path, Vec<&Transaction>> = HashMap::new();
+        for &position in &removed {
+            let txn = &self.journal.transactions[position];
+            by_file.entry(&txn.source_file).or_default().push(txn);
+        }
+        let candidates = by_file
+            .into_iter()
+            .map(|(key, members)| Ok((key.to_path_buf(), self.without(key, members)?)))
+            .collect::<Result<BulkCandidates, EditError>>()?;
+        let reparsed = self.validate_without(&candidates, &removed)?;
+        self.commit_all(candidates, reparsed)
+    }
+
+    /// The text of the file keyed by `key` without `members`, which are in it.
+    fn without(&self, key: &Path, members: Vec<&Transaction>) -> Result<Rope, EditError> {
+        let rope = self.rope_for(key)?;
         let lines = Lines::new(rope);
-
-        let len_lines = lines.len();
-        let start_line0 = start_span.min(len_lines);
-        let mut end_line0 = end_span.min(len_lines);
-        // (a) trailing indented comment lines are part of this transaction.
-        // Since PARSE-7 the parser already carries them inside `source_span`, so
-        // this is now a no-op kept as a backstop rather than the load-bearing rule.
-        while end_line0 < len_lines && lines.is_indented_content(end_line0) {
-            end_line0 += 1;
+        let mut ranges: Vec<(usize, usize)> = members
+            .into_iter()
+            .map(|txn| deleted_lines(&lines, txn))
+            .collect();
+        ranges.sort_unstable();
+        // Neighbours go as one, for what is left around them.
+        let mut merged: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
+        for (first, last) in ranges {
+            match merged.last_mut() {
+                Some(before) if first <= before.1 => before.1 = before.1.max(last),
+                _ => merged.push((first, last)),
+            }
         }
-        // (b) consume one following blank separator line, if present.
-        if end_line0 < len_lines && lines.is_blank(end_line0) {
-            end_line0 += 1;
-        }
-        let mut start = lines.line_to_char(start_line0)?;
-        let end = lines.line_to_char(end_line0.min(len_lines))?;
-        // (c) if the deletion runs to end-of-file, drop one preceding blank so the
-        // file does not end on a dangling separator blank.
-        if end == rope.len_chars() && start_line0 > 0 && lines.is_blank(start_line0 - 1) {
-            start = lines.line_to_char(start_line0 - 1)?;
-        }
-
-        let expected = self.journal.transactions.len() - 1;
         let mut candidate = rope.clone();
-        candidate.remove(start..end);
-        self.apply(&source_file, candidate, expected)
+        for (first, last) in merged.into_iter().rev() {
+            let end = lines.line_to_char(last)?;
+            // If the deletion runs to end-of-file, drop one preceding blank so
+            // the file does not end on a dangling separator.
+            let dangling = end == rope.len_chars() && first > 0 && lines.is_blank(first - 1);
+            let start = lines.line_to_char(first - usize::from(dangling))?;
+            candidate.remove(start..end);
+        }
+        Ok(candidate)
+    }
+
+    /// The journal with `candidates` in place of what it has of those files, once
+    /// it is shown to be this one without the transactions at `removed`.
+    fn validate_without(
+        &self,
+        candidates: &BulkCandidates,
+        removed: &BTreeSet<usize>,
+    ) -> Result<Journal, EditError> {
+        let mut texts = self.rope_texts();
+        let mut replaced = HashMap::new();
+        for (key, candidate) in candidates {
+            let path = self.vault_path_of(key)?;
+            if let Some(old) = texts.insert(path.clone(), candidate.to_string()) {
+                replaced.insert(path, old);
+            }
+        }
+        let before = transaction_sources(&self.journal, &self.text_before(&texts, &replaced))?;
+        let reparsed = self.reparse(&texts)?;
+        let after = transaction_sources(&reparsed, &self.text_of(&texts))?;
+        let kept: Vec<&TxnSource<'_>> = before
+            .iter()
+            .enumerate()
+            .filter(|(position, _)| !removed.contains(position))
+            .map(|(_, source)| source)
+            .collect();
+        let only_those = kept.len() == after.len()
+            && kept.iter().zip(&after).all(|(was, now)| {
+                was.0 == now.0 && strip_terminator(was.1) == strip_terminator(now.1)
+            });
+        if !only_those {
+            return Err(EditError::Internal(
+                "taking a transaction out changed another one; only the addressed transactions \
+                 may change"
+                    .to_string(),
+            ));
+        }
+        check_no_new_imbalance(&self.journal, &before, &reparsed, &after)?;
+        check_no_new_strict_finding(&self.journal, &reparsed)?;
+        Ok(reparsed)
     }
 
     /// Add `txn` to the journal at `position`.
@@ -2318,9 +2511,22 @@ impl JournalEditor {
             );
         }
 
+        self.insert_placed(transactions, &placements, &|_| Ok(()))
+    }
+
+    /// Steps 3 to 6 of [`add_transactions`](Self::add_transactions): write each
+    /// of `transactions` where its placement says, in one edit. `check` has the
+    /// last word on the journal that makes; when it refuses, `self` is
+    /// unchanged.
+    fn insert_placed(
+        &mut self,
+        transactions: &[Transaction],
+        placements: &[Placement],
+        check: &dyn Fn(&Journal) -> Result<(), EditError>,
+    ) -> Result<(), EditError> {
         // 3. Group by (file, offset); date-order within each group; build ONE
         // combined insertion per group.
-        let groups_by_file = self.build_bulk_groups(transactions, &placements)?;
+        let groups_by_file = self.build_bulk_groups(transactions, placements)?;
 
         // 4. Apply per-file, highest-offset-first, against the ORIGINAL
         // ropes; compute every new transaction's FINAL header position
@@ -2331,20 +2537,123 @@ impl JournalEditor {
         // 5. Exactly ONE reparse-and-validate pass for the whole batch.
         let expected = self.journal.transactions.len() + transactions.len();
         let reparsed = self.validate_bulk_with(&candidates, expected, &positions, transactions)?;
+        check(&reparsed)?;
 
         // 6. Commit every touched file + adopt the reparsed journal.
-        for (key, candidate) in candidates {
-            let file = self.files.get_mut(&key).ok_or_else(|| {
-                EditError::Internal(format!(
-                    "no loaded buffer for source file {}",
-                    key.display()
-                ))
-            })?;
-            file.rope = candidate;
-            file.dirty = true;
+        self.commit_all(candidates, reparsed)
+    }
+
+    /// [`add_checkpoints`](Self::add_checkpoints) for one account.
+    ///
+    /// # Errors
+    /// As [`add_checkpoints`](Self::add_checkpoints).
+    pub fn add_checkpoint(&mut self, spec: &CheckpointSpec) -> Result<(), EditError> {
+        self.add_checkpoints(std::slice::from_ref(spec))
+    }
+
+    /// Write the entries that close a statement period for each of `specs`, in
+    /// one edit. Tag the postings they are about first: what is written here
+    /// has to agree with them.
+    ///
+    /// hledger checks a balance in date order and, within a day, in the order
+    /// it reads the files. So each entry goes after everything of its day, in
+    /// the file holding the account's last posting by then, and asserts what
+    /// the books hold at that spot. The result is checked as hledger will check
+    /// it before anything is kept.
+    ///
+    /// # Errors
+    /// [`EditError::CheckpointRefused`] naming each account whose entry has no
+    /// such place (its last posting is in CSV data or outside the journal's
+    /// folder, or is written under a later date), or whose balance or statement
+    /// figure would be wrong there; otherwise as
+    /// [`add_transactions`](Self::add_transactions). On any error `self` is
+    /// unchanged.
+    pub fn add_checkpoints(&mut self, specs: &[CheckpointSpec]) -> Result<(), EditError> {
+        if specs.is_empty() {
+            return Ok(());
         }
-        self.journal = Arc::new(reparsed);
-        Ok(())
+        let tallies = CheckpointTally::of(&self.journal, specs)?;
+        let mut entries = Vec::with_capacity(specs.len());
+        let mut placements = Vec::with_capacity(specs.len());
+        let mut refused = Vec::new();
+        let mut lines: HashMap<PathBuf, Lines<'_>> = HashMap::new();
+        for (spec, tally) in specs.iter().zip(&tallies) {
+            let Some(anchor) = self.checkpoint_anchor(spec, tally) else {
+                refused.push(spec.account.0.clone());
+                continue;
+            };
+            let style = infer_style(
+                &self.journal,
+                &spec.commodity,
+                tally.balance.normalized().places,
+            );
+            let entry = checkpoint_entry(
+                spec,
+                &Amount {
+                    commodity: spec.commodity.clone(),
+                    quantity: tally.balance,
+                    style,
+                    cost: None,
+                    lot: None,
+                    commodity_as_written: None,
+                },
+            )?;
+            if !lines.contains_key(&anchor.source_file) {
+                let built = Lines::new(self.rope_for(&anchor.source_file)?);
+                lines.insert(anchor.source_file.clone(), built);
+            }
+            let index = &lines[&anchor.source_file];
+            placements.push(self.insert_after(anchor, &format_transaction(&entry), index)?);
+            entries.push(entry);
+        }
+        if !refused.is_empty() {
+            return Err(EditError::CheckpointRefused { accounts: refused });
+        }
+        self.insert_placed(&entries, &placements, &|journal| {
+            checkpoints_hold(journal, specs)
+        })
+    }
+
+    /// Check again that the entries [`add_checkpoints`](Self::add_checkpoints)
+    /// wrote for `specs` pass, after an edit that moved them.
+    ///
+    /// # Errors
+    /// [`EditError::CheckpointRefused`] naming each account whose entry
+    /// doesn't.
+    pub fn verify_checkpoints(&self, specs: &[CheckpointSpec]) -> Result<(), EditError> {
+        checkpoints_hold(&self.journal, specs)
+    }
+
+    /// The transaction `spec`'s entry goes under: the last of its day in the
+    /// file of the account's last posting. `None` when there is no spot in that
+    /// file that comes after all of the day's postings.
+    fn checkpoint_anchor(
+        &self,
+        spec: &CheckpointSpec,
+        tally: &CheckpointTally,
+    ) -> Option<&Transaction> {
+        let transactions = &self.journal.transactions;
+        let last = &transactions[tally.last?];
+        if self.journal.is_from_csv(last) || self.key_outside_folder(&last.source_file) {
+            return None;
+        }
+        let (at, by_date) = transactions
+            .iter()
+            .enumerate()
+            .filter(|(_, txn)| txn.source_file == last.source_file && txn.date <= spec.date)
+            .max_by(|(_, a), (_, b)| a.date.cmp(&b.date))?;
+        let anchor = match tally.same_day {
+            Some(position) if position > at => {
+                let same_day = &transactions[position];
+                if same_day.source_file == last.source_file {
+                    same_day
+                } else {
+                    last
+                }
+            }
+            _ => by_date,
+        };
+        (anchor.date <= spec.date).then_some(anchor)
     }
 
     /// Group `placements` (one per `transactions[i]`, same order) by the
@@ -2655,6 +2964,7 @@ impl JournalEditor {
         }
 
         check_no_new_imbalance(&self.journal, &before, &reparsed, &after)?;
+        check_no_new_strict_finding(&self.journal, &reparsed)?;
         Ok(reparsed)
     }
 
@@ -3403,18 +3713,7 @@ impl JournalEditor {
             .collect();
         let reparsed = self.validate_batch(&candidates, &targets)?;
 
-        for (key, candidate) in candidates {
-            let file = self.files.get_mut(&key).ok_or_else(|| {
-                EditError::Internal(format!(
-                    "no loaded buffer for source file {}",
-                    key.display()
-                ))
-            })?;
-            file.rope = candidate;
-            file.dirty = true;
-        }
-        self.journal = Arc::new(reparsed);
-        Ok(())
+        self.commit_all(candidates, reparsed)
     }
 
     /// The batch analogue of [`validate_with`](Self::validate_with): reparse
@@ -3484,6 +3783,7 @@ impl JournalEditor {
             }
         }
         check_no_new_imbalance(&self.journal, &before, &reparsed, &after)?;
+        check_no_new_strict_finding(&self.journal, &reparsed)?;
         Ok(reparsed)
     }
 
@@ -3975,6 +4275,107 @@ pub(crate) fn file_changed_externally(
 // Line addressing (DL-1)
 // ---------------------------------------------------------------------------
 
+/// What the books hold for one [`CheckpointSpec`] by the end of its day.
+struct CheckpointTally {
+    /// The last transaction, in the order hledger reads them, that posts to the
+    /// account by then.
+    last: Option<usize>,
+    /// The last one hledger counts on that very day.
+    same_day: Option<usize>,
+    balance: Dec,
+}
+
+impl CheckpointTally {
+    fn of(journal: &Journal, specs: &[CheckpointSpec]) -> Result<Vec<Self>, DecError> {
+        let mut tallies: Vec<Self> = specs
+            .iter()
+            .map(|_| Self {
+                last: None,
+                same_day: None,
+                balance: Dec::zero(),
+            })
+            .collect();
+        let mut exact: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut inclusive = Vec::new();
+        for (at, spec) in specs.iter().enumerate() {
+            if spec.inclusive {
+                inclusive.push(at);
+            } else {
+                exact.entry(&spec.account.0).or_default().push(at);
+            }
+        }
+        for (position, txn) in journal.transactions.iter().enumerate() {
+            for posting in &txn.postings {
+                let own = exact.get(posting.account.0.as_str());
+                let parents = inclusive.iter().filter(|&&at| {
+                    crate::reconcile::checkpoint::covers(
+                        &specs[at].account.0,
+                        true,
+                        &posting.account.0,
+                    )
+                });
+                for &at in own.into_iter().flatten().chain(parents) {
+                    let (spec, tally) = (&specs[at], &mut tallies[at]);
+                    let date = crate::assertions::effective_date(txn, posting);
+                    if date > spec.date.as_str() {
+                        continue;
+                    }
+                    tally.last = Some(position);
+                    if date == spec.date {
+                        tally.same_day = Some(position);
+                    }
+                    let moved =
+                        crate::reconcile::checkpoint::quantity_in(posting, &spec.commodity)?;
+                    tally.balance = tally.balance.add(moved)?;
+                }
+            }
+        }
+        Ok(tallies)
+    }
+}
+
+/// Refuse unless `journal` holds an entry for each of `specs` whose balance
+/// check passes, as hledger makes it, and whose statement figure is what the
+/// tags add up to.
+fn checkpoints_hold(journal: &Journal, specs: &[CheckpointSpec]) -> Result<(), EditError> {
+    if specs.is_empty() {
+        return Ok(());
+    }
+    let checkpoints = Checkpoints::find(journal);
+    let totals = checkpoints.statement_totals(journal);
+    let failures = crate::assertions::check_balance_assertions(journal)?;
+    let mut refused = Vec::new();
+    for spec in specs {
+        let written = checkpoints
+            .all()
+            .iter()
+            .zip(&totals)
+            .rev()
+            .find(|(checkpoint, _)| {
+                checkpoint.account == spec.account
+                    && checkpoint.commodity == spec.commodity
+                    && checkpoint.date == spec.date
+            });
+        let holds = match written {
+            Some((checkpoint, total)) => {
+                !failures.iter().any(|failure| {
+                    failure.transaction_index == checkpoint.position
+                        && failure.account == checkpoint.account
+                }) && *total == Some(spec.statement)
+            }
+            None => false,
+        };
+        if !holds {
+            refused.push(spec.account.0.clone());
+        }
+    }
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(EditError::CheckpointRefused { accounts: refused })
+    }
+}
+
 /// Transactions by `(date, file order)`, for finding a new transaction's date
 /// neighbours by binary search: the same answer as [`JournalEditor::placement_for`]'s
 /// two scans (the latest-dated `<=`, last in file order on a tie; the
@@ -4163,6 +4564,23 @@ impl<'a> Lines<'a> {
 fn strip_terminator(text: &str) -> &str {
     let text = text.strip_suffix('\n').unwrap_or(text);
     text.strip_suffix('\r').unwrap_or(text)
+}
+
+/// The lines that go with `txn`, first and end, 0-based: the comment block above
+/// it, and one blank line after it, if there is one.
+fn deleted_lines(lines: &Lines, txn: &Transaction) -> (usize, usize) {
+    let count = lines.len();
+    // The parser carries trailing indented comment lines inside `source_span`;
+    // looking for more is a backstop.
+    let end = (txn.source_span.1.line.saturating_sub(1) as usize).min(count);
+    let end = (end..count)
+        .find(|&line| !lines.is_indented_content(line))
+        .unwrap_or(count);
+    let blank = end < count && lines.is_blank(end);
+    (
+        carried_comment_start(txn).min(count),
+        end + usize::from(blank),
+    )
 }
 
 /// The half-open rope char range `[start, end)` covering a transaction's
@@ -4966,7 +5384,7 @@ fn format_header(txn: &Transaction) -> String {
         Status::Pending => header.push_str(" !"),
         Status::Unmarked => {}
     }
-    if !txn.code.is_empty() {
+    if !txn.code.is_empty() || empty_code_needed(txn.status, &txn.description) {
         header.push_str(" (");
         header.push_str(&txn.code);
         header.push(')');
@@ -5060,7 +5478,7 @@ fn push_comment(line: &mut String, comment: &str) {
 /// one indented `; …` line each. Writing the whole string after a single `  ; `
 /// put every line past the first at column 0, where it re-reads as top-level
 /// journal syntax — a comment of `x\nalias /.*/=expenses:junk` landed a live
-/// `alias` directive, and the round-trip guard does not compare comments.
+/// `alias` directive.
 fn comment_lines(comment: &str) -> impl Iterator<Item = &str> {
     comment
         .strip_suffix('\n')
@@ -5124,6 +5542,9 @@ struct Expected {
     /// The free-text lines asked of the transaction comment, if an op set it
     /// ([`comment_free_text`]'s form).
     comment: Option<Vec<String>>,
+    /// An [`EditOp::SetHeaderComment`] wrote the model's comment and tags,
+    /// which must read back as they are there.
+    header_comment: bool,
     /// The postings a posting-tag op touched, with the tag names it touched.
     /// Their comment is held to the model's with those tags taken out
     /// ([`comment_without_tags`]), and their tags to the model's as a
@@ -5169,13 +5590,20 @@ impl Expected {
         }
         if self.replaced {
             require_balanced_in(journal, parsed)?;
-            mismatch(transaction_difference(&self.model, parsed))?;
+            let (want, got) = self.without_op_comments(parsed);
+            mismatch(transaction_difference(&want, &got))?;
         } else {
             // A surgical edit moves nothing it did not name: every header
             // field and posting reads back as the model says, which is the
             // original wherever no op touched it.
             mismatch(
                 header_difference(&self.model, parsed)
+                    .or_else(|| {
+                        let set = self.header_comment.then_some(());
+                        set.and_then(|()| {
+                            comment_difference(None, &self.model.comment, &parsed.comment)
+                        })
+                    })
                     .or_else(|| posting_count_difference(&self.model, parsed))
                     .or_else(|| self.postings_difference(parsed))
                     .or_else(|| self.tags_difference(original, parsed)),
@@ -5302,6 +5730,33 @@ impl Expected {
             })
     }
 
+    /// The model and `parsed`, less the comment text that tag and comment ops
+    /// after an [`EditOp::Replace`] changed: the model holds the replacement's
+    /// own comments, and what those ops asked for is checked by itself.
+    fn without_op_comments(&self, parsed: &Transaction) -> (Transaction, Transaction) {
+        let header_touched =
+            !self.tags.is_empty() || !self.added_tags.is_empty() || self.comment.is_some();
+        let strip = |txn: &Transaction| {
+            let mut txn = txn.clone();
+            if header_touched {
+                txn.comment.clear();
+            }
+            for (&at, names) in &self.tagged_postings {
+                if let Some(posting) = txn.postings.get_mut(at) {
+                    let (first, rest) = comment_without_tags(&posting.comment, names);
+                    posting.comment = std::iter::once(first)
+                        .chain(rest)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    posting.date = None;
+                    posting.date2 = None;
+                }
+            }
+            txn
+        };
+        (strip(&self.model), strip(parsed))
+    }
+
     /// The transaction's tags no op named must read back as before (plus
     /// any an [`EditOp::AddTxnTagValue`] added).
     fn tags_difference(
@@ -5316,7 +5771,11 @@ impl Expected {
                 .cloned()
                 .collect()
         };
-        let mut want = untouched(original);
+        let mut want = untouched(if self.header_comment {
+            &self.model
+        } else {
+            original
+        });
         want.extend(self.added_tags.iter().cloned());
         let got = untouched(parsed);
         if self.added_tags.is_empty() {
@@ -5458,6 +5917,7 @@ fn rewrite_transaction(
         tags: Vec::new(),
         added_tags: Vec::new(),
         comment: None,
+        header_comment: false,
         tagged_postings: HashMap::new(),
         rendered: Vec::new(),
         restored: false,
@@ -5671,6 +6131,18 @@ fn rewrite_transaction(
                     text = append_txn_tag(&text, name, value)?;
                     expected.added_tags.push((name.clone(), value.clone()));
                 }
+            }
+            EditOp::SetHeaderComment(comment) => {
+                refuse_line_breaks("a comment", comment)?;
+                let comment = comment.trim();
+                text = rewrite_header_comment(&text, comment)?;
+                let below = expected.model.comment.split_once('\n');
+                let below = below.map_or("", |(_, below)| below);
+                expected.model.comment = format!("{comment}\n{below}");
+                expected.model.tags = comment_lines(&expected.model.comment)
+                    .flat_map(parse_tags)
+                    .collect();
+                expected.header_comment = true;
             }
             EditOp::SetTxnComment(comment) => {
                 let lines = free_text_lines(comment)?;
@@ -5905,7 +6377,7 @@ fn rewrite_header(
     let lines = Lines::new(&rope);
     let (start, end) = lines.content_range(0)?;
     let content = rope.slice(start..end).to_string();
-    let (before, comment) = split_comment(&content);
+    let (before, comment) = split_header_comment(&content);
     let gap = &before[before.trim_end().len()..];
     let bare = Transaction {
         comment: String::new(),
@@ -5959,11 +6431,23 @@ fn header_block(lines: &Lines) -> Vec<usize> {
         .collect()
 }
 
-/// The comment of `line0` (everything after its first `;`) and that `;`'s
-/// byte offset in the line's content, plus the content itself.
+/// The byte offset of the `;` that starts the comment of one line of a
+/// transaction, `header` saying whether it is the first (whose code may hold
+/// a `;` of its own).
+fn comment_start(content: &str, header: bool) -> Option<usize> {
+    let (before, comment) = if header {
+        split_header_comment(content)
+    } else {
+        split_comment(content)
+    };
+    comment.map(|_| before.len())
+}
+
+/// The comment of `line0` (everything after its [`comment_start`]) and that
+/// `;`'s byte offset in the line's content, plus the content itself.
 fn line_comment(lines: &Lines, line0: usize) -> Option<(String, usize)> {
     let content = strip_terminator(&lines.text(line0)?).to_string();
-    let semi = content.find(';')?;
+    let semi = comment_start(&content, line0 == 0)?;
     Some((content, semi))
 }
 
@@ -5998,7 +6482,7 @@ fn rewrite_txn_tag(text: &str, name: &str, value: Option<&str>) -> Result<String
             };
             let (start, end) = lines.content_range(0)?;
             let content = rope.slice(start..end).to_string();
-            let header = match content.find(';') {
+            let header = match comment_start(&content, true) {
                 Some(semi) => format!(
                     "{}{}",
                     &content[..=semi],
@@ -6036,13 +6520,31 @@ fn append_txn_tag(text: &str, name: &str, value: &str) -> Result<String, EditErr
     let lines = Lines::new(&rope);
     let (start, end) = lines.content_range(0)?;
     let content = rope.slice(start..end).to_string();
-    let header = match content.find(';') {
+    let header = match comment_start(&content, true) {
         Some(semi) => format!(
             "{}{}",
             &content[..=semi],
             appended_tag(&content[semi + 1..], name, value)
         ),
         None => format!("{}  ; {name}:{value}", content.trim_end()),
+    };
+    Ok(spliced(&rope, start, end, &header))
+}
+
+/// `text` with `comment` as its header line's comment.
+fn rewrite_header_comment(text: &str, comment: &str) -> Result<String, EditError> {
+    let rope = Rope::from_str(text);
+    let lines = Lines::new(&rope);
+    let (start, end) = lines.content_range(0)?;
+    let content = rope.slice(start..end).to_string();
+    let header = match comment_start(&content, true) {
+        Some(semi) => {
+            let was = &content[semi + 1..];
+            let gap = &was[..was.len() - was.trim_start().len()];
+            let gap = if was.trim().is_empty() { " " } else { gap };
+            format!("{}{gap}{comment}", &content[..=semi])
+        }
+        None => format!("{}  ; {comment}", content.trim_end()),
     };
     Ok(spliced(&rope, start, end, &header))
 }
@@ -6117,11 +6619,10 @@ fn posting_line_at(lines: &[SpanLine], posting: usize) -> Result<usize, EditErro
         })
 }
 
-/// The free text of one comment-bearing line: its [`free_text`] after the
-/// first `;`, joined with `", "`. Empty for a line with no comment.
-fn line_free_text(content: &str) -> String {
-    content
-        .find(';')
+/// The free text of one comment-bearing line: its [`free_text`] after its
+/// [`comment_start`], joined with `", "`. Empty for a line with no comment.
+fn line_free_text(content: &str, header: bool) -> String {
+    comment_start(content, header)
         .map(|semi| free_text(&content[semi + 1..]).join(", "))
         .unwrap_or_default()
 }
@@ -6134,7 +6635,7 @@ fn line_free_text(content: &str) -> String {
 /// it, and a continuation line is deleted (`None`). A header with no comment
 /// gains one written `"  ; want"`.
 fn with_free_text(content: &str, want: &str, header: bool) -> Option<String> {
-    let Some(semi) = content.find(';') else {
+    let Some(semi) = comment_start(content, header) else {
         return Some(if want.is_empty() {
             content.to_string()
         } else {
@@ -6189,7 +6690,7 @@ fn rewrite_txn_comment(
     let bearing: Vec<usize> = block
         .iter()
         .copied()
-        .filter(|&at| !line_free_text(&lines[at].content).is_empty())
+        .filter(|&at| !line_free_text(&lines[at].content, at == 0).is_empty())
         .collect();
 
     // What each existing line becomes (`None`: deleted), and the new lines.
@@ -6449,23 +6950,17 @@ fn posting_tag_occurrences(
         .collect()
 }
 
-/// `lines` with comma segment `segment` (a tag `name`) of `lines[line]`'s
+/// `lines` with comma segment `segment` (a tag) of `lines[line]`'s
 /// comment removed, with its separator. A posting line (`line == at`) left
 /// with an empty comment drops its `;` and the gap before it; a `;` line left
 /// empty goes whole.
-fn remove_posting_tag_segment(
-    lines: &mut Vec<SpanLine>,
-    at: usize,
-    line: usize,
-    segment: usize,
-    name: &str,
-) {
+fn remove_posting_tag_segment(lines: &mut Vec<SpanLine>, at: usize, line: usize, segment: usize) {
     let content = lines[line].content.clone();
     let Some(semi) = content.find(';') else {
         return;
     };
     let segments: Vec<&str> = content[semi + 1..].split(',').collect();
-    let body = without_tag_segment(&segments, segment, name);
+    let body = without_tag_segment(&segments, segment);
     if !body.trim().is_empty() {
         lines[line].content = format!("{}{body}", &content[..=semi]);
     } else if line == at {
@@ -6507,7 +7002,7 @@ fn rewrite_posting_tag(
             .skip(skip)
             .find(|(_, _, value)| doomed(value))
         {
-            remove_posting_tag_segment(lines, at, line, segment, name);
+            remove_posting_tag_segment(lines, at, line, segment);
         }
     };
     match edit {
@@ -6553,8 +7048,8 @@ fn appended_tag(comment: &str, name: &str, value: &str) -> String {
 /// before the name stay.
 fn with_tag_value(segments: &[&str], at: usize, value: &str) -> String {
     let segment = segments[at];
-    // The caller found a tag here, so the segment has a `:`.
-    let colon = segment.find(':').unwrap_or(segment.len());
+    // The caller found a tag here, so the segment has one.
+    let colon = tag_name_span(segment).map_or(segment.len(), |name| name.end);
     let old = segment.get(colon + 1..).unwrap_or("");
     let (lead, trail) = if old.trim().is_empty() {
         (old, "")
@@ -6569,16 +7064,13 @@ fn with_tag_value(segments: &[&str], at: usize, value: &str) -> String {
     rebuilt.join(",")
 }
 
-/// `segments` (a comment split on `,`) rejoined without the tag `name` in
+/// `segments` (a comment split on `,`) rejoined without the tag in
 /// segment `at`, and its separating comma. Free text that shared its segment
 /// (`groceries reviewed:x`) stays.
-fn without_tag_segment(segments: &[&str], at: usize, name: &str) -> String {
+pub(crate) fn without_tag_segment(segments: &[&str], at: usize) -> String {
     let segment = segments[at];
-    let colon = segment.find(':').unwrap_or(segment.len());
     let mut rebuilt: Vec<String> = segments.iter().map(|s| (*s).to_string()).collect();
-    // The parser's name is the last word of the text before `:`.
-    let head = segment[..colon].trim_end();
-    let prefix = &head[..head.len().saturating_sub(name.len())];
+    let prefix = tag_name_span(segment).map_or("", |name| &segment[..name.start]);
     if !prefix.trim().is_empty() {
         rebuilt[at] = prefix.trim_end().to_string();
     } else if segments.len() == 1 {
@@ -6622,7 +7114,7 @@ pub fn upsert_tag(comment: &str, name: &str, value: Option<&str>) -> String {
     let segments: Vec<&str> = comment.split(',').collect();
     match (tag_segment(&segments, name), value) {
         (Some(at), Some(value)) => with_tag_value(&segments, at, value),
-        (Some(at), None) => without_tag_segment(&segments, at, name),
+        (Some(at), None) => without_tag_segment(&segments, at),
         (None, Some(value)) => appended_tag(comment, name, value),
         (None, None) => comment.to_string(),
     }
@@ -6939,6 +7431,53 @@ pub fn render_dec(value: Dec, mark: char) -> String {
 /// in, and its exact source text.
 type TxnSource<'a> = (&'a Path, &'a str);
 
+/// Whether two readings of a journal give every entry, rule and declaration the
+/// same account names, and say the same otherwise.
+fn same_reading(before: &Journal, after: &Journal) -> bool {
+    fn postings(postings: &[crate::model::Posting]) -> Vec<(&str, &str)> {
+        postings
+            .iter()
+            .map(|posting| (posting.account.0.as_str(), posting.comment.as_str()))
+            .collect()
+    }
+    let transactions = |journal: &Journal| -> Vec<_> {
+        let said = journal.transactions.iter().map(|txn| {
+            (
+                txn.date.clone(),
+                txn.description.clone(),
+                txn.comment.clone(),
+                txn.postings.len(),
+            )
+        });
+        said.collect()
+    };
+    let names = |journal: &Journal| -> Vec<String> {
+        let declared = journal.accounts.iter().map(|decl| decl.name.0.clone());
+        declared.collect()
+    };
+    let same_postings =
+        |a: &[crate::model::Posting], b: &[crate::model::Posting]| postings(a) == postings(b);
+    transactions(before) == transactions(after)
+        && names(before) == names(after)
+        && before
+            .transactions
+            .iter()
+            .zip(&after.transactions)
+            .all(|(a, b)| same_postings(&a.postings, &b.postings))
+        && before.periodic_transactions.len() == after.periodic_transactions.len()
+        && before
+            .periodic_transactions
+            .iter()
+            .zip(&after.periodic_transactions)
+            .all(|(a, b)| same_postings(&a.postings, &b.postings))
+        && before.auto_rules.len() == after.auto_rules.len()
+        && before
+            .auto_rules
+            .iter()
+            .zip(&after.auto_rules)
+            .all(|(a, b)| a.raw == b.raw && a.postings == b.postings)
+}
+
 /// Every transaction's exact source text, in journal order, read out of `texts`
 /// (resolved absolute path → whole file contents) using the LF-only line
 /// numbering the parser assigned.
@@ -7247,10 +7786,36 @@ fn require_balanced_in(journal: &Journal, txn: &Transaction) -> Result<(), EditE
     }
 }
 
+/// Refuse an edit that leaves a transaction hledger would refuse to read, in a
+/// way the journal didn't already hold: an account name with an empty part, a
+/// code that is never closed ([`FindingKind::Strict`]).
+///
+/// Ledgeline reads these and only flags them, so without this an edit could
+/// write a journal hledger can't open. What the journal already has stays
+/// editable, compared by what is wrong (the message names the account or text).
+fn check_no_new_strict_finding(before: &Journal, after: &Journal) -> Result<(), EditError> {
+    let strict = |journal: &'_ Journal| {
+        journal
+            .findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::Strict && finding.transaction.is_some())
+            .map(|finding| finding.message.clone())
+            .collect::<Vec<_>>()
+    };
+    let known: HashSet<String> = strict(before).into_iter().collect();
+    match strict(after)
+        .into_iter()
+        .find(|message| !known.contains(message))
+    {
+        Some(message) => Err(EditError::Unsupported(message)),
+        None => Ok(()),
+    }
+}
+
 /// Whether a re-parsed transaction is semantically the one we intended to add:
-/// same header fields and, for each posting, the same account, posting TYPE,
-/// balance ASSERTION and (for explicit postings) the same amount values and
-/// costs. An elided input posting (empty `amounts`) skips the amount check — its
+/// same header fields and comment and, for each posting, the same account,
+/// posting TYPE, dates, comment, balance ASSERTION and (for explicit postings)
+/// the same amount values and costs. An elided input posting (empty `amounts`) skips the amount check — its
 /// value is inferred on re-parse.
 ///
 /// # The two fields this used to wave through (DL-2)
@@ -7271,6 +7836,7 @@ fn transactions_equivalent(input: &Transaction, parsed: &Transaction) -> bool {
 /// journal read back (`parsed`), or `None` when they are equivalent.
 fn transaction_difference(input: &Transaction, parsed: &Transaction) -> Option<Box<Mismatch>> {
     header_difference(input, parsed)
+        .or_else(|| comment_difference(None, &input.comment, &parsed.comment))
         .or_else(|| posting_count_difference(input, parsed))
         .or_else(|| {
             input
@@ -7287,6 +7853,10 @@ fn transaction_difference(input: &Transaction, parsed: &Transaction) -> Option<B
                         quoted,
                     )
                     .or_else(|| Mismatch::of(Some(at), "type", &a.ptype, &b.ptype, debug))
+                    .or_else(|| comment_difference(Some(at), &a.comment, &b.comment))
+                    // A date nobody asked for came from the comment's text.
+                    .or_else(|| Mismatch::of(Some(at), "date", &a.date, &b.date, debug))
+                    .or_else(|| Mismatch::of(Some(at), "secondary date", &a.date2, &b.date2, debug))
                     .or_else(|| assertion_difference(at, a, b))
                     .or_else(|| {
                         Mismatch::unless(
@@ -7324,6 +7894,13 @@ fn header_difference(want: &Transaction, parsed: &Transaction) -> Option<Box<Mis
             quoted,
         )
     })
+}
+
+/// The transaction's or the `at`-th posting's comment, when it reads back
+/// differently, line for line.
+fn comment_difference(at: Option<usize>, want: &str, got: &str) -> Option<Box<Mismatch>> {
+    let lines = |comment| comment_lines(comment).collect::<Vec<_>>();
+    Mismatch::of(at, "comment", &lines(want), &lines(got), debug)
 }
 
 fn posting_count_difference(want: &Transaction, parsed: &Transaction) -> Option<Box<Mismatch>> {
@@ -8314,6 +8891,46 @@ mod tests {
         REPARSES.with(|count| count.set(0));
         assert!(editor.apply_batch(&stale).is_err());
         assert_eq!(REPARSES.with(std::cell::Cell::get), 0);
+    }
+
+    /// Taking many out is one edit as well, and leaves what taking them out one
+    /// at a time does.
+    #[test]
+    fn delete_transactions_reparses_the_whole_journal_exactly_once() {
+        let text: String = (0..60)
+            .map(|n| {
+                format!(
+                    "; about {n}\n2026-01-{:02} Cafe {n}\n    expenses:unknown  $1.00\n    \
+                     assets:cash\n\n",
+                    1 + n % 28
+                )
+            })
+            .collect();
+        for gone in [
+            (1..=60).step_by(3).collect::<Vec<u32>>(),
+            vec![7, 8, 9, 59, 60],
+            vec![60, 1],
+            (1..=60).collect(),
+        ] {
+            let open = || JournalEditor::from_text("mem.journal", text.trim_end()).expect("opens");
+            let gone: Vec<Tindex> = gone.into_iter().map(Tindex).collect();
+            let mut at_once = open();
+            REPARSES.with(|count| count.set(0));
+            at_once.delete_transactions(&gone).expect("they go");
+            assert_eq!(REPARSES.with(std::cell::Cell::get), 1);
+
+            let mut each = open();
+            let mut last_first = gone.clone();
+            last_first.sort_by_key(|index| std::cmp::Reverse(index.0));
+            for index in last_first {
+                each.delete_transaction(index).expect("it goes");
+            }
+            assert_eq!(at_once.text(), each.text(), "{gone:?}");
+        }
+        let mut editor = JournalEditor::from_text("mem.journal", &text).expect("opens");
+        let missing = editor.delete_transactions(&[Tindex(1), Tindex(99)]);
+        assert!(matches!(missing, Err(EditError::TransactionNotFound(99))));
+        assert_eq!(editor.text(), text);
     }
 
     /// An exchange written with equity conversion postings for its cost. hledger

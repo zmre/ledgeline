@@ -259,6 +259,26 @@ async fn every_qb_journal_route_requires_the_token() {
             "DELETE",
             "/api/import/qb-journal/0123456789abcdef0123456789abcdef/account-list".to_string(),
         ),
+        (
+            "PUT",
+            "/api/import/qb-journal/0123456789abcdef0123456789abcdef".to_string(),
+        ),
+        (
+            "POST",
+            "/api/import/qb-journal/0123456789abcdef0123456789abcdef/preview".to_string(),
+        ),
+        (
+            "POST",
+            "/api/import/qb-journal/0123456789abcdef0123456789abcdef/entries".to_string(),
+        ),
+        (
+            "GET",
+            "/api/import/qb-journal/0123456789abcdef0123456789abcdef/examples?name=x".to_string(),
+        ),
+        (
+            "GET",
+            "/api/import/qb-journal/0123456789abcdef0123456789abcdef/problems".to_string(),
+        ),
     ] {
         assert_eq!(
             probe(method, uri.clone(), None).await,
@@ -446,6 +466,35 @@ async fn commit_writes_every_transaction_tagged_with_its_quickbooks_id() {
     );
 }
 
+/// QuickBooks says nothing about reconciling, but its entries can be from before
+/// a day the user reconciled here.
+#[tokio::test]
+async fn entries_from_before_a_reconciled_day_leave_its_statement_as_it_was() {
+    let tree = Tree::with_journal(&format!(
+        "{OPENING}\n2035-12-31 * Statement balance  ; assert:, reconciled:2035-12-31, \
+         statement:0.00\n    assets:qb:0  $0.00 = $0.00\n"
+    ));
+    let id = staged(&tree, "simple.xlsx").await;
+    map_every_unmapped_account(&tree, &id).await;
+    let (status, preview) = get(&tree, &format!("/api/import/qb-journal/{id}")).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(
+        preview["reconciled"][0]["corrects"], "2035-12-31",
+        "{preview}"
+    );
+    let commit = json!({ "stageId": id });
+    let (status, body) = post(&tree, "/api/import/qb-journal/commit", commit).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let text = tree.journal_text();
+    let journal = ledgeline_core::parse_journal(&text, "main.journal").expect("parses");
+    let failing = ledgeline_core::assertions::check_balance_assertions(&journal).expect("adds up");
+    assert_eq!(failing, [], "{text}");
+    assert!(text.contains("outstanding:2035-12-31"), "{text}");
+    assert!(text.contains("statement:0.00\n"), "{text}");
+    assert!(!text.contains("= $0.00"), "{text}");
+}
+
 /// Reported against a real, much larger export: a payee name containing a
 /// `;` reached `JournalEditor::add_transaction`'s round-trip guard as an
 /// unnamed `EditError::RoundTripMismatch`, because `parse::split_comment` is
@@ -593,6 +642,32 @@ async fn a_wider_re_download_imports_only_the_new_group_and_leaves_the_overlap_a
         1,
         "the overlapping group must appear exactly once, not duplicated: {text}"
     );
+}
+
+/// A bank's reference number can be all digits, as a Trans # is, but it is
+/// longer.
+#[tokio::test]
+async fn an_entry_with_a_banks_digits_for_its_id_can_be_the_same() {
+    let tree = Tree::bare();
+    let id = staged(&tree, "simple.xlsx").await;
+    map_every_unmapped_account(&tree, &id).await;
+    let commit = json!({ "stageId": id });
+    let (status, body) = post(&tree, "/api/import/qb-journal/commit", commit).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let imported = tree.journal_text();
+
+    let similar = async |before: &str| {
+        let text = imported.replace("id: ", &format!("id: {before}"));
+        let tree = Tree::with_journal(&text);
+        let id = staged(&tree, "simple.xlsx").await;
+        let (status, preview) = get(&tree, &format!("/api/import/qb-journal/{id}")).await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        assert_eq!(preview["idMatches"]["new"], 2, "{preview}\n{text}");
+        preview["similar"].clone()
+    };
+    assert_eq!(similar("20260105000").await, 2);
+    // Another Trans #, so another transaction.
+    assert_eq!(similar("9").await, 0);
 }
 
 #[tokio::test]
@@ -1104,38 +1179,40 @@ async fn map_with_an_unknown(tree: &Tree, stage_id: &str) {
     assert_eq!(status, StatusCode::OK, "{response}");
 }
 
-/// The preview's `txns`: every built transaction, keyed by Trans #, the
+/// The stage and its entries: every built transaction, keyed by Trans #, the
 /// aliased-to-unknown one marked unknown.
-async fn uncategorized_preview(tree: &Tree) -> (String, Value) {
+async fn uncategorized_entries(tree: &Tree) -> (String, Value) {
     let id = staged(tree, "uncategorized.xlsx").await;
-    let (_, before) = get(tree, &format!("/api/import/qb-journal/{id}")).await;
+    let uri = format!("/api/import/qb-journal/{id}/entries");
+    let (status, body) = post(tree, &uri, json!({})).await;
     assert_eq!(
-        before["txns"],
-        json!([]),
-        "nothing is built while accounts are unmapped"
+        status,
+        StatusCode::BAD_REQUEST,
+        "nothing is built while accounts are unmapped: {body}"
     );
     map_with_an_unknown(tree, &id).await;
-    let (status, preview) = get(tree, &format!("/api/import/qb-journal/{id}")).await;
-    assert_eq!(status, StatusCode::OK, "{preview}");
-    (id, preview)
+    let (status, entries) = post(tree, &uri, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{entries}");
+    (id, entries)
 }
 
-fn qb_txn<'a>(preview: &'a Value, id: &str) -> &'a Value {
-    preview["txns"]
+fn qb_txn<'a>(listed: &'a Value, id: &str) -> &'a Value {
+    listed["entries"]
         .as_array()
-        .expect("txns")
+        .expect("entries")
         .iter()
         .find(|txn| txn["id"] == json!(id))
-        .unwrap_or_else(|| panic!("no Trans # {id} in {preview}"))
+        .unwrap_or_else(|| panic!("no Trans # {id} in {listed}"))
 }
 
 #[tokio::test]
-async fn the_preview_lists_every_built_transaction_for_review() {
+async fn every_built_transaction_is_listed_for_review() {
     let tree = Tree::bare();
-    let (_, preview) = uncategorized_preview(&tree).await;
-    let txns = preview["txns"].as_array().expect("txns");
-    assert_eq!(txns.len(), 2);
-    let unknown = qb_txn(&preview, "77");
+    let (stage_id, entries) = uncategorized_entries(&tree).await;
+    assert_eq!(entries["total"], json!(2));
+    let (_, preview) = get(&tree, &format!("/api/import/qb-journal/{stage_id}")).await;
+    assert_eq!(preview["review"], json!({"all": 2, "unknown": 1}));
+    let unknown = qb_txn(&entries, "77");
     assert_eq!(unknown["unknown"], json!(true));
     assert_eq!(unknown["classification"], json!("new"));
     // The Name, which is what the description is built from.
@@ -1146,7 +1223,7 @@ async fn the_preview_lists_every_built_transaction_for_review() {
             .as_str()
             .is_some_and(|f| !f.is_empty())
     );
-    assert_eq!(qb_txn(&preview, "78")["unknown"], json!(false));
+    assert_eq!(qb_txn(&entries, "78")["unknown"], json!(false));
 }
 
 /// An override keyed by Trans # recategorises the aliased-to-unknown
@@ -1154,8 +1231,8 @@ async fn the_preview_lists_every_built_transaction_for_review() {
 #[tokio::test]
 async fn an_override_keyed_by_trans_number_recategorises_an_unknown() {
     let tree = Tree::bare();
-    let (id, preview) = uncategorized_preview(&tree).await;
-    let unknown = qb_txn(&preview, "77");
+    let (id, entries) = uncategorized_entries(&tree).await;
+    let unknown = qb_txn(&entries, "77");
     // Which written posting is the unknown one.
     let posting = unknown["postings"]
         .as_array()
@@ -1193,7 +1270,7 @@ async fn an_override_keyed_by_trans_number_recategorises_an_unknown() {
 #[tokio::test]
 async fn a_stale_quickbooks_override_is_a_conflict_and_writes_nothing() {
     let tree = Tree::bare();
-    let (id, preview) = uncategorized_preview(&tree).await;
+    let (id, entries) = uncategorized_entries(&tree).await;
     let before = tree.journal_text();
     let (status, body) = post(
         &tree,
@@ -1202,7 +1279,7 @@ async fn a_stale_quickbooks_override_is_a_conflict_and_writes_nothing() {
             "stageId": id,
             "overrides": [{
                 "id": "77",
-                "fingerprint": qb_txn(&preview, "78")["fingerprint"],
+                "fingerprint": qb_txn(&entries, "78")["fingerprint"],
                 "ops": [{"op": "setDescription", "description": "Corner Hardware"}],
             }],
         }),
@@ -1235,7 +1312,7 @@ async fn a_stale_quickbooks_override_is_a_conflict_and_writes_nothing() {
 #[tokio::test]
 async fn quickbooks_journal_edits_land_with_the_import() {
     let tree = Tree::bare();
-    let (id, _) = uncategorized_preview(&tree).await;
+    let (id, _) = uncategorized_entries(&tree).await;
     let (_, queue) = get(
         &tree,
         "/api/review/queue?kind=recents&today=2026-12-31&maxDays=0",

@@ -34,7 +34,7 @@ Ledgeline converts whatever you drop into one CSV, then reads that CSV with the 
 | Format | Extensions | Notes |
 | --- | --- | --- |
 | Delimited text | `.csv`, `.tsv`, `.ssv` | Ledgeline guesses the delimiter and the text encoding and tells you when it guessed. |
-| OFX family | `.ofx`, `.qfx`, `.qbo` | Each transaction's `FITID` becomes a `fitid` column, which makes re-downloads safe. See [re-downloads](new-transactions.md#re-downloading-a-statement). |
+| OFX family | `.ofx`, `.qfx`, `.qbo` | Each transaction's `FITID` becomes a `fitid` column, which makes re-downloads safe. The check number, name and memo are [columns too](create-rules.md#which-column-is-which). See [re-downloads](new-transactions.md#re-downloading-a-statement). |
 | Spreadsheets | `.xls`, `.xlsx`, `.xlsm`, `.xlsb`, `.ods` | Ledgeline reads one sheet and says which. |
 | QuickBooks Online Journal report | `.xlsx` | Detected from the file's contents and handled by its own panel. See [Importing from QuickBooks](quickbooks.md). |
 | QIF and QMTF | `.qif`, `.qmtf` | A whole set of books from Banktivity, Quicken, Moneydance or GnuCash, handled by the same panel as QuickBooks. See [Importing a QIF file](qif.md). |
@@ -56,7 +56,7 @@ Ledgeline also never runs a rules file's `source ... | COMMAND` line, because th
 - [Watch for files](watched-files.md): import CSV downloads or Apple receipt emails from a folder in your books on every sync.
 - [Creating a rules file](create-rules.md): let Ledgeline draft a rules file for a statement that has none.
 - [Editing rules](rules-editor.md): what the rules editor can change and what it leaves alone.
-- [Importing from QuickBooks](quickbooks.md): bring in a QuickBooks Online Journal export and map its accounts.
+- [Importing from QuickBooks](quickbooks.md): bring in a QuickBooks Online Journal export and choose where its accounts go.
 - [Importing a QIF file](qif.md): bring in the accounts, categories, splits and transfers of a QIF or QMTF export.
 - [Importing from other apps](other-apps.md): bring in a Xero, GnuCash or hledger posting-row CSV, or a YNAB, Monarch or Copilot transactions export.
 

@@ -479,6 +479,52 @@ const SYNONYMS: &[Synonym] = &[
         confidence: 0.85,
     },
     Synonym {
+        name: "chequeno",
+        field: HledgerField::Code,
+        confidence: 0.85,
+    },
+    // What the OFX lane names `CHECKNUM`.
+    Synonym {
+        name: "checknum",
+        field: HledgerField::Code,
+        confidence: 0.85,
+    },
+    Synonym {
+        name: "chequenum",
+        field: HledgerField::Code,
+        confidence: 0.85,
+    },
+    Synonym {
+        name: "checknbr",
+        field: HledgerField::Code,
+        confidence: 0.85,
+    },
+    Synonym {
+        name: "chknum",
+        field: HledgerField::Code,
+        confidence: 0.85,
+    },
+    Synonym {
+        name: "chkno",
+        field: HledgerField::Code,
+        confidence: 0.85,
+    },
+    Synonym {
+        name: "checkorslip",
+        field: HledgerField::Code,
+        confidence: 0.85,
+    },
+    Synonym {
+        name: "check",
+        field: HledgerField::Code,
+        confidence: 0.7,
+    },
+    Synonym {
+        name: "cheque",
+        field: HledgerField::Code,
+        confidence: 0.7,
+    },
+    Synonym {
         name: "comment",
         field: HledgerField::Comment,
         confidence: 1.0,
@@ -515,6 +561,10 @@ const SYNONYMS: &[Synonym] = &[
     },
 ];
 
+/// Synonyms that count only as the whole header: `check` is inside `Checking`
+/// and `Paycheck`.
+const WHOLE_HEADER: [&str; 2] = ["check", "cheque"];
+
 /// Lowercase, letters and digits only — the same normalisation
 /// [`matching`](crate::rules::matching) compares header names with, so
 /// `Amount In`, `amount-in` and `AMOUNT_IN` are one name here too.
@@ -523,6 +573,13 @@ fn normalize(name: &str) -> String {
         .filter(char::is_ascii_alphanumeric)
         .map(|c| c.to_ascii_lowercase())
         .collect()
+}
+
+/// Whether column `index` is headed exactly `name`, normalized.
+fn is_header(header: &[String], index: usize, name: &str) -> bool {
+    header
+        .get(index)
+        .is_some_and(|text| normalize(text) == name)
 }
 
 /// The best synonym for one header cell: an exact normalised match, else the
@@ -542,7 +599,7 @@ fn match_header(header: &str) -> Option<(HledgerField, f32)> {
     }
     SYNONYMS
         .iter()
-        .filter(|entry| normalized.contains(entry.name))
+        .filter(|entry| normalized.contains(entry.name) && !WHOLE_HEADER.contains(&entry.name))
         .max_by_key(|entry| entry.name.len())
         // A weaker claim than an exact match, and scaled by the entry's own
         // confidence so a shaky synonym found inside a longer header is shakier
@@ -602,6 +659,19 @@ fn amount_body(value: &str) -> Option<String> {
         .then(|| core.to_string())
 }
 
+/// Could every sample be a check number: one word with a digit in it, `1041`
+/// or `#1041`? A blank column says nothing against it.
+fn could_be_check_numbers(values: &[String]) -> bool {
+    values.iter().all(|value| {
+        value.contains(|c: char| c.is_ascii_digit()) && !value.contains(char::is_whitespace)
+    })
+}
+
+/// The confidence another column needs in being the description before `memo`
+/// gives it up ([`guess_columns`]). `Payee Name` has it; `Account Name`, which
+/// only contains `name`, does not.
+const DESCRIPTION_OVER_MEMO: f32 = 0.6;
+
 /// Score every column of `header` + `sample_rows` against hledger's field
 /// vocabulary.
 ///
@@ -622,10 +692,16 @@ pub fn guess_columns(header: &[String], sample_rows: &[Vec<String>]) -> Vec<Colu
         .min(MAX_COLUMNS);
 
     // Pass 1 — every column's best claim, independent of every other column's.
-    let claims: Vec<(Option<HledgerField>, f32)> = (0..width)
+    let mut claims: Vec<(Option<HledgerField>, f32)> = (0..width)
         .map(|index| {
             let cells = samples(sample_rows, index);
             match header.get(index).and_then(|name| match_header(name)) {
+                // `Check: Y` is not a check number.
+                Some((HledgerField::Code, _))
+                    if !is_header(header, index, "code") && !could_be_check_numbers(&cells) =>
+                {
+                    (None, 0.0)
+                }
                 Some((field, confidence)) => (Some(field), confidence),
                 // No header, or a header nothing recognised: ask the data. A
                 // date column is unmistakable and an amount column nearly so,
@@ -636,6 +712,21 @@ pub fn guess_columns(header: &[String], sample_rows: &[Vec<String>]) -> Vec<Colu
             }
         })
         .collect();
+
+    // Pass 1b — a memo beside a description is the comment. Both are text the
+    // bank wrote about the row, and only one can be the description: without
+    // this the other was dropped.
+    let described = (0..width).any(|index| {
+        let (field, confidence) = claims[index];
+        field == Some(HledgerField::Description)
+            && confidence >= DESCRIPTION_OVER_MEMO
+            && !is_header(header, index, "memo")
+    });
+    if described {
+        for index in (0..width).filter(|&index| is_header(header, index, "memo")) {
+            claims[index] = (Some(HledgerField::Comment), claims[index].1 * 0.8);
+        }
+    }
 
     // Pass 2 — resolve the conflicts, highest confidence first, ties by
     // position so the answer does not depend on iteration order.
@@ -1282,6 +1373,44 @@ fn exclusion(name: &str) -> Slot {
     })
 }
 
+/// `if %A PATTERN && %B PATTERN` over field assignments.
+fn when(matchers: &[(&str, &str)], assignments: &[(HledgerField, &str)]) -> Slot {
+    Slot::Insert(ItemBody::IfBlock {
+        groups: vec![MatcherGroupSpec {
+            matchers: matchers
+                .iter()
+                .map(|(field, pattern)| MatcherSpec {
+                    scope: MatchScope::Field((*field).to_string()),
+                    pattern: (*pattern).to_string(),
+                })
+                .collect(),
+        }],
+        assignments: assignments
+            .iter()
+            .map(|(field, value)| (*field, (*value).to_string()))
+            .collect(),
+        control: None,
+    })
+}
+
+/// Where OFX cuts a `NAME` off.
+const OFX_NAME_CHARS: usize = 32;
+
+/// Whether the description is a bank's `name` column and the comment its
+/// `memo`: the OFX pair, where either may be blank and the name may be cut
+/// off.
+fn name_and_memo(tabular: &Tabular, columns: &[ColumnGuess]) -> bool {
+    let header = tabular.header.as_deref().unwrap_or_default();
+    [
+        (HledgerField::Description, "name"),
+        (HledgerField::Comment, "memo"),
+    ]
+    .into_iter()
+    .all(|(field, name)| {
+        column_for(columns, field).is_some_and(|index| is_header(header, index, name))
+    })
+}
+
 /// Render a starting-point rules file from a mapping.
 ///
 /// The text is produced by [`RulesDoc::apply`] over an **empty** document rather
@@ -1366,10 +1495,50 @@ pub fn draft(
     // would import a re-downloaded statement by date alone — the gap the id
     // exists to close — and nothing on screen would say so.
     if let Some(name) = id_column(columns) {
-        order.push(assignment(
-            HledgerField::Comment,
-            &format!("{ID_TAG}:%{name}"),
-        ));
+        let id = format!("{ID_TAG}:%{name}");
+        order.push(assignment(HledgerField::Comment, &id));
+        // That replaces a comment column, so its text goes after the id: the
+        // id's value ends at the comma, whatever the text holds.
+        if column_for(columns, HledgerField::Comment).is_some() {
+            order.push(when(
+                &[("comment", ANY_CONTENT)],
+                &[(HledgerField::Comment, &format!("{id}, %comment"))],
+            ));
+        }
+        if name_and_memo(tabular, columns) {
+            // No name: the memo is the description, and is not repeated.
+            order.push(when(
+                &[("description", "^$")],
+                &[
+                    (HledgerField::Description, "%comment"),
+                    (HledgerField::Comment, &id),
+                ],
+            ));
+            // A name cut off at the format's limit, beside a memo long enough
+            // to be the whole of it. A rule can't tell whether the memo does
+            // begin with the name, so the name is kept too.
+            order.push(when(
+                &[
+                    ("description", &format!("^.{{{OFX_NAME_CHARS}}}$")),
+                    ("comment", &format!("^.{{{},}}", OFX_NAME_CHARS + 1)),
+                ],
+                &[
+                    (HledgerField::Description, "%comment"),
+                    (HledgerField::Comment, &format!("{id}, %description")),
+                ],
+            ));
+        }
+    }
+    // Some banks write 0 for "no check", which would be a `(0)` on every row.
+    let zero = |cell: &String| !cell.trim().is_empty() && cell.trim().chars().all(|c| c == '0');
+    if let Some(code) = column_for(columns, HledgerField::Code)
+        && tabular
+            .rows
+            .iter()
+            .filter_map(|row| row.get(code))
+            .any(zero)
+    {
+        order.push(when(&[("code", "^0+$")], &[(HledgerField::Code, "")]));
     }
     // The exclusions go last, where a rules file's rules go. Position among
     // them is free — a `skip` block moved relative to other rules changes not
@@ -1961,6 +2130,95 @@ mod tests {
             "{}",
             text(&drafted.doc)
         );
+    }
+
+    #[test]
+    fn a_check_number_column_is_the_code_when_it_holds_check_numbers() {
+        let code_of = |header: &str, value: &str| {
+            let row: &[&str] = &["2026-01-02", "-4.50", "COFFEE", value];
+            guess_columns(
+                &["Date", "Amount", "Description", header].map(String::from),
+                &[row.iter().map(|cell| (*cell).to_string()).collect()],
+            )[3]
+            .field
+        };
+        for header in [
+            "CHECKNUM",
+            "Check",
+            "Cheque No.",
+            "Check or Slip #",
+            "Check Number",
+        ] {
+            assert_eq!(
+                code_of(header, "1041"),
+                Some(HledgerField::Code),
+                "{header}"
+            );
+            // Most rows aren't checks, and the first few may all be blank.
+            assert_eq!(code_of(header, ""), Some(HledgerField::Code), "{header}");
+        }
+        assert_eq!(code_of("Check", "#1041"), Some(HledgerField::Code));
+        assert_eq!(code_of("Check", "Y"), None);
+        assert_eq!(code_of("Checking", "1041"), None);
+        assert_eq!(code_of("Paycheck", "1041"), None);
+    }
+
+    #[test]
+    fn a_zero_check_number_is_no_code_only_where_the_bank_writes_one() {
+        let zeros = |value: &str| {
+            let data = table(
+                &["Date", "Amount", "Description", "Check"],
+                &[&["2026-01-02", "-4.50", "COFFEE", value]],
+            );
+            text(&generate(&data, "assets:bank").expect("drafts").doc).contains("if %code ^0+$")
+        };
+        assert!(zeros("0"));
+        assert!(!zeros("1040"));
+        assert!(!zeros(""));
+    }
+
+    #[test]
+    fn a_memo_beside_a_description_is_the_comment() {
+        for (header, fields) in [
+            (
+                ["Date", "Amount", "Description", "Memo"],
+                ["description", "comment"],
+            ),
+            (
+                ["Date", "Amount", "Memo", "Payee Name"],
+                ["comment", "description"],
+            ),
+            // A memo on its own, or beside something else's name, is the
+            // description.
+            (
+                ["Date", "Amount", "Memo", "Branch"],
+                ["description", "branch"],
+            ),
+            (
+                ["Date", "Amount", "Account Name", "Memo"],
+                ["accountname", "description"],
+            ),
+        ] {
+            let data = table(&header, &[&["2026-01-02", "-4.50", "ONE", "TWO"]]);
+            let drafted = generate(&data, "assets:bank").expect("drafts");
+            assert_eq!(names(&drafted.doc)[2..], fields, "{header:?}");
+        }
+    }
+
+    #[test]
+    fn a_comment_column_keeps_its_text_beside_the_id_tag() {
+        let data = table(
+            &["date", "amount", "payee", "notes", "fitid"],
+            &[&["2026-01-02", "-4.50", "COFFEE", "with Ana", "F1"]],
+        );
+        let drafted = generate(&data, "assets:bank").expect("drafts");
+        let text = text(&drafted.doc);
+        assert!(
+            text.contains("if %comment .\n    comment id:%fitid, %comment\n"),
+            "{text}"
+        );
+        // Only the OFX pair needs the rest.
+        assert_eq!(text.matches("if ").count(), 1, "{text}");
     }
 
     #[test]

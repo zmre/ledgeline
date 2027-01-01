@@ -66,8 +66,16 @@ mod external_editor_api;
 mod fx_rates;
 mod hledger;
 mod import_api;
+mod import_arrival;
+mod import_details;
+mod import_fixes;
 mod import_host;
 mod import_mail;
+mod import_marks;
+mod import_similar;
+mod import_sources_api;
+mod import_transfers;
+mod import_typed;
 mod intraday;
 mod invoicer_api;
 mod journal_api;
@@ -76,6 +84,7 @@ mod location;
 mod lots_api;
 mod match_api;
 mod new_ledger_api;
+mod original_names_api;
 mod prefs;
 mod price_files;
 mod prices_api;
@@ -345,6 +354,11 @@ impl Snapshot {
             raw: Arc::clone(&self.raw),
             location: self.storage(),
         }
+    }
+
+    /// What each account is, from the view cache.
+    pub(crate) fn classes(&self) -> Arc<ledgeline_core::view::Classes> {
+        self.view.classes(&self.journal)
     }
 
     /// The journal with what its review rows are judged against (its view
@@ -2086,9 +2100,39 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // the routes above — `POST /api/import/qb-journal/commit` writes
         // straight into the user's journal. Below the `route_layer` it would
         // do that with no bearer token at all.
+        // The PUT is the same file read again, corrected: an upload, so under
+        // the upload's size cap.
         .route(
             "/api/import/qb-journal/{stageId}",
-            get(qb_journal_api::preview),
+            get(qb_journal_api::preview).merge(
+                axum::routing::put(import_sources_api::reread).route_layer(
+                    axum::extract::DefaultBodyLimit::max(stage::MAX_UPLOAD_BYTES),
+                ),
+            ),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/preview",
+            post(import_sources_api::preview),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/entries",
+            post(import_sources_api::entries),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/details",
+            post(import_sources_api::details),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/similar",
+            post(import_sources_api::similar),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/examples",
+            get(import_sources_api::examples),
+        )
+        .route(
+            "/api/import/qb-journal/{stageId}/problems",
+            get(import_sources_api::problems),
         )
         .route(
             "/api/import/qb-journal/commit",
@@ -2110,6 +2154,12 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route(
             "/api/import/qb-journal/declare",
             post(qb_accounts_api::declare),
+        )
+        // The names an earlier import left in `alias` lines, moved onto the
+        // accounts they stand for. The POST rewrites the user's journal.
+        .route(
+            "/api/import/original-names",
+            get(original_names_api::preview).post(original_names_api::apply),
         )
         // The command-line-parity fix: install the journal's aliases into an
         // `hledger.conf` beside it. A THIRD write target, and the only one that

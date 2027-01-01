@@ -35,17 +35,11 @@ fn qif_registers_take_their_declared_kind_and_every_account_gets_a_suggestion() 
         &read("import/qif/multi-account.qif"),
     )
     .expect("imports");
+    assert_eq!(parsed.sources["Visa"].kind, SourceAccountKind::CreditCard);
+    assert_eq!(parsed.sources["Wallet"].kind, SourceAccountKind::Cash);
     assert_eq!(
-        parsed.account_kinds.get("Visa"),
-        Some(&SourceAccountKind::CreditCard)
-    );
-    assert_eq!(
-        parsed.account_kinds.get("Wallet"),
-        Some(&SourceAccountKind::Cash)
-    );
-    assert_eq!(
-        parsed.account_kinds.get("Car Loan"),
-        Some(&SourceAccountKind::OtherLiability)
+        parsed.sources["Car Loan"].kind,
+        SourceAccountKind::OtherLiability
     );
 
     let suggested = suggestions(&parsed, &[]);
@@ -54,7 +48,7 @@ fn qif_registers_take_their_declared_kind_and_every_account_gets_a_suggestion() 
     assert_eq!(suggested["Wallet"], "assets:cash:Wallet");
     assert_eq!(
         suggested["Equity:Opening Balances"],
-        "equity:Opening Balances"
+        "equity:opening balances"
     );
     let unsuggested: Vec<String> = accounts(&parsed)
         .into_iter()
@@ -81,6 +75,44 @@ fn an_existing_account_with_the_same_last_segment_is_preferred_when_it_is_the_on
     assert_eq!(suggested["Checking"], "assets:bank:chase:checking");
     // Two existing accounts end in `wallet`: neither is guessed.
     assert_eq!(suggested["Wallet"], "assets:cash:Wallet");
+}
+
+/// What has no name in the source gets the name hledger books use for it, or
+/// the journal's own account for the same thing.
+#[test]
+fn openings_corrections_no_category_and_transfers_have_usual_accounts() {
+    let parsed = ledgeline_core::qif_import::parse_and_import(
+        "books.qif",
+        b"!Account\nNA\nTBank\n^\n!Type:Bank\n\
+          D1/20/26\nT9\nL[A]\n^\nD2/20/26\nT1\nL[A]\n^\nD2/20/26\nT-1\nL?\n^\n\
+          D3/20/26\nT-30\nLMoved\n^\nD4/20/26\nT-40\nLMoved\n^\n\
+          !Account\nNB\nTBank\n^\n!Type:Bank\nD3/21/26\nT30\nLMoved\n^\nD4/22/26\nT40\nLMoved\n^\n",
+    )
+    .expect("imports");
+    let names = [
+        "Equity:Opening Balances",
+        "Equity:Balance Adjustments",
+        "?",
+        "Moved",
+    ];
+    let suggested = suggestions(&parsed, &[]);
+    assert_eq!(
+        names.map(|name| suggested[name].as_str()),
+        [
+            "equity:opening balances",
+            "equity:balance adjustments",
+            "expenses:Uncategorized",
+            "equity:transfers:Moved",
+        ]
+    );
+    let suggested = suggestions(
+        &parsed,
+        &["Equity:Start:Opening Balances", "costs:uncategorized"],
+    );
+    assert_eq!(
+        (suggested[names[0]].as_str(), suggested[names[2]].as_str()),
+        ("Equity:Start:Opening Balances", "costs:uncategorized")
+    );
 }
 
 #[test]

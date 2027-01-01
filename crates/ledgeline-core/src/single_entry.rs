@@ -78,7 +78,10 @@ use crate::grouped_csv::{
     Draft, GroupedCsvError, Header, ImportReport, Parsed, Table, cell, column_cells, day_number,
     decimal_mark, finish, header_of, money_at, owned, posting, prefix_of,
 };
-use crate::qb_journal::{ImportSource, ImportStatus, QbJournal, SourceAccountKind};
+use crate::qb_journal::{
+    CheckReason, ImportSource, ImportStatus, Mark, QbJournal, SourceAccount, SourceAccountKind,
+    SourceRole, mark_lines,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -202,11 +205,14 @@ fn parse_table(preset: Preset, table: &Table) -> Result<Parsed, GroupedCsvError>
         Preset::Monarch | Preset::Copilot => assemble_paired(lines, &mut report),
     };
     let mut journal = finish(drafts, guess, preset.source(), prefix_of(preset.source()))?;
-    journal.account_kinds.extend(
-        tracked
-            .into_iter()
-            .map(|account| (account, SourceAccountKind::Tracked)),
-    );
+    journal.sources.extend(tracked.into_iter().map(|account| {
+        let source = SourceAccount::new(
+            SourceRole::Account,
+            SourceAccountKind::Tracked,
+            Some(CheckReason::TypeUnknown),
+        );
+        (account, source)
+    }));
     crate::qb_import::classify_remaining_by_sign(&mut journal);
     Ok(Parsed { journal, report })
 }
@@ -239,6 +245,8 @@ struct Line {
     amount: Dec,
     memo: Option<String>,
     status: ImportStatus,
+    /// The app says the row is reconciled, not only cleared.
+    reconciled: bool,
     /// YNAB `Split (n/N)`: `(n, N)`.
     split: Option<(usize, usize)>,
 }
@@ -326,10 +334,12 @@ fn ynab(table: &Table) -> Result<Lines, GroupedCsvError> {
                 ),
             };
             let (split, note) = split_memo(cell(row, memo));
-            let status = match cell(row, cleared).map(str::to_ascii_lowercase).as_deref() {
-                Some("cleared" | "reconciled") => ImportStatus::Cleared,
-                _ => ImportStatus::Unmarked,
-            };
+            let (status, reconciled) =
+                match cell(row, cleared).map(str::to_ascii_lowercase).as_deref() {
+                    Some("reconciled") => (ImportStatus::Cleared, true),
+                    Some("cleared") => (ImportStatus::Cleared, false),
+                    _ => (ImportStatus::Unmarked, false),
+                };
             Ok((
                 index,
                 date_cell(table, index, date)?,
@@ -339,7 +349,7 @@ fn ynab(table: &Table) -> Result<Lines, GroupedCsvError> {
                     counter,
                     amount,
                     note,
-                    status,
+                    (status, reconciled),
                     split,
                 ),
             ))
@@ -348,7 +358,7 @@ fn ynab(table: &Table) -> Result<Lines, GroupedCsvError> {
     dated(
         table,
         rows,
-        |row, date, (account, payee, counter, amount, memo, status, split)| Line {
+        |row, date, (account, payee, counter, amount, memo, (status, reconciled), split)| Line {
             row,
             date,
             account,
@@ -357,6 +367,7 @@ fn ynab(table: &Table) -> Result<Lines, GroupedCsvError> {
             amount,
             memo,
             status,
+            reconciled,
             split,
         },
     )
@@ -448,6 +459,8 @@ fn assemble_named(lines: Vec<Line>, report: &mut ImportReport) -> Vec<Draft> {
     };
     let mut waiting: HashMap<(String, String, String, String), VecDeque<usize>> = HashMap::new();
     let mut dropped: HashSet<usize> = HashSet::new();
+    // The dropped side of each transfer, by the side that is kept.
+    let mut other_side: HashMap<usize, usize> = HashMap::new();
     for (index, line) in lines.iter().enumerate() {
         let Counter::TransferTo(target) = &line.counter else {
             continue;
@@ -463,11 +476,13 @@ fn assemble_named(lines: Vec<Line>, report: &mut ImportReport) -> Vec<Draft> {
                 report.transfers_paired += 1;
                 let single = |i: usize| groups[group_of[i]].len() == 1;
                 // Keep the side that is part of a split; else keep the earlier.
-                dropped.insert(if single(index) || !single(earlier) {
-                    index
+                let (kept, second) = if single(index) || !single(earlier) {
+                    (earlier, index)
                 } else {
-                    earlier
-                });
+                    (index, earlier)
+                };
+                dropped.insert(second);
+                other_side.insert(kept, second);
             }
             None => waiting
                 .entry(key(line, &line.account, target, line.amount))
@@ -480,11 +495,11 @@ fn assemble_named(lines: Vec<Line>, report: &mut ImportReport) -> Vec<Draft> {
     groups
         .into_iter()
         .filter_map(|members| {
-            let kept: Vec<&Line> = members
-                .iter()
+            let at: Vec<usize> = members
+                .into_iter()
                 .filter(|m| !dropped.contains(m))
-                .map(|&m| &lines[m])
                 .collect();
+            let kept: Vec<&Line> = at.iter().map(|&m| &lines[m]).collect();
             let head = *kept.first()?;
             let total = kept
                 .iter()
@@ -498,9 +513,31 @@ fn assemble_named(lines: Vec<Line>, report: &mut ImportReport) -> Vec<Draft> {
                 };
                 Some(posting(account, line.amount.neg().ok()?, line.memo.clone()))
             });
-            let postings: Vec<_> = std::iter::once(posting(&head.account, total, None))
+            let mut postings: Vec<_> = std::iter::once(posting(&head.account, total, None))
                 .chain(counters)
                 .collect();
+            // Each account's own row says whether it is on that account's
+            // statement. A transfer whose other row isn't in the file has the
+            // one mark, and only this side can be reconciled.
+            let others = at.iter().map(|m| match &lines[*m].counter {
+                Counter::TransferTo(_) => Some(other_side.get(m).map_or(
+                    Mark {
+                        status: head.status,
+                        reconciled: false,
+                    },
+                    |&other| Mark {
+                        status: lines[other].status,
+                        reconciled: lines[other].reconciled,
+                    },
+                )),
+                _ => None,
+            });
+            let own = Mark {
+                status: head.status,
+                reconciled: kept.iter().all(|line| line.reconciled),
+            };
+            let marks: Vec<_> = std::iter::once(Some(own)).chain(others).collect();
+            let status = mark_lines(&mut postings, &marks).unwrap_or(head.status);
             let kind = if kept
                 .iter()
                 .all(|line| matches!(line.counter, Counter::TransferTo(_)))
@@ -519,7 +556,7 @@ fn assemble_named(lines: Vec<Line>, report: &mut ImportReport) -> Vec<Draft> {
                 num: None,
                 name: head.payee.clone(),
                 postings,
-                status: head.status,
+                status,
             })
         })
         .collect()
@@ -584,6 +621,7 @@ fn monarch(table: &Table) -> Result<Lines, GroupedCsvError> {
             amount,
             memo,
             status: ImportStatus::Unmarked,
+            reconciled: false,
             split: None,
         },
     )
@@ -699,6 +737,7 @@ fn copilot(table: &Table, report: &mut ImportReport) -> Result<Lines, GroupedCsv
             amount,
             memo,
             status,
+            reconciled: false,
             split: None,
         },
     )

@@ -36,6 +36,7 @@
 use crate::decimal::Dec;
 use crate::model::{Commodity, Journal, Posting, Tindex, Transaction};
 use crate::projections::is_generated;
+use crate::reconcile::checkpoint::is_checkpoint;
 use crate::reports::AccountType;
 use crate::reports::periods::add_days;
 use crate::reports::subscriptions::{
@@ -668,6 +669,24 @@ impl ReviewIndex {
         self.suggest_inner(journal, classes, txn, None, rule_file)
     }
 
+    /// What [`suggest_staged`](Self::suggest_staged) gives for each of many
+    /// staged transactions, looking each payee's precedent up once. A payee's
+    /// history is read entry by entry, so asking for every entry of a file that
+    /// is already in the journal would read it once for each.
+    #[must_use]
+    pub fn staged_suggester<'a>(
+        &'a self,
+        journal: &'a Journal,
+        classes: &'a Classes,
+    ) -> StagedSuggester<'a> {
+        StagedSuggester {
+            index: self,
+            journal,
+            classes,
+            precedent: HashMap::new(),
+        }
+    }
+
     /// Suggested categories for a transaction that does not exist yet, from
     /// its description alone (the add form's "payee picked → category").
     ///
@@ -970,6 +989,35 @@ impl ReviewIndex {
                 .map(|report| report.monthly.into_iter().chain(report.annual).collect())
                 .unwrap_or_default()
         })
+    }
+}
+
+/// [`ReviewIndex::staged_suggester`].
+pub struct StagedSuggester<'a> {
+    index: &'a ReviewIndex,
+    journal: &'a Journal,
+    classes: &'a Classes,
+    /// By similarity key.
+    precedent: HashMap<String, Vec<Suggestion>>,
+}
+
+impl StagedSuggester<'_> {
+    /// As [`ReviewIndex::suggest_staged`].
+    #[must_use]
+    pub fn suggest(&mut self, txn: &Transaction, rule_file: Vec<Suggestion>) -> Vec<Suggestion> {
+        let Some(key) = similarity_key(&txn.description) else {
+            return Vec::new();
+        };
+        let (index, journal, classes) = (self.index, self.journal, self.classes);
+        let precedent = self
+            .precedent
+            .entry(key)
+            .or_insert_with_key(|key| index.precedent(journal, classes, key, None));
+        let mut found = rule_file;
+        found.extend(precedent.iter().cloned());
+        // By amount and day, so each entry's own.
+        found.extend(index.recurring_matches(journal, classes, txn));
+        rank(found)
     }
 }
 
@@ -1359,11 +1407,13 @@ pub fn payees(journal: &Journal) -> Vec<PayeeUse> {
 
 /// Every transaction-header tag name in `journal`, most used first (then by
 /// name), each with its commonest values. Hidden tags (`_name`, hledger's
-/// machinery) and forecast-generated transactions are left out.
+/// machinery), forecast-generated transactions and what closes a statement
+/// ([`is_checkpoint`]), which nobody tags by hand, are left out.
 #[must_use]
 pub fn tag_uses(journal: &Journal) -> Vec<TagUse> {
     let mut found: HashMap<&str, (usize, HashMap<&str, usize>)> = HashMap::new();
-    for txn in journal.transactions.iter().filter(|txn| !is_generated(txn)) {
+    let by_hand = |txn: &&Transaction| !is_generated(txn) && !is_checkpoint(txn);
+    for txn in journal.transactions.iter().filter(by_hand) {
         for (name, value) in &txn.tags {
             if name.is_empty() || name.starts_with('_') {
                 continue;
