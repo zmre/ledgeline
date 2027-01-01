@@ -1210,3 +1210,28 @@ async fn a_mark_that_is_there_is_not_given_to_another_entry() {
     assert!(!text.contains("outstanding:"), "{text}");
     assert_nothing_new(&tree, &[&all("X"), &only("X")], false).await;
 }
+
+/// A split takes over two transfers that were there, one on the day of a statement and one
+/// after it. It is dated before both, so putting the file in order moves it to the other
+/// side of the statement's balance. The same import closes a period of the card's.
+#[tokio::test]
+async fn a_split_that_moves_past_a_statement_keeps_its_balance_right() {
+    let savings = [
+        record("1/6/26", "100.00", "X", "Pay", "Salary"),
+        record("1/14/26", "150.00", "", "Shop", "[Card]"),
+        record("1/7/26", "-50.00", "X", "Moved", "[Card]"),
+    ]
+    .concat();
+    let card = "D1/5/26\nT20.00\nCX\nPRefund\nLFood\n^\n\
+                D1/6/26\nT900.00\nPAcme Payroll\nS[Savings]\n$-150.00\nS[Savings]\n$50.00\n\
+                SSalary\n$1000.00\n^\n";
+    let tree = Tree::with_journal(&format!("{}alias Card = liabilities:card\n\n", aliases()));
+    let first = registers(&[("Savings", &savings)]);
+    let both = registers(&[("Savings", &savings), ("Card", card)]);
+    import_all(&tree, &[&first, &both]).await;
+    let text = tree.journal_text();
+    assert!(text.contains("statement:50.00"), "{text}");
+    assert!(text.contains("= $50.00"), "{text}");
+    assert_eq!(held_in(&tree, SAVINGS), "200", "{text}");
+    assert_nothing_new(&tree, &[&first, &both], false).await;
+}
