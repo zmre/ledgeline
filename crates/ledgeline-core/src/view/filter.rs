@@ -402,7 +402,7 @@ impl JournalFilter {
             && classes
                 .names()
                 .filter(|name| account_matches(&shared, name))
-                .all(|name| named(name));
+                .all(named);
         whole.then_some(shared)
     }
 
