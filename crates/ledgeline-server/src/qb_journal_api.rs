@@ -210,7 +210,7 @@ impl QbStage {
     }
 
     /// The export with `fixes`, and what each of its unreadable records is
-    /// called in one.
+    /// called in one. What `held` has under the ids of an earlier version has those.
     ///
     /// # Errors
     /// `400` for a fix that makes no sense, or for any fix of a format that
@@ -218,7 +218,14 @@ impl QbStage {
     pub(crate) fn journal_with(
         &self,
         fixes: &[WireFix],
+        held: &Journal,
     ) -> Result<(Arc<QbJournal>, ProblemIds), AppError> {
+        let (parsed, ids) = self.fixed_with(fixes)?;
+        let parsed = under_earlier_ids(&parsed, held).map_or(parsed, Arc::new);
+        Ok((parsed, ids))
+    }
+
+    fn fixed_with(&self, fixes: &[WireFix]) -> Result<(Arc<QbJournal>, ProblemIds), AppError> {
         let journal = self.journal();
         let ids = ProblemIds::of(&journal);
         let fixes = ids.resolve(fixes)?;
@@ -305,6 +312,15 @@ impl QbStage {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = list;
     }
+}
+
+/// `parsed` under the ids that `held` has its entries by. See
+/// [`qb_import::under_earlier_ids`].
+pub(crate) fn under_earlier_ids(parsed: &QbJournal, held: &Journal) -> Option<QbJournal> {
+    if parsed.earlier_ids.is_empty() {
+        return None;
+    }
+    qb_import::under_earlier_ids(parsed, &reimport::build_index(held, reimport::ID_TAG))
 }
 
 /// The per-session staging area for QuickBooks Journal uploads. One per
@@ -1020,7 +1036,7 @@ pub(crate) fn run_preview_with(
     ask: &PreviewAsk,
 ) -> Result<WireQbPreview, AppError> {
     let (id, stage) = resolve_stage(state, stage_id)?;
-    let (parsed, ids) = stage.journal_with(&ask.fixes)?;
+    let (parsed, ids) = stage.journal_with(&ask.fixes, &state.snapshot().raw)?;
     let answers = answers_of(&parsed, &state.snapshot().raw, &ask.mapping)?;
     preview_of(state, id, &stage, &parsed, &ids, ask, answers)
 }
@@ -2315,7 +2331,7 @@ pub(crate) fn run_commit(
     let scope = UpdateScope::from_request(request.update_changed, request.update_ids.as_deref())?;
     let mode = parse_mode(request.mode.as_deref())?;
     let list = stage.account_list();
-    let (parsed, ids) = stage.journal_with(&request.fixes)?;
+    let (parsed, ids) = stage.journal_with(&request.fixes, &state.snapshot().raw)?;
     let answers = answers_of(&parsed, &state.snapshot().raw, &request.mapping)?;
     let naming = Naming {
         fill: request.fill_details,

@@ -297,6 +297,7 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
     let records: Vec<(usize, String, Dec)> = built.iter().map(Built::record).collect();
     let origins = origins(&built, &ids, &copies, &names);
     let in_file = built.iter().map(|row| row.register.clone()).collect();
+    let earlier_ids = earlier_ids(&built, &copies);
     // Such a record is never the one dropped as a transfer's second copy: that
     // one has a line for its own account.
     let unplaced_marks = built
@@ -323,6 +324,13 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
     };
     parsed.unplaced_marks = unplaced_marks;
     parsed.earlier_names = earlier_names(&names, &parsed.transactions);
+    parsed.earlier_ids = earlier_ids
+        .into_iter()
+        .map(|alike| {
+            let now = |(at, id): (usize, String)| (parsed.transactions[at].id.clone(), id);
+            alike.into_iter().map(now).collect()
+        })
+        .collect();
     parsed.problems = problems;
     parsed.ignored.clone_from(&file.ignored);
     parsed.sources = sources;
@@ -937,6 +945,9 @@ struct Built {
     earlier_register: Option<String>,
     /// The amount an earlier version read, when that is in its ids.
     known_by: Option<Dec>,
+    /// The amount an earlier version read of a transfer, whose id has the right one: it
+    /// is that of the other half as well.
+    was: Option<Dec>,
     date: String,
     payee: Option<String>,
     number: Option<String>,
@@ -1140,6 +1151,7 @@ fn build(
         register: register.to_string(),
         earlier_register: None,
         known_by: None,
+        was: None,
         date,
         payee: record.payee.clone(),
         number: record.number.clone(),
@@ -1439,10 +1451,10 @@ fn investment(
         first.filter(|_| is_turned).map(Dec::neg).transpose()
     };
     if let Some(postings) = trade.postings(names, record, action, amount)? {
-        let base = Built {
-            known_by: was(&postings)?,
-            ..base
-        };
+        // Without a total, a sale is of what its shares are worth, as it was then.
+        let is_as_then = matches!(action, Action::Sell) && record.amount.is_none();
+        let known_by = was(&postings)?.filter(|_| !is_as_then);
+        let base = Built { known_by, ..base };
         return Ok(base.with(raw_action, postings, None, Some(&holding)));
     }
 
@@ -1504,12 +1516,15 @@ fn investment(
         posting(first.0, first.1, memo, Vec::new()),
         posting(second.0, second.1, None, class),
     ];
+    let was = was(&postings)?;
     // A transfer's id is that of its other half, which has the sign.
-    let known_by = match transfer_to {
-        Some(_) => None,
-        None => was(&postings)?,
+    let is_shared = transfer_to.as_ref().is_some_and(|to| !to.contains('/'));
+    let (known_by, was) = if is_shared { (None, was) } else { (was, None) };
+    let base = Built {
+        known_by,
+        was,
+        ..base
     };
-    let base = Built { known_by, ..base };
     Ok(base.with(raw_action, postings, transfer_to, Some(&holding)))
 }
 
@@ -1993,7 +2008,11 @@ fn record_key(date: &str, register: &str, amount: Dec, payee: &str) -> String {
 /// A transfer to an account with a `/` in its name is identified as any other
 /// record is: earlier versions took it for a category, and an id never changes.
 fn key(row: &Built) -> String {
-    let amount = row.known_by.unwrap_or_else(|| row.amount());
+    key_with(row, row.known_by.unwrap_or_else(|| row.amount()))
+}
+
+/// [`key`] of a record that has `amount`.
+fn key_with(row: &Built, amount: Dec) -> String {
     let register = row.earlier_register.as_ref().unwrap_or(&row.register);
     let to = row.transfer_as.as_ref().or(row.transfer_to.as_ref());
     match to.filter(|to| !to.contains('/')) {
@@ -2020,6 +2039,42 @@ fn ids(built: &[Built]) -> Vec<String> {
             let occurrence = *count;
             *count += 1;
             id_after(fnv1a(FNV_START, &key), occurrence)
+        })
+        .collect()
+}
+
+/// The ids that an earlier version gave the transfers it read without their minus, and
+/// what was like them then. Each has its place among the entries that stay. Those whose
+/// other half is in the file too are left out: that has the right id, then and now.
+fn earlier_ids(built: &[Built], copies: &[Copied]) -> Vec<Vec<(usize, String)>> {
+    if built.iter().all(|row| row.was.is_none()) {
+        return Vec::new();
+    }
+    let dropped: HashSet<usize> = copies.iter().map(|copy| copy.dropped).collect();
+    let paired: HashSet<usize> = copies.iter().map(|copy| copy.kept).collect();
+    let mut alike: BTreeMap<(String, &str), Vec<usize>> = BTreeMap::new();
+    for (at, row) in built.iter().enumerate() {
+        let key = row.was.map_or_else(|| key(row), |was| key_with(row, was));
+        alike.entry((key, &row.register)).or_default().push(at);
+    }
+    let mut place = 0..;
+    let places: Vec<Option<usize>> = (0..built.len())
+        .map(|at| (!dropped.contains(&at)).then(|| place.next()).flatten())
+        .collect();
+    let alike = alike
+        .into_iter()
+        .filter(|(_, rows)| rows.iter().any(|at| built[*at].was.is_some()))
+        .filter(|(_, rows)| {
+            !rows
+                .iter()
+                .any(|at| paired.contains(at) || dropped.contains(at))
+        });
+    alike
+        .map(|((key, _), rows)| {
+            let hash = fnv1a(FNV_START, &key);
+            let ids = rows.into_iter().enumerate();
+            ids.filter_map(|(nth, at)| Some((places[at]?, id_after(hash, nth))))
+                .collect()
         })
         .collect()
 }

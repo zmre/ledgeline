@@ -127,6 +127,63 @@ async fn a_fee_without_a_minus_is_a_fee() {
     assert_eq!(held_in(&tree, "assets:broker"), "-150");
 }
 
+/// Version 0.5.1 dropped a minus, and wrote the entry that the record without one gets.
+/// The record is still known as that entry, and the person can bring it up to date.
+#[tokio::test]
+async fn an_entry_from_before_minuses_were_read_is_known() {
+    let linked = |action: &str, amount: &str, to: &str| {
+        invested(5, action, &format!("T{amount}\nL[{to}]\n$10.00\n"))
+    };
+    let sale = |quantity: &str| invested(5, "Sell", &format!("I10.00\nQ{quantity}\nO15.00\n"));
+    // A purchase without a minus shows that one is of money that comes back.
+    let bought = invested(4, "Buy", "I1.00\nQ1\nT1.00\n");
+    let out = |amount: &str| linked("XOut", amount, "Checking");
+    let both = |first: &str| linked("XIn", first, "Checking") + &linked("XIn", "10.00", "Checking");
+    for (was, now, comes_to, conflicts) in [
+        (
+            linked("XIn", "10.00", "Checking"),
+            linked("XIn", "-10.00", "Checking"),
+            "-10",
+            1,
+        ),
+        (
+            bought.clone() + &out("10.00"),
+            bought + &out("-10.00"),
+            "9",
+            1,
+        ),
+        (
+            linked("XIn", "10.00", "Joint A/B"),
+            linked("XIn", "-10.00", "Joint A/B"),
+            "-10",
+            1,
+        ),
+        (both("10.00"), both("-10.00"), "0", 1),
+        (sale("1"), sale("-1"), "-5", 0),
+    ] {
+        let tree = Tree::with_journal(&format!("alias Joint A/B = assets:joint\n{ALIASES}"));
+        import_all(&tree, &[&broker(&was)]).await;
+        let file = broker(&now);
+        let stage_id = stage_text(&tree, &file).await;
+        let shown = preview(&tree, &stage_id).await;
+        assert_eq!(shown["idMatches"]["new"], 0, "{now}{shown}");
+        let conflicting = shown["idMatches"]["conflicting"]
+            .as_array()
+            .expect("a list");
+        assert_eq!(conflicting.len(), conflicts, "{now}{shown}");
+        let update = [("updateChanged", json!(true))];
+        let (status, said) = commit_with(&tree, &stage_id, &update).await;
+        assert_eq!(status, StatusCode::OK, "{said}");
+        assert_eq!(
+            held_in(&tree, "assets:broker"),
+            comes_to,
+            "{now}{}",
+            tree.journal_text()
+        );
+        assert_all_there(&tree, &[&file]).await;
+    }
+}
+
 /// Every fee has a minus and the purchase has none. Each of them is listed.
 #[tokio::test]
 async fn fees_that_all_have_a_minus_are_listed() {

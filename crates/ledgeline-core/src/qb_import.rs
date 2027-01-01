@@ -46,7 +46,7 @@ use crate::qb_journal::{
 use crate::reimport::IdIndex;
 use crate::reports::account_types::{AccountType, AccountTypes};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The plain (non-regex), in-force aliases of `journal` — the set
 /// [`resolve_account`] and [`unmapped_accounts`] are matched against.
@@ -273,6 +273,58 @@ pub fn under_earlier_names<'a>(
         }
     }
     renamed
+}
+
+/// `parsed`, with the ids that an earlier version gave its entries where `index` has them
+/// under those, when it has any.
+///
+/// An id says what an entry moves. A record whose minus that version dropped moves the
+/// other way now, so it has another id, and would be added beside the old entry. All that
+/// were alike then have theirs, or two of them could have one.
+#[must_use]
+pub fn under_earlier_ids(parsed: &QbJournal, index: &IdIndex<'_>) -> Option<QbJournal> {
+    let is_there = |id: &str| index.get(id).is_some();
+    let earlier: HashMap<&str, &str> = parsed
+        .earlier_ids
+        .iter()
+        .filter(|alike| {
+            let (now, then) = (
+                alike.iter().map(|(now, _)| now),
+                alike.iter().map(|(_, then)| then),
+            );
+            let then: HashSet<&String> = then.collect();
+            // What only this version gives an id.
+            let mut only_now = now.filter(|id| !then.contains(id));
+            only_now.all(|id| !is_there(id)) && then.iter().any(|id| is_there(id))
+        })
+        .flatten()
+        .map(|(now, then)| (now.as_str(), then.as_str()))
+        .collect();
+    if earlier.is_empty() {
+        return None;
+    }
+    let was = |id: &mut String| {
+        if let Some(then) = earlier.get(id.as_str()) {
+            *id = (*then).to_string();
+        }
+    };
+    let mut parsed = parsed.clone();
+    parsed
+        .transactions
+        .iter_mut()
+        .for_each(|txn| was(&mut txn.id));
+    parsed
+        .places
+        .iter_mut()
+        .for_each(|place| was(&mut place.id));
+    let origins = std::mem::take(&mut parsed.registers.origins).into_iter();
+    parsed.registers.origins = origins
+        .map(|(mut id, origin)| {
+            was(&mut id);
+            (id, origin)
+        })
+        .collect();
+    Some(parsed)
 }
 
 /// A suggested journal account for each of `unmapped` (source account names

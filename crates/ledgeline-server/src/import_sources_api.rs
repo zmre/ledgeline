@@ -249,7 +249,7 @@ fn run_entries(
     limit: usize,
 ) -> Result<WireEntries, AppError> {
     let (_, stage) = resolve_stage(state, stage_id)?;
-    let (parsed, _) = stage.journal_with(&request.fixes)?;
+    let (parsed, _) = stage.journal_with(&request.fixes, &state.snapshot().raw)?;
     let list = stage.account_list();
     let mode = parse_mode(request.mode.as_deref())?;
     let answers = book::answers_of(&parsed, &state.snapshot().raw, &request.mapping)?;
@@ -344,7 +344,7 @@ fn run_details(
     limit: usize,
 ) -> Result<WireDetails, AppError> {
     let (_, stage) = resolve_stage(state, stage_id)?;
-    let (parsed, _) = stage.journal_with(&request.fixes)?;
+    let (parsed, _) = stage.journal_with(&request.fixes, &state.snapshot().raw)?;
     let list = stage.account_list();
     let mode = parse_mode(request.mode.as_deref())?;
     let answers = book::answers_of(&parsed, &state.snapshot().raw, &request.mapping)?;
@@ -442,7 +442,7 @@ fn run_similar(
     limit: usize,
 ) -> Result<WireSimilarPage, AppError> {
     let (_, stage) = resolve_stage(state, stage_id)?;
-    let (parsed, _) = stage.journal_with(&request.fixes)?;
+    let (parsed, _) = stage.journal_with(&request.fixes, &state.snapshot().raw)?;
     let list = stage.account_list();
     let mode = parse_mode(request.mode.as_deref())?;
     let answers = book::answers_of(&parsed, &state.snapshot().raw, &request.mapping)?;
