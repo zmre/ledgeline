@@ -683,13 +683,16 @@ pub(crate) fn plan(
         // What is there twice is reconciled on the line of the one that is its own. An
         // earlier file can have paired them another way: then the line that is reconciled
         // already is the one meant, or both are, when each is the other's.
-        let is_reconciled = |position: usize, line: &Posting| {
+        let reconciled = |position: usize, line: &Posting| {
             let entry = &journal.transactions[position];
-            entry.postings.iter().any(|own| {
+            let lines = entry.postings.iter().enumerate();
+            let like = lines.filter(|(_, own)| crate::import_transfers::is_like(own, line));
+            let closed = &closed;
+            let there = like.filter(move |(_, own)| {
                 let first = own.amounts.first();
-                let is_it = |amount: &Amount| closed.is_reconciled(entry, own, &amount.commodity);
-                crate::import_transfers::is_like(own, line) && first.is_some_and(is_it)
-            })
+                first.is_some_and(|amount| closed.is_reconciled(entry, own, &amount.commodity))
+            });
+            there.map(|(at, _)| at).collect::<Vec<_>>()
         };
         let apart = rows.iter().filter(|row| !row.reconciled_in.is_empty());
         let apart: Vec<(Option<usize>, Option<usize>, &Posting)> = apart
@@ -701,26 +704,36 @@ pub(crate) fn plan(
             .collect();
         let both: HashSet<_> = apart.iter().map(|(own, other, _)| (*own, *other)).collect();
         for &(own, other, line) in &apart {
-            if own.is_some_and(|at| is_reconciled(at, line)) {
+            // Another of the file's lines can have that one.
+            let mut there = own.map_or_else(Vec::new, |at| reconciled(at, line));
+            let known = own.and_then(|at| flags.get_mut(&at));
+            there.retain(|&at| known.as_ref().is_none_or(|known| known[at] != Some(true)));
+            if let Some(&at) = there.first() {
+                if let Some(known) = known {
+                    known[at] = Some(true);
+                }
                 continue;
             }
             let is_each_others = both.contains(&(other, own));
-            let is_taken = |at: usize| is_each_others && is_reconciled(at, line);
-            let position = if other.is_some_and(is_taken) {
-                own
+            let is_taken = |at: usize| is_each_others && !reconciled(at, line).is_empty();
+            // The other of the two when there is no line left in one.
+            let places = if other.is_some_and(is_taken) {
+                [own, other]
             } else {
-                other
+                [other, own]
             };
-            let known = position.filter(|at| !replaced.contains(at));
-            let known = known.and_then(|position| {
-                let postings = &journal.transactions[position].postings;
-                let known = flags.entry(position);
-                let known = known.or_insert_with(|| vec![None; postings.len()]);
-                let before = claims(known);
-                let reconciled = (std::slice::from_ref(line), &[Some(true)][..]);
-                add_flags(known, |flag| flag != Some(true), reconciled, postings);
-                (claims(known) > before).then_some(())
-            });
+            let places = places.into_iter().flatten();
+            let known = places
+                .filter(|at| !replaced.contains(at))
+                .find(|&position| {
+                    let postings = &journal.transactions[position].postings;
+                    let known = flags.entry(position);
+                    let known = known.or_insert_with(|| vec![None; postings.len()]);
+                    let before = claims(known);
+                    let reconciled = (std::slice::from_ref(line), &[Some(true)][..]);
+                    add_flags(known, |flag| flag != Some(true), reconciled, postings);
+                    claims(known) > before
+                });
             planned.unmatched += usize::from(known.is_none());
         }
         let known_at: Vec<usize> = flags.keys().copied().collect();

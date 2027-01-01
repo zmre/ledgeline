@@ -1358,6 +1358,35 @@ async fn a_mark_on_another_entry_leaves_its_other_lines_open() {
     }
 }
 
+/// Three equal transfers of one day and the paychecks that have them, with one of them
+/// reconciled. Then all are, in a file that pairs them another way. Each mark needs a line.
+#[tokio::test]
+async fn each_mark_of_equal_transfers_gets_a_line_of_its_own() {
+    let paycheck = |mark: &str, amount: &str, lines: &str| {
+        format!("D1/3/26\nT{amount}\nC{mark}\nPMoved\n{lines}SSalary\n$1000.00\n^\n")
+    };
+    let line = "S[Checking]\n$-100.00\n";
+    let savings = |mark: &str| {
+        paycheck(mark, "900.00", line)
+            + &paycheck("", "800.00", &line.repeat(2))
+            + &record("1/3/26", "-100.00", "X", "Moved", "[Checking]")
+    };
+    let checking = |mark: &str| {
+        let moved = |mark| record("1/3/26", "100.00", mark, "Moved", "[Savings]");
+        let moved = [mark, mark, "X"].map(moved).concat();
+        moved + &paycheck(mark, "1100.00", "S[Savings]\n$100.00\n")
+    };
+    let tree = Tree::with_journal(&aliases());
+    let first = registers(&[("Savings", &savings(""))]);
+    let second = registers(&[("Checking", &checking(""))]);
+    import_all(&tree, &[&first, &second]).await;
+    let all = [("Checking", &*checking("X")), ("Savings", &*savings("X"))];
+    let said = import_and_fill(&tree, &registers(&all)).await;
+    let (_, reconciled) = later::reconciled_in(&tree, CHECKING);
+    assert_eq!(reconciled, 1400, "{said}\n{}", tree.journal_text());
+    assert_eq!(said["reconciledNotes"], json!([]));
+}
+
 /// A split takes over two transfers that were there, one on the day of a statement and one
 /// after it. It is dated before both, so putting the file in order moves it to the other
 /// side of the statement's balance. The same import closes a period of the card's.
