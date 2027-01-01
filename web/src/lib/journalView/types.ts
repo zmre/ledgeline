@@ -275,6 +275,12 @@ export interface RowsPage {
     rows: JournalRow[];
     /** Posted recognition entries `recognition=hide` left out of the rows; 0 otherwise. */
     recognitionHidden: number;
+    /**
+     * The one asset or liability account the filter comes down to, everything
+     * below it included, or null: every row is there for it, so the list
+     * leaves it out of the accounts it shows.
+     */
+    registerOf: string | null;
 }
 
 /** Income / expenses / net and the chart inputs for one commodity of the filtered view. */

@@ -29,8 +29,8 @@ Each transaction is one row, or a header line and a line per posting when it isn
 | Date | The transaction's primary date. |
 | Status | An empty box for unmarked, `!` for pending, a tick in a box for cleared, and a tick in a green circle once the entry is [reconciled](reconciling.md). |
 | Description | The description, a comment marker when the transaction or a posting carries a comment, and a coloured dot when the [problems checks](problems.md) flagged it. |
-| Accounts | The accounts involved. A simple two-account transaction reads `source → destination`. A split shows every account as a chip. A **+N auto** badge counts postings that [automatic posting rules](automatic-postings.md) added. |
-| Amount | The size of the transaction: the sum of its positive postings, per commodity. |
+| Accounts | The accounts involved. A simple two-account transaction reads `source → destination`. A split shows every account as a chip. In the list of [one account](#the-list-of-one-account), only the others. A **+N auto** badge counts postings that [automatic posting rules](automatic-postings.md) added. |
+| Amount | The size of the transaction: the sum of its positive postings, per commodity. In the list of one account, what went into or out of that account. |
 | Change, Balance | Only while an account is pinned: what the row did to that account, and its balance afterwards. See [Running balances](running-balances.md). |
 
 An `id:` tag, which imports write to recognize an entry they have already added, isn't shown anywhere in the list, unless its value has a space in it, as in a note of your own. It stays in the file, the [editor](#the-transaction-editor) shows it, and you can still search for it, such as `tag:id=st-1`.
@@ -44,6 +44,21 @@ The **View** menu at the right of the table toolbar turns columns on and off, an
 The two buttons next to the gear switch between this list and a month [calendar](calendar.md).
 
 The table only draws the rows on screen, so it stays fast on journals with tens of thousands of transactions.
+
+### The list of one account
+
+When the journal shows one bank account, card or other asset or liability account, that account is in every row. So the column leaves it out, its heading reads **Other accounts**, and each row shows only where the money went, or came from:
+
+- `→ expenses:food` is money that went out of the account you chose.
+- `← income:salary` is money that came into it.
+
+A split drawn on one line shows all of its other accounts. If you chose a parent, such as `assets:bank`, every account below it is left out too. A move between two of them still shows both, as nothing else would be left.
+
+This happens when you choose the account in the filter bar, follow a link from a report, or search for that account only, such as `acct:checking`. With several accounts chosen, or an income or expense account, every account shows as usual.
+
+The amount is what went into or out of your account. For a $5,000 salary with $1,000 of tax taken off, that is the $4,000 that arrived.
+
+Only the one-line rows change. Posting lines, the [editor](#the-transaction-editor) and exports still have every account. On cards, where there is no heading, a line above the list says which account is left out.
 
 ### How amounts look
 

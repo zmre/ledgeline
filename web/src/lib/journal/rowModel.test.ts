@@ -3,6 +3,9 @@ import {dec, type MixedAmount} from "#lib/domain/money.js";
 import type {Amount, AmountStyle, ISODate, Posting, Transaction, TxnStatus} from "#lib/domain/types.js";
 import {
     accountFlow,
+    accountsText,
+    categoryOf,
+    transferFlow,
     effectiveColumns,
     requestedRowsMode,
     footerNoun,
@@ -111,6 +114,102 @@ describe("UNIT rowModel", () => {
                 {account: "equity:rounding", amounts: []},
             ]);
             expect(accountFlow(zeroed)).toEqual({kind: "flow", source: "assets:cash", dest: "expenses:food"});
+        });
+    });
+
+    describe("accountFlow in one account's register", () => {
+        const CHECKING = "assets:bank:checking";
+        const others = (accounts: string[], way: "to" | "from" | null) => ({kind: "others", accounts, way});
+        const entry = (...postings: [string, Amount][]) =>
+            txn(
+                1,
+                "2026-07-01",
+                postings.map(([account, amount]) => ({account, amounts: [amount]}))
+            );
+
+        it("leaves the account out, and says which way the money went", () => {
+            expect(accountFlow(entry(["expenses:food", usd(500)], [CHECKING, usd(-500)]), CHECKING)).toEqual(others(["expenses:food"], "to"));
+            expect(accountFlow(entry([CHECKING, usd(500)], ["income:salary", usd(-500)]), CHECKING)).toEqual(others(["income:salary"], "from"));
+        });
+
+        it("keeps every other account of a split, wherever its own posting is", () => {
+            const food: [string, Amount] = ["expenses:food", usd(300)];
+            const home: [string, Amount] = ["expenses:home", usd(200)];
+            const own: [string, Amount] = [CHECKING, usd(-500)];
+            for (const postings of [
+                [own, food, home],
+                [food, own, home],
+                [food, home, own],
+            ])
+                expect(accountFlow(entry(...postings), CHECKING)).toEqual(others(["expenses:food", "expenses:home"], "to"));
+            expect(accountFlow(paycheck, CHECKING)).toEqual(others(["assets:retirement:401k", "income:salary"], "from"));
+        });
+
+        it("counts everything below the account as the account, and a name that only starts like it as another", () => {
+            const move = entry(["assets:bank:savings", usd(500)], [CHECKING, usd(-400)], ["assets:bankers:cash", usd(-100)]);
+            expect(accountFlow(move, "assets:bank")).toEqual(others(["assets:bankers:cash"], "from"));
+        });
+
+        it("shows the accounts as ever when none would be left, or the account isn't in the entry", () => {
+            const inside = entry(["assets:bank:savings", usd(500)], [CHECKING, usd(-500)]);
+            expect(accountFlow(inside, "assets:bank")).toEqual({kind: "flow", source: CHECKING, dest: "assets:bank:savings"});
+            expect(accountFlow(entry([CHECKING, usd(0)]), CHECKING)).toEqual({kind: "list", accounts: [CHECKING]});
+            expect(accountFlow(groceries, CHECKING)).toEqual(accountFlow(groceries));
+            expect(accountFlow(paycheck, null)).toEqual(accountFlow(paycheck));
+        });
+
+        it("says no way when the account gave one commodity and took another, or came out even", () => {
+            const exchange = txn(1, "2026-07-01", [
+                {account: CHECKING, amounts: [usd(-500)]},
+                {account: CHECKING, amounts: [eur(400)]},
+                {account: "equity:conversion", amounts: [usd(500), eur(-400)]},
+            ]);
+            expect(accountFlow(exchange, CHECKING)).toEqual(others(["equity:conversion"], null));
+            const even = entry([CHECKING, usd(500)], ["expenses:food", usd(0)], [CHECKING, usd(-500)]);
+            expect(accountFlow(even, CHECKING)).toEqual(others(["expenses:food"], null));
+        });
+
+        it("offers an account that shows for the category, never the one left out", () => {
+            const pay = entry([CHECKING, usd(500)], ["income:salary", usd(-500)]);
+            expect(categoryOf(pay)).toBe(CHECKING);
+            expect(categoryOf(pay, CHECKING)).toBe("income:salary");
+            expect(categoryOf(groceries, CHECKING)).toBe("expenses:food:groceries");
+        });
+
+        it("leaves out the end of a linked transfer that is the account", () => {
+            expect(transferFlow([CHECKING, "liabilities:visa"], CHECKING)).toEqual(others(["liabilities:visa"], "to"));
+            expect(transferFlow([CHECKING, "liabilities:visa"], "liabilities:visa")).toEqual(others([CHECKING], "from"));
+            const both = {kind: "flow", source: CHECKING, dest: "assets:bank:savings"};
+            expect(transferFlow([CHECKING, "assets:bank:savings"], "assets:bank")).toEqual(both);
+            expect(transferFlow([CHECKING, "assets:bank:savings"], null)).toEqual(both);
+        });
+
+        it("gives the amount that went in or out of the account, not the entry's", () => {
+            expect(txnFlowAmounts(paycheck)).toEqual([usd(360000)]);
+            expect(txnFlowAmounts(paycheck, CHECKING)).toEqual([usd(320000)]);
+            const twice = entry([CHECKING, usd(-500)], ["expenses:food", usd(450)], [CHECKING, usd(50)]);
+            expect(txnFlowAmounts(twice, CHECKING)).toEqual([usd(450)]);
+            const abroad = entry(["expenses:food", eur(400)], [CHECKING, usd(-450)]);
+            expect(txnFlowAmounts(abroad, CHECKING)).toEqual([usd(450)]);
+        });
+
+        it("gives the entry's amount where the account isn't left out, or nothing says which way it went", () => {
+            const inside = entry(["assets:bank:savings", usd(500)], [CHECKING, usd(-500)]);
+            const even = entry([CHECKING, usd(500)], ["expenses:food", usd(0)], [CHECKING, usd(-500)]);
+            for (const [txn, account] of [
+                [inside, "assets:bank"],
+                [groceries, CHECKING],
+                [even, CHECKING],
+            ] as const)
+                expect(txnFlowAmounts(txn, account)).toEqual(txnFlowAmounts(txn));
+        });
+
+        it("reads as a card's line", () => {
+            expect(accountsText(accountFlow(groceries))).toBe("liabilities:cc:visa → expenses:food:groceries");
+            expect(accountsText(accountFlow(paycheck))).toBe("assets:bank:checking · assets:retirement:401k · income:salary");
+            expect(accountsText(accountFlow(groceries, "liabilities:cc:visa"))).toBe("→ expenses:food:groceries");
+            expect(accountsText(accountFlow(paycheck, CHECKING))).toBe("← assets:retirement:401k · income:salary");
+            expect(accountsText({kind: "others", accounts: ["expenses:food"], way: null})).toBe("expenses:food");
         });
     });
 

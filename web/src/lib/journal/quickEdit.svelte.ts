@@ -233,8 +233,9 @@ export const quickEdit = {
 /**
  * What a row drawn like this lets you edit in place. A transaction showing its
  * postings has no one category, and a collapsed transfer's two accounts are on
- * two different transactions.
+ * two different transactions. In the register of one account (`registerOf`) the
+ * category is one of the others: that account isn't on the row.
  */
-export function quickFields(txn: Transaction, columns: ColumnConfig, oneLine: boolean): QuickFields {
-    return {description: columns.description, account: oneLine && columns.accounts ? categoryOf(txn) : null};
+export function quickFields(txn: Transaction, columns: ColumnConfig, oneLine: boolean, registerOf: string | null): QuickFields {
+    return {description: columns.description, account: oneLine && columns.accounts ? categoryOf(txn, registerOf) : null};
 }

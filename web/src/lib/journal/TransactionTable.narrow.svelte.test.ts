@@ -52,14 +52,14 @@ const TAGGED: Transaction = {
 
 const TXNS = [TAGGED, txn(2, "2026-04-10", "Coffee"), txn(1, "2026-04-03", "Bagel")];
 
-async function show(): Promise<void> {
+async function show(registerOf?: string): Promise<void> {
     await connectFakeEngine();
     const rows = TXNS.map((t) => wireRow(t));
     vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
         const url = new URL(String(input));
         const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), {status: 200}));
         if (url.pathname.endsWith("/api/transactions")) return Promise.resolve(new Response("", {status: 405}));
-        if (url.pathname.endsWith("/api/journal/rows")) return json({generation: VIEW_GENERATION, total: rows.length, offset: 0, rows});
+        if (url.pathname.endsWith("/api/journal/rows")) return json({generation: VIEW_GENERATION, total: rows.length, offset: 0, rows, registerOf});
         if (url.pathname.endsWith("/api/journal/summary")) return json(summaryBody(rows.length));
         return Promise.resolve(new Response("no route", {status: 404}));
     });
@@ -135,6 +135,20 @@ describe("COMPONENT TransactionTable below the md breakpoint", () => {
         expect(first.textContent).toContain("$4.50");
         // Whole names, not last segments: a phone wraps them onto a second line.
         expect(first.querySelector("[data-testid=card-accounts]")?.textContent).toBe("assets:cash → expenses:coffee");
+    });
+
+    it("leaves the account of a register out of its cards, saying so once above them", async () => {
+        await show("assets:cash");
+        width(390);
+        render(TransactionTable);
+
+        const cards = await screen.findAllByTestId("card-accounts");
+        expect(cards.map((card) => card.textContent)).toEqual(["→ expenses:travel", "→ expenses:coffee", "→ expenses:coffee"]);
+        expect(screen.getByTestId("register-note").textContent).toContain("assets:cash");
+        // The sheet has every posting.
+        await fireEvent.click(screen.getAllByTestId("journal-card")[1]);
+        expect(screen.getByTestId("detail-postings").textContent).toContain("assets:cash");
+        await fireEvent.click(screen.getByTestId("detail-backdrop"));
     });
 
     it("opens a read-only detail sheet when a card is tapped, and Edit there opens the editor", async () => {

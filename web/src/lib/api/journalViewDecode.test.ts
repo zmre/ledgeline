@@ -407,6 +407,13 @@ describe("UNIT recognition rows", () => {
         expect(decodeJournalSummary({...summary, recognitionHidden: 3}).recognitionHidden).toBe(3);
     });
 
+    it("reads the account the rows are a register of, absent as null", () => {
+        const page = {generation: "g", total: 1, offset: 0, rows: [ROW]};
+        expect(decodeRowsPage(page).registerOf).toBeNull();
+        expect(decodeRowsPage({...page, registerOf: "assets:checking"}).registerOf).toBe("assets:checking");
+        expect(() => decodeRowsPage({...page, registerOf: 1})).toThrow(ApiShapeError);
+    });
+
     it("reads recognitionGrouped on the summary, absent as 0", () => {
         const summary = {generation: "g", total: 1, visibleNet: [], commodities: [], perCommodity: [], maxDepth: 1, primary: null};
         expect(decodeJournalSummary(summary).recognitionGrouped).toBe(0);

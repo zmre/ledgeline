@@ -14,7 +14,7 @@
 
 import {describe, expect, it} from "vitest";
 import {accountRenderings, fitAccount} from "#lib/domain/accounts.js";
-import {CHIP_CHROME_REM, chipMetrics, FLOW_ARROW_REM, FLOW_GAP_REM, flowChipRooms, splitChipRooms} from "./chipGeometry";
+import {CHIP_CHROME_REM, chipMetrics, FLOW_ARROW_REM, FLOW_GAP_REM, flowChipRooms, othersChipRooms, splitChipRooms} from "./chipGeometry";
 
 // The root at 100 %: every px figure below was measured at it.
 const ROOT = 16;
@@ -86,6 +86,14 @@ describe("UNIT chipGeometry", () => {
                 }
             }
             expect(splitChipRooms(["a:b"], WIDE_CELL * 2, ROOT * 2)).toEqual([427 * 2]);
+        });
+    });
+
+    describe("othersChipRooms", () => {
+        it("gives each name the cell, less the arrow before them when there is one", () => {
+            const names = ["expenses:food", "expenses:home"];
+            expect(othersChipRooms(names, WIDE_CELL, false, ROOT)).toEqual(splitChipRooms(names, WIDE_CELL, ROOT));
+            expect(othersChipRooms(names, WIDE_CELL, true, ROOT)).toEqual(splitChipRooms(names, WIDE_CELL - FLOW_ARROW_PX - FLOW_GAP_PX / 2, ROOT));
         });
     });
 

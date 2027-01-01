@@ -9,6 +9,9 @@
     // that chip's place; the other end of the flow stays beside it where there is
     // room, so it is plain which of the two is changing.
     //
+    // In the register of one account (`registerOf`) only the others are chips,
+    // after an arrow for which way the money went.
+    //
     // Postings an `=` rule generated (`--auto`) are not chips: the
     // flow reads only the written postings, and a muted "+N auto" badge says
     // how many more the rules added. It links to the rule — the only place a
@@ -19,9 +22,9 @@
     import type {Transaction} from "#lib/domain/types.js";
     import {rootPx} from "#ui/theme/scale.js";
     import {accountColumn} from "./accountColumn.svelte";
-    import {flowChipRooms, splitChipRooms} from "./chipGeometry";
+    import {flowChipRooms, othersChipRooms, splitChipRooms} from "./chipGeometry";
     import type {Snippet} from "svelte";
-    import {type AccountFlow, accountFlow, generatedPostings, generatingRules} from "./rowModel";
+    import {type AccountFlow, accountFlow, generatedPostings, generatingRules, transferFlow, WAY_ARROW} from "./rowModel";
 
     let {
         txn,
@@ -30,6 +33,7 @@
         onEdit,
         edited = null,
         field,
+        registerOf = null,
     }: {
         txn: Transaction;
         /**
@@ -49,11 +53,13 @@
         /** The account being changed, whose place `field` takes. */
         edited?: string | null;
         field?: Snippet;
+        /** The one account the list is a register of: left out, as it is on every row. */
+        registerOf?: string | null;
     } = $props();
 
     /** Room the "+N auto" badge takes from the chips: its text at `badge-sm` plus the flex gap (60px at 100 %). */
     const AUTO_BADGE_REM = 3.75;
-    const flow: AccountFlow = $derived(transferEnds === undefined ? accountFlow(txn) : {kind: "flow", source: transferEnds[0], dest: transferEnds[1]});
+    const flow: AccountFlow = $derived(transferEnds === undefined ? accountFlow(txn, registerOf) : transferFlow(transferEnds, registerOf));
     const autoCount = $derived(transferEnds === undefined ? generatedPostings(txn).length : 0);
     const autoRules = $derived(generatingRules(txn));
     const autoTitle = $derived(
@@ -74,6 +80,7 @@
         const cell = accountColumn.width - (autoCount > 0 ? AUTO_BADGE_REM * root : 0);
         if (measure === null || cell <= 0) return null;
         if (flow.kind === "flow") return flowChipRooms([flow.source, flow.dest], cell, measure, root);
+        if (flow.kind === "others") return othersChipRooms(flow.accounts, cell, flow.way !== null, root);
         return splitChipRooms(flow.accounts, cell, root);
     });
 </script>
@@ -113,8 +120,27 @@
     <span class="badge hidden max-w-2/5 min-w-0 badge-ghost badge-sm lg:inline-flex" title={account}><AccountLabel name={account} budget={18} /></span>
 {/snippet}
 
+{#snippet way()}
+    {#if flow.kind === "others" && flow.way !== null}
+        <span class="shrink-0 text-muted" aria-label={flow.way}>{WAY_ARROW[flow.way]}</span>
+    {/if}
+{/snippet}
+
+{#snippet chips(accounts: readonly string[])}
+    <!-- `max-w-full` rather than the old `max-w-44` (176px): this list wraps, so
+         a chip too wide to share a line gets one to itself. Capping it at 176px
+         inside a ~450px cell left the rest of that line blank for nothing. -->
+    <div class={["flex min-w-0 gap-1", compact ? "flex-nowrap overflow-hidden" : "flex-wrap"]}>
+        {#each accounts as account, index (account)}
+            {@render chip(account, chipRooms?.[index])}
+        {/each}
+        {@render autoBadge()}
+    </div>
+{/snippet}
+
 {#if edited !== null}
     <div class="flex min-w-0 items-center gap-1">
+        {@render way()}
         {#if flow.kind === "flow" && edited === flow.dest}
             {@render otherEnd(flow.source)}
             <span class="hidden shrink-0 text-muted lg:inline" aria-label="to">&rarr;</span>
@@ -136,14 +162,11 @@
         {@render chip(flow.dest, chipRooms?.[1])}
         {@render autoBadge()}
     </div>
-{:else}
-    <!-- `max-w-full` rather than the old `max-w-44` (176px): this list wraps, so
-         a chip too wide to share a line gets one to itself. Capping it at 176px
-         inside a ~450px cell left the rest of that line blank for nothing. -->
-    <div class={["flex min-w-0 gap-1", compact ? "flex-nowrap overflow-hidden" : "flex-wrap"]}>
-        {#each flow.accounts as account, index (account)}
-            {@render chip(account, chipRooms?.[index])}
-        {/each}
-        {@render autoBadge()}
+{:else if flow.kind === "others"}
+    <div class="flex min-w-0 items-center gap-1">
+        {@render way()}
+        {@render chips(flow.accounts)}
     </div>
+{:else}
+    {@render chips(flow.accounts)}
 {/if}

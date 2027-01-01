@@ -61,7 +61,7 @@
     import {quickEdit, quickFields, type QuickField} from "./quickEdit.svelte";
     import {formatAmount} from "#lib/domain/money.js";
     import {localToday} from "#lib/stores/filters.svelte.js";
-    import {accountFlow, cardDate, csvNote, generatedPostings, isStatementEntry, txnFlowAmounts} from "./rowModel";
+    import {accountFlow, accountsText, cardDate, csvNote, generatedPostings, isStatementEntry, transferFlow, txnFlowAmounts} from "./rowModel";
 
     let {
         txn,
@@ -90,6 +90,7 @@
         grouped = false,
         band = null,
         onGroup,
+        registerOf = null,
     }: {
         txn: Transaction;
         columns: ColumnConfig;
@@ -135,6 +136,8 @@
         band?: boolean | null;
         /** Toggle group by account: the header's hover button, offered when an account repeats. */
         onGroup?: () => void;
+        /** The one account the list is a register of, which the row's accounts leave out. Its posting lines and its sheet have every posting. */
+        registerOf?: string | null;
     } = $props();
 
     /** The posting lines' text size (`text-xs`), for measuring account names against the column. */
@@ -199,7 +202,7 @@
     const rejections = $derived(transfer === undefined ? rejectionsOf(txn) : []);
     const findable = $derived(transfer === undefined && onFindMatch !== undefined && findableClearing(txn).length > 0);
 
-    const amounts = $derived(txnFlowAmounts(txn));
+    const amounts = $derived(txnFlowAmounts(txn, registerOf));
     const today = localToday();
     /** A row's actions show on hover; a card has no hover (a phone), so its show always. */
     const hoverOnly = $derived(mode === "row" ? "opacity-0 group-hover/desc:opacity-100 focus:opacity-100" : "");
@@ -256,7 +259,7 @@
     });
 
     function openQuick(focus: QuickField, account?: string): void {
-        const fields = quickFields(view, columns, !expandedRow && transfer === undefined);
+        const fields = quickFields(view, columns, !expandedRow && transfer === undefined, registerOf);
         quickEdit.open({...fields, account: account ?? fields.account, txn, half: nested, focus});
     }
 
@@ -306,13 +309,12 @@
         openCard();
     }
 
-    /** A card's accounts in full, for its wrapping account lines: `from → to`, or the split's accounts. */
+    /** A card's accounts in full, for its wrapping account lines: `from → to`, or the split's accounts ({@link accountsText}). */
     const cardAccounts = $derived.by((): string => {
         if (mode !== "card") return "";
-        if (transfer !== undefined && ends !== null) return `${ends[0]} → ${ends[1]}`;
-        const flow = accountFlow(txn);
+        if (transfer !== undefined && ends !== null) return accountsText(transferFlow(ends, registerOf));
         const auto = generatedPostings(txn).length;
-        const text = flow.kind === "flow" ? `${flow.source} → ${flow.dest}` : flow.accounts.join(" · ");
+        const text = accountsText(accountFlow(txn, registerOf));
         return auto > 0 ? `${text} · +${auto} auto` : text;
     });
 </script>
@@ -532,7 +534,7 @@
 {#snippet accountsContent()}
     {#if transfer !== undefined && ends !== null}
         <div class="min-w-0" data-testid="transfer-accounts">
-            <AccountsCell {txn} transferEnds={ends} compact={mode === "card"} />
+            <AccountsCell {txn} transferEnds={ends} compact={mode === "card"} {registerOf} />
         </div>
     {:else}
         <div class={["flex min-w-0 items-center gap-1.5", beingSaved && "opacity-60"]}>
@@ -544,6 +546,7 @@
                     onEdit={canEdit && mode === "row" ? (account) => openQuick("category", account) : undefined}
                     edited={quick?.account ?? null}
                     field={categoryField}
+                    {registerOf}
                 />
             </div>
             {#if offersDetails && !columns.description}{@render detailsButton()}{/if}
