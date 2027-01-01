@@ -1794,7 +1794,9 @@
                             {#if columns.accounts}
                                 <th
                                     class="text-left"
-                                    title={registerOf === null ? undefined : `Every transaction here is in ${registerOf}, so one-line rows leave it out`}
+                                    title={registerOf === null
+                                        ? undefined
+                                        : `Every transaction here is in ${registerOf}, so a line with an arrow leaves it out`}
                                     use:measureAccountColumn
                                     data-testid="accounts-header"
                                 >
