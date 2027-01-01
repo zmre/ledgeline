@@ -5,8 +5,9 @@
 //! those records become put money in the journal's account for it, and so do
 //! the entries of the other registers that have a transfer with it. When the two
 //! differ, something is in the journal twice, or isn't there, whatever ids the
-//! entries have. Transfers that are there twice, or that a register lacks, are said even
-//! when they cancel out: the balance was another one in between.
+//! entries have. What is there twice, or what a register lacks, is said even when it
+//! cancels out: the balance was another one in between. It isn't when something else
+//! makes up for it, such as a correction of the person's.
 //!
 //! The totals are the file's own lines, as [`super::audit`] counts them, and
 //! nothing the reader made of them. Which entry a record became only says where a
@@ -309,6 +310,7 @@ pub fn compare(
         let unread = records.iter().filter(|record| record.amount.is_none());
         unread.filter(|record| record.account == account).count()
     };
+    let changed_in = |account: &str| changed.get(account).copied().unwrap_or_else(Dec::zero);
     in_books
         .iter()
         .map(|(&account, &is)| {
@@ -318,15 +320,14 @@ pub fn compare(
             let loose = loose.iter().filter(|loose| loose.account == account);
             let mut loose: Vec<&Loose<'_>> = loose.collect();
             if difference.is_zero() {
-                let is_said = |why: Why| matches!(why, Why::Twice | Why::OneSided | Why::Outside);
-                loose.retain(|loose| is_said(loose.why));
+                loose = said_without_a_difference(loose, changed_in(account))?;
             }
             loose.extend(unsure.iter().filter(|loose| loose.account == account));
             loose.sort_by_key(|loose| match loose.at {
                 At::Record(at) => (0, records[at].raw.first),
                 At::Journal(entry) => (1, entry.index.0 as usize),
             });
-            let changed = changed.get(account).copied().unwrap_or_else(Dec::zero);
+            let changed = changed_in(account);
             let odd = loose.iter().take(LISTED).map(|loose| {
                 let (line, date, payee) = match loose.at {
                     At::Record(at) => {
@@ -875,6 +876,45 @@ fn pair(loose: &mut [Loose<'_>], records: &[Record<'_>]) {
     }
 }
 
+/// What there is to say of an account that comes to what it should, of all that is `loose`
+/// in it. What is there twice, or what its register lacks, makes its balance another one in
+/// between when that cancels out by itself. Otherwise what the person `changed`, or something
+/// else in it, makes up for that.
+fn said_without_a_difference<'l, 'a>(
+    loose: Vec<&'l Loose<'a>>,
+    changed: Dec,
+) -> Result<Vec<&'l Loose<'a>>, DecError> {
+    let (mut said, others): (Vec<_>, Vec<_>) = loose
+        .into_iter()
+        .partition(|loose| matches!(loose.why, Why::Twice | Why::OneSided | Why::Again));
+    let (outside, others): (Vec<_>, Vec<_>) = others
+        .into_iter()
+        .partition(|loose| loose.why == Why::Outside);
+    let is_even = |said: &[&Loose<'_>]| -> Result<bool, DecError> {
+        let mut amounts = said.iter().map(|loose| loose.amount);
+        let sum = amounts.try_fold(Dec::zero(), Dec::add)?;
+        Ok(sum.is_zero())
+    };
+    if !is_even(&said)? {
+        for amount in others.iter().map(|other| other.amount).chain([changed]) {
+            let back = amount.neg()?;
+            if let Some(at) = said.iter().position(|loose| loose.amount == back) {
+                said.remove(at);
+            }
+        }
+    }
+    if !is_even(&said)? {
+        // Several are made up for at once. Those that are each other's opposite aren't.
+        let amounts: HashSet<_> = said.iter().map(|loose| digits(loose.amount)).collect();
+        said.retain(|loose| {
+            let back = loose.amount.neg();
+            back.is_ok_and(|back| amounts.contains(&digits(back)))
+        });
+    }
+    said.extend(outside);
+    Ok(said)
+}
+
 /// How many transfers of `loose` are there twice, and why.
 fn twice(loose: &[&Loose<'_>]) -> Option<String> {
     let reasons: Vec<Apart> = loose.iter().filter_map(|loose| loose.apart).collect();
@@ -971,7 +1011,7 @@ fn message(
         .into_iter()
         .flatten(),
     );
-    if difference.is_zero() && count(Why::Twice) + count(Why::OneSided) > 0 {
+    if difference.is_zero() && count(Why::Twice) + count(Why::OneSided) + count(Why::Again) > 0 {
         said.push(
             "They cancel out, so what it comes to is right, but not what it had in between."
                 .to_string(),

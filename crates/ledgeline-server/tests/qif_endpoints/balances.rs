@@ -1155,6 +1155,70 @@ async fn transfers_that_one_register_lacks_are_said_when_they_cancel_out() {
     }
 }
 
+/// A transfer that its other register lacks, and an entry of the person's that makes up for
+/// it. The balance is right because they saw to it, so there is nothing to say.
+#[tokio::test]
+async fn a_transfer_that_the_person_made_up_for_is_not_said() {
+    let moved =
+        |day: u32, amount: &str| record(&format!("1/{day}/26"), amount, "", "Moved", "[Savings]");
+    let interest = |day: u32| record(&format!("1/{day}/26"), "7.00", "", "Interest", "Salary");
+    let savings = interest(2) + &interest(28);
+    let correction = "2026-01-06 My correction\n    assets:bank:savings  $-100.00\n    \
+                      equity:adjust\n\n";
+    for (checking, is_said) in [
+        (moved(5, "-100.00"), false),
+        // Together they are what the person made up for.
+        (moved(5, "-60.00") + &moved(20, "-40.00"), false),
+        // Two others that cancel out are still said.
+        (
+            moved(5, "-100.00") + &moved(9, "-30.00") + &moved(20, "30.00"),
+            true,
+        ),
+    ] {
+        let file = registers(&[("Checking", &checking), ("Savings", &savings)]);
+        let tree = Tree::with_journal(&format!("{}{correction}", aliases()));
+        for sums in balances(&tree, &file).await {
+            let sum = sums.iter().find(|sum| sum["account"] == SAVINGS);
+            let sum = sum.expect("savings");
+            assert_eq!(sum["difference"], Value::Null, "{sum}");
+            assert_eq!(sum["isKnown"], !is_said, "{checking}{sum}");
+            let whys = whys(sum);
+            if is_said {
+                assert_eq!(whys, ["one-sided", "one-sided"], "{sum}");
+            } else {
+                assert!(whys.is_empty() && sum["message"] == "", "{checking}{sum}");
+            }
+        }
+    }
+}
+
+/// What the person typed is there beside the file's own, once in and once out.
+#[tokio::test]
+async fn entries_that_are_there_again_are_said_when_they_cancel_out() {
+    let typed = "2026-01-06 deposit\n    assets:bank:savings  $100.00\n    income:salary\n\n\
+                 2026-01-21 groceries\n    assets:bank:savings  $-100.00\n    expenses:food\n\n";
+    let savings = [
+        record("1/2/26", "1.00", "", "Interest", "Salary"),
+        record("1/5/26", "100.00", "", "Gift", "Salary"),
+        record("1/20/26", "-100.00", "", "Market", "Food"),
+        record("1/28/26", "1.00", "", "Interest", "Salary"),
+    ];
+    let file = registers(&[("Savings", &savings.concat())]);
+    let tree = Tree::with_journal(&format!("{}{typed}", aliases()));
+    let said = commit(&tree, &stage_text(&tree, &file).await).await;
+    assert_eq!(held_in(&tree, SAVINGS), "2", "{}", tree.journal_text());
+    let sum = &said["arrival"]["balances"][0];
+    assert_eq!(sum["difference"], Value::Null, "{sum}");
+    assert_eq!(sum["isKnown"], false, "{sum}");
+    assert_eq!(whys(sum), ["again", "again"], "{sum}");
+    assert_eq!(
+        sum["message"],
+        "2 entries that aren't from the file have the amounts of ones that are, so they may be \
+         in it twice. They cancel out, so what it comes to is right, but not what it had in \
+         between."
+    );
+}
+
 /// `LFees/Home|[Checking]/Work`: a fee and the account that paid it have a class each.
 #[tokio::test]
 async fn the_classes_of_a_fee_and_of_its_account_are_both_there() {
