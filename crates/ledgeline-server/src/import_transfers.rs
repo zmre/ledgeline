@@ -1817,9 +1817,11 @@ pub(crate) fn take_over(row: &mut Classified, sides: &[Side]) {
                 continue;
             }
             say_also(&mut split.postings[at], posting, RECONCILED, &split.date);
-            split.postings[at]
-                .balance_assertion
-                .clone_from(&posting.balance_assertion);
+            // What a person checks there stays.
+            let checked = &mut split.postings[at].balance_assertion;
+            if checked.is_none() {
+                checked.clone_from(&posting.balance_assertion);
+            }
             if let Some(flag) = row.flags.get_mut(at) {
                 // The other file's to say.
                 *flag = None;

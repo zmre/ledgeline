@@ -73,6 +73,12 @@ impl Fit {
         self.sides.is_empty() && self.rest == Rest::None
     }
 
+    /// The lines of `held`, the person's entry, that are one of the new one's.
+    pub(crate) fn lines_in(&self, held: &Transaction) -> impl Iterator<Item = usize> {
+        let placed = self.placed.iter();
+        placed.filter_map(|(_, line)| line.place_in(held))
+    }
+
     /// Whether a line of the new one is in `entry`, another than the one it is the
     /// same as.
     pub(crate) fn has_elsewhere(&self, entry: &Transaction) -> bool {
@@ -255,9 +261,11 @@ impl Books<'_> {
         let mut fit = Fit::default();
         let mut used: HashSet<usize> = HashSet::new();
         let mut in_the_way = None;
+        // One that an import wrote by itself has its id, and that goes with it.
+        let is_side = |line: usize| sides_of(row).iter().any(|side| side.line == line);
         let id_of = |line: usize, entry: &Transaction| {
             let id = self.known.there.get(&(at, line))?.id.clone()?;
-            (!ids_of(entry).contains(&id.as_str())).then_some(id)
+            (!is_side(line) && !ids_of(entry).contains(&id.as_str())).then_some(id)
         };
         for line in own_lines(around) {
             let wanted = &row.transaction.postings[line];
