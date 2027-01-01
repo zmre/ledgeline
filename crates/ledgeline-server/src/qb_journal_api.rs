@@ -1589,6 +1589,25 @@ fn build_and_classify(
                     }
                 }
             }
+            let mut flags: Vec<Option<bool>> = reconciled
+                .into_iter()
+                .map(|flag| parsed.source.marks_reconciled().then_some(flag))
+                .collect();
+            for (leg, _) in copies_apart(index, qb_txn, origin) {
+                let QbPosting {
+                    account, amount, ..
+                } = &qb_txn.postings[*leg];
+                let account = names.resolve(account);
+                let mut lines = transaction.postings.iter().zip(&mut flags);
+                let line = lines.find(|(line, flag)| {
+                    **flag == Some(true)
+                        && Some(&line.account.0) == account.as_ref()
+                        && line.amounts.iter().all(|a| a.quantity == *amount)
+                });
+                if let Some((_, flag)) = line {
+                    *flag = None;
+                }
+            }
             Ok(Classified {
                 id: qb_txn.id.clone(),
                 transaction,
@@ -1600,10 +1619,7 @@ fn build_and_classify(
                 maybe: Vec::new(),
                 around: None,
                 is_apart: false,
-                flags: reconciled
-                    .into_iter()
-                    .map(|flag| parsed.source.marks_reconciled().then_some(flag))
-                    .collect(),
+                flags,
             })
         })
         .collect()
@@ -1635,6 +1651,22 @@ fn classify(
         }
         other => other,
     }
+}
+
+/// The copies of `qb_txn`'s transfers that the journal has as entries of their own
+/// beside it, each with its line. What the file says of such a copy is that entry's:
+/// a statement has the money once.
+fn copies_apart<'a>(
+    index: &reimport::IdIndex<'_>,
+    qb_txn: &QbTransaction,
+    origin: Option<&'a ledgeline_core::qb_journal::Origin>,
+) -> impl Iterator<Item = &'a (usize, String)> {
+    let own = index.get(&qb_txn.id).map(|(entry, _)| entry.index);
+    let copies = origin.map_or(&[][..], |origin| &origin.copies).iter();
+    copies.filter(move |(_, id)| {
+        let other = index.get(id).map(|(entry, _)| entry.index);
+        own.is_some() && other.is_some() && own != other
+    })
 }
 
 /// `built`, made of `qb_txn`, with the id of each copy that has another date: nothing

@@ -688,6 +688,49 @@ async fn a_statement_keeps_its_line_when_the_other_transfer_has_another_day() {
     assert_all_there(&tree, &[&savings, &visa, &all]).await;
 }
 
+/// A transfer that is there twice is on the statement once: the file of both accounts,
+/// which knows that they are one, doesn't mark the other entry too.
+#[tokio::test]
+async fn a_transfer_that_is_there_twice_is_reconciled_once() {
+    let paycheck = "D1/5/26\nT900.00\nPAcme Payroll\nS[Savings]\n$-100.00\nSSalary\n\
+                    $1000.00\n^\n";
+    let checking = registers(&[("Checking", paycheck)]);
+    let pay = record("1/14/26", "100.00", "X", "Pay", "[Checking]");
+    let savings = registers(&[("Savings", &pay)]);
+    let all = format!("{checking}{savings}");
+    let tree = Tree::with_journal(&aliases());
+    import_all(&tree, &[&checking, &savings]).await;
+    assert_eq!(held_in(&tree, SAVINGS), "200", "{}", tree.journal_text());
+    assert_nothing_new(&tree, &[&all, &savings, &checking], false).await;
+}
+
+/// A file of one account can't see how another spells its name: `L[checking]`.
+#[tokio::test]
+async fn a_name_in_other_letters_is_the_same_account() {
+    let journal = format!("{}alias checking = {CHECKING}\n", aliases());
+    let out = record("1/5/26", "-100.00", "", "Save", "[Savings]");
+    let back = record("1/5/26", "100.00", "", "Save", "[checking]");
+    let paycheck = "D1/5/26\nT900.00\nPAcme Payroll\nS[Savings]\n$-100.00\nSSalary\n\
+                    $1000.00\n^\n";
+    for (checking, savings) in [(&*out, &back), (paycheck, &back)] {
+        let checking = registers(&[("Checking", checking)]);
+        let savings = registers(&[("Savings", savings)]);
+        let all = format!("{checking}{savings}");
+        for files in [
+            [&checking, &savings],
+            [&savings, &checking],
+            [&all, &savings],
+        ] {
+            let tree = Tree::with_journal(&journal);
+            import_all(&tree, &files.map(String::as_str)).await;
+            let text = tree.journal_text();
+            assert_eq!(held_in(&tree, SAVINGS), "100", "{text}");
+            assert_eq!(sound(&tree).transactions.len(), 1, "{text}");
+            assert_all_there(&tree, &[&savings, &checking, &all]).await;
+        }
+    }
+}
+
 /// Where neither file has the other's day, nothing says that they are the same. One that
 /// does has no other transfer that it could be.
 #[tokio::test]
