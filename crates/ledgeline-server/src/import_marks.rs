@@ -850,7 +850,19 @@ pub(crate) fn place_of(journal: &Journal, index: &IdIndex<'_>, row: &Classified)
 fn all_of(checkpoints: &Checkpoints, sides: &[Side], lines: &[Posting]) -> Option<Transaction> {
     let mut all = sides.first()?.entry.clone();
     let mut postings: Vec<Posting> = Vec::new();
-    for posting in sides.iter().flat_map(|side| &side.entry.postings) {
+    // Each is on its own entry's day, which says which statement it is on.
+    let dated = sides.iter().flat_map(|side| {
+        let is_other_day = side.entry.date != all.date;
+        side.entry.postings.iter().map(move |posting| {
+            let day = is_other_day.then(|| side.entry.date.clone());
+            Posting {
+                date: posting.date.clone().or(day),
+                ..posting.clone()
+            }
+        })
+    });
+    for posting in dated {
+        let posting = &posting;
         let closed = |line: &Posting| closed_by(checkpoints, &all, line);
         let is_a_line = pair_postings(std::slice::from_ref(posting), lines, false) != [None];
         let same = postings.iter_mut().find(|other| {
