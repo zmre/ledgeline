@@ -6,7 +6,7 @@
 //! the entries of the other registers that have a transfer with it. When the two
 //! differ, something is in the journal twice, or isn't there, whatever ids the
 //! entries have. What is there twice, or what a register lacks, is said even when it
-//! cancels out: the balance was another one in between. It isn't when something else
+//! cancels out: the balance was another one in between. It isn't when what they have there
 //! makes up for it, such as a correction of the person's.
 //!
 //! The totals are the file's own lines, as [`super::audit`] counts them, and
@@ -940,18 +940,27 @@ fn pair(loose: &mut [Loose<'_>], records: &[Record<'_>]) {
 
 /// What there is to say of an account that comes to what it should, of all that is `loose`
 /// in it. What is there twice, or what its register lacks, makes its balance another one in
-/// between when that cancels out by itself. Otherwise what the person `changed`, or something
-/// else in it, makes up for that.
+/// between when it cancels out with other faults. It doesn't when what the person `changed`
+/// or has in it, or was told of, makes up for it.
 fn said_without_a_difference<'l, 'a>(
     loose: Vec<&'l Loose<'a>>,
     changed: Dec,
 ) -> Result<Vec<&'l Loose<'a>>, DecError> {
-    let (mut said, others): (Vec<_>, Vec<_>) = loose
-        .into_iter()
-        .partition(|loose| matches!(loose.why, Why::Twice | Why::OneSided | Why::Again));
-    let (outside, others): (Vec<_>, Vec<_>) = others
+    let (outside, rest): (Vec<_>, Vec<_>) = loose
         .into_iter()
         .partition(|loose| loose.why == Why::Outside);
+    let (others, mut said): (Vec<_>, Vec<_>) = rest
+        .into_iter()
+        .partition(|loose| matches!(loose.why, Why::Other | Why::LeftOut));
+    // The person can have an entry of their own for a record that isn't there.
+    for lost in said.clone().iter().filter(|loose| loose.why == Why::Lost) {
+        let back = lost.amount.neg()?;
+        let again = |loose: &&Loose<'_>| loose.why == Why::Again && loose.amount == back;
+        if let Some(at) = said.iter().position(again) {
+            said.remove(at);
+            said.retain(|loose| !std::ptr::eq(*loose, *lost));
+        }
+    }
     let is_even = |said: &[&Loose<'_>]| -> Result<bool, DecError> {
         let mut amounts = said.iter().map(|loose| loose.amount);
         let sum = amounts.try_fold(Dec::zero(), Dec::add)?;
@@ -972,6 +981,10 @@ fn said_without_a_difference<'l, 'a>(
             let back = loose.amount.neg();
             back.is_ok_and(|back| amounts.contains(&digits(back)))
         });
+    }
+    let is_fault = |why| matches!(why, Why::Twice | Why::OneSided | Why::Again);
+    if !said.iter().any(|loose| is_fault(loose.why)) {
+        said.clear();
     }
     said.extend(outside);
     Ok(said)

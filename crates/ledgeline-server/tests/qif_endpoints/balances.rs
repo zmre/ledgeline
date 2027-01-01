@@ -1192,6 +1192,31 @@ async fn a_transfer_that_the_person_made_up_for_is_not_said() {
     }
 }
 
+/// A fee that is read as money out and is money back, and a transfer that the register
+/// lacks. They cancel out, and the person did neither.
+#[tokio::test]
+async fn a_transfer_that_another_fault_cancels_out_is_said() {
+    let invested = |day: u32, action: &str, fields: &str| {
+        format!("D1/{day}/26\nN{action}\nYACME\n{fields}^\n")
+    };
+    let linked = "T-20.00\nL[Checking]\n$20.00\n";
+    let out = invested(6, "MiscExpX", linked) + &invested(8, "XOut", linked);
+    let fee = invested(8, "MargInt", "T10.00\n");
+    let bank = record("1/9/26", "20.00", "", "Broker", "[Broker]")
+        + &record("1/11/26", "-20.00", "", "Broker", "[Broker]");
+    let file = broker(&(out + &fee)) + &registers(&[("Checking", &bank)]);
+    let tree = Tree::with_journal(&format!(
+        "{}alias Broker = assets:broker\nalias Investment Expenses = expenses:investments\n\n",
+        aliases()
+    ));
+    let [_, after, _] = balances(&tree, &file).await;
+    let sum = after.iter().find(|sum| sum["account"] == "assets:broker");
+    let sum = sum.expect("the broker");
+    assert_eq!(sum["difference"], Value::Null, "{sum}");
+    assert!(whys(sum).contains(&"one-sided"), "{sum}");
+    assert_eq!(sum["isKnown"], false, "{sum}");
+}
+
 /// What the person typed is there beside the file's own, once in and once out.
 #[tokio::test]
 async fn entries_that_are_there_again_are_said_when_they_cancel_out() {
