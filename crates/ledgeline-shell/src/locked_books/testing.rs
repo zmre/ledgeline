@@ -11,8 +11,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use super::fake::{FAKE_ENV, STOPPED};
-use super::{BookDirs, FakeUnlocker, LockedBooks, ProtectedBooks, canonical};
+use super::fake::STOPPED;
+use super::{BookDirs, FAKE_ENV, FakeUnlocker, HELPER_ARG, LockedBooks, ProtectedBooks, canonical};
 use crate::AppDirs;
 
 /// The password of every made-up file here.
@@ -209,6 +209,21 @@ pub fn unlock_with_nobody_reading(server: Command, token_env: &str, world: &Fake
     }
     drop(server);
     reader.join().expect("read");
+}
+
+/// Assert that `program`, started as the helper that locks books after the app has
+/// gone, does that and nothing else: it doesn't refuse the hidden argument or open a
+/// window. `scratch` has no books.
+pub fn assert_helper_runs_first(mut program: Command, scratch: &Path) {
+    let output = program
+        .arg(HELPER_ARG)
+        .arg(scratch.join("no-such-books/x.lease"))
+        .env(FAKE_ENV, scratch.join("no-protected-files"))
+        .output()
+        .expect("the program runs");
+    let said = [output.stdout, output.stderr].concat();
+    assert_eq!(String::from_utf8_lossy(&said), "");
+    assert!(output.status.success());
 }
 
 /// Assert that macOS lists `server` (see [`start`]) as a program in the background: it

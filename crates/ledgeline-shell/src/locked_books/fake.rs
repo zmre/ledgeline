@@ -19,12 +19,9 @@ use std::path::{Path, PathBuf};
 use ledgeline_core::pinned::{FileIdentity, rename_replacing};
 
 use super::{
-    Holder, Identity, LockError, Password, Process, ToolError, UnlockError, Unlocked, Unlocker,
-    canonical, has_protected_name,
+    FAKE_ENV, Holder, Identity, LockError, Password, Process, ToolError, UnlockError, Unlocked,
+    Unlocker, canonical, has_protected_name,
 };
-
-/// The variable that names the world.
-pub(super) const FAKE_ENV: &str = "LEDGELINE_LOCKED_BOOKS_FAKE";
 
 /// Where in the world a process on macOS notes where it was when the system stopped
 /// it: see `stopped.rs`. Empty while none was.

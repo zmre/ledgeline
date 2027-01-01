@@ -47,6 +47,7 @@ mod writes;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use ledgeline_core::own_programs;
@@ -57,7 +58,7 @@ pub use book_dirs::{BookDirs, PRIVATE_DIR};
 pub use fake::FakeUnlocker;
 #[cfg(any(target_os = "macos", test))]
 pub use hdiutil::Hdiutil;
-pub use helper::{HELPER_ARG, finish_when_left, run_helper_if_requested};
+pub use helper::{HELPER_ARG, finish_when_left};
 pub use routes::{password_in, routes, unless_left, unlock_body_limit, while_protected};
 pub use service::{
     BooksEvent, BooksHost, Launch, NoPlace, OpenJournalError, Outcome, Page, PlaceForNew,
@@ -320,24 +321,58 @@ fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// The variable that names a made-up world of protected books (`fake.rs`) to use
+/// instead of this computer's tool.
+#[cfg(any(target_os = "macos", test, feature = "test-fakes"))]
+const FAKE_ENV: &str = "LEDGELINE_LOCKED_BOOKS_FAKE";
+
+/// Why an app must not start: it is told to use `world`, a made-up one, and is a
+/// build that can't, so it would use this computer's own tool instead.
+#[cfg(any(target_os = "macos", test))]
+fn no_stand_ins(world: Option<&std::ffi::OsStr>, has_them: bool) -> Option<String> {
+    world
+        .filter(|world| !world.is_empty() && !has_them)
+        .map(|_| {
+            format!(
+                "{FAKE_ENV} is set, but this build has no made-up protected files and would \
+                 use the real ones of this Mac. Build one app at a time, with \
+                 `cargo build -p <app> --features test-fakes`."
+            )
+        })
+}
+
+/// What an app's `main` does before it reads its arguments or makes a window: answer
+/// with the exit code when this process isn't to be the app. It was started as the
+/// helper ([`run_helper_if_requested`]), or for a test that this build can't keep off
+/// the computer's own tool.
+#[must_use]
+pub fn run_before_the_app() -> Option<ExitCode> {
+    #[cfg(target_os = "macos")]
+    if let Some(why) = no_stand_ins(
+        std::env::var_os(FAKE_ENV).as_deref(),
+        cfg!(any(test, feature = "test-fakes")),
+    ) {
+        eprintln!("{why}");
+        return Some(ExitCode::FAILURE);
+    }
+    helper::run_helper_if_requested()
+}
+
 /// The tool for this computer. `None` where there isn't one: there the user
 /// unlocks the books, and an app opens the folder like any other.
+///
+/// A test build never gets it: it has a made-up one, or none.
 #[must_use]
 pub fn system_unlocker() -> Option<Arc<dyn Unlocker>> {
     #[cfg(any(test, feature = "test-fakes"))]
-    if let Some(fake) = FakeUnlocker::from_env() {
-        return Some(Arc::new(fake));
-    }
-    #[cfg(target_os = "macos")]
     {
-        // A test build never runs `diskutil`.
-        Some(Arc::new(if cfg!(any(test, feature = "test-fakes")) {
-            Hdiutil::without_diskutil()
-        } else {
-            Hdiutil::system()
-        }))
+        FakeUnlocker::from_env().map(|fake| Arc::new(fake) as Arc<dyn Unlocker>)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(target_os = "macos", not(any(test, feature = "test-fakes"))))]
+    {
+        Some(Arc::new(Hdiutil::system()))
+    }
+    #[cfg(not(any(target_os = "macos", test, feature = "test-fakes")))]
     {
         None
     }
@@ -386,6 +421,23 @@ mod tests {
         assert_eq!(format!("{password} {password:?}"), "*** ***");
         assert!(!error.contains("unrelated"), "{error}");
         assert_eq!(password.expose(), "four unrelated words");
+    }
+
+    #[test]
+    fn a_build_without_stand_ins_refuses_to_use_a_made_up_world() {
+        let world = Some(std::ffi::OsStr::new("target/no-protected-files"));
+        let refusal = no_stand_ins(world, false).expect("it must not start");
+        assert!(refusal.contains(FAKE_ENV), "{refusal}");
+        assert!(refusal.contains("--features test-fakes"), "{refusal}");
+        // What a user's app is: nothing set.
+        assert_eq!(no_stand_ins(None, false), None);
+        assert_eq!(no_stand_ins(Some(std::ffi::OsStr::new("")), false), None);
+        assert_eq!(no_stand_ins(world, true), None);
+    }
+
+    #[test]
+    fn a_test_build_never_gets_this_computers_tool() {
+        assert!(system_unlocker().is_none() || std::env::var_os(FAKE_ENV).is_some());
     }
 
     #[test]

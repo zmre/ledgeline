@@ -36,11 +36,7 @@ const BETWEEN_TRIES: Duration = Duration::from_millis(250);
 
 /// If this process was started as the helper, be it and answer with the exit
 /// code; otherwise `None`, having touched nothing.
-///
-/// Each app's `main` calls this before it reads its arguments or makes a
-/// window.
-#[must_use]
-pub fn run_helper_if_requested() -> Option<ExitCode> {
+pub(super) fn run_helper_if_requested() -> Option<ExitCode> {
     let mut args = std::env::args_os().skip(1);
     if args.next().as_deref() != Some(OsStr::new(HELPER_ARG)) {
         return None;

@@ -1378,7 +1378,7 @@ pub fn run_cli() -> ExitCode {
     // This program started again to lock protected books after the app has gone:
     // before the arguments are read (it is hidden from them) and before any
     // window.
-    if let Some(code) = ledgeline_shell::locked_books::run_helper_if_requested() {
+    if let Some(code) = ledgeline_shell::locked_books::run_before_the_app() {
         return code;
     }
     // The stderr log and panic hook every app's server shares: errors and
