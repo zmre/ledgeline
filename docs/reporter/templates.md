@@ -83,6 +83,7 @@ Templates travel with reports, so Reporter treats them as untrusted.
 - `for` loops nest at most two deep, `{% component %}` and `{% set_global %}` aren't allowed, `range()` gives at most 1,000 items, the output is at most 256 KB, and a render stops after 2 seconds. Only one template renders at a time.
 - `{% set %}` works. Inside a loop the variable lasts for that one pass, so to add up a list use `sum`, as in `{% set all = rows | sum(attribute="total.value") %}`.
 - The output passes through an HTML allowlist. Text, headings, lists, tables, `div` and `span`, and basic inline SVG survive, with `class`, `title`, `role`, some `aria-*` attributes and a `style` limited to layout, colour, font and border properties.
+- In a `style`, a CSS variable is kept when it is written `var(--name)` or `var(--name, #hex)`, as the `theme` colours are. A variable with anything else as its fallback, such as a colour's name or another variable, isn't, and what follows it in that `style` is lost too.
 - Only class names that start with `lr-` are kept, such as `class="lr-kpi"`; any other class name is removed. So a template can't borrow the app's or the page's own classes. In the app, a block's output is also kept inside its own box.
 - Scripts, event attributes, links, images, `id` attributes and comments are removed. Any attribute whose value holds `url(`, `expression`, `@import`, `javascript:`, `data:` or a backslash is dropped whole.
 

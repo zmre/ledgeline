@@ -2824,6 +2824,7 @@ fn cli_import_qb_journal(
         .map(cli_account_list)
         .transpose()?;
     let journal = Arc::clone(&state.snapshot().raw);
+    let parsed = crate::qb_journal_api::under_earlier_ids(&parsed, &journal).unwrap_or(parsed);
     let mode = crate::qb_journal_api::mode_for(&parsed, &journal, requested)?;
     let list_ref = list.as_ref().map(|(_, list)| list);
     let (batch, declaring) = cli_declare_batch(&journal, &parsed, mode, list_ref)?;

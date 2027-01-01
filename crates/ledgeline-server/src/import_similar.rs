@@ -179,13 +179,21 @@ fn find_alike(
         return Vec::new();
     };
     let editable = editable_from(snapshot);
+    // What one of `found` is, and the entries that have lines of it.
+    let is_one: HashSet<usize> = found
+        .iter()
+        .flat_map(|pair| {
+            let others = pair.fit.elsewhere_in(journal);
+            others.chain([pair.position])
+        })
+        .collect();
     let held: Vec<usize> = (0..journal.transactions.len())
         .filter(|&at| {
             let entry = &journal.transactions[at];
             // The export doesn't have what is dated before or after all of it.
             (first..=last).contains(&entry.date.as_str())
                 && !is_checkpoint(entry)
-                && !found.iter().any(|pair| pair.position == at)
+                && !is_one.contains(&at)
                 && (known.typed.contains_key(&at)
                     || !reimport::ids_of(entry, reimport::ID_TAG)
                         .iter()
@@ -233,7 +241,7 @@ fn find_alike(
     };
     // An entry is one of the file's, with all its lines.
     let paired = pairs.iter().map(|pair| held[pair.held]);
-    let paired = paired.chain(found.iter().map(|pair| pair.position));
+    let paired = paired.chain(is_one.iter().copied());
     let lines =
         |at: usize| (0..journal.transactions[at].postings.len()).map(move |line| (at, line));
     let mut taken: HashSet<(usize, usize)> = paired.flat_map(lines).collect();

@@ -5,7 +5,7 @@
 //! words, the same ones for the preview, the commit and the command line.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use ledgeline_core::accrual::tag_value;
@@ -475,15 +475,20 @@ pub(crate) fn carried_flags(
 }
 
 /// Add `flags`, which are about `from`, to those `known` of the same lines in
-/// `to`. A line that has one is another entry's.
-fn add_flags(known: &mut [Option<bool>], from: &[Posting], flags: &[Option<bool>], to: &[Posting]) {
-    let free: Vec<usize> = (0..to.len()).filter(|&at| known[at].is_none()).collect();
+/// `to` that `is_free` says can get one. The others keep what they have.
+fn add_flags(
+    known: &mut [Option<bool>],
+    is_free: impl Fn(Option<bool>) -> bool,
+    (from, flags): (&[Posting], &[Option<bool>]),
+    to: &[Posting],
+) {
+    let free: Vec<usize> = (0..to.len()).filter(|&at| is_free(known[at])).collect();
     let lines: Vec<Posting> = free.iter().map(|&at| to[at].clone()).collect();
     for (at, flag) in free
         .into_iter()
         .zip(carried_flags(from, flags, &lines, false))
     {
-        known[at] = flag;
+        known[at] = flag.or(known[at]);
     }
 }
 
@@ -607,7 +612,8 @@ pub(crate) fn plan(
     for (index, id) in named {
         add_id(tags.entry(index.0).or_default(), id);
     }
-    let closed = if replacements.is_empty() {
+    let is_apart = rows.iter().any(|row| !row.reconciled_in.is_empty());
+    let closed = if replacements.is_empty() && !is_apart {
         Checkpoints::default()
     } else {
         Checkpoints::find(journal)
@@ -638,7 +644,7 @@ pub(crate) fn plan(
             flags: row.flags.clone(),
             place: Place::New,
         });
-        let replaced = replacements.iter().map(|(replacement, row)| FlaggedEntry {
+        let rewritten = replacements.iter().map(|(replacement, row)| FlaggedEntry {
             transaction: &replacement.transaction,
             flags: row.flags.clone(),
             place: Place::Replaces {
@@ -669,8 +675,66 @@ pub(crate) fn plan(
                 }
                 known[line] = Some(known[line].unwrap_or(true) && flag);
             }
-            add_flags(known, &row.transaction.postings, &flags, postings);
+            // A line that has one is another entry's.
+            let own = (&*row.transaction.postings, &*flags);
+            add_flags(known, |flag| flag.is_none(), own, postings);
             planned.unmatched += (before + wanted).saturating_sub(claims(known));
+        }
+        // What is there twice is reconciled on the line of the one that is its own. An
+        // earlier file can have paired them another way: then the line that is reconciled
+        // already is the one meant, or both are, when each is the other's.
+        let reconciled = |position: usize, line: &Posting| {
+            let entry = &journal.transactions[position];
+            let lines = entry.postings.iter().enumerate();
+            let like = lines.filter(|(_, own)| crate::import_transfers::is_like(own, line));
+            let closed = &closed;
+            let there = like.filter(move |(_, own)| {
+                let first = own.amounts.first();
+                first.is_some_and(|amount| closed.is_reconciled(entry, own, &amount.commodity))
+            });
+            there.map(|(at, _)| at).collect::<Vec<_>>()
+        };
+        let apart = rows.iter().filter(|row| !row.reconciled_in.is_empty());
+        let apart: Vec<(Option<usize>, Option<usize>, &Posting)> = apart
+            .flat_map(|row| {
+                let own = place_of(journal, index, row);
+                let others = row.reconciled_in.iter();
+                others.map(move |(other, line)| (own, position_of(journal, *other), line))
+            })
+            .collect();
+        let both: HashSet<_> = apart.iter().map(|(own, other, _)| (*own, *other)).collect();
+        for &(own, other, line) in &apart {
+            // Another of the file's lines can have that one.
+            let mut there = own.map_or_else(Vec::new, |at| reconciled(at, line));
+            let known = own.and_then(|at| flags.get_mut(&at));
+            there.retain(|&at| known.as_ref().is_none_or(|known| known[at] != Some(true)));
+            if let Some(&at) = there.first() {
+                if let Some(known) = known {
+                    known[at] = Some(true);
+                }
+                continue;
+            }
+            let is_each_others = both.contains(&(other, own));
+            let is_taken = |at: usize| is_each_others && !reconciled(at, line).is_empty();
+            // The other of the two when there is no line left in one.
+            let places = if other.is_some_and(is_taken) {
+                [own, other]
+            } else {
+                [other, own]
+            };
+            let places = places.into_iter().flatten();
+            let known = places
+                .filter(|at| !replaced.contains(at))
+                .find(|&position| {
+                    let postings = &journal.transactions[position].postings;
+                    let known = flags.entry(position);
+                    let known = known.or_insert_with(|| vec![None; postings.len()]);
+                    let before = claims(known);
+                    let reconciled = (std::slice::from_ref(line), &[Some(true)][..]);
+                    add_flags(known, |flag| flag != Some(true), reconciled, postings);
+                    claims(known) > before
+                });
+            planned.unmatched += usize::from(known.is_none());
         }
         let known_at: Vec<usize> = flags.keys().copied().collect();
         let known = flags.into_iter().map(|(position, flags)| {
@@ -701,7 +765,8 @@ pub(crate) fn plan(
             flags: Vec::new(),
             place: Place::Replaces { position },
         });
-        let entries: Vec<FlaggedEntry<'_>> = new.chain(replaced).chain(known).chain(gone).collect();
+        let entries: Vec<FlaggedEntry<'_>> =
+            new.chain(rewritten).chain(known).chain(gone).collect();
         let held_lines = if fill {
             HeldLines::Record
         } else {
@@ -805,14 +870,18 @@ pub(crate) fn told(
     told
 }
 
-/// The days on which something is said of what each account comes to.
-fn checked_days(journal: &Journal) -> HashMap<&str, BTreeSet<&str>> {
-    let mut days: HashMap<&str, BTreeSet<&str>> = HashMap::new();
+/// The days on which something is said of what each account comes to, and whether that
+/// is with all that is under it.
+type CheckedDays<'a> = HashMap<(&'a str, bool), BTreeSet<&'a str>>;
+
+fn checked_days(journal: &Journal) -> CheckedDays<'_> {
+    let mut days: CheckedDays<'_> = HashMap::new();
     for txn in &journal.transactions {
-        let checks = txn.postings.iter();
-        for line in checks.filter(|line| line.balance_assertion.is_some()) {
-            let of = days.entry(&line.account.0).or_default();
-            of.insert(effective_date(txn, line));
+        for line in &txn.postings {
+            if let Some(check) = &line.balance_assertion {
+                let of = days.entry((&line.account.0, check.inclusive)).or_default();
+                of.insert(effective_date(txn, line));
+            }
         }
     }
     days
@@ -820,16 +889,16 @@ fn checked_days(journal: &Journal) -> HashMap<&str, BTreeSet<&str>> {
 
 /// Give `line` of `entry` the day that its account's own register has, unless it has
 /// one, or a balance check between the two would be wrong then.
-fn give_day(
-    entry: &mut Transaction,
-    line: usize,
-    date: &str,
-    checked: &HashMap<&str, BTreeSet<&str>>,
-) {
+fn give_day(entry: &mut Transaction, line: usize, date: &str, checked: &CheckedDays<'_>) {
     let posting = &entry.postings[line];
     let between = (entry.date.as_str().min(date))..=(entry.date.as_str().max(date));
-    let days = checked.get(posting.account.0.as_str());
-    let is_checked = days.is_some_and(|days| days.iter().any(|day| between.contains(day)));
+    let account = posting.account.0.as_str();
+    let above = account.match_indices(':').map(|(end, _)| &account[..end]);
+    let with_all_under = above.chain([account]).map(|account| (account, true));
+    let is_checked = with_all_under.chain([(account, false)]).any(|of| {
+        let days = checked.get(&of);
+        days.is_some_and(|days| days.iter().any(|day| between.contains(day)))
+    });
     if posting.date.is_some() || entry.date == date || is_checked {
         return;
     }

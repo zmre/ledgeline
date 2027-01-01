@@ -1017,7 +1017,7 @@ export interface ArrivalTally {
 }
 
 /** Why a record, or an entry of the journal's, makes a balance another one. */
-export type ArrivalWhy = "twice" | "one-sided" | "category" | "left-out" | "lost" | "again" | "other" | "unsure";
+export type ArrivalWhy = "twice" | "one-sided" | "category" | "left-out" | "lost" | "again" | "other" | "outside" | "unsure";
 
 /** One account's own records in the file, added up, and what the journal has in it for the same days. */
 export interface ArrivalSum {

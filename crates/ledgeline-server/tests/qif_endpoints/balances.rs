@@ -209,16 +209,14 @@ fn regular(count: usize, step: usize, lag: usize) -> [String; 2] {
 /// A weekly transfer that takes some days has another one's half nearer than its own.
 #[tokio::test]
 async fn regular_transfers_are_there_once_from_one_file_or_two() {
-    for (count, step, lag) in [(4, 7, 4), (4, 7, 6), (4, 7, 7), (3, 7, 8), (2, 14, 13)] {
+    for (count, step, lag) in [(4, 7, 4), (4, 7, 6), (3, 7, 8), (2, 14, 13)] {
         let [checking, savings] = regular(count, step, lag);
         let all = format!("{checking}{savings}");
-        let mut orders = vec![vec![&all]];
-        // From two files, one that takes a week is taken for the next one, which has
-        // its day. The first and the last are left then, and the balances say so.
-        if lag != step {
-            orders.extend([vec![&checking, &savings], vec![&savings, &checking]]);
-        }
-        for files in orders {
+        for files in [
+            vec![&all],
+            vec![&checking, &savings],
+            vec![&savings, &checking],
+        ] {
             let tree = Tree::with_journal(&aliases());
             for file in files {
                 import_all(&tree, &[file]).await;
@@ -229,6 +227,121 @@ async fn regular_transfers_are_there_once_from_one_file_or_two() {
             assert_eq!(held_in(&tree, CHECKING), format!("-{total}"), "{what}");
             assert_eq!(sound(&tree).transactions.len(), count, "{what}");
             assert_all_there(&tree, &[&all, &checking, &savings]).await;
+        }
+    }
+}
+
+/// `file` with the records of one account that are `at` these places reconciled.
+fn reconciled_at(file: &str, at: &[usize]) -> String {
+    let mut records = file.split("\nC\n").enumerate();
+    let (_, first) = records.next().expect("a file");
+    records.fold(first.to_string(), |text, (place, rest)| {
+        let mark = if at.contains(&(place - 1)) { "X" } else { "" };
+        format!("{text}\nC{mark}\n{rest}")
+    })
+}
+
+/// A weekly transfer that takes exactly a week comes on the day that the next one
+/// goes. Those of one day are one, so the first and the last are left, and the
+/// balances say so. A later export marks each on its own day.
+#[tokio::test]
+async fn a_transfer_that_takes_as_long_as_its_period_keeps_its_day() {
+    let [checking, savings] = regular(4, 7, 7);
+    let all = format!("{checking}{savings}");
+    for files in [
+        vec![&all],
+        vec![&checking, &savings],
+        vec![&savings, &checking],
+    ] {
+        for (at, day, statement) in [
+            (&[0, 1][..], "2026-01-09", "statement:-200.00,"),
+            (&[1], "2026-01-09", "statement:-100.00,"),
+            (&[3], "2026-01-23", "statement:-100.00,"),
+        ] {
+            let tree = Tree::with_journal(&aliases());
+            for file in &files {
+                import_all(&tree, &[file]).await;
+            }
+            let text = tree.journal_text();
+            assert!(!text.contains("date:"), "{text}");
+            assert_eq!(sound(&tree).transactions.len(), 5, "{text}");
+            let marked = format!("{}{savings}", reconciled_at(&checking, at));
+            let said = import_and_fill(&tree, &marked).await;
+            for sum in said["arrival"]["balances"].as_array().expect("sums") {
+                assert_eq!(whys(sum), ["twice"], "{sum}\n{text}");
+            }
+            let text = tree.journal_text();
+            let written = text.lines().find(|line| line.contains("Statement balance"));
+            let written = written.expect("a statement");
+            assert!(written.starts_with(day), "{at:?}\n{text}");
+            assert!(written.contains(statement), "{at:?}\n{text}");
+        }
+    }
+}
+
+/// Savings begins a week later than checking, and checking ends a week before it. What
+/// each has on the days of both stays together.
+#[tokio::test]
+async fn a_day_that_one_register_lacks_moves_no_other_transfer() {
+    let [checking, savings] = regular(5, 7, 0);
+    let without = |file: &str, at: usize| {
+        let (start, records) = file.split_at(file.find("\nD1/").expect("a record") + 1);
+        let mut records: Vec<&str> = records.split_inclusive("^\n").collect();
+        records.remove(at);
+        format!("{start}{}", records.concat())
+    };
+    let file = format!("{}{}", without(&checking, 4), without(&savings, 0));
+    let tree = Tree::with_journal(&aliases());
+    import_all(&tree, &[&file]).await;
+    let text = tree.journal_text();
+    assert_eq!(sound(&tree).transactions.len(), 5, "{text}");
+    assert!(!text.contains("date:"), "{text}");
+}
+
+/// Two transfers of a day, one of them in a paycheck. Each record of savings is known
+/// as the one it is, so a mark on either is on one line.
+#[tokio::test]
+async fn each_of_a_days_equal_transfers_has_an_id_of_its_own() {
+    let paycheck = "D1/5/26\nT900.00\nPAcme Payroll\nS[Savings]\n$-100.00\nSSalary\n\
+                    $1000.00\n^\n";
+    let out = record("1/5/26", "-100.00", "", "Save", "[Savings]");
+    let back = |mark: &str| record("1/5/26", "100.00", mark, "Save", "[Checking]");
+    let file = |records: &str, marks: &[&str]| {
+        let came: String = marks.iter().map(|mark| back(mark)).collect();
+        [("Checking", records), ("Savings", &came)].map(|one| registers(&[one]))
+    };
+    for records in [format!("{paycheck}{out}"), format!("{out}{paycheck}")] {
+        for (before, after, count) in [
+            (&["", ""][..], &["X", ""][..], 1),
+            (&["", ""], &["", "X"], 1),
+            (&["", ""], &["X", "X"], 2),
+            (&["X", ""], &["X", "X"], 2),
+            (&[""], &["X"], 1),
+        ] {
+            let [checking, came] = file(&records, before);
+            let whole = format!("{checking}{came}");
+            for files in [vec![&whole], vec![&checking, &came], vec![&came, &checking]] {
+                let tree = Tree::with_journal(&aliases());
+                for file in &files {
+                    import_all(&tree, &[file]).await;
+                }
+                let first = tree.journal_text();
+                let [_, came] = file(&records, after);
+                // The same from a file of savings alone.
+                for file in [&format!("{checking}{came}"), &came] {
+                    import_and_fill(&tree, file).await;
+                }
+                let text = tree.journal_text();
+                let what = format!("{before:?} {after:?}\n{first}\n{text}");
+                let reconciled = later::reconciled_in(&tree, SAVINGS);
+                let sum = 100 * i64::try_from(count).expect("small");
+                assert_eq!(reconciled, (count, sum), "{what}");
+                assert_eq!(held_in(&tree, SAVINGS), "200", "{what}");
+                let ids = text.match_indices("qif-").map(|(at, _)| &text[at..at + 20]);
+                let all: Vec<&str> = ids.collect();
+                let once: std::collections::HashSet<&&str> = all.iter().collect();
+                assert_eq!(all.len(), once.len(), "{what}");
+            }
         }
     }
 }
@@ -418,6 +531,102 @@ async fn what_is_before_an_opening_balance_counts() {
             assert_eq!(sums[0]["difference"].as_str(), extra, "{sums:?}");
             assert_eq!(sums[0]["isKnown"], true, "{sums:?}");
         }
+    }
+}
+
+/// Of two files that don't have the same days, the second can't show that it has the
+/// other half of a transfer in the first: that is from before or after all it has. The
+/// account has the money twice then, so the page says what it can't tell.
+#[tokio::test]
+async fn a_half_from_days_that_the_file_has_nothing_of_is_said() {
+    let out = |day: u32| {
+        let save = record(&format!("1/{day}/26"), "-100.00", "", "Save", "[Savings]");
+        registers(&[("Checking", &save)])
+    };
+    let back = |day: u32, amount: &str| {
+        let save = record(&format!("1/{day}/26"), amount, "", "Save", "[Checking]");
+        registers(&[("Savings", &save)])
+    };
+    for (first, second, held, amount) in [
+        // Too far from each other to be joined, with the other half after or before.
+        (back(25, "100.00"), out(5), "-200", "$-100.00"),
+        (out(5), back(25, "100.00"), "200", "$100.00"),
+        // Near, but the bank kept a fee.
+        (back(7, "98.00"), out(5), "-198", "$-98.00"),
+    ] {
+        let tree = Tree::with_journal(&aliases());
+        import_all(&tree, &[&first]).await;
+        let [before, after, again] = balances(&tree, &second).await;
+        let account = before[0]["account"].as_str().expect("an account");
+        assert_eq!(held_in(&tree, account), held, "{}", tree.journal_text());
+        for sums in [before, after, again] {
+            assert_eq!(sums[0]["difference"], Value::Null, "{sums:?}");
+            assert_eq!(whys(&sums[0]), ["outside"], "{sums:?}");
+            assert_eq!(sums[0]["records"][0]["amount"], amount, "{sums:?}");
+            assert_eq!(
+                sums[0]["message"],
+                "1 entry from before or after the days in this file looks like one in it, or \
+                 like the other half of a transfer in it. If it is, it is there twice."
+            );
+        }
+    }
+}
+
+/// A bank has a payment some days later than the person wrote it down, and that can be
+/// after the last day in the file.
+#[tokio::test]
+async fn an_entry_of_the_bank_from_after_the_last_day_is_said() {
+    let file = registers(&[("Checking", &record("1/5/26", "-30.00", "", "Cafe", "Food"))]);
+    for (id, day, amount, is_said) in [
+        ("", "07", "-30.00", true),
+        ("  ; id:FIT-1", "07", "-30.00", true),
+        ("  ; id:FIT-1", "11", "-30.00", false),
+        ("  ; id:FIT-1", "07", "-31.00", false),
+        // An earlier file's is another coffee.
+        ("  ; id:qif-0123456789abcdef", "07", "-30.00", false),
+    ] {
+        let tree = Tree::with_journal(&format!(
+            "{}2026-01-{day} CAFE 0042{id}\n    {CHECKING}  ${amount}\n    unknown\n",
+            aliases()
+        ));
+        for sums in balances(&tree, &file).await {
+            let whys = whys(&sums[0]);
+            assert_eq!(whys == ["outside"], is_said, "{id} {day}: {sums:?}");
+            assert_eq!(sums[0]["difference"], Value::Null, "{sums:?}");
+        }
+    }
+}
+
+/// What a file of the account itself had is known, so the next month's says nothing of
+/// it, whichever account comes first. The days it had are those of its own records.
+#[tokio::test]
+async fn a_half_that_an_earlier_file_had_is_not_said_again() {
+    let month = |month: u32| {
+        let of = |amount: &str, other: &str| {
+            let on = |day: u32, amount: &str, payee: &str, other: &str| {
+                record(&format!("{month}/{day}/26"), amount, "", payee, other)
+            };
+            let save = [3, 17].map(|day| on(day, amount, "Save", other)).concat();
+            let bonus = [1, 28].map(|day| on(day, "1.00", "Bonus", "Salary"));
+            format!("{}{save}{}", bonus[0], bonus[1])
+        };
+        let checking = registers(&[("Checking", &of("-100.00", "[Savings]"))]);
+        let savings = registers(&[("Savings", &of("100.00", "[Checking]"))]);
+        [checking, savings]
+    };
+    let [[checking, savings], [checking_2, savings_2]] = [month(1), month(2)];
+    for files in [
+        [&checking, &savings, &checking_2, &savings_2],
+        [&savings, &checking, &savings_2, &checking_2],
+        [&savings, &checking, &checking_2, &savings_2],
+    ] {
+        let tree = Tree::with_journal(&aliases());
+        for file in files {
+            for sums in balances(&tree, file).await {
+                assert_eq!(sums[0]["message"], "", "{sums:?}");
+            }
+        }
+        assert_eq!(held_in(&tree, SAVINGS), "404", "{}", tree.journal_text());
     }
 }
 
@@ -739,6 +948,26 @@ async fn a_transfer_that_is_there_twice_is_reconciled_once() {
     assert_nothing_new(&tree, &[&all, &savings, &checking], false).await;
 }
 
+/// The mark of one that is there twice goes to the entry that is the record's own.
+#[tokio::test]
+async fn a_later_mark_of_a_transfer_that_is_there_twice_is_kept() {
+    let paycheck = "D1/5/26\nT900.00\nPAcme Payroll\nS[Savings]\n$-100.00\nSSalary\n\
+                    $1000.00\n^\n";
+    let checking = registers(&[("Checking", paycheck)]);
+    let savings = |mark: &str| {
+        let pay = record("1/14/26", "100.00", mark, "Pay", "[Checking]");
+        registers(&[("Savings", &pay)])
+    };
+    let tree = Tree::with_journal(&aliases());
+    import_all(&tree, &[&checking, &savings("")]).await;
+    let all = format!("{checking}{}", savings("X"));
+    import_and_fill(&tree, &all).await;
+    let text = tree.journal_text();
+    assert!(text.contains("2026-01-14 * Statement balance"), "{text}");
+    assert!(text.contains("statement:100.00"), "{text}");
+    assert_nothing_new(&tree, &[&all, &savings("X"), &checking], false).await;
+}
+
 /// A file of one account can't see how another spells its name: `L[checking]`.
 #[tokio::test]
 async fn a_name_in_other_letters_is_the_same_account() {
@@ -868,4 +1097,378 @@ async fn a_changed_half_of_the_same_day_is_asked_about_first() {
     let shown = preview(&tree, &stage_id).await;
     let text = tree.journal_text();
     assert_eq!(shown["similar"], 1, "{shown}\n{text}");
+}
+
+/// An export of some days starts with no opening balance, whatever its first record is.
+/// What is from before that is none of its.
+#[tokio::test]
+async fn an_export_of_some_days_says_nothing_of_what_was_before() {
+    let correction = record("3/1/26", "50.00", "", "Balance Adjustment", "[Checking]");
+    let shares = |action: &str| {
+        format!(
+            "!Account\nNBroker\nTInvst\n^\n!Type:Invst\n\
+             D3/1/26\nN{action}\nYACME\nQ5\nI10.00\n^\nD3/2/26\nNMiscExp\nT2.00\nLFood\n^\n"
+        )
+    };
+    for (account, file) in [
+        (CHECKING, registers(&[("Checking", &correction)])),
+        ("assets:broker", shares("ShrsIn")),
+        ("assets:broker", shares("ShrsOut")),
+    ] {
+        let tree = Tree::with_journal(&format!(
+            "{}alias Broker = assets:broker\nalias Broker:ACME = assets:broker:acme\n\n\
+             2026-01-05 Before\n    {account}  $70.00\n    income:salary\n",
+            aliases()
+        ));
+        for sums in balances(&tree, &file).await {
+            assert_eq!(sums.len(), 1, "{sums:?}");
+            assert!(off(&sums).is_empty(), "{sums:?}");
+            assert_eq!(sums[0]["fromStart"], false, "{sums:?}");
+        }
+    }
+}
+
+/// One register lacks two transfers, one each way. What it comes to is right.
+#[tokio::test]
+async fn transfers_that_one_register_lacks_are_said_when_they_cancel_out() {
+    let checking = [
+        opening("Checking", "1000.00"),
+        record("2/1/26", "-300.00", "", "Transfer", "[Savings]"),
+        record("6/1/26", "300.00", "", "Transfer", "[Savings]"),
+    ];
+    let file = registers(&[
+        ("Checking", &checking.concat()),
+        ("Savings", &opening("Savings", "500.00")),
+    ]);
+    let tree = Tree::with_journal(&aliases());
+    for sums in balances(&tree, &file).await {
+        assert!(off(&sums).is_empty(), "{sums:?}");
+        let savings = sums.iter().find(|sum| sum["account"] == SAVINGS);
+        let savings = savings.expect("savings");
+        assert_eq!(whys(savings), ["one-sided", "one-sided"], "{savings}");
+        assert_eq!(savings["isKnown"], false, "{savings}");
+        assert_eq!(
+            savings["message"],
+            "2 transfers that other accounts have with it aren't in its own list in the \
+             file. They cancel out, so what it comes to is right, but not what it had in between."
+        );
+    }
+}
+
+/// A transfer that its other register lacks, and an entry of the person's that makes up for
+/// it. The balance is right because they saw to it, so there is nothing to say.
+#[tokio::test]
+async fn a_transfer_that_the_person_made_up_for_is_not_said() {
+    let moved =
+        |day: u32, amount: &str| record(&format!("1/{day}/26"), amount, "", "Moved", "[Savings]");
+    let interest = |day: u32| record(&format!("1/{day}/26"), "7.00", "", "Interest", "Salary");
+    let savings = interest(2) + &interest(28);
+    let correction = "2026-01-06 My correction\n    assets:bank:savings  $-100.00\n    \
+                      equity:adjust\n\n";
+    for (checking, is_said) in [
+        (moved(5, "-100.00"), false),
+        // Together they are what the person made up for.
+        (moved(5, "-60.00") + &moved(20, "-40.00"), false),
+        // Two others that cancel out are still said.
+        (
+            moved(5, "-100.00") + &moved(9, "-30.00") + &moved(20, "30.00"),
+            true,
+        ),
+    ] {
+        let file = registers(&[("Checking", &checking), ("Savings", &savings)]);
+        let tree = Tree::with_journal(&format!("{}{correction}", aliases()));
+        for sums in balances(&tree, &file).await {
+            let sum = sums.iter().find(|sum| sum["account"] == SAVINGS);
+            let sum = sum.expect("savings");
+            assert_eq!(sum["difference"], Value::Null, "{sum}");
+            assert_eq!(sum["isKnown"], !is_said, "{checking}{sum}");
+            let whys = whys(sum);
+            if is_said {
+                assert_eq!(whys, ["one-sided", "one-sided"], "{sum}");
+            } else {
+                assert!(whys.is_empty() && sum["message"] == "", "{checking}{sum}");
+            }
+        }
+    }
+}
+
+/// A fee that is read as money out and is money back, and a transfer that the register
+/// lacks. They cancel out, and the person did neither.
+#[tokio::test]
+async fn a_transfer_that_another_fault_cancels_out_is_said() {
+    let invested = |day: u32, action: &str, fields: &str| {
+        format!("D1/{day}/26\nN{action}\nYACME\n{fields}^\n")
+    };
+    let linked = "T-20.00\nL[Checking]\n$20.00\n";
+    let out = invested(6, "MiscExpX", linked) + &invested(8, "XOut", linked);
+    let fee = invested(8, "MargInt", "T10.00\n");
+    let bank = record("1/9/26", "20.00", "", "Broker", "[Broker]")
+        + &record("1/11/26", "-20.00", "", "Broker", "[Broker]");
+    let file = broker(&(out + &fee)) + &registers(&[("Checking", &bank)]);
+    let tree = Tree::with_journal(&format!(
+        "{}alias Broker = assets:broker\nalias Investment Expenses = expenses:investments\n\n",
+        aliases()
+    ));
+    let [_, after, _] = balances(&tree, &file).await;
+    let sum = after.iter().find(|sum| sum["account"] == "assets:broker");
+    let sum = sum.expect("the broker");
+    assert_eq!(sum["difference"], Value::Null, "{sum}");
+    assert!(whys(sum).contains(&"one-sided"), "{sum}");
+    assert_eq!(sum["isKnown"], false, "{sum}");
+}
+
+/// What the person typed is there beside the file's own, once in and once out.
+#[tokio::test]
+async fn entries_that_are_there_again_are_said_when_they_cancel_out() {
+    let typed = "2026-01-06 deposit\n    assets:bank:savings  $100.00\n    income:salary\n\n\
+                 2026-01-21 groceries\n    assets:bank:savings  $-100.00\n    expenses:food\n\n";
+    let savings = [
+        record("1/2/26", "1.00", "", "Interest", "Salary"),
+        record("1/5/26", "100.00", "", "Gift", "Salary"),
+        record("1/20/26", "-100.00", "", "Market", "Food"),
+        record("1/28/26", "1.00", "", "Interest", "Salary"),
+    ];
+    let file = registers(&[("Savings", &savings.concat())]);
+    let tree = Tree::with_journal(&format!("{}{typed}", aliases()));
+    let said = commit(&tree, &stage_text(&tree, &file).await).await;
+    assert_eq!(held_in(&tree, SAVINGS), "2", "{}", tree.journal_text());
+    let sum = &said["arrival"]["balances"][0];
+    assert_eq!(sum["difference"], Value::Null, "{sum}");
+    assert_eq!(sum["isKnown"], false, "{sum}");
+    assert_eq!(whys(sum), ["again", "again"], "{sum}");
+    assert_eq!(
+        sum["message"],
+        "2 entries that aren't from the file have the amounts of ones that are, so they may be \
+         in it twice. They cancel out, so what it comes to is right, but not what it had in \
+         between."
+    );
+}
+
+/// Ten years of one account, and then a file of another with one transfer between them.
+#[tokio::test]
+async fn transfers_of_other_years_are_not_halves_of_the_files_one() {
+    let save = |(year, month): (u32, u32)| {
+        let amount = format!("-{}.00", 100 + month + year % 10);
+        record(
+            &format!("{month}/5/{year}"),
+            &amount,
+            "",
+            "Save",
+            "[Savings]",
+        )
+    };
+    let back = record("12/5/2025", "117.00", "", "Save", "[Checking]");
+    let savings = registers(&[("Savings", &back)]);
+    let months = (2016..2026).flat_map(|year| (1..=12).map(move |month| (year, month)));
+    let of = |months: Vec<(u32, u32)>| months.into_iter().map(save).collect::<String>();
+    // The last is the other half of the file's, and isn't there the second time.
+    let all: Vec<(u32, u32)> = months.collect();
+    for checking in [of(all.clone()), of(all[..119].to_vec())] {
+        let tree = Tree::with_journal(&aliases());
+        import_all(&tree, &[&registers(&[("Checking", &checking)])]).await;
+        for sums in balances(&tree, &savings).await {
+            assert_eq!(sums[0]["message"], "", "{}", sums[0]);
+        }
+    }
+}
+
+/// The same amount goes over each month. What has its other half already can be no other's,
+/// and a month is too long for a transfer.
+#[tokio::test]
+async fn the_same_transfer_of_other_months_is_not_a_half() {
+    let save = |month: u32| {
+        let on = format!("{month}/5/26");
+        record(&on, "-100.00", "", "Save", "[Savings]")
+    };
+    let back =
+        |day: &str| registers(&[("Savings", &record(day, "100.00", "", "Save", "[Checking]"))]);
+    let checking: String = (1..=6).map(save).collect();
+    for (day, is_said) in [("6/5/26", false), ("7/3/26", false), ("6/22/26", true)] {
+        let tree = Tree::with_journal(&aliases());
+        import_all(&tree, &[&registers(&[("Checking", &checking)])]).await;
+        for sums in balances(&tree, &back(day)).await {
+            let whys = whys(&sums[0]);
+            assert_eq!(whys == ["outside"], is_said, "{day}{}", sums[0]);
+        }
+    }
+}
+
+/// Two entries can be the other half of a transfer that lost a fee on its way. The person is
+/// told to delete one, so it has to be the nearest in days.
+#[tokio::test]
+async fn the_nearest_of_two_halves_is_said() {
+    let save = |day: &str| record(day, "-100.00", "", "Save", "[Savings]");
+    let first = registers(&[("Checking", &(save("6/19/26") + &save("6/26/26")))]);
+    let back = record("7/3/26", "98.00", "", "Save", "[Checking]")
+        + &record("7/9/26", "1.00", "", "Interest", "Salary");
+    let back = registers(&[("Savings", &back)]);
+    let tree = Tree::with_journal(&aliases());
+    import_all(&tree, &[&first]).await;
+    for sums in balances(&tree, &back).await {
+        assert_eq!(whys(&sums[0]), ["outside"], "{sums:?}");
+        assert_eq!(sums[0]["records"][0]["date"], "2026-06-26", "{sums:?}");
+    }
+}
+
+/// So it is for two that look like the one in the file, wherever they are in the journal.
+#[tokio::test]
+async fn the_nearest_of_two_that_look_like_one_is_said() {
+    let typed = |day: &str| format!("{day} Lunch\n    {CHECKING}  $-30.00\n    unknown\n\n");
+    let (far, near) = (typed("2026-01-01"), typed("2026-01-03"));
+    let file = registers(&[("Checking", &record("1/5/26", "-30.00", "", "Cafe", "Food"))]);
+    for typed in [far.clone() + &near, near + &far] {
+        let tree = Tree::with_journal(&(aliases() + "\n" + &typed));
+        for sums in balances(&tree, &file).await {
+            assert_eq!(whys(&sums[0]), ["outside"], "{typed}{sums:?}");
+            let date = &sums[0]["records"][0]["date"];
+            assert_eq!(date, "2026-01-03", "{typed}{sums:?}");
+        }
+    }
+}
+
+/// `LFees/Home|[Checking]/Work`: a fee and the account that paid it have a class each.
+#[tokio::test]
+async fn the_classes_of_a_fee_and_of_its_account_are_both_there() {
+    let journal = format!(
+        "{}alias Broker = assets:broker\nalias Fees = expenses:fees\n\n",
+        aliases()
+    );
+    for (category, classes) in [
+        ("Fees/Home|[Checking]", &["Home"][..]),
+        ("Fees|[Checking]/Work", &["Work"]),
+        ("Fees/Home|[Checking]/Work", &["Home", "Work"]),
+        ("Fees/Home|[Checking]/Home", &["Home"]),
+    ] {
+        let tree = Tree::with_journal(&journal);
+        let file = format!(
+            "!Account\nNBroker\nTInvst\n^\n!Type:Invst\n\
+             D3/2/26\nNMiscExpX\nT2.00\nL{category}\n$2.00\n^\n"
+        );
+        let result = commit(&tree, &stage_text(&tree, &file).await).await;
+        assert_eq!(result["arrival"]["missing"], json!([]), "{category}");
+        let text = tree.journal_text();
+        let there: Vec<&str> = ["Home", "Work"]
+            .into_iter()
+            .filter(|class| text.contains(&format!("class: {class}")))
+            .collect();
+        assert_eq!(there, classes, "{category}\n{text}");
+    }
+}
+
+/// Two paychecks and their two halves are one amount and one day. One file pairs them
+/// another way than the register that comes after it, and one of them is reconciled.
+#[tokio::test]
+async fn a_mark_that_is_there_is_not_given_to_another_entry() {
+    let paycheck = |payee: &str| {
+        format!("D1/5/26\nT900.00\nP{payee}\nS[Savings]\n$-100.00\nSSalary\n$1000.00\n^\n")
+    };
+    let checking = paycheck("Acme") + &paycheck("Shop");
+    let savings = |mark: &str| {
+        let pay = format!("D1/5/26\nT100.00\nC{mark}\nPPay\nS[Checking]\n$100.00\n^\n");
+        pay + &record("1/5/26", "100.00", "X", "Moved", "[Checking]")
+    };
+    let all = |mark: &str| registers(&[("Checking", &checking), ("Savings", &savings(mark))]);
+    let only = |mark: &str| registers(&[("Savings", &savings(mark))]);
+    let tree = Tree::with_journal(&aliases());
+    import_all(&tree, &[&all(""), &only("")]).await;
+    let text = tree.journal_text();
+    assert!(text.contains("statement:100.00"), "{text}");
+    assert_nothing_new(&tree, &[&all(""), &only(""), &all("")], false).await;
+    // Then the other one is as well.
+    import_and_fill(&tree, &all("X")).await;
+    let text = tree.journal_text();
+    assert_eq!(text.matches("reconciled:2026-01-06").count(), 1, "{text}");
+    assert!(!text.contains("outstanding:"), "{text}");
+    assert_nothing_new(&tree, &[&all("X"), &only("X")], false).await;
+}
+
+/// A file pairs two paychecks with their halves another way than one that came before it, and
+/// has all of Savings' as reconciled. Checking's own lines are open, and stay so.
+#[tokio::test]
+async fn a_mark_on_another_entry_leaves_its_other_lines_open() {
+    let paycheck = |payee: &str| {
+        format!("D1/5/26\nT900.00\nP{payee}\nS[Savings]\n$-100.00\nSSalary\n$1000.00\n^\n")
+    };
+    let checking = |mark: &str| {
+        // More of it is reconciled than isn't, so what isn't is what gets a tag.
+        let food = |amount: &str| record("1/6/26", amount, mark, "Cafe", "Food");
+        let food = ["-5.00", "-6.00", "-7.00", "-8.00"].map(food).concat();
+        paycheck("Acme") + &paycheck("Shop") + &food
+    };
+    let savings = |mark: &str| {
+        let pay = format!("D1/5/26\nT100.00\nC{mark}\nPPay\nS[Checking]\n$100.00\n^\n");
+        pay + &record("1/5/26", "100.00", "X", "Moved", "[Checking]")
+    };
+    let all = |mark: &str| registers(&[("Checking", &checking(mark)), ("Savings", &savings(mark))]);
+    for is_read_alone in [false, true] {
+        let tree = Tree::with_journal(&aliases());
+        import_all(&tree, &[&all("")]).await;
+        if is_read_alone {
+            import_all(&tree, &[&registers(&[("Savings", &savings(""))])]).await;
+        }
+        import_and_fill(&tree, &all("X")).await;
+        let text = tree.journal_text();
+        let open = text.lines().filter(|line| line.contains("outstanding:"));
+        let open: Vec<&str> = open.collect();
+        assert_eq!(open.len(), 2, "{is_read_alone}\n{text}");
+        let is_checking = |line: &&str| line.contains(CHECKING);
+        assert!(open.iter().all(is_checking), "{text}");
+    }
+}
+
+/// Three equal transfers of one day and the paychecks that have them, with one of them
+/// reconciled. Then all are, in a file that pairs them another way. Each mark needs a line.
+#[tokio::test]
+async fn each_mark_of_equal_transfers_gets_a_line_of_its_own() {
+    let paycheck = |mark: &str, amount: &str, lines: &str| {
+        format!("D1/3/26\nT{amount}\nC{mark}\nPMoved\n{lines}SSalary\n$1000.00\n^\n")
+    };
+    let line = "S[Checking]\n$-100.00\n";
+    let savings = |mark: &str| {
+        paycheck(mark, "900.00", line)
+            + &paycheck("", "800.00", &line.repeat(2))
+            + &record("1/3/26", "-100.00", "X", "Moved", "[Checking]")
+    };
+    let checking = |mark: &str| {
+        let moved = |mark| record("1/3/26", "100.00", mark, "Moved", "[Savings]");
+        let moved = [mark, mark, "X"].map(moved).concat();
+        moved + &paycheck(mark, "1100.00", "S[Savings]\n$100.00\n")
+    };
+    let tree = Tree::with_journal(&aliases());
+    let first = registers(&[("Savings", &savings(""))]);
+    let second = registers(&[("Checking", &checking(""))]);
+    import_all(&tree, &[&first, &second]).await;
+    let all = [("Checking", &*checking("X")), ("Savings", &*savings("X"))];
+    let said = import_and_fill(&tree, &registers(&all)).await;
+    let (_, reconciled) = later::reconciled_in(&tree, CHECKING);
+    assert_eq!(reconciled, 1400, "{said}\n{}", tree.journal_text());
+    assert_eq!(said["reconciledNotes"], json!([]));
+}
+
+/// A split takes over two transfers that were there, one on the day of a statement and one
+/// after it. It is dated before both, so putting the file in order moves it to the other
+/// side of the statement's balance. The same import closes a period of the card's.
+#[tokio::test]
+async fn a_split_that_moves_past_a_statement_keeps_its_balance_right() {
+    let savings = [
+        record("1/6/26", "100.00", "X", "Pay", "Salary"),
+        record("1/14/26", "150.00", "", "Shop", "[Card]"),
+        record("1/7/26", "-50.00", "X", "Moved", "[Card]"),
+    ]
+    .concat();
+    let card = "D1/5/26\nT20.00\nCX\nPRefund\nLFood\n^\n\
+                D1/6/26\nT900.00\nPAcme Payroll\nS[Savings]\n$-150.00\nS[Savings]\n$50.00\n\
+                SSalary\n$1000.00\n^\n";
+    let tree = split_tree(
+        &format!("{}alias Card = liabilities:card\n\n", aliases()),
+        &[("ledgeline.toml", "[ui]\nautoSortJournal = true\n")],
+    );
+    let first = registers(&[("Savings", &savings)]);
+    let both = registers(&[("Savings", &savings), ("Card", card)]);
+    import_all(&tree, &[&first, &both]).await;
+    let text = tree.journal_text();
+    assert!(text.contains("statement:50.00"), "{text}");
+    assert!(text.contains("= $50.00"), "{text}");
+    assert_eq!(held_in(&tree, SAVINGS), "200", "{text}");
+    assert_nothing_new(&tree, &[&first, &both], false).await;
 }

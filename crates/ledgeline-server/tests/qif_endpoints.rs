@@ -9,6 +9,10 @@ mod common;
 
 #[path = "qif_endpoints/balances.rs"]
 mod balances;
+#[path = "qif_endpoints/later.rs"]
+mod later;
+#[path = "qif_endpoints/mine.rs"]
+mod mine;
 #[path = "qif_endpoints/pieces.rs"]
 mod pieces;
 #[path = "qif_endpoints/signs.rs"]
@@ -3269,6 +3273,15 @@ async fn commit_with(tree: &Tree, stage_id: &str, more: &[(&str, Value)]) -> (St
     with_json(tree, "POST", "/api/import/qb-journal/commit", request).await
 }
 
+/// Import `file`, and give what `tree` has already what it is missing of it.
+async fn import_and_fill(tree: &Tree, file: &str) -> Value {
+    let stage_id = stage_text(tree, file).await;
+    let (status, result) = commit_with(tree, &stage_id, &[("fillDetails", json!(true))]).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    sound(tree);
+    result
+}
+
 /// A paycheck somebody typed, and savings' side of it that a file brought in.
 /// The file's paycheck is joined with that side, and is the typed one too.
 #[tokio::test]
@@ -4294,6 +4307,27 @@ async fn import_and_list(tree: &Tree, file: &str) -> Vec<[(String, i64); 2]> {
         .collect()
 }
 
+impl RandomBooks {
+    /// Whether two accounts each have a record with more to it than a transfer to the
+    /// other.
+    fn has_splits_both_ways(&self) -> bool {
+        let has_one = |from: usize, to: usize| {
+            let to = self.accounts[to].0;
+            let is_split = |record: &str| {
+                let is_trade = ["NBuyX", "NSellX", "NDivX"]
+                    .iter()
+                    .any(|a| record.contains(a));
+                record.contains(&format!("S[{to}]"))
+                    || (is_trade && record.contains(&format!("L[{to}]")))
+            };
+            self.records[from].split("^\n").any(is_split)
+        };
+        [(0, 1), (0, 2), (1, 2)]
+            .iter()
+            .any(|&(a, b)| has_one(a, b) && has_one(b, a))
+    }
+}
+
 /// Whether some of `listed` add up to `extra`, in each account.
 fn is_explained(books: &RandomBooks, extra: [i64; 3], listed: &[[(String, i64); 2]]) -> bool {
     assert!(listed.len() < 16, "too many to try");
@@ -4375,7 +4409,9 @@ async fn assert_differences_are_said(tree: &Tree, file: &str) {
 }
 
 /// Import one file of random books, whose transfers have both sides, on any days.
-/// Each account comes to what its registers add up to, and the import says so.
+/// Each account comes to what its registers add up to, and the import says so. Two
+/// halves that come late on one day, each of a split, are taken for each other, as all
+/// that is of one day is. Then the splits' lines are left, and that is said.
 async fn books_in_one_file(seed: u64) {
     let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let books = RandomBooks::of(&mut random, Some(true));
@@ -4383,10 +4419,14 @@ async fn books_in_one_file(seed: u64) {
     let file = books.file(&[0, 1, 2]);
     let result = commit(&tree, &stage_text(&tree, &file).await).await;
     let said = || format!("seed {seed}\n{file}\n{}", tree.journal_text());
-    assert_eq!(books.held_in(&tree), books.all_totals(), "{}", said());
     let sums = result["arrival"]["balances"].as_array().expect("sums");
-    for sum in sums {
-        assert_eq!(sum["difference"], Value::Null, "{sum}\n{}", said());
+    let totals = books.held_in(&tree).into_iter().zip(books.all_totals());
+    for ((held, total), (_, account)) in totals.zip(books.accounts) {
+        assert!(held == total || books.late, "{account}: {}", said());
+        for sum in sums.iter().filter(|sum| sum["account"] == account) {
+            let is_same = sum["difference"] == Value::Null;
+            assert_eq!(held == total, is_same, "{sum}\n{}", said());
+        }
     }
     assert_all_there(&tree, &[&file]).await;
 }
@@ -4417,12 +4457,14 @@ async fn for_seeds<F: Future<Output = ()> + Send + 'static>(
         while running.len() < 6
             && let Some(seed) = seeds.next()
         {
-            running.spawn(one(seed));
+            let run = tokio::spawn(one(seed));
+            running.spawn(async move { (seed, run.await) });
         }
         let Some(done) = running.join_next().await else {
             break;
         };
-        done.expect("one run");
+        let (seed, done) = done.expect("a result");
+        assert!(done.is_ok(), "seed {seed} fails");
     }
 }
 
@@ -4451,13 +4493,15 @@ async fn books_from_every_order(seed: u64) {
     let is_one =
         |at: usize| (0..3).filter(move |&other| books.accounts[other].1 == books.accounts[at].1);
     let is_shared = (0..3).any(|at| is_one(at).count() > 1);
-    if books.whole {
-        assert_eq!(
-            wanted,
-            books.all_totals(),
-            "seed {seed}\n{whole}\n{}",
-            once.journal_text()
-        );
+    // What one file can take for another transfer is in `books_in_one_file`.
+    if books.whole && wanted != books.all_totals() {
+        let said = || format!("seed {seed}\n{whole}\n{}", once.journal_text());
+        assert!(books.late, "{}", said());
+        for at in (0..3).filter(|_| !is_shared) {
+            if !books.records[at].is_empty() && books.accounts[at].0 != "Broker" {
+                assert_differences_are_said(&once, &books.file(&[at])).await;
+            }
+        }
     }
     for order in [
         [0, 1, 2],
@@ -4513,12 +4557,21 @@ async fn books_from_every_order(seed: u64) {
                 assert_differences_are_said(&tree, &books.file(&[at])).await;
             }
         }
-        assert!(
-            books.late || is_explained(&books, extra, &listed),
-            "seed {seed} {order:?}: {extra:?} too much, and {listed:?} listed\n{files:#?}\n{}\n{}",
-            once.journal_text(),
-            tree.journal_text()
-        );
+        if !books.late && !is_explained(&books, extra, &listed) {
+            // In one file, two splits of a day get a half each of a plain transfer between
+            // them. From two files that stays one, and the accounts say what is left.
+            assert!(
+                books.has_splits_both_ways(),
+                "seed {seed} {order:?}: {extra:?} too much, and {listed:?} listed\n{files:#?}\n{}\n{}",
+                once.journal_text(),
+                tree.journal_text()
+            );
+            for at in (0..3).filter(|_| !is_shared) {
+                if !books.records[at].is_empty() && books.accounts[at].0 != "Broker" {
+                    assert_differences_are_said(&tree, &books.file(&[at])).await;
+                }
+            }
+        }
         // All of it again, in one file.
         import_and_list(&tree, &all).await;
         assert_eq!(

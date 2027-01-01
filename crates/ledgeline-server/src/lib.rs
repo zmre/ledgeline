@@ -485,12 +485,21 @@ impl Snapshot {
 }
 
 /// The app directories an [`AppState`] starts with: [`AppDirs::from_env`]
-/// without the user-level `hledger.conf` tiers. Only the desktop binary hands a
-/// state `from_env()` itself ([`AppState::with_app_dirs`]), so a library caller
-/// — every in-process test included — never reads somebody's
-/// `~/.hledger.conf` by accident.
+/// without anything that is the user's own, which is the user-level
+/// `hledger.conf` tiers and the OS config and data folders. Those two are used
+/// only when an environment variable names one. Every app hands its state the
+/// real ones itself ([`AppState::with_app_dirs`]), so a library caller — every
+/// in-process test included — never reads somebody's `~/.hledger.conf` or
+/// `ui-prefs.toml` by accident, or saves over one.
 fn default_app_dirs() -> AppDirs {
+    let named = |variable| {
+        std::env::var_os(variable)
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from)
+    };
     AppDirs {
+        config_dir: named(app_dirs::CONFIG_DIR_ENV),
+        data_dir: named(app_dirs::DATA_DIR_ENV),
         hledger_conf: ledgeline_core::hledger_conf::UserConfDirs::default(),
         ..AppDirs::from_env()
     }
@@ -618,9 +627,9 @@ pub struct AppState {
     benchmark_cache: Arc<sidecar::SidecarCache<benchmarks_api::BenchmarkCache>>,
     /// Where the app keeps its OWN state — preferences, the staging area's
     /// parent, the `hledger` override. Not journal content, so not the vault.
-    /// Defaults to [`default_app_dirs`] (the desktop's
-    /// lookups, minus `~/.hledger.conf`); the desktop binary and a sandboxed
-    /// host replace it with [`AppState::with_app_dirs`].
+    /// Defaults to [`default_app_dirs`] (the desktop's lookups, minus the
+    /// user's own folders); the desktop binary and a sandboxed host replace it
+    /// with [`AppState::with_app_dirs`].
     app_dirs: Arc<AppDirs>,
     /// The SPA's view state (`/api/ui-prefs`): whether it is left to the
     /// browser, and the lock every save takes. See [`ui_prefs`].
@@ -1211,7 +1220,7 @@ impl AppState {
         &self.app_dirs
     }
 
-    /// Use `dirs` for the app's own state instead of [`AppDirs::from_env`]. A
+    /// Use `dirs` for the app's own state instead of [`default_app_dirs`]. A
     /// sandboxed host (iOS) calls this right after construction, before the
     /// state serves anything; the desktop calls it with the `from_env` value it
     /// already built, so the binary and the library agree on one set.
@@ -2571,6 +2580,18 @@ mod tests {
             HeaderValue::from_str(value).expect("test header is valid"),
         );
         headers
+    }
+
+    /// A state nobody gave folders to, which is what most tests use, knows none
+    /// of the user's own: their settings change what an import does, and a
+    /// test must not save over them.
+    #[test]
+    fn a_state_starts_without_the_users_own_folders() {
+        let named = |variable| std::env::var_os(variable).map(PathBuf::from);
+        let dirs = default_app_dirs();
+        assert_eq!(dirs.config_dir, named(app_dirs::CONFIG_DIR_ENV));
+        assert_eq!(dirs.data_dir, named(app_dirs::DATA_DIR_ENV));
+        assert_eq!(dirs.hledger_conf, AppDirs::under("/x").hledger_conf);
     }
 
     /// Opening other books waits for a reload of the previous ones to finish

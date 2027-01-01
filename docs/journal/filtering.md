@@ -39,6 +39,8 @@ Checking an account selects it and everything under it. Checking `expenses:food`
 
 A transaction matches when any of its postings hits a selected account. With nothing selected, every account matches.
 
+With one bank account or card chosen, the table shows only the [other accounts](index.md#the-list-of-one-account) of each transaction.
+
 Account filters also change the totals. The insights panel and the Visible Journal Total only count postings to the selected accounts. Filtering to `expenses:food` therefore shows what you spent on food, not the bank side of each purchase.
 
 ## Search

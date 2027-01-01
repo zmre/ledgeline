@@ -906,7 +906,7 @@ pub(crate) fn category_and_class(raw: &str) -> (&str, &str) {
 }
 
 /// `Fees/Class|[Checking]/Class` as what it was for and where the money is.
-fn two_sides(raw: &str) -> Option<(&str, &str)> {
+pub(crate) fn two_sides(raw: &str) -> Option<(&str, &str)> {
     let (purpose, account) = raw.split_once('|')?;
     let account = account.trim();
     bracketed(category_and_class(account).0)?;
@@ -915,7 +915,7 @@ fn two_sides(raw: &str) -> Option<(&str, &str)> {
 
 /// Whether `action` is a fee or an income that no other action is for. Only those
 /// have a category and an account.
-fn is_miscellaneous(action: Option<&str>) -> bool {
+pub(crate) fn is_miscellaneous(action: Option<&str>) -> bool {
     let action = action.unwrap_or("").trim().to_ascii_lowercase();
     ["miscexp", "miscexpx", "miscinc", "miscincx"].contains(&action.as_str())
 }

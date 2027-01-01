@@ -979,6 +979,8 @@ fn apply_import(
         0
     };
     if sorted > 0 {
+        // An entry with a line on another day can be on the other side of a balance now.
+        kept(before.keep(editor))?;
         checked(editor.verify_checkpoints(&write.checkpoints))?;
     }
     kept(before.still_passes(editor.journal()))?;

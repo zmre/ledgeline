@@ -20,10 +20,10 @@ export type {DisplaySlot, RowWindow};
 
 type Sign = -1 | 0 | 1;
 
-/** Net sign of a posting across its commodities; null when commodities disagree in sign. */
-function postingNetSign(posting: Posting): Sign | null {
+/** Net sign of `amounts` across their commodities; null when commodities disagree in sign. */
+function netSign(amounts: readonly Amount[]): Sign | null {
     const net: MixedAmount = new Map();
-    for (const amount of posting.amounts) {
+    for (const amount of amounts) {
         const prev = net.get(amount.commodity);
         net.set(amount.commodity, prev === undefined ? amount.qty : add(prev, amount.qty));
     }
@@ -44,7 +44,37 @@ export function csvNote(txn: Transaction): string | null {
     return `From line ${csv.line} of ${csv.file}, by the rules in ${csv.rules}. It is read-only here: change either file to change it.`;
 }
 
-export type AccountFlow = {kind: "flow"; source: string; dest: string} | {kind: "list"; accounts: string[]};
+export type AccountFlow =
+    | {kind: "flow"; source: string; dest: string}
+    | {kind: "list"; accounts: string[]}
+    /**
+     * A row of one account's register: the entry's other accounts, and which
+     * way the money went between them and that account.
+     */
+    | {kind: "others"; accounts: string[]; way: Way};
+
+/** `to` the other accounts, or `from` them. */
+type Way = "to" | "from";
+
+/** What is drawn for each way: before the names, so that they all start in one place. */
+export const WAY_ARROW: Readonly<Record<Way, string>> = {to: "→", from: "←"};
+
+const isIn = (root: string, account: string): boolean => account === root || account.startsWith(`${root}:`);
+
+/** What an entry posts to an account and everything below it, generated or not: a fee or a tax is money too. */
+const ownPostings = (txn: Transaction, account: string): Posting[] => txn.postings.filter((posting) => isIn(account, posting.account));
+
+/**
+ * The other accounts the file writes in an entry of `registerOf`'s register.
+ * Null when it has none there, or nothing else, or nothing says which way the
+ * money went: two commodities crossed, or it came out even.
+ */
+function othersOf(txn: Transaction, registerOf: string): AccountFlow | null {
+    const others = writtenPostings(txn).filter((posting) => !isIn(registerOf, posting.account));
+    const sign = netSign(ownPostings(txn, registerOf).flatMap((posting) => posting.amounts));
+    if (others.length === 0 || sign === null || sign === 0) return null;
+    return {kind: "others", accounts: [...new Set(others.map((posting) => posting.account))], way: sign === -1 ? "to" : "from"};
+}
 
 /**
  * Whether the file does NOT write this posting: an `=` rule generated it
@@ -90,14 +120,19 @@ export function generatingRules(txn: Transaction): {rule: number; query: string}
  * net-positive are destinations. Renders as `source → dest` only for the simple
  * case of exactly one source and one destination account; N-way splits (>2
  * distinct sides) and sign-mixed postings degrade to a plain account list.
+ *
+ * In the register of one account (`registerOf`), only the others: that one is
+ * on every row. Where that can't be done ({@link othersOf}), as anywhere else.
  */
-export function accountFlow(txn: Transaction): AccountFlow {
+export function accountFlow(txn: Transaction, registerOf: string | null = null): AccountFlow {
+    const others = registerOf === null ? null : othersOf(txn, registerOf);
+    if (others !== null) return others;
     const sources: string[] = [];
     const dests: string[] = [];
     let degrade = false;
     const written = writtenPostings(txn);
     for (const posting of written) {
-        const sign = postingNetSign(posting);
+        const sign = netSign(posting.amounts);
         if (sign === null) {
             degrade = true;
             break;
@@ -115,18 +150,33 @@ export function accountFlow(txn: Transaction): AccountFlow {
     return {kind: "list", accounts};
 }
 
+/** {@link accountFlow} of a linked transfer, from its two real accounts, source first. */
+export function transferFlow([source, dest]: readonly [string, string], registerOf: string | null = null): AccountFlow {
+    if (registerOf !== null && isIn(registerOf, source) !== isIn(registerOf, dest))
+        return isIn(registerOf, source) ? {kind: "others", accounts: [dest], way: "to"} : {kind: "others", accounts: [source], way: "from"};
+    return {kind: "flow", source, dest};
+}
+
+/** A flow as one line of text: a card's. */
+export function accountsText(flow: AccountFlow): string {
+    if (flow.kind === "flow") return `${flow.source} → ${flow.dest}`;
+    const names = flow.accounts.join(" · ");
+    return flow.kind === "others" ? `${WAY_ARROW[flow.way]} ${names}` : names;
+}
+
 /**
  * The account a row's category field changes when none was pointed at: where
- * the money went, or the first account of an N-way split.
+ * the money went, or the first account of an N-way split. Always one the row
+ * shows.
  */
-export function categoryOf(txn: Transaction): string | null {
-    const flow = accountFlow(txn);
+export function categoryOf(txn: Transaction, registerOf: string | null = null): string | null {
+    const flow = accountFlow(txn, registerOf);
     return flow.kind === "flow" ? flow.dest : (flow.accounts[0] ?? null);
 }
 
-function sumWhere(txn: Transaction, pick: (qty: Dec) => boolean, negate: boolean): Amount[] {
+function sumWhere(postings: readonly Posting[], pick: (qty: Dec) => boolean, negate: boolean): Amount[] {
     const sums = new Map<string, {qty: Dec; style: AmountStyle}>();
-    for (const posting of writtenPostings(txn)) {
+    for (const posting of postings) {
         for (const amount of posting.amounts) {
             if (!pick(amount.qty)) continue;
             const qty = negate ? neg(amount.qty) : amount.qty;
@@ -143,10 +193,18 @@ function sumWhere(txn: Transaction, pick: (qty: Dec) => boolean, negate: boolean
  * |negatives| when no entry is positive; empty for zero-amount transactions.
  * Generated postings are left out: a 10% tax rule must not make a $100 sale
  * read $110.
+ *
+ * Where the row leaves out the account of a register ({@link accountFlow}), what
+ * went in or out of that: of a $5,000 salary with $1,000 of tax, the $4,000
+ * that came in.
  */
-export function txnFlowAmounts(txn: Transaction): Amount[] {
-    const positive = sumWhere(txn, (qty) => qty.m > 0n, false);
-    return positive.length > 0 ? positive : sumWhere(txn, (qty) => qty.m < 0n, true);
+export function txnFlowAmounts(txn: Transaction, registerOf: string | null = null): Amount[] {
+    const flow = accountFlow(txn, registerOf);
+    if (registerOf !== null && flow.kind === "others")
+        return sumWhere(ownPostings(txn, registerOf), () => true, flow.way === "to").filter((amount) => !isZero(amount.qty));
+    const written = writtenPostings(txn);
+    const positive = sumWhere(written, (qty) => qty.m > 0n, false);
+    return positive.length > 0 ? positive : sumWhere(written, (qty) => qty.m < 0n, true);
 }
 
 /** Comment texts for the indicator tooltip, as they are read: txn comment first, then posting comments prefixed with their account. */

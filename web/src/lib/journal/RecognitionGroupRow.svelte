@@ -27,6 +27,7 @@
         at,
         onToggle,
         debitCredit = false,
+        registerOf = null,
     }: {
         group: RecognitionGroup;
         /** The month's latest entry: the row's date and its accounts. */
@@ -40,6 +41,8 @@
         onToggle?: () => void;
         /** The table has Debit and Credit columns: the month's total spans both. */
         debitCredit?: boolean;
+        /** The one account the list is a register of, which the accounts leave out. */
+        registerOf?: string | null;
     } = $props();
 
     const label = $derived(`Recognition · ${monthShort(group.month)} · ${group.count} ${group.count === 1 ? "entry" : "entries"}`);
@@ -88,7 +91,7 @@
             </td>
         {/if}
         {#if columns.accounts}
-            <td class="max-w-0 py-1 opacity-70"><AccountsCell {txn} /></td>
+            <td class="max-w-0 py-1 opacity-70"><AccountsCell {txn} {registerOf} /></td>
         {/if}
         {#if columns.amount}
             <td class="py-1 text-right font-mono text-sm tabular-nums" colspan={debitCredit ? 2 : 1} data-testid="recognition-group-total">

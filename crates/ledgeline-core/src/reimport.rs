@@ -52,7 +52,7 @@
 //! nothing to say", and today's behaviour stands.
 
 use crate::edit::render_amount;
-use crate::model::{Journal, Status, Tindex, Transaction};
+use crate::model::{Amount, Journal, Status, Tindex, Transaction};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -464,7 +464,9 @@ fn diff(existing: &Transaction, proposed: &Transaction) -> Vec<FieldDiff> {
             &was.account.0,
             &now.account.0,
         );
-        compare(&format!("posting {n} amount"), &amounts(was), &amounts(now));
+        if !is_same_worth(&was.amounts, &now.amounts) {
+            compare(&format!("posting {n} amount"), &amounts(was), &amounts(now));
+        }
         compare(
             &format!("posting {n} assertion"),
             &assertion(was),
@@ -472,6 +474,19 @@ fn diff(existing: &Transaction, proposed: &Transaction) -> Vec<FieldDiff> {
         );
     }
     diffs
+}
+
+/// Whether two postings move the same, however many zeros their amounts end in.
+fn is_same_worth(was: &[Amount], now: &[Amount]) -> bool {
+    let is_alike = |a: &Amount, b: &Amount| a.quantity == b.quantity && a.commodity == b.commodity;
+    let is_same = |(a, b): (&Amount, &Amount)| {
+        let is_same_cost = match (&a.cost, &b.cost) {
+            (Some(a), Some(b)) => a.kind == b.kind && is_alike(&a.amount, &b.amount),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        is_alike(a, b) && is_same_cost && a.lot == b.lot
+    };
+    was.len() == now.len() && was.iter().zip(now).all(is_same)
 }
 
 /// One posting's amounts as a journal line writes them.
@@ -529,6 +544,34 @@ mod tests {
 
     fn proposal(text: &str) -> Vec<Transaction> {
         journal(text).transactions
+    }
+
+    /// `id`'s single transaction of `new` against that of `held`.
+    fn compared(held: &str, new: &str) -> RowClassification {
+        let held = journal(held);
+        let index = build_index(&held, ID_TAG);
+        let proposed = proposal(new);
+        classify(&index, "T1", &proposed[0], false)
+    }
+
+    /// Zeros at the end say nothing: 833.3 and 833.30 are one price.
+    #[test]
+    fn an_amount_is_the_same_however_many_zeros_it_has() {
+        let bought = |shares: &str, paid: &str| {
+            format!("2026-01-05 Buy  ; id:T1\n    a:fund  {shares}\n    a:cash  {paid}\n")
+        };
+        let held = bought("3 ACME @ $833.3", "$-2499.9");
+        for (shares, paid, is_same) in [
+            ("3 ACME @ $833.30", "$-2499.90", true),
+            ("3.000 ACME @ $833.3", "$-2499.9", true),
+            ("3 ACME @ $833.31", "$-2499.93", false),
+            ("3 ACME @@ $833.3", "$-833.3", false),
+            ("3 ACME @ 833.3 EUR", "-2499.9 EUR", false),
+            ("3 OTHER @ $833.3", "$-2499.9", false),
+        ] {
+            let is = compared(&held, &bought(shares, paid));
+            assert_eq!(is == RowClassification::Unchanged, is_same, "{is:?}");
+        }
     }
 
     /// The classification of `text`'s single transaction against `IMPORTED`.

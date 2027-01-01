@@ -62,8 +62,8 @@
 //!
 //! The two registers can have different dates for one transfer: the day it was sent
 //! and the day it came. So what is left over is paired again, up to [`TRANSIT_DAYS`]
-//! apart: as many as can be, even when that parts two of one day, and of all the ways
-//! to do that the one with the fewest days ([`halves`]). The entry has the date of the copy that
+//! apart: as many as can be, and of all the ways to do that the one with the fewest
+//! days ([`halves`]). Two of one day are never parted for that. The entry has the date of the copy that
 //! stays, and its line for the other account has the other's
 //! ([`QbPosting::date`]), so each account has what its register has, on the day it
 //! has it. That is so even when the two weren't one transfer.
@@ -111,7 +111,7 @@ use crate::qb_journal::{
 use crate::qif::{self, QifError, QifFile, QifRecord, RegisterKind, bracketed, category_and_class};
 use halves::Half;
 use signs::given_back;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 pub mod halves;
 mod signs;
@@ -297,6 +297,7 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
     let records: Vec<(usize, String, Dec)> = built.iter().map(Built::record).collect();
     let origins = origins(&built, &ids, &copies, &names);
     let in_file = built.iter().map(|row| row.register.clone()).collect();
+    let earlier_ids = earlier_ids(&built, &copies);
     // Such a record is never the one dropped as a transfer's second copy: that
     // one has a line for its own account.
     let unplaced_marks = built
@@ -323,6 +324,13 @@ pub fn import(file: &QifFile, fallback: &str) -> Result<QbJournal, QifError> {
     };
     parsed.unplaced_marks = unplaced_marks;
     parsed.earlier_names = earlier_names(&names, &parsed.transactions);
+    parsed.earlier_ids = earlier_ids
+        .into_iter()
+        .map(|alike| {
+            let now = |(at, id): (usize, String)| (parsed.transactions[at].id.clone(), id);
+            alike.into_iter().map(now).collect()
+        })
+        .collect();
     parsed.problems = problems;
     parsed.ignored.clone_from(&file.ignored);
     parsed.sources = sources;
@@ -937,6 +945,9 @@ struct Built {
     earlier_register: Option<String>,
     /// The amount an earlier version read, when that is in its ids.
     known_by: Option<Dec>,
+    /// The amount an earlier version read of a transfer, whose id has the right one: it
+    /// is that of the other half as well.
+    was: Option<Dec>,
     date: String,
     payee: Option<String>,
     number: Option<String>,
@@ -1140,6 +1151,7 @@ fn build(
         register: register.to_string(),
         earlier_register: None,
         known_by: None,
+        was: None,
         date,
         payee: record.payee.clone(),
         number: record.number.clone(),
@@ -1394,11 +1406,10 @@ fn investment(
     let (purpose, class) = match record.purpose.as_deref() {
         Some(raw) => {
             let (purpose, of_purpose) = names.target(Some(raw), register, base.opening);
-            let class = if of_purpose.is_empty() {
-                class
-            } else {
-                of_purpose
-            };
+            let more = class
+                .into_iter()
+                .filter(|class| !of_purpose.contains(class));
+            let class = of_purpose.iter().cloned().chain(more).collect();
             (Some(purpose), class)
         }
         None => (None, class),
@@ -1439,10 +1450,10 @@ fn investment(
         first.filter(|_| is_turned).map(Dec::neg).transpose()
     };
     if let Some(postings) = trade.postings(names, record, action, amount)? {
-        let base = Built {
-            known_by: was(&postings)?,
-            ..base
-        };
+        // Without a total, a sale is of what its shares are worth, as it was then.
+        let is_as_then = matches!(action, Action::Sell) && record.amount.is_none();
+        let known_by = was(&postings)?.filter(|_| !is_as_then);
+        let base = Built { known_by, ..base };
         return Ok(base.with(raw_action, postings, None, Some(&holding)));
     }
 
@@ -1504,12 +1515,15 @@ fn investment(
         posting(first.0, first.1, memo, Vec::new()),
         posting(second.0, second.1, None, class),
     ];
+    let was = was(&postings)?;
     // A transfer's id is that of its other half, which has the sign.
-    let known_by = match transfer_to {
-        Some(_) => None,
-        None => was(&postings)?,
+    let is_shared = transfer_to.as_ref().is_some_and(|to| !to.contains('/'));
+    let (known_by, was) = if is_shared { (None, was) } else { (was, None) };
+    let base = Built {
+        known_by,
+        was,
+        ..base
     };
-    let base = Built { known_by, ..base };
     Ok(base.with(raw_action, postings, transfer_to, Some(&holding)))
 }
 
@@ -1670,19 +1684,24 @@ fn mirrored(built: &[Built], ids: &[String], names: &Names) -> Vec<Copied> {
     let one_line = (0..built.len()).filter(|&at| built[at].one_line_to(names).is_some());
     let both: Vec<usize> = plain.chain(one_line).collect();
     // Equal transfers of one day have an id each, the same in both registers. Two
-    // with one id go together, so that no two of those that stay have the same.
-    for is_any in [false, true] {
+    // with one id go together first, so that no entry has an id that is another's own.
+    // Then what is left goes with the splits.
+    let is_split = |kept: usize| built[kept].transfer_to.is_none();
+    let rules: [&dyn Fn(usize, usize) -> bool; 3] = [
+        &|at, kept| !is_split(kept) && ids[kept] == ids[at],
+        &|_, kept| is_split(kept),
+        &|_, _| true,
+    ];
+    for is_it in rules {
         for &at in &both {
             let same_day = pairing.partners(at, &built[at].date);
-            let is_it = |kept: &usize| {
-                is_any || built[*kept].transfer_to.is_none() || ids[*kept] == ids[at]
-            };
-            if let Some(kept) = same_day.into_iter().find(is_it) {
+            if let Some(kept) = same_day.into_iter().find(|&kept| is_it(at, kept)) {
                 pairing.pair(at, kept);
             }
         }
     }
     for group in pairing.groups() {
+        pairing.share_out(&group);
         pairing.pair_near(&group);
     }
     pairing.copies
@@ -1808,38 +1827,89 @@ impl<'a> Pairing<'a> {
         }
     }
 
-    /// Pair the halves of `group` that are on different days: as many as can be, and
-    /// then the nearest. Those of one day stay together, unless more can be paired when
-    /// they don't.
-    fn pair_near(&mut self, group: &Group) {
-        let open = |pairing: &Self| {
-            let open = |sides: &Vec<Side>| -> Vec<Side> {
-                let sides = sides.iter().filter(|side| pairing.is_open(side));
-                sides.copied().collect()
-            };
-            [open(&group[0]), open(&group[1])]
-        };
-        let pairs = |[first, second]: &Group| -> Vec<(Side, Side)> {
-            let halves = |sides: &[Side]| sides.iter().map(|side| side.half).collect::<Vec<_>>();
-            let found = halves::pairs(&halves(first), &halves(second), TRANSIT_DAYS);
-            let found = found.into_iter();
-            found.map(|(a, b)| (first[a], second[b])).collect()
-        };
-        let left = open(self);
-        if left.iter().any(Vec::is_empty) {
+    /// Two lines of splits can't go together. Where one is left on each side, and two
+    /// plain halves of the day of either are together, each line gets one of those. As
+    /// many of that day are together as before.
+    fn share_out(&mut self, group: &Group) {
+        let [first, second] = group.each_ref().map(|sides| {
+            let lines = sides.iter().filter(|side| side.leg.is_some());
+            let open = lines.filter(|side| self.is_open(side));
+            open.copied().collect::<Vec<Side>>()
+        });
+        if first.is_empty() || second.is_empty() {
             return;
         }
-        let mut found = pairs(&left);
-        if found.len() < left[0].len().min(left[1].len()) {
-            let all = pairs(group);
-            let together = group[0].len() - left[0].len();
-            if all.len() > together + found.len() {
-                let sides = group.iter().flatten().filter(|side| side.leg.is_none());
-                self.part(&sides.map(|side| side.at).collect());
-                found = all;
+        // The plain ones of each side, with their days.
+        let plain = group.each_ref().map(|sides| {
+            let plain = sides.iter().filter(|side| side.leg.is_none());
+            plain
+                .map(|side| (side.at, side.half.day))
+                .collect::<HashMap<usize, i64>>()
+        });
+        // What is together on each day: the one that is dropped, and the other. The first
+        // are shared out first, as they are when the files come one by one.
+        let mut together: HashMap<i64, VecDeque<[usize; 2]>> = HashMap::new();
+        for copy in &self.copies {
+            let both = [copy.dropped, copy.kept];
+            let day = |at: &usize| plain.iter().find_map(|days| days.get(at));
+            if let [Some(day), Some(other)] = both.each_ref().map(day)
+                && day == other
+            {
+                together.entry(*day).or_default().push_back(both);
             }
         }
-        for (one, other) in found {
+        let days = |lines: &[Side]| -> Vec<Half> {
+            let days = lines.iter().map(|line| line.half.day);
+            days.map(|day| Half {
+                day,
+                is_line: false,
+            })
+            .collect()
+        };
+        let mut shared = Vec::new();
+        for (line, other) in halves::pairs(&days(&first), &days(&second), TRANSIT_DAYS) {
+            let (line, other) = (first[line], second[other]);
+            let both = [line, other].into_iter().find_map(|line| {
+                let both = together.get_mut(&line.half.day)?;
+                both.pop_front()
+            });
+            shared.extend(both.map(|both| (both, [line.at, other.at])));
+        }
+        self.part(&shared.iter().map(|([dropped, _], _)| *dropped).collect());
+        for ([dropped, kept], [line, other]) in shared {
+            let (one, two) = match plain[0].contains_key(&dropped) {
+                true => (dropped, kept),
+                false => (kept, dropped),
+            };
+            self.pair(one, other);
+            self.pair(two, line);
+        }
+    }
+
+    /// Take each of `dropped` from what it went with, which has no other copy.
+    fn part(&mut self, dropped: &HashSet<usize>) {
+        let copies = std::mem::take(&mut self.copies).into_iter();
+        let (parted, copies): (Vec<Copied>, _) =
+            copies.partition(|copy| dropped.contains(&copy.dropped));
+        self.copies = copies;
+        for Copied { dropped, kept, leg } in parted {
+            self.dropped.remove(&dropped);
+            self.has_copy.remove(&kept);
+            self.consumed.remove(&(kept, leg));
+        }
+    }
+
+    /// Pair the halves of `group` that are left, on different days: as many as can be,
+    /// and then the nearest. Those of one day stay together, though more could be
+    /// paired without them: a half that has its own day is no other's.
+    fn pair_near(&mut self, group: &Group) {
+        let [first, second] = group.each_ref().map(|sides| {
+            let open = sides.iter().filter(|side| self.is_open(side));
+            open.copied().collect::<Vec<Side>>()
+        });
+        let halves = |sides: &[Side]| sides.iter().map(|side| side.half).collect::<Vec<_>>();
+        for (one, other) in halves::pairs(&halves(&first), &halves(&second), TRANSIT_DAYS) {
+            let (one, other) = (first[one], second[other]);
             let (dropped, kept) = match (one.leg, other.leg) {
                 (Some(_), _) => (other, one),
                 (None, Some(_)) => (one, other),
@@ -1847,23 +1917,6 @@ impl<'a> Pairing<'a> {
                 _ => (one, other),
             };
             self.pair(dropped.at, kept.at);
-        }
-    }
-
-    /// Take each of `dropped` from what it went with.
-    fn part(&mut self, dropped: &HashSet<usize>) {
-        let (parted, copies) = std::mem::take(&mut self.copies)
-            .into_iter()
-            .partition(|copy| dropped.contains(&copy.dropped));
-        self.copies = copies;
-        let parted: Vec<Copied> = parted;
-        let has_other: HashSet<usize> = self.copies.iter().map(|copy| copy.kept).collect();
-        for Copied { dropped, kept, leg } in parted {
-            self.dropped.remove(&dropped);
-            self.consumed.remove(&(kept, leg));
-            if !has_other.contains(&kept) {
-                self.has_copy.remove(&kept);
-            }
         }
     }
 
@@ -1993,7 +2046,11 @@ fn record_key(date: &str, register: &str, amount: Dec, payee: &str) -> String {
 /// A transfer to an account with a `/` in its name is identified as any other
 /// record is: earlier versions took it for a category, and an id never changes.
 fn key(row: &Built) -> String {
-    let amount = row.known_by.unwrap_or_else(|| row.amount());
+    key_with(row, row.known_by.unwrap_or_else(|| row.amount()))
+}
+
+/// [`key`] of a record that has `amount`.
+fn key_with(row: &Built, amount: Dec) -> String {
     let register = row.earlier_register.as_ref().unwrap_or(&row.register);
     let to = row.transfer_as.as_ref().or(row.transfer_to.as_ref());
     match to.filter(|to| !to.contains('/')) {
@@ -2020,6 +2077,42 @@ fn ids(built: &[Built]) -> Vec<String> {
             let occurrence = *count;
             *count += 1;
             id_after(fnv1a(FNV_START, &key), occurrence)
+        })
+        .collect()
+}
+
+/// The ids that an earlier version gave the transfers it read without their minus, and
+/// what was like them then. Each has its place among the entries that stay. Those whose
+/// other half is in the file too are left out: that has the right id, then and now.
+fn earlier_ids(built: &[Built], copies: &[Copied]) -> Vec<Vec<(usize, String)>> {
+    if built.iter().all(|row| row.was.is_none()) {
+        return Vec::new();
+    }
+    let dropped: HashSet<usize> = copies.iter().map(|copy| copy.dropped).collect();
+    let paired: HashSet<usize> = copies.iter().map(|copy| copy.kept).collect();
+    let mut alike: BTreeMap<(String, &str), Vec<usize>> = BTreeMap::new();
+    for (at, row) in built.iter().enumerate() {
+        let key = row.was.map_or_else(|| key(row), |was| key_with(row, was));
+        alike.entry((key, &row.register)).or_default().push(at);
+    }
+    let mut place = 0..;
+    let places: Vec<Option<usize>> = (0..built.len())
+        .map(|at| (!dropped.contains(&at)).then(|| place.next()).flatten())
+        .collect();
+    let alike = alike
+        .into_iter()
+        .filter(|(_, rows)| rows.iter().any(|at| built[*at].was.is_some()))
+        .filter(|(_, rows)| {
+            !rows
+                .iter()
+                .any(|at| paired.contains(at) || dropped.contains(at))
+        });
+    alike
+        .map(|((key, _), rows)| {
+            let hash = fnv1a(FNV_START, &key);
+            let ids = rows.into_iter().enumerate();
+            ids.filter_map(|(nth, at)| Some((places[at]?, id_after(hash, nth))))
+                .collect()
         })
         .collect()
 }
@@ -2417,15 +2510,23 @@ mod tests {
 
     /// A split isn't the other half of a split, so each needs one of the transfers.
     #[test]
-    fn two_splits_share_two_transfers() {
-        let out = "D1/2/26\nT-55\nS[Savings]\n$-50\nSFood\n$-5\n^\n";
-        let back = "D1/9/26\nT55\nS[Checking]\n$50\nSSalary\n$5\n^\n";
+    fn two_splits_share_the_transfers_of_a_day() {
         let plain = "D1/5/26\nT-50\nL[Savings]\n^\n";
         let other = "D1/5/26\nT50\nL[Checking]\n^\n";
-        let journal = two(&format!("{out}{plain}"), &format!("{other}{back}"));
-        assert_eq!(journal.transactions.len(), 2, "{:#?}", journal.transactions);
-        let both = |txn: &QbTransaction| txn.postings.len() == 3;
-        assert!(journal.transactions.iter().all(both));
+        let back = "D1/9/26\nT55\nS[Checking]\n$50\nSSalary\n$5\n^\n";
+        // Those of another day than both splits stay together.
+        for (day, count) in [(5, 2), (2, 3)] {
+            let out = format!("D1/{day}/26\nT-55\nS[Savings]\n$-50\nSFood\n$-5\n^\n");
+            let journal = two(&format!("{out}{plain}"), &format!("{other}{back}"));
+            assert_eq!(
+                journal.transactions.len(),
+                count,
+                "{:#?}",
+                journal.transactions
+            );
+            let splits = journal.transactions.iter();
+            assert_eq!(splits.filter(|txn| txn.postings.len() == 3).count(), 2);
+        }
     }
 
     /// The other half says the same in another way.
@@ -2570,18 +2671,21 @@ mod tests {
             (7, 4),
             (7, 5),
             (7, 6),
-            (7, 7),
             (7, 8),
             (14, 8),
             (14, 10),
             (14, 13),
-            (14, 14),
             (30, 14),
         ] {
             let journal = import_text(&regular(10, step, lag));
             let count = journal.transactions.len();
             assert_eq!(count, 10, "every {step} days, {lag} later");
             assert_eq!(held(&journal, "Checking"), dec("-1000"));
+        }
+        // Two of one day are one, so the first that was sent and the last that came are left.
+        for step in [7, 14] {
+            let journal = import_text(&regular(10, step, step));
+            assert_eq!(journal.transactions.len(), 11, "every {step} days");
         }
         // Too far apart to be known for one.
         assert_eq!(import_text(&regular(10, 30, 15)).transactions.len(), 20);

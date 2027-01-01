@@ -30,7 +30,7 @@ fn paycheck_and_savings() -> [String; 3] {
 }
 
 /// The lines of `text` that aren't comments of ids an import gave.
-fn without_new_ids(text: &str) -> String {
+pub(crate) fn without_new_ids(text: &str) -> String {
     let lines = text.lines().map(|line| {
         let line = line.split(", id:qif-").next().unwrap_or(line);
         line.split("  ; id:qif-").next().unwrap_or(line).trim_end()
@@ -381,6 +381,12 @@ async fn a_paycheck_typed_whole_is_known_to_each_file() {
                 let shown = preview(&tree, &stage_text(&tree, &savings).await).await;
                 let sum = &shown["arrival"]["balances"][0];
                 assert_eq!(sum["difference"], "$100.00", "{shown}");
+                // Written all the same, it is there twice, and both files say so.
+                import_unanswered(&tree, &savings).await;
+                let result = import_unanswered(&tree, &checking).await;
+                let sum = &result["arrival"]["balances"][0];
+                assert_ne!(sum["difference"], Value::Null, "{sum}");
+                assert_eq!(sum["isKnown"], false, "{sum}\n{}", tree.journal_text());
                 continue;
             }
             let tree = Tree::with_journal(&books);
@@ -407,6 +413,103 @@ async fn a_paycheck_typed_whole_is_known_to_each_file() {
             }
         }
     }
+}
+
+/// A transfer in a typed paycheck has one id, whichever file it is known from first. A
+/// second like it on that day is another.
+#[tokio::test]
+async fn a_typed_paycheck_stands_for_one_of_two_equal_transfers() {
+    let [checking, savings, _] = paycheck_and_savings();
+    let typed = format!(
+        "{RECONCILE_ALIASES}2026-01-05 Acme Payroll\n    {CHECKING}  $900.00\n    {SAVINGS}  \
+         $100.00\n    income:salary\n"
+    );
+    for files in [[&checking, &savings], [&savings, &checking]] {
+        let tree = Tree::with_journal(&typed);
+        for file in files {
+            let stage_id = stage_text(&tree, file).await;
+            let same = same_as(&tree, &stage_id).await;
+            let (status, said) = commit_with(&tree, &stage_id, &[("same", same)]).await;
+            assert_eq!(status, StatusCode::OK, "{said}");
+        }
+        let text = tree.journal_text();
+        let twice = registers(&[("Savings", &into_savings("").repeat(2))]);
+        assert_eq!(new_in(&tree, &twice).await, 1, "{text}");
+    }
+}
+
+/// A line gets its own register's day, unless a balance check between the two days
+/// would be wrong then: one of its account, or one of all that is under a parent.
+#[tokio::test]
+async fn a_check_of_a_parent_account_keeps_the_day_of_its_part() {
+    let out = record("1/5/26", "-100.00", "", "To savings", "[Savings]");
+    let end = record("1/20/26", "1.00", "", "Interest", "Salary");
+    let checking = registers(&[("Checking", &format!("{out}{end}"))]);
+    let back = record("1/8/26", "100.00", "", "From checking", "[Checking]");
+    let savings = registers(&[("Savings", &back)]);
+    let one = Tree::with_journal(RECONCILE_ALIASES);
+    import_all(&one, &[&checking]).await;
+    for check in [
+        &format!("{SAVINGS}  $0 = $100.00"),
+        &format!("{SAVINGS}  $0 =* $100.00"),
+        "assets:bank  $0 =* $0.00",
+    ] {
+        let mine = format!("2026-01-06 My check\n    {check}\n    expenses:x\n\n2026-01-20");
+        let tree = Tree::with_journal(&one.journal_text().replace("2026-01-20", &mine));
+        let (status, said) = commit_with(&tree, &stage_text(&tree, &savings).await, &[]).await;
+        assert_eq!(status, StatusCode::OK, "{check}: {said}");
+        sound(&tree);
+        assert_eq!(held_in(&tree, SAVINGS), "100", "{}", tree.journal_text());
+    }
+}
+
+/// An entry that is brought up to date keeps the transfers in it known.
+#[tokio::test]
+async fn an_entry_that_is_written_again_has_the_ids_of_both_halves() {
+    let out = record("1/5/26", "-100.00", "", "To savings", "[Savings]");
+    let back = record("1/8/26", "100.00", "", "From checking", "[Checking]");
+    let end = record("1/20/26", "1.00", "", "Interest", "Salary");
+    let checking = registers(&[("Checking", &format!("{out}{end}"))]);
+    let savings = registers(&[("Savings", &back)]);
+    let both = format!("{checking}{savings}");
+    let tree = Tree::with_journal(RECONCILE_ALIASES);
+    import_all(&tree, &[&checking]).await;
+    let text = tree
+        .journal_text()
+        .replace("$-100.00", "$-90.00")
+        .replace("$100.00", "$90.00");
+    let tree = Tree::with_journal(&text);
+    let stage_id = stage_text(&tree, &both).await;
+    let (status, said) = commit_with(&tree, &stage_id, &[("updateChanged", json!(true))]).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    let text = tree.journal_text();
+    assert_eq!(held_in(&tree, SAVINGS), "100", "{text}");
+    assert_eq!(new_in(&tree, &savings).await, 0, "{text}");
+    assert_eq!(new_in(&tree, &both).await, 0, "{text}");
+}
+
+/// One deposit is what one paycheck put in savings, whatever each of them is like.
+#[tokio::test]
+async fn a_deposit_is_never_in_two_paychecks() {
+    let file = registers(&[(
+        "Checking",
+        "D1/5/26\nT900.00\nPAcme Payroll\nS[Savings]\n$-100.00\nSSalary\n$1000.00\n^\n\
+         D1/5/26\nT700.00\nPOther Payroll\nS[Visa]\n$-200.00\nS[Savings]\n$-100.00\n\
+         SSalary\n$1000.00\n^\n",
+    )]);
+    let typed = format!(
+        "alias Visa = liabilities:visa\n{RECONCILE_ALIASES}2026-01-05 Acme Payroll\n    \
+         {CHECKING}  $900.00\n    income:salary\n\n2026-01-05 deposit\n    {SAVINGS}  \
+         $100.00\n    income:salary\n\n2026-01-05 card\n    liabilities:visa  $200.00\n    \
+         income:salary\n"
+    );
+    let tree = Tree::with_journal(&typed);
+    let listed = listed_in(&tree, &file).await;
+    let has_it = |pair: &&Value| {
+        let words = pair["ifSame"].as_str().expect("words");
+        pair["existing"]["description"] == "deposit" || words.contains("\"deposit\"")
+    };
+    assert_eq!(listed.iter().filter(has_it).count(), 1, "{listed:#?}");
 }
 
 /// What is left of a line can't be the other way round.

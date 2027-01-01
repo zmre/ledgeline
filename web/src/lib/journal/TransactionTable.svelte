@@ -183,6 +183,15 @@
     const debitCredit = $derived(amountsStyle === "debitCredit");
 
     /**
+     * The one account the list is a register of: it is on every row, so the
+     * rows' accounts leave it out and the heading says so. Not while every
+     * posting is asked for, which includes its own.
+     */
+    const registerOf = $derived(mode === "table" && requestedRows === "detail" ? null : journalView.registerOf);
+    /** {@link registerOf} for `slot`: the halves of an opened transfer show both their accounts. */
+    const registerFor = (slot: Slot): string | null => (slot.half === null ? registerOf : null);
+
+    /**
      * `l` and `L` on ordinary transactions, by engine position:
      * shown or not, and grouped by account or not. Page state, cleared by a
      * new filter. An entry whose position no longer holds that transaction
@@ -566,7 +575,7 @@
     function quickFieldsAt(at: number): QuickFields {
         const slot = at === -1 ? null : slotFor(at);
         if (mode !== "table" || slot === null || slot.shows === null || standsForMonth(slot)) return {description: false, account: null};
-        return quickFields(quickEdit.shown(slot.shows.txn), columns, !slotExpanded(at) && slot.shows.transfer === undefined);
+        return quickFields(quickEdit.shown(slot.shows.txn), columns, !slotExpanded(at) && slot.shows.transfer === undefined, registerFor(slot));
     }
 
     /** Edit a field of the cursored row in place, or the whole transaction where the row has no such field. */
@@ -1327,6 +1336,7 @@
             {pinned}
             at={slot.at}
             {debitCredit}
+            registerOf={registerFor(slot)}
             onToggle={() => {
                 cursor.to(slot.at);
                 toggleGroupAt(slot.position, shows);
@@ -1362,6 +1372,7 @@
         onDetail={mode === "card" || shows.txn.csv !== undefined ? () => openDetail(shows) : undefined}
         lines={mode === "row" ? layout.linesOf(slot.at) : 0}
         {amountsStyle}
+        registerOf={registerFor(slot)}
         grouped={slot.half === null && toggleAt(slot.position, slot.row)?.grouped === true}
         band={mode === "row" && rowsMode !== "compact" ? slot.position % 2 === 1 : null}
         onGroup={mode === "row" && togglableSlot(slot)
@@ -1698,6 +1709,10 @@
     {#if calendar}
         <CalendarView pulse={pulseIndex} />
     {:else}
+        {#if mode === "card" && columns.accounts && registerOf !== null}
+            <!-- Cards have no heading to say it. -->
+            <p class="pb-1 text-xs [overflow-wrap:anywhere] text-muted" data-testid="register-note">Showing the accounts other than {registerOf}</p>
+        {/if}
         <!-- From `md` the list is its own scroller and fills the section; until
              the page has brought it into place (`inPlace`) it leaves scrolling to
              the page, its scrollbar's room kept so the columns hold still. Below `md` the page scrolls (routes/+page.svelte) and the
@@ -1776,7 +1791,18 @@
                              makes every accounts cell this wide, so the chips
                              below fit themselves to real pixels without a
                              ResizeObserver per row. -->
-                            {#if columns.accounts}<th class="text-left" use:measureAccountColumn>Accounts</th>{/if}
+                            {#if columns.accounts}
+                                <th
+                                    class="text-left"
+                                    title={registerOf === null
+                                        ? undefined
+                                        : `Every transaction here is in ${registerOf}, so a line with an arrow leaves it out`}
+                                    use:measureAccountColumn
+                                    data-testid="accounts-header"
+                                >
+                                    {registerOf === null ? "Accounts" : "Other accounts"}
+                                </th>
+                            {/if}
                             {#if columns.amount}
                                 {#if debitCredit}
                                     <!-- "Dr"/"Cr" below `lg`, where the columns are narrower. -->

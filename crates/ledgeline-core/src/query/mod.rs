@@ -287,6 +287,38 @@ impl Query {
         self.compiled.as_ref().is_ok_and(go)
     }
 
+    /// Whether the query picks an account by its name, when it names any one
+    /// way: an `acct:` term or a bare word that every match has to pass, or
+    /// several that are alternatives, as hledger reads them, less those it rules
+    /// out (`not:acct:`). `None` when it names none, or asks for two at once
+    /// (`expr:'acct:a AND acct:b'`).
+    #[must_use]
+    pub(crate) fn names_account(&self) -> Option<impl Fn(&str) -> bool> {
+        fn names(node: &Node) -> bool {
+            match node {
+                Node::Term(Term::Acct(_)) => true,
+                Node::Or(qs) => qs.iter().all(names),
+                _ => false,
+            }
+        }
+        let required = match self.compiled.as_ref().ok()? {
+            Node::And(qs) => qs.as_slice(),
+            node => std::slice::from_ref(node),
+        };
+        if required.iter().filter(|node| names(node)).count() != 1 {
+            return None;
+        }
+        let terms: Vec<&Node> = required
+            .iter()
+            .filter(|node| names(node) || matches!(node, Node::Not(inner) if names(inner)))
+            .collect();
+        Some(move |account: &str| {
+            terms
+                .iter()
+                .all(|node| tree::account_matches(node, account, &[], None))
+        })
+    }
+
     /// Whether every term of this query is an account, `type:`, `tag:` or
     /// `cur:` term: what an account and a commodity in it can be asked
     /// ([`Self::matches_commodity_of`]).
