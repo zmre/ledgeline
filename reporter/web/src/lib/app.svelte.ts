@@ -4,6 +4,7 @@ import {tick} from "svelte";
 import {
     ensureSession,
     exportPdf,
+    exportWorkbook,
     fetchCapabilities,
     NO_CAPABILITIES,
     type Capabilities,
@@ -12,16 +13,12 @@ import {
     fetchReport,
     openFolder,
     openSample,
-    renderAll,
     renderBlock,
-    saveWorkbook,
     setLastReport,
     setView,
     UnavailableError,
 } from "./api.js";
 import {addRecent} from "./chooser.js";
-import {localTimestamp} from "./dates.js";
-import {blockSheets, coverSheet, workbookName} from "./excel.js";
 import {claimedKeys, keyEventFrom, postToFrame} from "./frame.js";
 import type {Insets} from "./native/insets.js";
 import {frameMessage, type BlockMove, type MarkRef, type ScrollAction, type SlidesAction} from "./protocol.js";
@@ -239,10 +236,7 @@ export class ReporterApp {
                 postToFrame(this.frame, {lr: 1, type: "claim", keys: claimedKeys()});
                 this.#postInsets();
                 const pending = this.#pendingFocus();
-                if (pending !== null && msg.blocks.some((b) => b.id === pending)) {
-                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: pending, keys: this.navigatingByKeys});
-                    this.#clearFocusAfterReload();
-                }
+                if (pending !== null && msg.blocks.some((b) => b.id === pending)) this.#focusInFrame(pending);
                 break;
             }
             case "key":
@@ -258,6 +252,8 @@ export class ReporterApp {
                 break;
             case "focus":
                 this.focusedBlock = msg.id;
+                // Asked for just before a dialog opened, it comes just after.
+                focusOpenDialog();
                 break;
             case "edit":
                 this.focusedBlock = msg.id;
@@ -274,10 +270,7 @@ export class ReporterApp {
                 // A write the page re-rendered in place (no reload, so no
                 // `ready`): focus the block now, with the input that made it.
                 const pending = this.#pendingFocus();
-                if (pending !== null) {
-                    postToFrame(this.frame, {lr: 1, type: "focus-block", id: pending, keys: this.navigatingByKeys});
-                    this.#clearFocusAfterReload();
-                }
+                if (pending !== null) this.#focusInFrame(pending);
                 break;
             }
         }
@@ -304,6 +297,12 @@ export class ReporterApp {
     #pendingFocus(): string | null {
         const pending = this.#focusAfterReload;
         return pending !== null && pending.path === this.path ? pending.id : null;
+    }
+
+    /** Give waiting block `id` the focus, unless a dialog opened meanwhile: the keys are the dialog's. */
+    #focusInFrame(id: string): void {
+        if (openDialog() === null) postToFrame(this.frame, {lr: 1, type: "focus-block", id, keys: this.navigatingByKeys});
+        this.#clearFocusAfterReload();
     }
 
     #clearFocusAfterReload(): void {
@@ -444,26 +443,15 @@ export class ReporterApp {
         }
     }
 
-    async exportXlsx(exported: () => string = localTimestamp): Promise<void> {
+    async exportXlsx(): Promise<void> {
         const path = this.path;
         if (path === null || this.#exporting) return;
         this.#exporting = true;
         this.exportMenuOpen = false;
         this.busy = "Exporting Excel…";
         try {
-            const rendered = await renderAll(path);
-            const sheets = blockSheets(rendered.blocks);
-            const {buildTablesWorkbook, exportTablesXlsx} = await import("#ui/export/xlsx.js");
-            const cover = coverSheet(rendered, this.detail?.journals ?? [], exported());
-            // The desktop saves it where PDF goes
-            // (the last export folder, else the books folder), not Downloads.
-            if (this.capabilities.dialogs || this.capabilities.share) {
-                const workbook = await buildTablesWorkbook(cover, sheets);
-                const outcome = await saveWorkbook(workbookName(path), (await workbook.xlsx.writeBuffer()) as ArrayBuffer);
-                if ("saved" in outcome) this.say(`Saved ${outcome.saved}`);
-                return;
-            }
-            await exportTablesXlsx(cover, sheets, workbookName(path));
+            const outcome = await exportWorkbook(path);
+            if (outcome !== null && "saved" in outcome) this.say(`Saved ${outcome.saved}`);
         } catch (error) {
             this.say(`The workbook wasn't exported: ${message(error)}`, "error");
         } finally {
@@ -479,9 +467,11 @@ function message(error: unknown): string {
 
 export const app = new ReporterApp();
 
+const openDialog = (): HTMLElement | null => document.querySelector<HTMLElement>('[aria-modal="true"]');
+
 /** Focus the open modal dialog in this document (its autofocus field, else its first control), unless focus is already in it. */
 function focusOpenDialog(): void {
-    const dialog = document.querySelector<HTMLElement>('[aria-modal="true"]');
+    const dialog = openDialog();
     if (dialog === null || dialog.contains(document.activeElement)) return;
     const target = dialog.querySelector<HTMLElement>("[autofocus], input, button, [tabindex]:not([tabindex='-1'])") ?? dialog;
     // The frame holds the focus: the window takes it back first.

@@ -8,8 +8,9 @@ which [hledger](https://hledger.org) arguments a block may use, the table
 model, the SVG renderer, template blocks, snapshots and trackers. It spawns
 no processes by default; the `hledger` feature adds the engine that runs
 blocks on the hledger binary. It is published as a building block of
-[`ledgeline-reporter`](https://crates.io/crates/ledgeline-reporter), and its
-API may change between releases.
+[`ledgeline-reporter`](https://crates.io/crates/ledgeline-reporter) and
+[`ledgeline`](https://crates.io/crates/ledgeline), and its API may change
+between releases.
 
 ## Links
 

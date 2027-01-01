@@ -7,6 +7,7 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use ledgeline_core::Dec;
 
+use super::super::chart::{Chart, Shape};
 use super::super::data::{Fmt, Frame, OTHER, Series, fold, percentage, px, sum};
 use super::super::metrics;
 use super::super::options::{Common, Legend, PieOptions};
@@ -176,6 +177,16 @@ pub(super) fn draw(
     Drawn {
         canvas: Some(c),
         figure: Err(no_figure(KindId::Pie)),
+        chart: Some(Chart {
+            legend: place,
+            ..Chart::of_rows(
+                Shape::Pie { donut: o.donut },
+                &frame,
+                &slices,
+                slices.iter().map(|s| s.total).collect(),
+                common,
+            )
+        }),
         html: None,
         title: chart_title(common.title.as_deref(), || "Share of total".to_string()),
         alt: format!(

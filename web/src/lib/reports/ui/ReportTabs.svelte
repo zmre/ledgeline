@@ -7,8 +7,8 @@
 
     let {tab = $bindable()}: {tab: ReportTab} = $props();
 
-    // Digits, not more `g` chords. Seven report tabs under one prefix would mean
-    // arming `g` on every page for chords that exist on one, and seven rows in
+    // Digits, not more `g` chords. Eight report tabs under one prefix would mean
+    // arming `g` on every page for chords that exist on one, and eight rows in
     // the GLOBAL half of the help sheet. A digit is one keystroke, matches how
     // tab strips work everywhere, and — because this layer is page-local — the
     // digits only appear in `?` while this strip is mounted.

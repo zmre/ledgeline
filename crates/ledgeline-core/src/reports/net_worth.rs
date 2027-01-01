@@ -29,6 +29,7 @@ use super::prices::{PriceDb, ValuationMeta, infer_market_prices, value_at};
 use super::types::{PeriodReport, PeriodRow, ReportMeta, RowKind};
 use crate::model::{Commodity, Transaction};
 use crate::price_table::PriceSet;
+use crate::scope::Entries;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 struct BucketData {
@@ -358,6 +359,9 @@ pub(crate) fn net_worth_with_db(
 /// hledger's `-X`; at cost is `-B`. What isn't money and has no price or cost
 /// is left out of the figures, so a row never shows a stock symbol.
 ///
+/// Given a [`Scope`](crate::scope::Scope)'s entries it is what the matching
+/// assets and liabilities are worth.
+///
 /// Balances accumulate as written (filtered, at cost when asked) and are
 /// valued at each bucket's end. `meta` covers every bucket: what any of them
 /// left out, and the cost-implied prices they used. `opts.value_in` is not
@@ -367,8 +371,8 @@ pub(crate) fn net_worth_with_db(
 /// [`ReportError::Unconvertible`] when `conversion` names a target nothing in
 /// net worth converts into at any bucket's end; [`ReportError`] on decimal
 /// overflow or bad bucket math.
-pub fn net_worth_converted(
-    txns: &[Transaction],
+pub fn net_worth_converted<'t>(
+    txns: impl Into<Entries<'t>>,
     prices: &ReportPrices,
     conversion: &Conversion,
     opts: &NetWorthOpts,
@@ -393,9 +397,9 @@ pub fn net_worth_converted(
     let accumulate = Converter::new(conversion, prices);
     let mut deltas: Vec<BTreeMap<&str, MixedAmount>> = vec![BTreeMap::new(); as_ofs.len()];
     let mut membership: HashMap<&str, Option<RowKind>> = HashMap::new();
-    for txn in txns {
-        for posting in &txn.postings {
-            let date = posting.date.as_deref().unwrap_or(&txn.date);
+    for entry in txns.into() {
+        for posting in entry.postings() {
+            let date = posting.date.as_deref().unwrap_or(&entry.txn.date);
             let Some(bucket) = first_bucket(&as_ofs, date) else {
                 continue;
             };

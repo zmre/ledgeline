@@ -15,6 +15,7 @@
     import {syncStore} from "#lib/sync/syncStore.svelte.js";
     import SyncStatusDot from "#lib/sync/ui/SyncStatusDot.svelte";
     import ServerSetupModal from "#lib/components/ServerSetupModal.svelte";
+    import ReportFilterBar from "#lib/filters/ReportFilterBar.svelte";
     import {rulesStore} from "#lib/imports/rulesStore.svelte.js";
     import {editing} from "#lib/stores/editing.svelte.js";
     import ChordIndicator from "#ui/keys/ChordIndicator.svelte";
@@ -41,6 +42,7 @@
     import {journal, startPolling} from "#lib/stores/journal.svelte.js";
     import {problems} from "#lib/stores/problems.svelte.js";
     import {refreshEverything} from "#lib/stores/refreshAll.js";
+    import {filterPlaceOf, followBooks, hasFilterField, reportFilter} from "#lib/stores/reportFilter.svelte.js";
     import {onServerReady} from "#lib/stores/serverWatch.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
     import {updateCheckReachable, updates} from "#lib/update/store.svelte.js";
@@ -62,10 +64,23 @@
     // In the iOS app the header is collapsed to nothing and the native bar's
     // height is the top safe-area inset, so that is added (0 everywhere else).
     let headerHeight = $state(0);
+    /** The reports' filter sticks below the header while it is on. */
+    let filterHeight = $state(0);
     $effect(() => {
-        document.documentElement.style.scrollPaddingTop = `calc(${headerHeight}px + env(safe-area-inset-top, 0px))`;
+        document.documentElement.style.scrollPaddingTop = `calc(${headerHeight + filterHeight}px + env(safe-area-inset-top, 0px))`;
         document.documentElement.style.setProperty("--ll-header-height", `${headerHeight}px`);
     });
+
+    // The filter the Reports tabs, Holdings and Budget share. A filter in the
+    // URL the app was opened with (a reload, a link) is taken before any page
+    // can ask for figures, and those pages wait until the engine has read it.
+    const filtersHere = $derived(hasFilterField(page.url.pathname));
+    if (untrack(() => filtersHere)) reportFilter.restore(window.location.search);
+    const filterPlace = $derived(filterPlaceOf(page.url.pathname));
+    followBooks(() => filterPlace);
+    let filterBar = $state<ReturnType<typeof ReportFilterBar> | null>(null);
+    /** Half a filter, or one that can't be read: the figures are the last good ones, and look it. */
+    const outdated = $derived(filtersHere && reportFilter.problem !== null);
 
     // Inside the iOS/iPadOS app. Set before any script runs and never
     // changes for the life of the document, so a constant.
@@ -160,11 +175,11 @@
         const path = page.url.pathname;
         const all = [
             {id: "journal", href: resolve("/"), label: "Journal", active: path === "/" || path.startsWith("/reconcile")},
-            {id: "holdings", href: resolve("holdings"), label: "Holdings", active: path.startsWith("/holdings")},
-            {id: "budget", href: resolve("budget"), label: "Budget", active: path.startsWith("/budget")},
-            {id: "projections", href: resolve("projections"), label: "Projections", active: path.startsWith("/projections")},
-            {id: "reports", href: resolve("reports"), label: "Reports", active: path.startsWith("/reports")},
+            {id: "reports", href: reportFilter.linkTo(resolve("reports")), label: "Reports", active: path.startsWith("/reports")},
+            {id: "holdings", href: reportFilter.linkTo(resolve("holdings")), label: "Holdings", active: path.startsWith("/holdings")},
             {id: "imports", href: resolve("imports"), label: "Imports", active: path.startsWith("/imports")},
+            {id: "budget", href: reportFilter.linkTo(resolve("budget")), label: "Budget", active: path.startsWith("/budget")},
+            {id: "projections", href: resolve("projections"), label: "Projections", active: path.startsWith("/projections")},
             // Invoice matching: only when the ledger has accrual accounts.
             {id: "invoices", href: resolve("settlements"), label: "Invoices", active: path.startsWith("/settlements")},
         ] as const;
@@ -188,6 +203,19 @@
         void settings.serverNonce;
         if (serverUrl === null) return;
         void settings.loadUiPrefs(serverUrl);
+    });
+    // …and again when other books open under the page: the per-ledger half is
+    // theirs. The file's name is all there is to tell books apart by, so the
+    // New-ledger wizard, whose books can have the old ones' name, reloads them
+    // itself (`handOffToImport`).
+    let prefsFor: string | null = null;
+    $effect(() => {
+        const file = journal.file;
+        if (file === null) return;
+        const before = prefsFor;
+        prefsFor = file;
+        const serverUrl = untrack(() => settings.serverUrl);
+        if (before !== null && before !== file && serverUrl !== null) void settings.loadUiPrefs(serverUrl);
     });
     let lastVerified = settings.serverNonce;
     // Every SUCCESSFUL verification refetches — keyed on settings.serverNonce,
@@ -304,7 +332,7 @@
             sections: SECTION_IDS,
             navigate: (id) => {
                 // eslint-disable-next-line svelte/no-navigation-without-resolve -- every value in sectionHrefs IS a resolve() of its route
-                if (page.url.pathname !== sectionHrefs[id]) void goto(sectionHrefs[id]);
+                if (page.url.pathname !== sectionHrefs[id]) void goto(reportFilter.linkTo(sectionHrefs[id]));
             },
             // The app's one Refresh re-reads the files itself, then asks for this.
             refresh: () => void refreshEverything(),
@@ -318,6 +346,7 @@
     registerNativeActions(
         () => {
             const actions: NativeAction[] = [];
+            if (filtersHere) actions.push({id: "filter", label: "Filter", icon: "line.3.horizontal.decrease.circle", run: () => filterBar?.focus()});
             // In the app, Refresh is the native menu's own item (it re-reads the files first).
             if (conn !== "none" && !native)
                 actions.push({id: "refresh", label: "Refresh everything", icon: "arrow.clockwise", run: () => void refreshEverything()});
@@ -356,6 +385,7 @@
     {#each sections as section (section.label)}
         <li>
             <!-- A menu link blurs itself: the dropdown is open while focus is inside it. -->
+            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() of a route in `sections`, with the filter's query string -->
             <a href={section.href} class={section.active ? "menu-active" : ""} onclick={inMenu ? (e) => e.currentTarget.blur() : undefined}>{section.label}</a>
         </li>
     {/each}
@@ -407,6 +437,30 @@
                     </ul>
                 </nav>
                 <div class="navbar-end gap-1 pr-2">
+                    {#if filtersHere}
+                        <!-- On a phone the empty filter is folded away; this opens it. -->
+                        <button
+                            type="button"
+                            class={["btn btn-circle btn-ghost btn-xs sm:hidden", reportFilter.applied !== "" && "text-primary"]}
+                            title="Filter"
+                            aria-label="Filter"
+                            onclick={() => filterBar?.focus()}
+                            data-testid="report-filter-open"
+                        >
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                class="h-4 w-4"
+                                aria-hidden="true"
+                            >
+                                <circle cx="11" cy="11" r="7" />
+                                <path d="m21 21-4.3-4.3" stroke-linecap="round" />
+                            </svg>
+                        </button>
+                    {/if}
                     <a
                         href={resolve("settings")}
                         class="btn btn-circle btn-ghost btn-xs {page.url.pathname.startsWith('/settings') ? 'btn-active' : ''}"
@@ -510,9 +564,20 @@
                 {#if (settings.serverUrl === null || settings.uiPrefsReady) && !nativeBlocked}
                     <!-- A page that throws while rendering shows its message here,
                          under a working header, instead of taking the app down. -->
-                    <ErrorBoundary label="This page" testid="page-error" resetKey={page.url.pathname}>
-                        {@render children()}
-                    </ErrorBoundary>
+                    {#if filtersHere}
+                        <ReportFilterBar bind:this={filterBar} bind:height={filterHeight} place={filterPlace} />
+                    {:else if reportFilter.applied !== "" && page.url.pathname.startsWith(resolve("projections"))}
+                        <p class="mb-3 text-sm text-muted" data-testid="projections-unfiltered">
+                            Projections use all your books, not just <code>{reportFilter.applied}</code>.
+                        </p>
+                    {/if}
+                    {#if !(filtersHere && reportFilter.waiting)}
+                        <div class={outdated ? "opacity-50" : "contents"} data-testid={outdated ? "outdated-figures" : undefined}>
+                            <ErrorBoundary label="This page" testid="page-error" resetKey={page.url.pathname}>
+                                {@render children()}
+                            </ErrorBoundary>
+                        </div>
+                    {/if}
                 {/if}
             </main>
         </div>

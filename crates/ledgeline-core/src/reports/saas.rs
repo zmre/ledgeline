@@ -36,7 +36,10 @@
 use super::ReportError;
 use super::account_types::{AccountType, AccountTypes, account_decls, declared_types};
 use super::aggregate::effective_date;
-use super::cash_flow_statement::{CfOpts, CfSectionKind, CfTags, cash_flow_statement};
+use super::cash_flow_statement::{
+    CfOpts, CfSectionKind, CfTags, cash_flow_statement, cash_flow_statement_converted,
+};
+use super::conversion::{Conversion, ReportPrices};
 use super::income_statement::{IsSectionKind, account_sections_from, section_resolver};
 use super::insights::{InsightsPeriod, all_prices, split_period};
 use super::kpi::{
@@ -51,6 +54,7 @@ use crate::decimal::Dec;
 use crate::holdings::Currencies;
 use crate::holdings::engine::fallback_base;
 use crate::model::{Commodity, Journal, Posting, Transaction};
+use crate::scope::Entries;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// The posting tag naming a customer.
@@ -746,11 +750,13 @@ fn attribution(
     })
 }
 
-/// The pass over every posting dated on or before the span's end.
+/// The pass over every counted posting dated on or before the span's end.
+/// Which accounts are clearing accounts, and what each transaction is
+/// ([`TxnShape`]), are read off the whole books.
 #[allow(clippy::too_many_lines)]
 #[allow(clippy::too_many_arguments)]
 fn accumulate_journal(
-    journal: &Journal,
+    entries: Entries<'_>,
     end: &str,
     lo: i64,
     n: usize,
@@ -789,7 +795,7 @@ fn accumulate_journal(
         accounts: BTreeSet::new(),
         months: span_complete,
     };
-    for txn in &journal.transactions {
+    for txn in entries.books() {
         resolve_legs(txn, &mut ids, &mut infos, &mut legs, info);
         let deferred_credit = txn.postings.iter().enumerate().any(|(i, posting)| {
             infos[legs[i]].role == Some(KpiRole::DeferredRevenue) && credits(posting)
@@ -808,7 +814,8 @@ fn accumulate_journal(
         }
     }
 
-    for txn in &journal.transactions {
+    for entry in entries {
+        let txn = entry.txn;
         resolve_legs(txn, &mut ids, &mut infos, &mut legs, info);
         let leg = |i: usize| &infos[legs[i]];
         let has_role = |role: KpiRole| (0..legs.len()).any(|i| leg(i).role == Some(role));
@@ -827,8 +834,13 @@ fn accumulate_journal(
                 || (0..legs.len()).any(|i| leg(i).cash),
         };
 
-        for (i, posting) in txn.postings.iter().enumerate() {
-            let leg = &infos[legs[i]];
+        for (i, posting) in entry.postings().enumerate() {
+            // In step with the transaction, unless a filter left some out.
+            let id = match txn.postings.get(i) {
+                Some(own) if std::ptr::eq(own, posting) => legs[i],
+                _ => ids[posting.account.0.as_str()],
+            };
+            let leg = &infos[id];
             let date = effective_date(txn, posting);
             if date > end {
                 continue;
@@ -1375,8 +1387,27 @@ struct Derived {
 ///
 /// # Errors
 /// Returns [`ReportError`] on decimal overflow or bad bucket math.
-#[allow(clippy::too_many_lines)]
 pub fn saas_metrics(journal: &Journal, opts: &SaasOpts) -> Result<SaasReport, ReportError> {
+    saas_metrics_of(journal, (&journal.transactions).into(), opts)
+}
+
+/// [`saas_metrics`] over `entries`: every transaction, or a
+/// [`Scope`](crate::scope::Scope) of them.
+///
+/// How the books are kept comes from all of them: the months they are closed
+/// through, which accounts clear billings, and which roles are in use. Net burn
+/// is the operating and investing lines of the filtered statement of cash
+/// flows: what moved to or from the rest of the books is left out of it, as
+/// financing is.
+///
+/// # Errors
+/// As [`saas_metrics`].
+#[allow(clippy::too_many_lines)]
+pub fn saas_metrics_of(
+    journal: &Journal,
+    entries: Entries<'_>,
+    opts: &SaasOpts,
+) -> Result<SaasReport, ReportError> {
     let period = split_period(opts.start, opts.end)?;
     let db = all_prices(journal)?;
     let decls = account_decls(journal);
@@ -1451,7 +1482,7 @@ pub fn saas_metrics(journal: &Journal, opts: &SaasOpts) -> Result<SaasReport, Re
     let as_of = as_of_limit.as_deref();
     let span_complete = complete_months(opts.start, opts.end, as_of)?;
     let acc = accumulate_journal(
-        journal,
+        entries,
         opts.end,
         lo,
         n,
@@ -1489,7 +1520,7 @@ pub fn saas_metrics(journal: &Journal, opts: &SaasOpts) -> Result<SaasReport, Re
         .collect::<Result<_, ReportError>>()?;
     let matrix = Matrix::new(lo, customer_keys, customer_rows, mrr.clone());
 
-    let net_burn = net_burn_series(journal, opts.end, lo, hi, &valuer)?;
+    let net_burn = net_burn_series(journal, entries, opts.end, lo, hi, &valuer)?;
 
     // Visibility.
     let has_recurring_role = seen_roles.contains(&KpiRole::Recurring);
@@ -1792,21 +1823,26 @@ pub fn saas_metrics(journal: &Journal, opts: &SaasOpts) -> Result<SaasReport, Re
 /// Δcash in the statement, this is −(operating + investing + exchange).
 fn net_burn_series(
     journal: &Journal,
+    entries: Entries<'_>,
     end: &str,
     lo: i64,
     hi: i64,
     valuer: &Valuer,
 ) -> Result<Series, ReportError> {
-    let statement = cash_flow_statement(
-        &journal.transactions,
-        &CfOpts {
-            from: &month_first(lo),
-            to: end,
-            interval: Some(Interval::Monthly),
-            depth: 1,
-        },
-        &CfTags::from_journal(journal),
-    )?;
+    let from = month_first(lo);
+    let opts = CfOpts {
+        from: &from,
+        to: end,
+        interval: Some(Interval::Monthly),
+        depth: 1,
+    };
+    let tags = CfTags::from_journal(journal);
+    let statement = if entries.is_filtered() {
+        let (prices, as_recorded) = (ReportPrices::none(), Conversion::default());
+        cash_flow_statement_converted(entries, &prices, &as_recorded, &opts, &tags)?.report
+    } else {
+        cash_flow_statement(entries.books(), &opts, &tags)?
+    };
     let financing = statement
         .sections
         .iter()
@@ -1827,7 +1863,12 @@ fn net_burn_series(
             .and_then(|section| section.total.values.get(i))
             .cloned()
             .unwrap_or_default();
-        let operating_investing = change.ma_add(&financed.ma_neg()?)?;
+        let mut operating_investing = change.ma_add(&financed.ma_neg()?)?;
+        for crossing in [&statement.from_starting, &statement.from_rest] {
+            if let Some(moved) = crossing.values.get(i) {
+                operating_investing = operating_investing.ma_add(&moved.ma_neg()?)?;
+            }
+        }
         values[offset] = valuer.value(&operating_investing, offset, true, None)?;
     }
     Ok(Series { lo, values })

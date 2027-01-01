@@ -23,10 +23,11 @@
      a line or shows an account's postings for the report's dates. -->
 <script lang="ts">
     import HScroll from "#ui/components/HScroll.svelte";
+    import InfoTip from "#ui/components/InfoTip.svelte";
     import AccountRowLabel from "./AccountRowLabel.svelte";
     import type {MixedAmount} from "#lib/domain/money.js";
     import type {AmountStyle} from "#lib/domain/types.js";
-    import {openJournal} from "#lib/journal/openJournal.js";
+    import {openFromReport} from "#lib/journal/openJournal.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import type {CashFlowStatement, CfColumns, CfSectionKind} from "#lib/reports/types.js";
@@ -119,7 +120,7 @@
         }
         if (row.account === null) return;
         if (onAccount !== undefined) onAccount(row.account);
-        else void openJournal({accounts: [row.account], from: report.from, to: report.to});
+        else void openFromReport({accounts: [row.account], from: report.from, to: report.to});
     }
 
     /** What Enter does on a row, as `?` lists it: where an account leads depends on the page. */
@@ -275,7 +276,7 @@
     </tr>
 {/snippet}
 
-{#snippet ruled(title: string, columns: CfColumns, testid: string)}
+{#snippet ruled(title: string, columns: CfColumns, testid: string, help: string | null = null)}
     <div class="-my-1 {grid ? 'border-x border-x-transparent' : 'll-sticky-col overflow-x-auto'} border-y-2 border-base-content/30" data-testid={testid}>
         <table class="table table-sm {grid ? 'table-fixed' : ''}">
             {@render template()}
@@ -289,7 +290,13 @@
             {/if}
             <tbody>
                 <tr>
-                    <th class="{label} text-sm font-semibold">{title}</th>
+                    <th class="{label} text-sm font-semibold">
+                        {#if help === null}
+                            {title}
+                        {:else}
+                            <span class="inline-flex items-center gap-1">{title}<InfoTip label={title} text={help} placement="bottom-start" /></span>
+                        {/if}
+                    </th>
                     {@render figures(columns, "font-semibold")}
                 </tr>
             </tbody>
@@ -341,6 +348,9 @@
             {#if model.exchange !== null}
                 {@render ruled("Effect of exchange rates on cash", model.exchange, "cf-exchange")}
             {/if}
+            {#each model.scope as line (line.key)}
+                {@render ruled(line.title, line.columns, `cf-${line.key}`, line.text)}
+            {/each}
             {@render ruled("Net change in cash", model.netChange, "cf-net-change")}
 
             {#each [model.beginning, model.ending] as block (block.kind)}

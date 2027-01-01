@@ -53,9 +53,10 @@ use crate::security::no_store_json;
 pub use ledgeline_core::{SAMPLE_JOURNAL, SAMPLE_PROJECTION, SAMPLE_PROJECTION_FILE};
 
 /// What the native shell does for the server: the wizard's folder picker and
-/// journal hand-off, and opening Ledgeline Invoicer on the open books (the
-/// Invoices page, [`crate::invoicer_api`]). Implemented by the desktop GUI; a
-/// fake in the tests.
+/// journal hand-off, opening Ledgeline Invoicer on the open books (the
+/// Invoices page, [`crate::invoicer_api`]), and picking and opening a Reporter
+/// report (the Custom report, [`crate::custom_report`]). Implemented by the
+/// desktop GUI; a fake in the tests.
 pub trait DesktopHost: Send + Sync {
     /// Show the system folder picker and block until the user picks a folder
     /// (`Some`) or cancels (`None`). Called on a blocking thread.
@@ -79,6 +80,31 @@ pub trait DesktopHost: Send + Sync {
     /// # Errors
     /// A sentence for the user: it isn't installed, or couldn't be started.
     fn open_invoicer(&self, journal: &Path) -> Result<(), String>;
+
+    /// Show the system file picker for a report, starting in `folder`, and
+    /// block until the user picks a file (`Some`) or cancels (`None`). Called
+    /// on a blocking thread.
+    fn pick_report(&self, folder: Option<&Path>) -> Option<PathBuf> {
+        let _ = folder;
+        None
+    }
+
+    /// Whether [`Self::open_reporter`] can work here, as
+    /// [`Self::can_open_invoicer`].
+    fn can_open_reporter(&self) -> bool {
+        false
+    }
+
+    /// Open Ledgeline Reporter on `books` (the open books' main journal, or a
+    /// report's own folder) at `report`: absolute paths this server chose,
+    /// never a request's. Called on a blocking thread.
+    ///
+    /// # Errors
+    /// A sentence for the user: it isn't installed, or couldn't be started.
+    fn open_reporter(&self, books: &Path, report: Option<&Path>) -> Result<(), String> {
+        let _ = (books, report);
+        Err("Ledgeline Reporter can't be opened from here".to_string())
+    }
 }
 
 /// The host plus the folder it last picked.
@@ -481,10 +507,10 @@ fn folder_name(path: &Path) -> String {
     )
 }
 
-fn one_time_id() -> Result<String, AppError> {
+pub(crate) fn one_time_id() -> Result<String, AppError> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes)
-        .map_err(|error| AppError::Internal(format!("no randomness for a folder id: {error}")))?;
+        .map_err(|error| AppError::Internal(format!("no randomness for an id: {error}")))?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 

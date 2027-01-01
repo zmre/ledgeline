@@ -122,7 +122,7 @@ export interface RowGoals {
     byAccount: Map<string, GoalRef[]>;
     /** Goals behind no row: a hidden parent, a non-income/expense account, an account with no row this span. */
     unmatched: GoalRef[];
-    /** {@link goalKey}s of every goal in `byAccount`, for the editor to leave out. */
+    /** {@link goalKey}s of every goal in `byAccount`, and of those a filter leaves out, for the editor to leave out. */
     represented: Set<string>;
 }
 
@@ -131,13 +131,20 @@ export interface RowGoals {
  *
  * `accounts` are the rows' accounts exactly as the engine named them (already
  * clipped to `depth`); `depth` is the depth the summary was computed at.
+ * `counted`: the accounts whose goals the summary counts when it is filtered;
+ * a goal on any other account is behind no figure here and is left out.
  */
-export function rowGoals(listing: BudgetListing, accounts: Iterable<string>, depth: number): RowGoals {
+export function rowGoals(listing: BudgetListing, accounts: Iterable<string>, depth: number, counted: readonly string[] | null = null): RowGoals {
+    const inFilter = counted === null ? null : new Set(counted);
     const rows = new Set(accounts);
     const byAccount = new Map<string, GoalRef[]>();
     const unmatched: GoalRef[] = [];
     const represented = new Set<string>();
     for (const ref of goalRefs(listing)) {
+        if (inFilter !== null && !inFilter.has(ref.goal.account)) {
+            represented.add(goalKey(ref.file.journalId, ref.goal));
+            continue;
+        }
         const row = clipAccount(ref.goal.account, depth);
         if (!rows.has(row)) {
             unmatched.push(ref);

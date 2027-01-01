@@ -682,6 +682,7 @@ InsightsReport {
         },
     ],
     has_holdings: true,
+    holdings_left_out: false,
     not_shown: [
         Commodity(
             "EUR",

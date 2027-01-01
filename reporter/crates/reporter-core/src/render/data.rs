@@ -7,7 +7,7 @@
 //! is only for pixels (`Dec::floating_point`'s contract).
 
 use ledgeline_core::Dec;
-use ledgeline_core::display::{MAX_QUANTITY_DECIMALS, format_amount};
+use ledgeline_core::display::{MAX_QUANTITY_DECIMALS, display_places, format_amount};
 use ledgeline_core::model::{AmountStyle, CommoditySide};
 use ledgeline_core::view::wire::plain_decimal;
 
@@ -16,7 +16,8 @@ use super::options::{Better, ColorChoice, Common, NumberFormat};
 use super::scale::decimals_for;
 use super::theme;
 use crate::Warning;
-use crate::table::{Conversion, DataTable, Quantity, Row, TableKind};
+use crate::table::number_format;
+use crate::table::{Conversion, DataTable, Detail, Quantity, Row, TableKind};
 use crate::text::shell_quote;
 
 /// The label of the folded tail (Ledgeline's `OTHER_LABEL`).
@@ -360,6 +361,65 @@ impl Frame {
             s.values.truncate(keep);
             s.goals.truncate(keep);
         }
+    }
+
+    /// A `register`'s or `aregister`'s transactions as series, each adding up
+    /// its rows: what ranking such a report ranks, where [`Self::series`] has
+    /// the running total by day. `None` for any other table.
+    #[must_use]
+    pub fn transactions(&self, table: &DataTable, common: &Common) -> Option<Vec<Series>> {
+        if !matches!(table.kind, TableKind::Register | TableKind::Aregister) {
+            return None;
+        }
+        let mut found: Vec<(&Detail, Dec)> = Vec::new();
+        for row in &table.rows {
+            let Some(detail) = &row.detail else { continue };
+            // The first column is the row's own amount, the last the running one.
+            let Some(amount) = row.cell(0).map(|c| &c.value) else {
+                continue;
+            };
+            if !amount.quantities().is_empty() && !amount.commodities().any(|c| c == self.commodity)
+            {
+                continue;
+            }
+            let value = amount.get(&self.commodity);
+            match found.last_mut() {
+                Some((last, sum)) if last.transaction == detail.transaction => {
+                    *sum = add(*sum, value);
+                }
+                _ => found.push((detail, value)),
+            }
+        }
+        let year = |detail: &Detail| Day::parse(&detail.date).map(|day| day.ymd().0);
+        let one_year = found.windows(2).all(|w| year(w[0].0) == year(w[1].0));
+        let series = found.into_iter().map(|(detail, sum)| {
+            let day = Day::parse(&detail.date).map_or_else(
+                || detail.date.clone(),
+                |day| {
+                    let (y, m, d) = day.ymd();
+                    let mon = month_name(m);
+                    if one_year {
+                        format!("{mon} {d}")
+                    } else {
+                        format!("{mon} {d}, {y}")
+                    }
+                },
+            );
+            let total = if common.invert { neg(sum) } else { sum };
+            Series {
+                name: format!("{} {}", detail.date, detail.description)
+                    .trim_end()
+                    .to_string(),
+                label: format!("{day} {}", detail.description)
+                    .trim_end()
+                    .to_string(),
+                values: vec![total],
+                goals: vec![None],
+                total,
+                color: String::new(),
+            }
+        });
+        Some(series.collect())
     }
 
     /// The first day and the day after the last, as far as they are known.
@@ -1013,6 +1073,40 @@ impl Fmt {
         match self.style.side {
             CommoditySide::Left => format!("{}{space}{number}", self.commodity),
             CommoditySide::Right => format!("{number}{space}{}", self.commodity),
+        }
+    }
+
+    /// An Excel number format that writes a value as [`Fmt::exact`] does, at
+    /// `places` decimals: the journal's side and spacing, `unit=`'s word, a
+    /// percent sign, or hours.
+    #[must_use]
+    pub fn excel(&self, places: u32) -> String {
+        match self.format {
+            NumberFormat::Duration => number_format("h", CommoditySide::Right, false, places),
+            NumberFormat::Percent => number_format("%", CommoditySide::Right, false, places),
+            NumberFormat::Number => match self.word() {
+                Some(word) => {
+                    let word = unit_word(word, Dec::new(2, 0));
+                    number_format(&word, CommoditySide::Right, true, places)
+                }
+                None => number_format(&self.commodity, self.style.side, self.style.spaced, places),
+            },
+        }
+    }
+
+    /// The decimals a value is written with: `precision=`, else the
+    /// commodity's.
+    #[must_use]
+    pub fn places(&self, value: Dec) -> u32 {
+        match (self.format, self.precision) {
+            (_, Some(places)) => places,
+            (NumberFormat::Number, None) => {
+                display_places(value, self.style.precision, MAX_QUANTITY_DECIMALS)
+            }
+            // Hours and percents aren't written in the commodity's style.
+            (NumberFormat::Duration | NumberFormat::Percent, None) => {
+                value.normalized().places.min(1)
+            }
         }
     }
 

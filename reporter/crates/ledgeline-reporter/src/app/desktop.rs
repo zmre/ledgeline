@@ -101,7 +101,7 @@ impl<E: Send + 'static> Native for LoopNative<E> {
         }
         Ok(rfd::FileDialog::new()
             .set_title("Save as")
-            .set_directory(start)
+            .set_directory(ledgeline_shell::gui::dialog_folder(start))
             .set_file_name(name)
             .add_filter(label, &[extension])
             .save_file())

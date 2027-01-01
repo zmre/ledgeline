@@ -525,3 +525,30 @@ describe("UNIT Home's commodity blocks", () => {
         expect(() => decodeChart({...CHART, meta: "none"})).toThrow(ApiShapeError);
     });
 });
+
+describe("UNIT decodeChart by payee or tag", () => {
+    const CHART = {generation: "g", commodity: "$", groups: []};
+    const bar = (name: string | null) => ({name, value: 2, formatted: "$2.00", transactions: 1});
+    const BARS = {
+        by: "tag:trip",
+        total: {value: 6, formatted: "$6.00"},
+        rows: [bar("Lisbon"), bar(null)],
+        other: {count: 1, value: 2, formatted: "$2.00"},
+        rest: [bar("")],
+    };
+
+    it("reads the bars, what is folded under them, and the tags on offer", () => {
+        const chart = decodeChart({...CHART, bars: BARS, tags: ["trip"]});
+        expect(chart).toMatchObject({pie: null, line: null, bars: BARS, tags: ["trip"]});
+    });
+
+    it("reads bars that all fit, and an engine from before there were any", () => {
+        const all = {by: BARS.by, total: BARS.total, rows: BARS.rows};
+        expect(decodeChart({...CHART, bars: all, tags: []}).bars).toMatchObject({other: null, rest: []});
+        expect(decodeChart({...CHART, pie: []})).toMatchObject({bars: null, tags: []});
+    });
+
+    it("refuses a bar without its amount", () => {
+        expect(() => decodeChart({...CHART, bars: {...BARS, rows: [{name: "Lisbon"}]}})).toThrow(ApiShapeError);
+    });
+});

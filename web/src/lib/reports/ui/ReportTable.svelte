@@ -14,7 +14,7 @@
     import type {MixedAmount} from "#lib/domain/money.js";
     import type {AmountStyle} from "#lib/domain/types.js";
     import {formatTotals} from "#lib/journal/rowModel.js";
-    import {openJournal} from "#lib/journal/openJournal.js";
+    import {openFromReport} from "#lib/journal/openJournal.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import type {PeriodReport, SectionedReport} from "#lib/reports/types.js";
@@ -77,7 +77,7 @@
                     // `preset: "all"` because a report's own date range lives in
                     // its controls, not in the row — narrowing the journal to
                     // dates the user cannot see here would look like data loss.
-                    if (row !== null) void openJournal({accounts: [row.account], preset: "all", pin: {account: row.account}});
+                    if (row !== null) void openFromReport({accounts: [row.account], preset: "all", pin: {account: row.account}});
                 },
             },
         ],

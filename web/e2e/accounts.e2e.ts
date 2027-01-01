@@ -34,14 +34,14 @@ function row(page: Page, name: string) {
     return page.locator(`[data-testid="accounts-row"][data-account="${name}"]`);
 }
 
-test("accounts: the table lists declared and undeclared accounts with their figures and tags", async ({page}) => {
+test("accounts: the table lists declared and undeclared accounts with their tags, and no balances", async ({page}) => {
     await openAccounts(page);
     await expect(row(page, "assets:bank:checking")).toBeVisible();
     // A declared account with tags shows them as chips.
     await expect(row(page, "assets:property:home")).toContainText("name: Family home");
     await expect(row(page, "assets:property:home")).toContainText("bsterm: noncurrent");
-    // A balance figure from the engine.
-    await expect(row(page, "assets:bank:checking").locator("td").nth(4)).not.toBeEmpty();
+    // A balance can be sixty stocks long, so it shows in the opened account only.
+    await expect(page.getByTestId("accounts-editor-table").locator("thead")).not.toContainText("Balance");
 });
 
 test("accounts: a row opens in place with its summary, tabs and directive", async ({page}) => {
@@ -50,6 +50,7 @@ test("accounts: a row opens in place with its summary, tabs and directive", asyn
     const sheet = page.getByTestId("accounts-sheet");
     await expect(sheet.getByTestId("accounts-summary")).toContainText("Family home");
     await expect(sheet.getByTestId("accounts-summary")).toContainText("Declared in");
+    await expect(sheet.getByTestId("accounts-summary")).toContainText("Balance");
     await expect(sheet.getByTestId("accounts-directive")).toContainText("bsgroup: Property");
 
     await sheet.getByTestId("accounts-tab-money").click();

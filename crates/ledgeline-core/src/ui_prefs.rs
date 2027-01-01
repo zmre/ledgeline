@@ -66,7 +66,8 @@
 //! (home-manager, stow) deliver it as one. It is never WRITTEN through one:
 //! home-manager links into the read-only Nix store, and replacing the link
 //! would quietly take the file out of the manager's hands. A save meant for a
-//! symlinked global file — or for a host with no config directory — is kept
+//! symlinked global file — or for a host with no config directory, or a disk
+//! that won't take the write — is kept
 //! in memory for the life of the process, over the global file, and reported
 //! as an [`Issue`].
 //!
@@ -109,7 +110,7 @@ use toml_edit::{DocumentMut, InlineTable, Item, Table, TableLike};
 
 use crate::accrual::settle;
 use crate::ledger_file::{self, LedgerEditError, LedgerFile};
-use crate::vault::{Vault, VaultError, VaultPath};
+use crate::vault::{Vault, VaultError, VaultPath, plain_path_text};
 
 pub mod ledgeline;
 
@@ -132,6 +133,8 @@ const GLOBAL_HEADER: &str = concat!(
 const KEPT_SYMLINK: &str = "is a symbolic link, so it is managed outside Ledgeline; view settings you change are kept until Ledgeline quits";
 const KEPT_NO_CONFIG_DIR: &str =
     "has no config folder to live in; view settings you change are kept until Ledgeline quits";
+const KEPT_UNWRITABLE: &str =
+    "can't be written; view settings you change are kept until Ledgeline quits";
 
 /// The table in [`LEDGER_FILE`] the UI keys live under, leaving the rest of
 /// the file for later per-ledger settings.
@@ -707,6 +710,10 @@ fn dedupe_favourites(favourites: Vec<Favourite>) -> Vec<Favourite> {
 pub struct CommodityView {
     /// The commodity amounts are converted to; none shows them as recorded.
     pub show_in: Option<String>,
+    /// As recorded because the user said so. Without it, a view with no
+    /// `show_in` and nothing else set is one nobody chose for, which some
+    /// views open in the books' main money. Never set beside a `show_in`.
+    pub as_recorded: bool,
     /// Value amounts at their cost before any conversion.
     pub at_cost: bool,
     /// The commodities included.
@@ -741,7 +748,8 @@ impl CommodityFilter {
 const MAX_VIEW_COMMODITIES: usize = 64;
 
 /// What a malformed [`CommodityView`] is told.
-const BAD_COMMODITY_VIEW: &str = "must be a table of showIn, atCost and only or except";
+const BAD_COMMODITY_VIEW: &str =
+    "must be a table of showIn (or asRecorded), atCost and only or except";
 
 /// A commodity name as a [`CommodityView`] keeps it: as written (`""` is the
 /// bare-number commodity), short, with no control characters.
@@ -762,9 +770,11 @@ fn check_show_in(name: &str) -> Result<Option<String>, &'static str> {
     check_commodity(name).map(Some)
 }
 
-/// The view from its parts: `only` when it names something, else `except`.
+/// The view from its parts: `only` when it names something, else `except`,
+/// and a `show_in` over `as_recorded`.
 fn commodity_view(
     show_in: Option<String>,
+    as_recorded: bool,
     at_cost: bool,
     only: Vec<String>,
     except: Vec<String>,
@@ -775,6 +785,7 @@ fn commodity_view(
         CommodityFilter::Only(only)
     };
     CommodityView {
+        as_recorded: as_recorded && show_in.is_none(),
         show_in,
         at_cost,
         include,
@@ -791,10 +802,11 @@ fn commodity_view_toml(
         None => None,
         Some(value) => check_show_in(value.as_str().ok_or(BAD_COMMODITY_VIEW)?)?,
     };
-    let at_cost = match table.get("atCost") {
-        None => false,
-        Some(value) => value.as_bool().ok_or(BAD_COMMODITY_VIEW)?,
+    let flag = |key: &str| match table.get(key) {
+        None => Ok(false),
+        Some(value) => value.as_bool().ok_or(BAD_COMMODITY_VIEW),
     };
+    let (at_cost, as_recorded) = (flag("atCost")?, flag("asRecorded")?);
     let mut note = None;
     let mut list = |key: &str| -> Result<Vec<String>, &'static str> {
         let Some(value) = table.get(key) else {
@@ -818,25 +830,32 @@ fn commodity_view_toml(
         note = Some("has both only and except; only is used");
     }
     Ok((
-        PrefValue::CommodityView(commodity_view(show_in, at_cost, only, except)),
+        PrefValue::CommodityView(commodity_view(show_in, as_recorded, at_cost, only, except)),
         note,
     ))
 }
 
 /// A [`CommodityView`] from a patch: `{"showIn": …, "atCost": …, "only": […]}`
-/// or the same with `except`, nothing else. `showIn` may be `null`; `only`
-/// must name something.
+/// or the same with `except`, nothing else. `showIn` may be `null`, and then
+/// `asRecorded` may be `true`; `only` must name something.
 fn commodity_view_json(value: &Json) -> Result<CommodityView, &'static str> {
     let object = value.as_object().ok_or(BAD_COMMODITY_VIEW)?;
-    if object
-        .keys()
-        .any(|k| !matches!(k.as_str(), "showIn" | "atCost" | "only" | "except"))
-    {
+    if object.keys().any(|k| {
+        !matches!(
+            k.as_str(),
+            "showIn" | "asRecorded" | "atCost" | "only" | "except"
+        )
+    }) {
         return Err(BAD_COMMODITY_VIEW);
     }
     let show_in = match object.get("showIn") {
         None | Some(Json::Null) => None,
         Some(Json::String(name)) => check_show_in(name)?,
+        Some(_) => return Err(BAD_COMMODITY_VIEW),
+    };
+    let as_recorded = match object.get("asRecorded") {
+        None => false,
+        Some(Json::Bool(said)) if show_in.is_none() || !said => *said,
         Some(_) => return Err(BAD_COMMODITY_VIEW),
     };
     let at_cost = object
@@ -874,6 +893,7 @@ fn commodity_view_json(value: &Json) -> Result<CommodityView, &'static str> {
     };
     Ok(CommodityView {
         show_in,
+        as_recorded,
         at_cost,
         include,
     })
@@ -887,6 +907,9 @@ impl CommodityView {
             "showIn".to_string(),
             self.show_in.clone().map_or(Json::Null, Json::String),
         );
+        if self.as_recorded {
+            object.insert("asRecorded".to_string(), Json::Bool(true));
+        }
         object.insert("atCost".to_string(), Json::Bool(self.at_cost));
         object.insert(key.to_string(), Json::from(names.to_vec()));
         Json::Object(object)
@@ -897,6 +920,9 @@ impl CommodityView {
         let mut table = InlineTable::new();
         if let Some(show_in) = &self.show_in {
             table.insert("showIn", show_in.as_str().into());
+        }
+        if self.as_recorded {
+            table.insert("asRecorded", true.into());
         }
         table.insert("atCost", self.at_cost.into());
         table.insert(
@@ -1407,17 +1433,28 @@ fn read_layer(schema: &Schema, table: &dyn TableLike, file: &'static str, prefix
     layer
 }
 
-/// The `[ledgers."<ledger>"]` sub-table of a global document, if there is one.
-fn ledger_table<'a>(document: &'a DocumentMut, ledger: &str) -> Option<&'a dyn TableLike> {
-    document
-        .get(LEDGERS_TABLE)?
-        .as_table_like()?
-        .get(ledger)?
-        .as_table_like()
+/// The `[ledgers."<ledger>"]` sub-tables of a global document, the one to
+/// believe first: `ledger`'s own, then any an earlier version kept under
+/// another spelling ([`is_ledger_key`]). Those are read and never written, so
+/// an older app beside this one still finds its settings.
+pub fn ledger_tables<'a>(
+    document: &'a DocumentMut,
+    ledger: &'a str,
+) -> impl Iterator<Item = &'a dyn TableLike> {
+    let ledgers = document.get(LEDGERS_TABLE).and_then(Item::as_table_like);
+    let own = ledgers.and_then(|all| all.get(ledger));
+    let earlier = ledgers
+        .into_iter()
+        .flat_map(|all| all.iter())
+        .filter(move |(key, _)| *key != ledger && is_ledger_key(key, ledger))
+        .map(|(_, item)| item);
+    own.into_iter()
+        .chain(earlier)
+        .filter_map(Item::as_table_like)
 }
 
 /// A parsed [`GLOBAL_FILE`]'s values for `ledger`: the shared keys from the
-/// top level, and the [`Schema::per_ledger`] keys from that ledger's sub-table
+/// top level, and the [`Schema::per_ledger`] keys from that ledger's sub-tables
 /// only. With no ledger open, no per-ledger key has a value.
 fn global_values(schema: &Schema, document: &DocumentMut, ledger: Option<&str>) -> Layer {
     let per_ledger = |key: &str| schema.is_per_ledger(key);
@@ -1426,13 +1463,16 @@ fn global_values(schema: &Schema, document: &DocumentMut, ledger: Option<&str>) 
     layer
         .issues
         .retain(|issue| issue.key.as_deref().is_none_or(|key| !per_ledger(key)));
-    if let Some(table) = ledger.and_then(|ledger| ledger_table(document, ledger)) {
+    for table in ledger
+        .into_iter()
+        .flat_map(|ledger| ledger_tables(document, ledger))
+    {
         // Only the per-ledger keys count here; anything else a person wrote
         // in the sub-table is ignored quietly, like any unknown key.
         let mine = read_layer(schema, table, GLOBAL_FILE, LEDGER_KEY_PREFIX);
-        layer
-            .values
-            .extend(mine.values.into_iter().filter(|(key, _)| per_ledger(key)));
+        for (key, value) in mine.values.into_iter().filter(|(key, _)| per_ledger(key)) {
+            layer.values.entry(key).or_insert(value);
+        }
         layer.issues.extend(mine.issues.into_iter().filter(|issue| {
             issue
                 .key
@@ -1889,12 +1929,13 @@ fn patch_global(
 
 /// Write `patch` into [`GLOBAL_FILE`], creating it (and the config directory)
 /// if need be. A symlinked file is left alone ([`GlobalSave::Kept`]); see the
-/// module docs.
+/// module docs. So is one the disk won't take (a read-only folder, a full
+/// disk): losing the change as well would help nobody.
 ///
 /// # Errors
 /// [`UiPrefsError::Conflict`] when the file exists but cannot be safely
 /// rewritten (too large, not TOML, not a regular file, a group that is not a
-/// table); [`UiPrefsError::Internal`] when the write itself fails.
+/// table).
 fn write_global(
     schema: &Schema,
     path: Option<&Path>,
@@ -1922,17 +1963,16 @@ fn write_global(
                 match crate::pinned::replace(path, document.to_string().as_bytes(), &pin) {
                     Ok(_) => Ok(Attempt::Done(GlobalSave::Written)),
                     Err(crate::pinned::WriteError::Changed) => Ok(Attempt::Retry),
-                    Err(crate::pinned::WriteError::Io(error)) => {
-                        Err(write_failed(GLOBAL_FILE, error.kind()))
+                    Err(crate::pinned::WriteError::Io(_)) => {
+                        Ok(Attempt::Done(GlobalSave::Kept(KEPT_UNWRITABLE)))
                     }
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let mut document = DocumentMut::new();
                 patch_global(schema, &mut document, ledger, patch)?;
-                if let Some(dir) = path.parent() {
-                    std::fs::create_dir_all(dir)
-                        .map_err(|error| write_failed(GLOBAL_FILE, error.kind()))?;
+                if let Some(Err(_)) = path.parent().map(std::fs::create_dir_all) {
+                    return Ok(Attempt::Done(GlobalSave::Kept(KEPT_UNWRITABLE)));
                 }
                 // The header is prepended as text: `toml_edit` keeps a
                 // comment-only document's comment as trailing decor.
@@ -1943,7 +1983,7 @@ fn write_global(
                     Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                         Ok(Attempt::Retry)
                     }
-                    Err(error) => Err(write_failed(GLOBAL_FILE, error.kind())),
+                    Err(_) => Ok(Attempt::Done(GlobalSave::Kept(KEPT_UNWRITABLE))),
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => {
@@ -1957,7 +1997,7 @@ fn write_global(
                     Err(refuse("is not a regular file"))
                 }
             }
-            Err(error) => Err(write_failed(GLOBAL_FILE, error.kind())),
+            Err(_) => Ok(Attempt::Done(GlobalSave::Kept(KEPT_UNWRITABLE))),
         }
     })
 }
@@ -2112,9 +2152,25 @@ pub struct Context<'a> {
     /// The open ledger's [`LEDGER_FILE`].
     pub ledger: LedgerSlot,
     /// What [`GLOBAL_FILE`] keys the open ledger's [`Schema::per_ledger`]
-    /// values by — the main journal's key in its vault (its absolute path on
-    /// the desktop) — or `None` with no ledger open. Never sent to a client.
+    /// values by — [`ledger_key`] of the main journal's key in its vault (its
+    /// absolute path on the desktop) — or `None` with no ledger open. Never
+    /// sent to a client.
     pub ledger_id: Option<String>,
+}
+
+/// What [`GLOBAL_FILE`] keys the books at `path` by ([`Context::ledger_id`]):
+/// the path as a person would write it. Every app that keeps something for a
+/// set of books makes its key here, so they all find each other's.
+#[must_use]
+pub fn ledger_key(path: &Path) -> String {
+    plain_path_text(&path.to_string_lossy()).into_owned()
+}
+
+/// Whether `written`, a key in a file, stands for the books keyed `ledger`
+/// ([`ledger_key`]). Earlier versions wrote the `\\?\C:\…` spelling on Windows.
+#[must_use]
+pub fn is_ledger_key(written: &str, ledger: &str) -> bool {
+    written == ledger || plain_path_text(written) == ledger
 }
 
 /// Families with both a light and a dark variant, as `(family, light, dark)`.
@@ -2394,8 +2450,8 @@ pub fn current(ctx: &Context<'_>) -> WireUiPrefs {
 ///
 /// # Errors
 /// [`UiPrefsError::Conflict`] when a file that should take the save cannot be
-/// safely rewritten; [`UiPrefsError::Internal`] when the write itself fails.
-/// The ledger file is written first, so a failure at the global file can leave
+/// safely rewritten; [`UiPrefsError::Internal`] when writing the ledger's file
+/// fails. The ledger file is written first, so a failure at the global file can leave
 /// the ledger's share saved.
 pub fn apply(ctx: &Context<'_>, patch: &Patch) -> Result<WireUiPrefs, UiPrefsError> {
     let session = ctx.session;
@@ -3612,6 +3668,7 @@ unknownKey = { deep = [1, 2] }
             rupees,
             PrefValue::CommodityView(CommodityView {
                 show_in: Some("₹".to_string()),
+                as_recorded: false,
                 at_cost: true,
                 include: CommodityFilter::Except(vec!["POINTS".to_string(), "TOK".to_string()]),
             }),
@@ -3650,6 +3707,7 @@ unknownKey = { deep = [1, 2] }
             in_bare_numbers,
             PrefValue::CommodityView(CommodityView {
                 show_in: Some(String::new()),
+                as_recorded: false,
                 at_cost: false,
                 include: CommodityFilter::Only(vec![String::new()]),
             })
@@ -3682,6 +3740,8 @@ unknownKey = { deep = [1, 2] }
             json!({"atCost": false, "except": ["x".repeat(65)]}),
             json!({"atCost": false, "except": too_many}),
             json!({"atCost": false, "except": [], "colour": "red"}),
+            json!({"showIn": "$", "asRecorded": true, "atCost": false, "except": []}),
+            json!({"asRecorded": 1, "atCost": false, "except": []}),
         ] {
             assert!(kind.check_json(&bad).is_err(), "{bad}");
         }
@@ -3712,6 +3772,7 @@ unknownKey = { deep = [1, 2] }
             both,
             PrefValue::CommodityView(CommodityView {
                 show_in: Some("$".to_string()),
+                as_recorded: false,
                 at_cost: false,
                 include: CommodityFilter::Only(vec!["AAPL".to_string()]),
             })
@@ -3725,6 +3786,37 @@ unknownKey = { deep = [1, 2] }
         for unusable in ["wrong", "scalar", "table"] {
             assert!(read(unusable).is_err(), "{unusable}");
         }
+    }
+
+    #[test]
+    fn as_recorded_is_told_from_nothing_chosen() {
+        let kind = Kind::CommodityView;
+        let chosen = kind
+            .check_json(&json!({"showIn": null, "asRecorded": true, "atCost": false, "except": []}))
+            .expect("a view");
+        assert_ne!(chosen, kind.default_value());
+        assert_eq!(
+            chosen.to_toml().to_string(),
+            "{ asRecorded = true, atCost = false, except = [] }"
+        );
+        assert_eq!(
+            kind.check_toml(&Item::Value(chosen.to_toml())),
+            Ok((chosen.clone(), None))
+        );
+        assert_eq!(kind.check_json(&chosen.to_json()), Ok(chosen));
+
+        // What every view's choice was saved as, before one could say so.
+        let document = parse(concat!(
+            "before = { atCost = false, except = [] }\n",
+            "both = { showIn = \"$\", asRecorded = true, atCost = false, except = [] }\n",
+        ));
+        let read = |key: &str| kind.check_toml(document.get(key).expect(key));
+        assert_eq!(read("before"), Ok((kind.default_value(), None)));
+        assert_eq!(
+            read("both").expect("lenient").0.to_json(),
+            json!({"showIn": "$", "atCost": false, "except": []}),
+            "a commodity to show it in is the plainer wish"
+        );
     }
 
     #[test]
@@ -3748,6 +3840,7 @@ unknownKey = { deep = [1, 2] }
             a.values.get("reportCommodities.bs"),
             Some(&PrefValue::CommodityView(CommodityView {
                 show_in: Some("₹".to_string()),
+                as_recorded: false,
                 at_cost: true,
                 include: CommodityFilter::Except(vec!["POINTS".to_string()]),
             }))
@@ -3850,6 +3943,60 @@ unknownKey = { deep = [1, 2] }
                 "the top-level spelling is never read"
             );
         }
+    }
+
+    /// Windows' `canonicalize` answers `\\?\C:\…`, which no person writes and
+    /// no other program shows.
+    #[test]
+    fn books_are_keyed_by_the_path_a_person_would_write() {
+        for (path, key) in [
+            (r"\\?\C:\Books\main.journal", r"C:\Books\main.journal"),
+            (r"C:\Books\main.journal", r"C:\Books\main.journal"),
+            (
+                r"\\?\UNC\server\share\main.journal",
+                r"\\server\share\main.journal",
+            ),
+            // Nothing plainer names these.
+            (r"\\?\Volume{1234}\a.journal", r"\\?\Volume{1234}\a.journal"),
+            ("/books/a/main.journal", "/books/a/main.journal"),
+        ] {
+            assert_eq!(ledger_key(Path::new(path)), key);
+        }
+    }
+
+    /// Earlier versions keyed books on Windows by the `\\?\` spelling.
+    #[test]
+    fn settings_kept_under_the_verbatim_spelling_are_still_found() {
+        let books = ledger_key(Path::new(r"\\?\C:\Books\main.journal"));
+        let before = concat!(
+            "[ledgers.'\\\\?\\C:\\Books\\main.journal']\n",
+            "lastProjectionId = \"old.journal\"\n",
+            "exchangeRates = [\"€\"]\n",
+            "[ledgers.'\\\\?\\C:\\Other\\main.journal']\n",
+            "lastProjectionId = \"other.journal\"\n",
+        );
+        let mut document = parse(before);
+        let last = |document: &DocumentMut| {
+            let layer = global_values(S, document, Some(&books));
+            assert!(layer.issues.is_empty(), "{:?}", layer.issues);
+            layer.values["lastProjectionId"].clone()
+        };
+        let id = |id: &str| PrefValue::FileId(Some(id.to_string()));
+        assert_eq!(last(&document), id("old.journal"));
+
+        // A save goes under the plain spelling, which wins from then on. The
+        // rest is still found, and an older app beside this one keeps its own.
+        let patch = Patch::from_json(S, &json!({"lastProjectionId": "new.journal"})).unwrap();
+        patch_global(S, &mut document, Some(&books), &patch).unwrap();
+        assert_eq!(last(&document), id("new.journal"));
+        let text = document.to_string();
+        assert!(text.starts_with(before), "{text}");
+        let ledgers = document["ledgers"].as_table_like().unwrap();
+        assert!(ledgers.contains_key(r"C:\Books\main.journal"), "{text}");
+        assert_eq!(
+            global_values(S, &document, Some(&books)).values["exchangeRates"],
+            PrefValue::Filters(vec!["€".to_string()])
+        );
     }
 
     #[test]

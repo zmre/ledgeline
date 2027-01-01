@@ -10,15 +10,20 @@
 use super::closed::{declared_closed, effective_closed};
 use crate::decimal::Dec;
 use crate::display::{MAX_DISPLAY_DECIMALS, format_amount};
+use crate::holdings::Currencies;
 use crate::journal_meta::report_styles;
 use crate::model::{AmountStyle, Journal, Posting, PostingType, Transaction};
 use crate::projections::is_generated;
-use crate::reconcile::{self, checkpoint::is_checkpoint};
+use crate::reconcile::checkpoint::is_checkpoint;
 use crate::reports::account_types::{infer_account_type, listed_account_type};
 use crate::reports::aggregate::slot_mut;
 use crate::reports::periods::add_months;
-use crate::reports::{AccountType, NameHint, account_decls, declared_types, name_hint};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::reports::{
+    AccountType, AccountTypes, NameHint, account_decls, declared_types, name_hint,
+};
+use crate::suggest::is_app_tag;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// How many of an account's latest postings its recent tags are counted over.
 const RECENT_POSTINGS: usize = 50;
@@ -39,8 +44,6 @@ const HIDDEN_TAGS: &[&str] = &[
     "type",
     "date",
     "date2",
-    reconcile::RECONCILED,
-    reconcile::OUTSTANDING,
 ];
 
 /// Where an account's effective type comes from.
@@ -73,7 +76,8 @@ impl TypeSource {
     }
 }
 
-/// One figure, already formatted.
+/// One figure, already formatted, and short however many commodities the
+/// account holds ([`render`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Figure {
     /// `Balance`, `This year` or `This month`.
@@ -253,6 +257,21 @@ pub fn overview(journal: &Journal, today: &str) -> Vec<AccountOverview> {
         }
     }
 
+    let types = AccountTypes::from_declared(declared.clone());
+    let currencies =
+        Currencies::from_journal(&journal.transactions, |account| types.resolve(account))
+            .with_currency_tags(&journal.commodity_tags);
+    let ranks = Ranks {
+        currencies: &currencies,
+        uses: usage.values().flat_map(|u| &u.dated).fold(
+            HashMap::new(),
+            |mut uses, (_, commodity, _)| {
+                *uses.entry(*commodity).or_default() += 1;
+                uses
+            },
+        ),
+    };
+
     let month = &today[..7.min(today.len())];
     let first_month = add_months(&format!("{month}-01"), -(SPARK_MONTHS - 1));
     let months: Vec<String> = (0..SPARK_MONTHS)
@@ -280,6 +299,7 @@ pub fn overview(journal: &Journal, today: &str) -> Vec<AccountOverview> {
                 virtual_only,
                 &subtree,
                 &styles,
+                &ranks,
                 (today, &year_start, month, &months),
             );
             AccountOverview {
@@ -390,7 +410,7 @@ fn record<'j>(entry: &mut Usage<'j>, txn: &'j Transaction, posting: &'j Posting,
         .chain(txn.tags.iter())
         .map(|(name, _)| name.as_str())
         .filter(|name| !name.starts_with('_'))
-        .filter(|name| !HIDDEN_TAGS.contains(name) && !reconcile::TAGS.contains(name))
+        .filter(|name| !HIDDEN_TAGS.contains(name) && !is_app_tag(name))
         .collect();
     entry.tags.push((date, names));
 }
@@ -401,6 +421,7 @@ fn figures(
     virtual_only: bool,
     subtree: &[&Usage<'_>],
     styles: &BTreeMap<String, AmountStyle>,
+    ranks: &Ranks<'_>,
     (today, year_start, month, months): (&str, &str, &str, &[String]),
 ) -> (Option<Figure>, Option<Vec<f64>>) {
     if subtree.iter().all(|u| u.postings == 0) {
@@ -434,7 +455,7 @@ fn figures(
     };
     let figure = Figure {
         label,
-        value: render(&sums, styles),
+        value: render(sums, styles, ranks),
     };
 
     let commodities: BTreeSet<&str> = dated().map(|(_, commodity, _)| *commodity).collect();
@@ -477,18 +498,42 @@ fn figures(
     (Some(figure), spark)
 }
 
-/// `sums` in the journal's styles, joined with `, `; `0` when empty.
-fn render(sums: &[(&str, Dec)], styles: &BTreeMap<String, AmountStyle>) -> String {
-    if sums.is_empty() {
-        return "0".to_string();
+/// What decides which commodity a figure leads with.
+struct Ranks<'a> {
+    currencies: &'a Currencies,
+    /// How many amounts the journal writes in each commodity.
+    uses: HashMap<&'a str, usize>,
+}
+
+/// `sums` in the journal's styles: money first, the most used first, then how
+/// many more commodities there are (`$1,200.00 and 60 more`). A second one is
+/// spelled out, being no longer. `0` when empty.
+fn render(
+    mut sums: Vec<(&str, Dec)>,
+    styles: &BTreeMap<String, AmountStyle>,
+    ranks: &Ranks<'_>,
+) -> String {
+    if sums.iter().any(|(_, sum)| !sum.is_zero()) {
+        sums.retain(|(_, sum)| !sum.is_zero());
     }
-    sums.iter()
-        .map(|(commodity, quantity)| match styles.get(*commodity) {
-            Some(style) => format_amount(commodity, *quantity, style, MAX_DISPLAY_DECIMALS),
-            None => format!("{commodity}{}", quantity.normalized().floating_point()),
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
+    sums.sort_by_key(|&(commodity, _)| {
+        let uses = ranks.uses.get(commodity).copied().unwrap_or(0);
+        (
+            !ranks.currencies.is_currency(commodity),
+            Reverse(uses),
+            commodity,
+        )
+    });
+    let one = |(commodity, quantity): &(&str, Dec)| match styles.get(*commodity) {
+        Some(style) => format_amount(commodity, *quantity, style, MAX_DISPLAY_DECIMALS),
+        None => format!("{commodity}{}", quantity.normalized().floating_point()),
+    };
+    match sums.as_slice() {
+        [] => "0".to_string(),
+        [only] => one(only),
+        [first, second] => format!("{}, {}", one(first), one(second)),
+        [first, rest @ ..] => format!("{} and {} more", one(first), rest.len()),
+    }
 }
 
 /// Tag names on the latest [`RECENT_POSTINGS`] postings, most common first.
@@ -652,6 +697,29 @@ commodity $1,000.00
         let meditate = by_name(&all, "habits:meditate");
         assert!(meditate.virtual_only && meditate.all_ones);
         assert_eq!(meditate.type_code, None);
+    }
+
+    #[test]
+    fn a_figure_is_one_line_however_much_an_account_holds() {
+        let journal = parse_journal(
+            "2026-01-02 buy\n    assets:broker  3 AAA @ $10\n    assets:bank:usd\n\n\
+             2026-01-03 buy\n    assets:broker  4 BBB @ $10\n    assets:bank:usd\n\n\
+             2026-01-04 trip\n    assets:bank:eur  €40\n    assets:bank:usd  $-44\n\n\
+             2026-01-05 swap\n    assets:broker  1 CCC @ $10\n    assets:bank:usd\n\n\
+             2026-01-06 swap\n    assets:broker  -1 CCC @ $10\n    assets:bank:usd\n",
+            "t",
+        )
+        .expect("parses");
+        let all = overview(&journal, "2026-12-07");
+        let figure = |name: &str| by_name(&all, name).figure.clone().expect(name).value;
+        assert_eq!(figure("assets"), "$-114 and 3 more", "money first");
+        assert_eq!(figure("assets:bank"), "$-114, €40");
+        assert_eq!(
+            figure("assets:broker"),
+            "3 AAA, 4 BBB",
+            "nothing left of CCC"
+        );
+        assert_eq!(figure("assets:bank:eur"), "€40");
     }
 
     #[test]

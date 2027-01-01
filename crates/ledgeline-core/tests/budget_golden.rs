@@ -19,7 +19,11 @@ mod common;
 
 use ledgeline_core::Dec;
 use ledgeline_core::parse_journal;
-use ledgeline_core::reports::{BudgetOpts, BudgetReport, Interval, MixedAmount, budget_report};
+use ledgeline_core::reports::{
+    BudgetOpts, BudgetReport, Conversion, Goals, Interval, MixedAmount, ReportPrices,
+    budget_report, budget_report_converted,
+};
+use ledgeline_core::scope::Filter;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -272,4 +276,44 @@ fn weekly_rule_in_monthly_report_matches_golden() {
         "weekly.budget.json",
         &monthly("2026-01-31", 1, None),
     );
+}
+
+/// Under a filter: the postings it picks, against the goals of the accounts it
+/// picks. A posting still counts towards the budgeted account above it when that
+/// account's own goal is left out.
+#[test]
+fn a_filtered_budget_matches_hledger_s() {
+    for (journal, query, golden_file, end, count) in [
+        ("basic.journal", "food", "basic-food", "2026-02-28", 2),
+        ("basic.journal", "not:bus", "basic-not-bus", "2026-02-28", 2),
+        ("basic.journal", "dining", "basic-dining", "2026-02-28", 2),
+        (
+            "parents.journal",
+            "snacks",
+            "parents-snacks",
+            "2026-01-31",
+            1,
+        ),
+        (
+            "parents.journal",
+            "not:snacks",
+            "parents-not-snacks",
+            "2026-01-31",
+            1,
+        ),
+    ] {
+        let j = budget_journal(journal);
+        let filter = Filter::parse(query, end).expect("parses").expect("a query");
+        let scope = filter.apply(&j);
+        let report = budget_report_converted(
+            scope.entries(&j),
+            Goals::only(&j.periodic_transactions, filter.accounts(&j)),
+            &ReportPrices::of(&j).expect("prices"),
+            &Conversion::default(),
+            &monthly(end, count, None),
+        )
+        .expect("a report")
+        .report;
+        check(&report, &golden(&format!("{golden_file}.budget.json")));
+    }
 }

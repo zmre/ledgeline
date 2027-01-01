@@ -23,13 +23,15 @@
 //! row and borrows nothing.
 
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use super::wire::js_trim;
+use crate::assertions::PostingRef;
 use crate::commands::print::Selector;
-use crate::model::Journal;
+use crate::model::{Journal, Posting};
 use crate::report_options::{Command, DateTerms, OptionsError, ReportOptions, interpret};
 use crate::reports::account_matches;
+use crate::scope::{Counting, Filter, Scope};
 
 /// hledger's query prefixes (`queryprefixes` in its `Hledger.Query`), each
 /// without its colon. `not:` and `::` make a query too.
@@ -130,6 +132,65 @@ pub struct JournalFilter {
     /// Selected account subtree roots; empty selects every account.
     pub accounts: Vec<String>,
     search: Search,
+    /// A report's filter, which picks single postings.
+    within: Option<Within>,
+}
+
+/// The filter of the report a view was opened from.
+///
+/// A search finds transactions (`hledger print`). This picks postings
+/// (`hledger register`): a transaction is listed for the ones it picks, and
+/// only those are in a total, so a figure clicked on a filtered report is the
+/// total of the journal it opens. The two are applied one after the other.
+#[derive(Debug, Clone)]
+struct Within {
+    filter: Filter,
+    /// What it picks, once asked for.
+    scope: Arc<OnceLock<Arc<Scope>>>,
+}
+
+impl Within {
+    fn scope(&self, journal: &Journal) -> &Scope {
+        self.scope
+            .get_or_init(|| Arc::new(self.filter.apply(journal)))
+    }
+}
+
+impl PartialEq for Within {
+    fn eq(&self, other: &Self) -> bool {
+        self.filter == other.filter
+    }
+}
+
+impl Eq for Within {}
+
+impl Hash for Within {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.filter.hash(state);
+    }
+}
+
+/// Which postings of one transaction a [`JournalFilter`] counts.
+#[derive(Clone, Copy)]
+pub(crate) struct Counted<'a> {
+    filter: &'a JournalFilter,
+    own: &'a [Posting],
+    /// `None` without a report's filter.
+    within: Option<Counting<'a>>,
+}
+
+impl<'a> Counted<'a> {
+    /// The transaction's `k`th posting as it is counted, with only the amounts
+    /// that are; `None` when it isn't.
+    pub(crate) fn posting(self, k: usize) -> Option<&'a Posting> {
+        let posting = match self.within {
+            None => self.own.get(k),
+            Some(within) => within.posting(k),
+        }?;
+        self.filter
+            .includes_account(&posting.account.0)
+            .then_some(posting)
+    }
 }
 
 impl JournalFilter {
@@ -171,7 +232,72 @@ impl JournalFilter {
             to: to.filter(|date| !date.is_empty()),
             accounts,
             search,
+            within: None,
         })
+    }
+
+    /// This filter, over what a report's `filter` picks.
+    #[must_use]
+    pub fn within(self, filter: Option<Filter>) -> Self {
+        Self {
+            within: filter.map(|filter| Within {
+                filter,
+                scope: Arc::default(),
+            }),
+            ..self
+        }
+    }
+
+    /// The report's filter this one is within.
+    #[must_use]
+    pub fn report_filter(&self) -> Option<&Filter> {
+        self.within.as_ref().map(|within| &within.filter)
+    }
+
+    /// Use `scope`, which [`Self::report_filter`] picks of the journal this is
+    /// asked about, rather than work it out.
+    pub fn use_scope(&self, scope: Arc<Scope>) {
+        if let Some(within) = &self.within {
+            // Already set is already right.
+            let _ = within.scope.set(scope);
+        }
+    }
+
+    /// Whether this leaves out transactions by more than dates and accounts:
+    /// what makes a balance over it another one than the journal's.
+    #[must_use]
+    pub fn is_selective(&self) -> bool {
+        self.within.is_some() || !self.search().is_empty()
+    }
+
+    /// Which postings of the transaction at `position` count toward a figure:
+    /// those of the selected accounts, and of the report's filter.
+    pub(crate) fn counted<'a>(&'a self, journal: &'a Journal, position: u32) -> Counted<'a> {
+        Counted {
+            filter: self,
+            own: &journal.transactions[position as usize].postings,
+            within: self
+                .within
+                .as_ref()
+                .map(|within| within.scope(journal).at(journal, position)),
+        }
+    }
+
+    /// The posting at `at` as a balance over this filter reads it, whatever
+    /// account is selected; `None` when the report's filter leaves it out.
+    #[must_use]
+    pub fn balance_posting<'a>(
+        &'a self,
+        journal: &'a Journal,
+        at: PostingRef,
+    ) -> Option<&'a Posting> {
+        match &self.within {
+            None => Some(at.resolve(journal).1),
+            Some(within) => within
+                .scope(journal)
+                .at(journal, at.position)
+                .posting(at.posting as usize),
+        }
     }
 
     /// The search as this filter reads it: plain text lowercased, a query as
@@ -220,6 +346,7 @@ impl JournalFilter {
             to: None,
             accounts: self.accounts.clone(),
             search,
+            within: self.within.clone(),
         }
     }
 
@@ -353,11 +480,10 @@ fn keeps(journal: &Journal, matcher: &Matcher<'_>, filter: &JournalFilter, posit
             .to
             .as_deref()
             .is_none_or(|to| txn.date.as_str() <= to)
-        && (filter.accounts.is_empty()
-            || txn
-                .postings
-                .iter()
-                .any(|posting| filter.includes_account(&posting.account.0)))
+        && (filter.accounts.is_empty() && filter.within.is_none() || {
+            let counted = filter.counted(journal, position);
+            (0..txn.postings.len()).any(|k| counted.posting(k).is_some())
+        })
         && matcher.matches(journal, position)
 }
 

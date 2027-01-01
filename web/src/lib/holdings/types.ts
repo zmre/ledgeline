@@ -38,6 +38,8 @@ export interface HoldingsScope {
      * already.
      */
     commodities: CommodityChoice;
+    /** The reports' filter the request is for. Put in as a report is asked for (`scopeForTab`), never chosen here. */
+    q?: string;
 }
 
 export interface Holding {

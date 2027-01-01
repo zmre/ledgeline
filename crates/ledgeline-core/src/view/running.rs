@@ -63,7 +63,7 @@ use super::wire::{DeclaredStyles, WireDec, WireStyle};
 use crate::assertions::{AssertionFailure, operator};
 use crate::decimal::{Dec, DecError};
 use crate::holdings::auto_interval;
-use crate::model::{Amount, AmountStyle, Commodity, Journal};
+use crate::model::{Amount, AmountStyle, Commodity, Journal, Posting};
 use crate::reports::{Interval, ReportError, account_matches, bucket_label, range_buckets};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -243,20 +243,20 @@ impl RunningBalance {
     /// # Errors
     /// [`DecError`] when a running total overflows.
     pub fn build(journal: &Journal, order: &[PostingRef], root: &str) -> Result<Self, DecError> {
-        Self::build_matching(journal, order, root, |_| true)
+        Self::build_matching(journal, order, root, |at| Some(at.resolve(journal).1))
     }
 
-    /// The running balance of `root`'s subtree over only the transactions
-    /// `keep` accepts (by position in `journal.transactions`). A row `keep`
-    /// rejects neither moves the balance nor counts as touching it.
+    /// The running balance of `root`'s subtree over only the postings `read`
+    /// gives, each with the amounts to sum. One it gives nothing for neither
+    /// moves the balance nor counts as touching it.
     ///
     /// # Errors
     /// [`DecError`] when a running total overflows.
-    pub fn build_matching(
-        journal: &Journal,
+    pub fn build_matching<'j>(
+        journal: &'j Journal,
         order: &[PostingRef],
         root: &str,
-        keep: impl Fn(u32) -> bool,
+        read: impl Fn(PostingRef) -> Option<&'j Posting>,
     ) -> Result<Self, DecError> {
         // Per stream: (position, entry index, quantity), for the row table.
         let mut touches: Vec<Vec<(u32, u32, Dec)>> = Vec::new();
@@ -265,10 +265,12 @@ impl RunningBalance {
         let mut index: HashMap<&Commodity, usize> = HashMap::new();
         let mut asserting = Vec::new();
         for at in order {
-            let (_, posting) = at.resolve(journal);
-            if !account_matches(root, &posting.account.0) || !keep(at.position) {
+            if !account_matches(root, &at.resolve(journal).1.account.0) {
                 continue;
             }
+            let Some(posting) = read(*at) else {
+                continue;
+            };
             if posting.balance_assertion.is_some() {
                 asserting.push(*at);
             }

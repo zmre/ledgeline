@@ -13,6 +13,7 @@
 // so a value the user did not touch round-trips bit-for-bit. Commodity display
 // style is NOT sent — the engine infers it from the journal when rendering.
 
+import {tagName} from "#lib/domain/comments.js";
 import type {Dec} from "#lib/domain/money.js";
 import type {Amount, AmountLot, ISODate, Posting, Transaction, TxnStatus} from "#lib/domain/types.js";
 import {isGeneratedPosting} from "#lib/journal/rowModel.js";
@@ -561,15 +562,6 @@ const MACHINE_TAGS: ReadonlySet<string> = new Set(["modified-transaction", "gene
 /** A tag a person wrote: not a hidden `_name` twin, not one `--auto` or the forecast stamps at read time. */
 export function isCardTag(name: string): boolean {
     return !name.startsWith("_") && !MACHINE_TAGS.has(name);
-}
-
-/**
- * The name of the tag in one comma segment, or null: the text touching the
- * first `:` that has any before it (`parse.rs tag_name_span`), so `ref : 5`
- * is not a tag.
- */
-export function tagName(segment: string): string | null {
-    return /([^\s:]+):/.exec(segment)?.[1] ?? null;
 }
 
 /**

@@ -105,6 +105,8 @@ mimalloc = { version = "0.1", default-features = false, optional = true }
 # `http-client` is the outbound `reqwest` builder (prices, sync, assistant),
 # with the bundled-roots fallback.
 ledgeline-shell = { workspace = true, features = ["http-client"] }
+# Windows: a path without the `\\?\` prefix `canonicalize` gives it.
+dunce = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -169,6 +171,10 @@ ledgeline-assistant = { workspace = true, optional = true }
 # CLI argument parsing, no prompts.
 ledgeline-sync = { workspace = true }
 ledgeline-apple-email-import = { workspace = true }
+# A Reporter report's block, run and drawn as Reporter does (`src/custom_report`).
+# Without its `hledger` feature: this crate computes blocks natively and never
+# starts hledger for a report.
+ledgeline-reporter-core = { workspace = true }
 # Locate the per-user config directory for the "recently opened journals" store
 # (used in both the GUI and headless builds).
 dirs = "7"
@@ -211,6 +217,8 @@ http-body-util = "0.1"
 # Already in the tree via calamine (same major, same feature), so this adds no
 # crate to Cargo.lock.
 zip = { version = "9", default-features = false, features = ["deflate"] }
+# Reads the exported workbook back.
+calamine = { workspace = true }
 # Isolated temp dirs for the store unit tests.
 tempfile = "3"
 # `tests/error_surface.rs` captures the server-error log lines. The same

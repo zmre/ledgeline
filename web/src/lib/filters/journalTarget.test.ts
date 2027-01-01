@@ -75,3 +75,15 @@ describe("UNIT journalSearch", () => {
         expect(targetToFilter({}).pin).toBeNull();
     });
 });
+
+describe("UNIT journalTarget — from a filtered report", () => {
+    it("carries the report's filter into the store and the link alike", () => {
+        const target = {accounts: ["expenses:js"], preset: "all", within: ":js"} as const;
+        expect(targetToFilter({...target, accounts: [...target.accounts]}).within).toBe(":js");
+        expect(new URLSearchParams(journalSearch({...target, accounts: [...target.accounts]})).get("within")).toBe(":js");
+    });
+
+    it("has none from an unfiltered one", () => {
+        expect("within" in targetToFilter({accounts: ["expenses:js"], within: undefined})).toBe(false);
+    });
+});

@@ -84,6 +84,7 @@ pub(super) fn cashflow(ctx: &Ctx<'_>) -> Result<DataTable, String> {
                 start: Some(b.from.clone()),
                 end: Some(add_days(&b.to, 1)),
             }),
+            unsummed: false,
         })
         .collect();
     // `cur:` terms keep the statement to those commodities (the

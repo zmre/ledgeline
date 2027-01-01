@@ -68,14 +68,12 @@
 <FoldedControls id="holdings-scope" {summary} testid="holdings-scope-bar" bind:open={unfolded} class="flex-col gap-2 rounded-box bg-base-200 p-2">
     <!-- `relative`: below `md` the Accounts panel hangs from this row. -->
     <div class="relative flex flex-wrap items-center gap-2">
-        <!-- `/` here: holdings has no free-text search box, so the account tree
-             is the search on this page. -->
         <AccountTreeSelect
             {accountNames}
             selected={holdingsScope.value.accounts}
             onToggle={(name) => holdingsScope.toggleAccount(name)}
             onClear={() => holdingsScope.clear()}
-            searchKey="/"
+            searchKey="a"
         />
         <div class="join" role="group" aria-label="Scope mode">
             <button

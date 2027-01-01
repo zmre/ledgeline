@@ -16,6 +16,7 @@ vi.mock("#lib/api.js", async (importOriginal) => ({
 }));
 vi.mock("#lib/editor/api.js", () => ({
     fetchTrackerBlocks: vi.fn(() => Promise.resolve(["a", "b", "c"].map((account) => ({account, kind: "count", body: ""})))),
+    fetchReadyBlocks: vi.fn(() => Promise.resolve({blocks: [], tags: []})),
     fetchNewOptions: vi.fn(() => Promise.resolve({presets: ["a", "b", "c"].map((id) => ({id, label: id})), gallery: [], starters: []})),
     fetchJournals: vi.fn(() => Promise.resolve({journals: [], main: []})),
     fetchFolders: vi.fn(() => Promise.resolve([""])),

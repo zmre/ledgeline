@@ -73,23 +73,40 @@ describe("Excel export", () => {
         const app = new ReporterApp();
         app.capabilities = {pdf: true, dialogs: true, share: false, openLedgeline: false};
         app.path = "reports/health.md";
-        const calls: {url: string; type: string | null}[] = [];
-        const rendered = {path: "reports/health.md", title: "Health", blocks: [], notice: null, problems: []};
+        const calls: {url: string; body: unknown}[] = [];
         vi.stubGlobal(
             "fetch",
             vi.fn(async (url: string, init?: RequestInit) => {
-                calls.push({url, type: new Headers(init?.headers).get("Content-Type")});
-                const body = url.startsWith("/api/export/xlsx") ? {saved: "/books/health.xlsx"} : rendered;
-                return new Response(JSON.stringify(body), {status: 200, headers: {"Content-Type": "application/json"}});
+                calls.push({url, body: JSON.parse(String(init?.body))});
+                return Response.json({saved: "/books/health.xlsx"});
             })
         );
         const click = vi.spyOn(HTMLAnchorElement.prototype, "click");
         try {
-            await app.exportXlsx(() => "2026-12-08 12:00");
-            expect(calls.map((c) => c.url)).toEqual(["/api/blocks/render-all", "/api/export/xlsx?name=health.xlsx"]);
-            expect(calls[1].type).toBe("application/octet-stream");
+            await app.exportXlsx();
+            expect(calls).toEqual([{url: "/api/export/xlsx", body: {path: "reports/health.md"}}]);
             expect(click).not.toHaveBeenCalled();
             expect(app.notice?.text).toBe("Saved /books/health.xlsx");
+        } finally {
+            vi.unstubAllGlobals();
+            click.mockRestore();
+        }
+    });
+
+    it("downloads it under the server's name where there is no desktop", async () => {
+        const app = new ReporterApp();
+        app.path = "reports/health.md";
+        const headers = {"Content-Type": "application/x-workbook", "Content-Disposition": "attachment; filename*=UTF-8''health.xlsx"};
+        vi.stubGlobal("fetch", () => Promise.resolve(new Response("PK", {headers})));
+        vi.stubGlobal("URL", Object.assign(URL, {createObjectURL: () => "blob:x", revokeObjectURL: () => {}}));
+        const names: string[] = [];
+        const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+            names.push(this.download);
+        });
+        try {
+            await app.exportXlsx();
+            expect(names).toEqual(["health.xlsx"]);
+            expect(app.notice).toBeNull();
         } finally {
             vi.unstubAllGlobals();
             click.mockRestore();

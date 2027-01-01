@@ -21,6 +21,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use mbr_core::vault::{Availability, Entry, LocalVault, Mount, Vault, VaultError, VaultPath};
 use reporter_core::report::frontmatter::{Frontmatter, locate};
+pub(crate) use reporter_core::show::is_markdown;
 use serde::{Deserialize, Serialize};
 
 use super::storage::Storage;
@@ -276,14 +277,6 @@ fn with_view(text: &str, view: View) -> Option<String> {
 /// A YAML single-quoted scalar.
 fn yaml_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
-}
-
-/// Whether `path` is markdown (MBR's default extensions).
-pub(crate) fn is_markdown(path: &str) -> bool {
-    Path::new(path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
 }
 
 impl Vault for StripVault {

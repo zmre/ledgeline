@@ -1,6 +1,6 @@
 //! Every sample report (`reporter/crates/reporter-core/samples/`) passes `check
-//! --run` and renders without a block error or warning, both as checked in
-//! and as "Open sample…" writes it today. Gated on `LEDGELINE_HLEDGER` like
+//! --run`, renders without a block error or warning and exports to Excel, both
+//! as checked in and as "Open sample…" writes it today. Gated on `LEDGELINE_HLEDGER` like
 //! the other CLI tests.
 
 use std::path::{Path, PathBuf};
@@ -68,6 +68,18 @@ fn check_and_render(hledger: &str, root: &Path, today: &str) {
                     "{report_arg}: {line}"
                 );
             }
+
+            let book = charts.path().join("report.xlsx");
+            let book_arg = book.to_string_lossy().into_owned();
+            let (code, text) = reporter(
+                hledger,
+                &["export", &report_arg, "--xlsx", &book_arg, "--today", today],
+            );
+            assert_eq!(code, 0, "{report_arg}: {text}");
+            assert!(
+                std::fs::read(&book).expect("written").starts_with(b"PK"),
+                "{report_arg}: a workbook is a zip"
+            );
         }
     }
 }

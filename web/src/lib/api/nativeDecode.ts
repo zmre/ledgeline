@@ -82,8 +82,8 @@ import {
     UI_PREFS_STORAGES,
 } from "#lib/settings/uiPrefs.js";
 import type {ColumnConfig, UiPrefs, UiPrefsIssue, UiPrefsState} from "#lib/settings/uiPrefs.js";
-import type {CommodityChoice} from "#lib/components/commodityChoice.js";
-import {asRecordedChoices, COMMODITY_VIEWS, type CommodityChoices, type CommodityView} from "#lib/reports/ui/params.js";
+import {chosenIn, type CommodityChoice} from "#lib/components/commodityChoice.js";
+import {COMMODITY_VIEWS, opensInMainMoney, unchosenChoices, type CommodityChoices, type CommodityView} from "#lib/reports/ui/params.js";
 import {CHECK_PREF_DEFAULT, CHECK_PREFS} from "#ui/update/update.js";
 import type {BenchmarkCatalog, BenchmarkLine, BenchmarksResponse} from "#lib/holdings/benchmarks.js";
 import type {Breakdown, CategoryWeight, HoldingsProfiles, SymbolProfile, YahooStatus} from "#lib/holdings/profileTypes.js";
@@ -2518,6 +2518,8 @@ interface RawCashFlowStatement {
     netIncome?: RawCfColumns;
     sections?: RawCfSection[];
     exchange?: RawCfColumns;
+    fromStarting?: RawCfColumns;
+    fromRest?: RawCfColumns;
     netChange?: RawCfColumns;
     cash?: RawCfCashLine[];
     beginningCash?: RawCfColumns;
@@ -2611,6 +2613,9 @@ export function decodeCashFlowStatement(raw: unknown): CashFlowStatement {
             })
         ),
         exchange: columns(report.exchange, "cash flow exchange"),
+        // Absent without a filter.
+        ...(report.fromStarting === undefined ? {} : {fromStarting: columns(report.fromStarting, "cash flow fromStarting")}),
+        ...(report.fromRest === undefined ? {} : {fromRest: columns(report.fromRest, "cash flow fromRest")}),
         netChange: columns(report.netChange, "cash flow netChange"),
         cash: frozen(
             decodeCfArray(report.cash, "cash flow cash").map((line, i): CfCashLine => {
@@ -6278,7 +6283,7 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
                       return decodeStrings(prefs.dismissedSuggestions, "ui-prefs dismissedSuggestions");
                   })(),
         // Defaulted when absent like the keys above.
-        reportCommodities: prefs.reportCommodities === undefined ? asRecordedChoices() : decodeCommodityChoices(prefs.reportCommodities),
+        reportCommodities: prefs.reportCommodities === undefined ? unchosenChoices() : decodeCommodityChoices(prefs.reportCommodities),
     };
     if (!Array.isArray(body.issues)) throw new ApiShapeError("ui-prefs issues: expected an array");
     const issues = body.issues.map((rawIssue, i): UiPrefsIssue => {
@@ -6305,14 +6310,16 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
  * `reportCommodities`: one choice per Commodities tab, every tab sent (the
  * engine's spec has a member per tab, each with its default). Strict: a
  * choice holds `showIn` (a commodity or null), `atCost`, and exactly one of
- * `only`/`except`.
+ * `only`/`except`. A tab that opens in the main money reads as nothing chosen
+ * (null) unless its choice says something (`chosenIn`).
  */
 function decodeCommodityChoices(raw: unknown): CommodityChoices {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ApiShapeError("ui-prefs reportCommodities: expected an object");
     const record = raw as Record<string, unknown>;
-    const choices = COMMODITY_VIEWS.map((tab): [CommodityView, CommodityChoice] => {
+    const choices = COMMODITY_VIEWS.map((tab): [CommodityView, CommodityChoice | null] => {
         const at = `ui-prefs reportCommodities.${tab}`;
-        const entry = record[tab] as {showIn?: unknown; atCost?: unknown; only?: unknown; except?: unknown} | null | undefined;
+        const entry = record[tab] as {showIn?: unknown; atCost?: unknown; only?: unknown; except?: unknown; asRecorded?: unknown} | null | undefined;
+        if (entry === null && opensInMainMoney(tab)) return [tab, null];
         if (typeof entry !== "object" || entry === null) throw new ApiShapeError(`${at}: expected an object`);
         const showIn = decodeNullableStr(entry.showIn as string | null | undefined, `${at} showIn`);
         const atCost = decodeBoolean(entry.atCost as boolean | undefined, `${at} atCost`);
@@ -6323,7 +6330,7 @@ function decodeCommodityChoices(raw: unknown): CommodityChoices {
         if ((entry.only === undefined) === (entry.except === undefined)) throw new ApiShapeError(`${at}: expected exactly one of only and except`);
         const choice: CommodityChoice =
             entry.only !== undefined ? {showIn, atCost, only: list(entry.only, "only")} : {showIn, atCost, except: list(entry.except, "except")};
-        return [tab, Object.freeze(choice)];
+        return [tab, opensInMainMoney(tab) ? chosenIn(Object.freeze(choice), entry.asRecorded) : Object.freeze(choice)];
     });
     return Object.freeze(Object.fromEntries(choices)) as unknown as CommodityChoices;
 }

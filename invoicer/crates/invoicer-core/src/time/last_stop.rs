@@ -31,6 +31,7 @@
 use super::parse_moment;
 use super::track::timestamp;
 use ledgeline_core::time::timeclock::Moment;
+use ledgeline_core::ui_prefs::is_ledger_key;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
@@ -86,7 +87,7 @@ struct Entry {
 
 impl Entry {
     fn is_for(&self, books: &str, person: Option<&str>) -> bool {
-        self.books == books && self.person.as_deref() == person
+        is_ledger_key(&self.books, books) && self.person.as_deref() == person
     }
 }
 
@@ -308,6 +309,8 @@ fn machine_lock(dir: &Path, wait: Duration) -> Result<Option<File>, Busy> {
 
 #[cfg(test)]
 mod tests {
+    use ledgeline_core::ui_prefs::ledger_key;
+
     use super::*;
 
     fn stop(at: &str, account: &str) -> LastStop {
@@ -374,6 +377,26 @@ mod tests {
             "{text}"
         );
         assert_eq!(text.matches("[[stop]]").count(), 3, "{text}");
+    }
+
+    /// Earlier versions keyed books on Windows by the `\\?\C:\…` spelling.
+    #[test]
+    fn a_stop_kept_under_the_verbatim_spelling_is_still_found() {
+        let stops = LastStops::in_memory();
+        let earlier = stop("2026-11-26T10:00:00", "internal:admin");
+        stops
+            .record(r"\\?\C:\Books\main.journal", None, &earlier)
+            .expect("records");
+        let books = ledger_key(Path::new(r"\\?\C:\Books\main.journal"));
+        assert_eq!(books, r"C:\Books\main.journal");
+        assert_eq!(stops.get(&books, None), Some(earlier));
+        let later = stop("2026-11-26T11:00:00", "internal:sales");
+        stops.record(&books, None, &later).expect("records");
+        assert_eq!(stops.get(&books, None), Some(later));
+        let Store::Memory(entries) = &stops.store else {
+            panic!("in memory")
+        };
+        assert_eq!(entries.lock().expect("lock").len(), 1, "one per books");
     }
 
     #[test]

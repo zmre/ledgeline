@@ -1,7 +1,7 @@
 // How long a request may take before the app says the server didn't answer.
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {ApiTimeoutError} from "#ui/api/client.js";
-import {exportPdf, fetchCapabilities, fetchReport, renderAll, requestLimit} from "./api.js";
+import {exportPdf, exportWorkbook, fetchCapabilities, fetchReport, requestLimit} from "./api.js";
 import {httpSyncApi} from "./sync/api.js";
 import {fetchTrackers, logEntry, type LogInput} from "./track/api.js";
 
@@ -37,7 +37,7 @@ describe("request limits", () => {
     it.each([
         ["a sync", () => httpSyncApi.now()],
         ["a save dialog", () => exportPdf("a.md")],
-        ["every block at once", () => renderAll("a.md")],
+        ["a workbook of every block", () => exportWorkbook("a.md")],
         ["every tracker", () => fetchTrackers("2026-12-08")],
     ])("never cut off %s", async (_, run) => {
         const failed = vi.fn();

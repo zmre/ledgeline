@@ -21,7 +21,7 @@ import {gainWindowSuffix} from "./gainPeriod";
 import HoldingsTable from "./HoldingsTable.svelte";
 
 // Enter drills into the journal; a router is neither available nor the subject.
-vi.mock("#lib/journal/openJournal.js", () => ({openJournal: vi.fn(() => Promise.resolve())}));
+vi.mock("#lib/journal/openJournal.js", () => ({openFromReport: vi.fn(() => Promise.resolve())}));
 
 const MONEY: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
 const format = (v: Dec): string => `$${formatDec(v, MONEY)}`;

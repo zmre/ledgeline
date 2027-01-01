@@ -749,6 +749,7 @@ export async function buildCashFlowWorkbook(report: CashFlowStatement, meta: Wor
         rowIx += 1;
     }
     if (model.exchange !== null) write("Effect of exchange rates on cash", 0, model.exchange, true);
+    for (const line of model.scope) write(line.title, 0, line.columns, true);
     write("Net change in cash", 0, model.netChange, true);
     rowIx += 1;
     for (const block of [model.beginning, model.ending]) {

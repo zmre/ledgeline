@@ -210,6 +210,14 @@ describe("UNIT startup sameSpan / exportsStartup — never act on another span's
         expect(sameSpan({...OLD, asOf: "2026-07-08"} as typeof OLD, OLD)).toBe(true);
     });
 
+    it("and the filter: another filter's figures are another question's", () => {
+        expect(sameSpan({...OLD, q: ":js"}, {...OLD, q: ":js"})).toBe(true);
+        expect(sameSpan({...OLD, q: ":js"}, OLD)).toBe(false);
+        expect(sameSpan(OLD, {...OLD, q: ":js"})).toBe(false);
+        expect(exportsStartup("data", OLD, startupReport(), {...OLD, q: ":js"})).toBe(false);
+        expect(exportsStartup("data", {...OLD, q: ":js"}, startupReport(), {...OLD, q: ":js"})).toBe(true);
+    });
+
     it("offers the export only for a held report answering the span on screen, with recurring revenue", () => {
         expect(exportsStartup("data", OLD, startupReport(), OLD)).toBe(true);
         expect(exportsStartup("data", OLD, startupReport(), NEW)).toBe(false);

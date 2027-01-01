@@ -35,7 +35,7 @@ import {installEscapeAlias} from "../keys/escapeAlias.js";
  * list, kept here under its old name; the invoicer hands `installNativeBridge`
  * its own (invoicer/web/src/lib/native).
  */
-export const SECTION_IDS = ["journal", "holdings", "budget", "projections", "reports", "assistant", "settings"] as const;
+export const SECTION_IDS = ["journal", "reports", "holdings", "budget", "projections", "assistant", "settings"] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 
 export function isSectionId(id: string): id is SectionId {

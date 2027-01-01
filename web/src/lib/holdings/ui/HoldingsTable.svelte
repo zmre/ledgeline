@@ -33,7 +33,7 @@
     import {toNumber, type Dec} from "#lib/domain/money.js";
     import {signClass} from "#lib/format/sign.js";
     import type {CurrencyTotals, GainPeriod, Holding, HoldingsTotals} from "#lib/holdings/types.js";
-    import {openJournal} from "#lib/journal/openJournal.js";
+    import {openFromReport} from "#lib/journal/openJournal.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {listCursor} from "#ui/ui/listCursor.svelte.js";
@@ -160,7 +160,11 @@
                     // for a single account: with two there is no one to pin.
                     if (holding === null) return;
                     const only = holding.accounts.length === 1 ? holding.accounts[0] : null;
-                    void openJournal({accounts: holding.accounts, preset: "all", ...(only === null ? {} : {pin: {account: only, commodity: holding.symbol}})});
+                    void openFromReport({
+                        accounts: holding.accounts,
+                        preset: "all",
+                        ...(only === null ? {} : {pin: {account: only, commodity: holding.symbol}}),
+                    });
                 },
             },
         ],

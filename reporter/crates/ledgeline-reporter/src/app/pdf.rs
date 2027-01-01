@@ -17,8 +17,8 @@ use super::native::{Native, Printed};
 use super::storage::Storage;
 use super::{AppState, Follow};
 
-/// Run `export`.
-pub(crate) fn run_cli(args: &ExportArgs) -> ExitCode {
+/// Run `export --pdf`.
+pub(crate) fn run_cli(args: &ExportArgs, pdf: &Path) -> ExitCode {
     let file = match std::fs::canonicalize(&args.file) {
         Ok(file) if file.is_file() => file,
         Ok(_) => return usage(&format!("{} is not a file", args.file.display())),
@@ -34,16 +34,16 @@ pub(crate) fn run_cli(args: &ExportArgs) -> ExitCode {
     let Ok(report) = ledgeline_core::vault::VaultPath::from_absolute(&root, &file) else {
         return usage("the report is not inside --root");
     };
-    let output = if args.pdf.is_absolute() {
-        args.pdf.clone()
+    let output = if pdf.is_absolute() {
+        pdf.to_path_buf()
     } else {
         match std::env::current_dir() {
-            Ok(dir) => dir.join(&args.pdf),
+            Ok(dir) => dir.join(pdf),
             Err(error) => return usage(&format!("the current folder: {error}")),
         }
     };
     if !output.parent().is_some_and(Path::is_dir) {
-        return usage(&format!("{}: its folder doesn't exist", args.pdf.display()));
+        return usage(&format!("{}: its folder doesn't exist", pdf.display()));
     }
     match export(&root, &report, &output) {
         Ok(printed) => {

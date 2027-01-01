@@ -8,7 +8,7 @@
 
 import {LedgelineApi, type JournalQueryFilter} from "#lib/api/native.js";
 import {decodeJournalSummary} from "#lib/api/journalViewDecode.js";
-import type {CommodityQuery} from "#lib/components/commodityChoice.js";
+import type {ChosenQuery} from "#lib/components/commodityChoice.js";
 import type {JournalSummary} from "#lib/journalView/types.js";
 import {commodityApiParams} from "./reports.svelte";
 import {createResource} from "./resource.svelte";
@@ -19,7 +19,7 @@ export interface HomeSummaryQuery {
     /** The journal view's filter. */
     filter: JournalQueryFilter;
     /** Home's Commodities choice. */
-    commodity: CommodityQuery;
+    commodity: ChosenQuery;
 }
 
 export const homeSummary = createResource<HomeSummaryQuery, JournalSummary>(async (serverUrl, query) =>
@@ -31,6 +31,6 @@ export const homeSummary = createResource<HomeSummaryQuery, JournalSummary>(asyn
  * answers. The account set is spelled out: JSON writes a `Set` as `{}`.
  */
 export function homeSummaryKey(query: HomeSummaryQuery): string {
-    const {from, to, accounts, query: text} = query.filter;
-    return JSON.stringify([query.generation, from, to, [...accounts].sort(), text, query.commodity]);
+    const {from, to, accounts, query: text, within} = query.filter;
+    return JSON.stringify([query.generation, from, to, [...accounts].sort(), text, within ?? null, query.commodity]);
 }

@@ -24,6 +24,9 @@ can be edited in your own editor, diffed, committed, and read by `hledger`
 itself. Editing a what-if scenario never changes your main journal or your
 budget.
 
+A [filter](../reports/filtering.md) you left on in Reports doesn't apply here: a
+projection is made from all your books. A line at the top says so while one is on.
+
 ![The Projections tab seeded from the journal: the scenario picker, the controls bar, the six reading tabs and the runway sentence and chart, with the scenario list starting below them](images/seeded.png)
 
 This section has five pages:
@@ -75,10 +78,10 @@ the transactions your search lists.
 
 ### Commodities
 
-The income statement reads as the Reports tab's P&L does: **as recorded** by
-default, each amount in the commodity it was written in, one line per
-commodity. Its actual columns are the Reports P&L for the same months, figure
-for figure, under the same choice. The balance sheet, the cash flow statement
+The income statement opens **as recorded**: each amount in the commodity it was
+written in, one line per commodity. Its actual columns are the Reports P&L for
+the same months, figure for figure, under the same choice (the Reports P&L
+opens in your books' main currency, so pick the same one on both to compare). The balance sheet, the cash flow statement
 and the runway are valued at market in one commodity, as before.
 
 When the income statement holds two or more commodities, the controls bar has

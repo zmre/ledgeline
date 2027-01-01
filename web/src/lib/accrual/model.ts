@@ -3,8 +3,9 @@
 // on the way to the wire. Display arithmetic only — the engine computes every
 // schedule, due set, tie and restatement; nothing here decides what is due.
 
-import {decToInput, tagName} from "#lib/api/editMapping.js";
+import {decToInput} from "#lib/api/editMapping.js";
 import type {WireScheduleSpecIn} from "#lib/api/native.js";
+import {tagName} from "#lib/domain/comments.js";
 import type {ISODate} from "#lib/domain/types.js";
 import type {Dec} from "#lib/domain/money.js";
 import type {AccrualRole, ContractKind, DueEntry, Party, ScheduleSpec, Term} from "./types";

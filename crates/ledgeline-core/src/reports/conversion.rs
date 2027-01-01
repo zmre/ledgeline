@@ -87,7 +87,7 @@ use super::prices::{
     PriceDb, PriceLayer, UsedPrice, infer_cost_prices, mul_raw, priced_count, reverse_rate,
 };
 use super::types::{FromCost, ReportMeta};
-use super::{ReportError, account_decls, declared_types};
+use super::{AccountType, ReportError, account_decls, declared_types, is_account_type};
 use crate::decimal::{Dec, DecError};
 use crate::holdings::{Currencies, CurrencyCodes};
 use crate::model::{Commodity, CommodityAlias, Journal, Posting, PriceDirective, Transaction};
@@ -305,6 +305,56 @@ pub(crate) fn most_held_money<'a>(
             (accounts, uses(commodity), std::cmp::Reverse(commodity))
         })
         .map(|(commodity, _)| commodity)
+}
+
+/// The money these books mostly use, which a report opens in when nobody has
+/// chosen: what most income and expense accounts hold over the whole journal
+/// ([`most_held_money`], the rule Home and Insights lead by). Books that earn
+/// and spend no money use what most of their other accounts hold, else what
+/// most of their holdings are priced in.
+///
+/// `None` when there is nothing to convert: the books use no money (miles,
+/// hours), or every amount in them is already in it.
+///
+/// # Errors
+/// Returns [`DecError`] on decimal overflow.
+pub fn main_money(journal: &Journal, prices: &ReportPrices) -> Result<Option<Commodity>, DecError> {
+    let mut sums: HashMap<(&str, &Commodity), Dec> = HashMap::new();
+    let mut uses: BTreeMap<&Commodity, usize> = BTreeMap::new();
+    for posting in journal.transactions.iter().flat_map(|txn| &txn.postings) {
+        for amount in &posting.amounts {
+            let sum = sums
+                .entry((posting.account.0.as_str(), &amount.commodity))
+                .or_insert_with(Dec::zero);
+            *sum = sum.add(amount.quantity)?;
+            *uses.entry(&amount.commodity).or_default() += 1;
+        }
+    }
+    let declared = declared_types(&account_decls(journal));
+    let mut earns_or_spends: HashMap<&str, bool> = HashMap::new();
+    let (flows, others): (Vec<_>, Vec<_>) = sums
+        .iter()
+        .filter(|(_, sum)| !sum.is_zero())
+        .map(|(&held, _)| held)
+        .partition(|&(account, _)| {
+            *earns_or_spends.entry(account).or_insert_with(|| {
+                is_account_type(account, &declared, AccountType::Revenue)
+                    || is_account_type(account, &declared, AccountType::Expense)
+            })
+        });
+    let most = |held: Vec<(&str, &Commodity)>| {
+        most_held_money(
+            held,
+            |commodity| prices.is_currency(commodity),
+            |commodity| uses.get(commodity).copied().unwrap_or(0),
+        )
+        .cloned()
+    };
+    let main = most(flows).or_else(|| most(others)).or_else(|| {
+        let priced_in = prices.db.base_candidates();
+        priced_in.iter().find(|c| prices.is_currency(c)).cloned()
+    });
+    Ok(main.filter(|main| uses.keys().any(|commodity| *commodity != main)))
 }
 
 impl ReportPrices {
@@ -544,6 +594,13 @@ impl<'a> Converter<'a> {
             recorded_in: BTreeSet::new(),
             worths: HashMap::new(),
         }
+    }
+
+    /// Another for the same conversion and prices, with nothing noted yet: what
+    /// it reads isn't this one's to report.
+    #[must_use]
+    pub(crate) fn afresh(&self) -> Self {
+        Self::new(self.conversion, self.prices)
     }
 
     /// The conversion being applied.

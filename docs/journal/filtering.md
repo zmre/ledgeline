@@ -52,6 +52,16 @@ The search box matches text anywhere in a transaction:
 
 Matching is case-insensitive and finds the text inside longer words. Press <kbd>/</kbd> to jump to the search box. The table updates once you pause typing. <kbd>Esc</kbd> leaves the box and keeps the query.
 
+### Suggestions
+
+As you type, a list under the box suggests what your books hold: accounts, payees, tags, stocks (by name or symbol), currencies and account types, with how many transactions each one finds. <kbd>↓</kbd> and <kbd>↑</kbd> choose, and <kbd>Enter</kbd> or <kbd>Tab</kbd> puts the suggestion in the box as an [hledger query](#hledger-queries). If you choose nothing, <kbd>Enter</kbd> searches for what you typed.
+
+A payee entered several ways is one suggestion that finds them all. Press <kbd>→</kbd> to list its spellings and pick just one. A second payee joins the first, so `payee:acme` becomes `payee:'acme|globex'` and finds either. Words you typed before choosing a suggestion become `find:` terms, so they still mean text.
+
+The **?** in the box, or typing <kbd>?</kbd> while it is empty, shows examples made from your own accounts, payees and tags. Choose one to put it in.
+
+When a search finds nothing, Ledgeline offers what you may have meant. `acme or globex`, `acme|globex` and two `payee:` words get **Match either**, which writes the query that finds both.
+
 If nothing matches in the date range, the table offers **Search all time**. It sets the date range to all time and keeps the accounts and the search.
 
 ### hledger queries
@@ -89,6 +99,7 @@ The filters are written into the page URL as you change them:
 | `from`, `to` | A custom range as `YYYY-MM-DD`. An empty value is an open end. |
 | `acct` | Selected accounts, comma-separated. |
 | `q` | The search text or hledger query. |
+| `within` | The filter of the report you came from. |
 | `bal`, `balc` | A pinned [running balance](running-balances.md#sharing-a-pinned-view): the account, and the commodity when one was picked. |
 
 For example, `?preset=ytd&acct=expenses:food` shows this year's food spending. A link with a preset keeps working as time moves. A link with explicit dates always shows the same range.
@@ -97,7 +108,7 @@ This is most useful when you run Ledgeline as a server and open it in a browser.
 
 ## Arriving from another page
 
-Several pages open the journal already filtered. Pressing <kbd>Enter</kbd> on an account row in a [report](../reports/index.md), or on a holding in [Holdings](../holdings/index.md), shows that account's transactions over all dates. From the Balance Sheet, Net Worth and Holdings, the account's [running balance](running-balances.md) is pinned too. Clicking an account in the insights panel's Balances tab filters to it and pins it without changing the date range. The [Problems](problems.md) drawer widens the date range just enough to include the transaction it is taking you to and leaves the other filters alone.
+Several pages open the journal already filtered. Pressing <kbd>Enter</kbd> on an account row in a [report](../reports/index.md), or on a holding in [Holdings](../holdings/index.md), shows that account's transactions over all dates. From the Balance Sheet, Net Worth and Holdings, the account's [running balance](running-balances.md) is pinned too. From a [filtered report](../reports/filtering.md#from-a-figure-to-the-journal), the journal lists only what the report counted, and a chip, **From the report**, says so. Remove it with its ✕ or <kbd>\</kbd>. Clicking an account in the insights panel's Balances tab filters to it and pins it without changing the date range. The [Problems](problems.md) drawer widens the date range just enough to include the transaction it is taking you to and leaves the other filters alone.
 
 ## Related pages
 

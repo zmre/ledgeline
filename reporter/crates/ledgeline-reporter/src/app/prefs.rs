@@ -118,7 +118,7 @@ fn with_context<T>(
     let folder = state.folder();
     let ledger_id = folder
         .as_deref()
-        .map(|folder| folder.root().display().to_string());
+        .map(|folder| core::ledger_key(folder.root()));
     let ledger = match folder.as_deref() {
         Some(folder) if read_ledger => {
             LedgerSlot::beside(folder.storage().settings(), &VaultPath::root())

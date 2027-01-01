@@ -15,6 +15,7 @@
 import {flushSync} from "svelte";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {defaultScope, holdingsChartView, holdingsScope, holdingsTab} from "#lib/stores/holdings.svelte.js";
+import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
 import {startHoldingsUrlSync} from "./urlSync";
 
 const mocks = vi.hoisted(() => ({
@@ -132,6 +133,25 @@ describe("COMPONENT holdings urlSync — restore on navigation", () => {
         holdingsScope.setAsOf("2020-01-02");
         settle();
         expect(window.location.search).toBe("?asof=2020-01-02");
+    });
+
+    it("takes a filter no longer in use out of an address gone back to", async () => {
+        stop = startHoldingsUrlSync();
+        settle();
+        navigate("/holdings?q=acct%3Aira");
+        settle();
+        expect(reportFilter.applied).toBe("");
+        expect(window.location.search).toBe("");
+
+        await reportFilter.apply("acct:roth");
+        settle();
+        navigate("/holdings?tab=other&q=acct%3Aira");
+        settle();
+        expect(window.location.search).toBe("?tab=other&q=acct%3Aroth");
+        navigate("/holdings?tab=other");
+        settle();
+        expect(window.location.search).toBe("?tab=other&q=acct%3Aroth");
+        await reportFilter.apply("");
     });
 
     it("restores the chart view, and mirrors a switch through the same one writer", () => {

@@ -44,7 +44,7 @@ Expenses is the total of expenses over the current period.
 
 ### Net Worth
 
-Net Worth is assets minus liabilities at the end of the current period. It is always valued at market in the dashboard's commodity, even as recorded, because a net worth spread over several commodities isn't one figure. See [Commodities](#commodities).
+Net Worth is assets minus liabilities at the end of the current period. It is always valued at market in the dashboard's commodity, even when the rest reads as recorded, because a net worth spread over several commodities isn't one figure. See [Commodities](#commodities).
 
 ### Avg Monthly Costs
 
@@ -149,9 +149,11 @@ The three-month average smooths out a one-off month, but it doesn't forecast. A 
 
 ## Commodities
 
-Insights opens **as recorded**, as the statements do: every posting is read in the commodity it was written in. A box or a list row shows one figure, so the dashboard draws its figures in one commodity, the **dashboard's commodity**: the currency most of the span's income and expense accounts hold, or, on a tie, the one most of its amounts are in. A book kept in dollars with a trip in euros draws in dollars, and a rupee book that moves dollars between its own accounts more often than it earns or spends them draws in rupees. Shares, tokens and reward points never lead. Bare numbers with no symbol count as one commodity, shown without a sign.
+Insights opens in your books' [main currency](index.md#commodities-and-valuation), as the statements do, with everything that has a price converted into it. Pick **As recorded** to read every posting in the commodity it was written in.
 
-Nothing the figures leave out is dropped silently:
+A box or a list row shows one figure, so the dashboard draws its figures in one commodity, the **dashboard's commodity**. It is the main currency, or the one you pick under **Show in**. As recorded, it is the currency most of the span's income and expense accounts hold, or, on a tie, the one most of its amounts are in. A book kept in dollars with a trip in euros draws in dollars, and a rupee book that moves dollars between its own accounts more often than it earns or spends them draws in rupees. Shares, tokens and reward points never lead. Bare numbers with no symbol count as one commodity, shown without a sign.
+
+As recorded, nothing the figures leave out is dropped silently:
 
 - Revenue, Expenses and Cash Balance add up each commodity on its own and show the others on a smaller line.
 - Avg Monthly Costs and the lists (the two change lists, Top Transactions and Top Payees) count the dashboard's commodity only. A line under the period names the rest, such as "Single figures and lists count $ only. Not shown: EUR."

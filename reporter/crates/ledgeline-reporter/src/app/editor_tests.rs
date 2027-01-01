@@ -381,6 +381,48 @@ async fn pivots_offer_fields_and_the_books_tags() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn ready_made_blocks_fit_the_reports_books() {
+    let h = harness();
+    write_file(
+        &h,
+        "spend.journal",
+        "account expenses:food  ; original: Groceries\n\n\
+         2026-01-01 Shop  ; trip:rome, reconciled:2026-01-31\n    expenses:food  $3\n    assets:cash\n",
+    );
+    write_file(
+        &h,
+        "spend.md",
+        "---\ntype: report\njournal: spend.journal\n---\n\n```ledgeline-report\nbal\n```\n",
+    );
+    let get = |uri: &'static str| {
+        let router = h.router.clone();
+        async move { call(&router, "GET", uri, None).await }
+    };
+    let (status, ready) = get("/api/editor/ready?path=spend.md").await;
+    assert_eq!(status, StatusCode::OK, "{ready}");
+    let ids: Vec<&str> = ready["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|b| b["id"].as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "top-payees",
+            "top-categories",
+            "biggest-transactions",
+            "spending-by-tag"
+        ]
+    );
+    assert_eq!(ready["tags"].as_array().unwrap().len(), 1, "{ready}");
+    assert_eq!(ready["tags"][0]["name"], "trip");
+    // The builder's own list leaves the app's tags out too.
+    let (_, pivots) = get("/api/editor/pivots?path=spend.md").await;
+    assert_eq!(pivots["tags"], json!(["trip"]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn refreshing_snapshots_embeds_every_block() {
     if std::env::var("LEDGELINE_HLEDGER").map_or(true, |v| v.is_empty()) {
         return;

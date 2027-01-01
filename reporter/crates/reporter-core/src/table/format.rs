@@ -95,7 +95,7 @@ fn budget_percent(actual: &Mixed, goal: &Mixed) -> Option<String> {
 /// The style for a commodity hledger reported none for: a one-character
 /// symbol on the left (`$5`), anything else on the right after a space
 /// (`5 mi`), at the value's own precision.
-fn plain_style(commodity: &str, places: u32) -> AmountStyle {
+pub(crate) fn plain_style(commodity: &str, places: u32) -> AmountStyle {
     let symbol = commodity.chars().count() == 1 && !commodity.chars().all(char::is_alphanumeric);
     AmountStyle {
         side: if symbol {
@@ -111,26 +111,29 @@ fn plain_style(commodity: &str, places: u32) -> AmountStyle {
 }
 
 /// A table as rows of text, for markdown and CSV.
-struct TextGrid {
-    header: Vec<String>,
+pub(crate) struct TextGrid<'t> {
+    pub(crate) header: Vec<String>,
     /// How many leading columns are text (left-aligned); the rest are amounts.
-    text_columns: usize,
-    rows: Vec<TextRow>,
+    pub(crate) text_columns: usize,
+    pub(crate) rows: Vec<TextRow<'t>>,
 }
 
-struct TextRow {
-    cells: Vec<String>,
-    /// Beside `cells`, the one exact quantity a cell shows, when it shows one
-    /// and no goal (the spreadsheet export's numbers); empty for a heading.
-    amounts: Vec<Option<Quantity>>,
+pub(crate) struct TextRow<'t> {
+    pub(crate) cells: Vec<String>,
+    /// Beside `cells`, the table's cell each amount is written from; `None`
+    /// under a text column and in a heading.
+    pub(crate) values: Vec<Option<&'t Cell>>,
     /// A heading or totals row.
-    strong: bool,
+    pub(crate) strong: bool,
     /// The row's tree depth (balance reports).
-    depth: Option<u32>,
+    pub(crate) depth: Option<u32>,
+    /// The name a chart knows this row by: its own, and for a section's
+    /// totals the section's.
+    pub(crate) series: &'t str,
 }
 
 /// A cell's one exact quantity, when it shows a single commodity and no goal.
-fn lone_quantity(cell: &Cell) -> Option<Quantity> {
+pub(crate) fn lone_quantity(cell: &Cell) -> Option<Quantity> {
     if cell.goal.is_some() {
         return None;
     }
@@ -283,8 +286,8 @@ impl DataTable {
                 let cells: Vec<Value> = row
                     .cells
                     .iter()
-                    .zip(row.amounts.iter().chain(std::iter::repeat(&None)))
-                    .map(|(text, amount)| match amount {
+                    .zip(&row.values)
+                    .map(|(text, cell)| match cell.and_then(lone_quantity) {
                         Some(q) => json!({
                             "text": text,
                             "quantity": plain_decimal(q.value),
@@ -346,7 +349,7 @@ impl DataTable {
 
     /// The text grid. `display` indents tree rows by their short labels (for
     /// markdown); otherwise rows show their full names (for CSV).
-    fn text_grid(&self, display: bool) -> TextGrid {
+    pub(crate) fn text_grid<'t>(&'t self, display: bool) -> TextGrid<'t> {
         let value_header = self.columns.iter().map(|c| c.label.clone());
         if self.kind.is_detail() {
             return self.detail_grid(value_header.collect());
@@ -368,22 +371,14 @@ impl DataTable {
                 (false, _) => row.name.clone(),
             }
         };
-        let values = |row: &Row, name: String, strong: bool| TextRow {
-            amounts: std::iter::once(None)
-                .chain(self.fields.iter().map(|_| None))
-                .chain(row.cells.iter().map(lone_quantity))
-                .chain(
-                    self.show
-                        .row_total
-                        .then(|| row.total.as_ref().and_then(lone_quantity)),
-                )
-                .chain(
-                    self.show
-                        .row_average
-                        .then(|| row.average.as_ref().and_then(lone_quantity)),
-                )
+        let values = |row: &'t Row, name: String, strong: bool, series: &'t str| TextRow {
+            values: std::iter::repeat_n(None, 1 + self.fields.len())
+                .chain(row.cells.iter().map(Some))
+                .chain(self.show.row_total.then_some(row.total.as_ref()))
+                .chain(self.show.row_average.then_some(row.average.as_ref()))
                 .collect(),
             depth: row.depth,
+            series,
             cells: std::iter::once(Some(name))
                 .chain(self.field_texts(row).map(Some))
                 .chain(row.cells.iter().map(|c| Some(self.styles.format_cell(c))))
@@ -406,24 +401,33 @@ impl DataTable {
             + self.columns.len()
             + usize::from(self.show.row_total)
             + usize::from(self.show.row_average);
-        let mut rows: Vec<TextRow> = Vec::new();
+        let mut rows: Vec<TextRow<'_>> = Vec::new();
         if self.sections.is_empty() {
-            rows.extend(self.rows.iter().map(|r| values(r, row_text(r), false)));
+            rows.extend(
+                self.rows
+                    .iter()
+                    .map(|r| values(r, row_text(r), false, &r.name)),
+            );
         } else {
             for section in &self.sections {
                 rows.push(heading(&section.title, width));
                 rows.extend(
                     self.rows[section.rows.clone()]
                         .iter()
-                        .map(|r| values(r, row_text(r), false)),
+                        .map(|r| values(r, row_text(r), false, &r.name)),
                 );
                 if self.show.grand_total {
-                    rows.push(values(&section.totals, section.totals.label.clone(), true));
+                    rows.push(values(
+                        &section.totals,
+                        section.totals.label.clone(),
+                        true,
+                        &section.title,
+                    ));
                 }
             }
         }
         if let Some(totals) = self.totals.as_ref().filter(|_| self.show.grand_total) {
-            rows.push(values(totals, totals.label.clone(), true));
+            rows.push(values(totals, totals.label.clone(), true, &totals.name));
         }
         TextGrid {
             header,
@@ -443,7 +447,7 @@ impl DataTable {
     /// (a ledger's opening balance) shows its label as the description.
     /// Sections get a heading and, unless `-N`, a totals row; the grand
     /// totals come last.
-    fn detail_grid(&self, value_header: Vec<String>) -> TextGrid {
+    fn detail_grid<'t>(&'t self, value_header: Vec<String>) -> TextGrid<'t> {
         let header = ["Date", "Description", self.row_header.as_str()]
             .into_iter()
             .map(str::to_string)
@@ -451,7 +455,7 @@ impl DataTable {
             .chain(value_header)
             .collect();
         let width = 3 + self.fields.len() + self.columns.len();
-        let body = |rows: &[Row]| -> Vec<TextRow> {
+        let body = |rows: &'t [Row]| -> Vec<TextRow<'t>> {
             rows.iter()
                 .enumerate()
                 .map(|(index, row)| {
@@ -472,28 +476,30 @@ impl DataTable {
                             .chain(self.field_texts(row))
                             .chain(row.cells.iter().map(|c| self.styles.format_cell(c)))
                             .collect(),
-                        amounts: std::iter::repeat_n(None, 3 + self.fields.len())
-                            .chain(row.cells.iter().map(lone_quantity))
+                        values: std::iter::repeat_n(None, 3 + self.fields.len())
+                            .chain(row.cells.iter().map(Some))
                             .collect(),
                         strong: false,
                         depth: None,
+                        series: &row.name,
                     }
                 })
                 .collect()
         };
-        let totals = |row: &Row| TextRow {
+        let totals = |row: &'t Row| TextRow {
             cells: std::iter::once(row.label.clone())
                 .chain(std::iter::repeat_n(String::new(), 2))
                 .chain(self.field_texts(row))
                 .chain(row.cells.iter().map(|c| self.styles.format_cell(c)))
                 .collect(),
-            amounts: std::iter::repeat_n(None, 3 + self.fields.len())
-                .chain(row.cells.iter().map(lone_quantity))
+            values: std::iter::repeat_n(None, 3 + self.fields.len())
+                .chain(row.cells.iter().map(Some))
                 .collect(),
             strong: true,
             depth: None,
+            series: &row.name,
         };
-        let mut rows: Vec<TextRow> = Vec::new();
+        let mut rows: Vec<TextRow<'_>> = Vec::new();
         if self.sections.is_empty() {
             rows.extend(body(&self.rows));
         } else {
@@ -517,14 +523,15 @@ impl DataTable {
 }
 
 /// A section's heading row: its title, the rest blank.
-fn heading(title: &str, width: usize) -> TextRow {
+fn heading(title: &str, width: usize) -> TextRow<'_> {
     let mut cells = vec![String::new(); width];
     cells[0] = title.to_string();
     TextRow {
-        amounts: vec![None; cells.len()],
+        values: vec![None; cells.len()],
         cells,
         strong: true,
         depth: None,
+        series: "",
     }
 }
 

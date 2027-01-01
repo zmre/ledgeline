@@ -51,6 +51,22 @@ describe("COMPONENT CommoditiesControl — when it shows", () => {
         expect(helpLabels()).not.toContain("c Choose commodities…");
     });
 
+    it("shows the engine's main money while nothing is chosen, and any change starts from it", async () => {
+        const onChoose = vi.fn<(next: CommodityChoice) => void>();
+        render(CommoditiesControl, {offer: OFFER, choice: null, mainMoney: "₹", onChoose});
+        expect(label()).toBe("In ₹");
+        expect(byTestId<HTMLInputElement>("commodities-show-in-₹").checked).toBe(true);
+        await fireEvent.click(byTestId("commodities-include-TOK"));
+        expect(onChoose).toHaveBeenLastCalledWith({showIn: "₹", atCost: false, except: ["TOK"]});
+        await fireEvent.click(byTestId("commodities-show-in-recorded"));
+        expect(onChoose, "As recorded is there to be chosen").toHaveBeenLastCalledWith(AS_RECORDED);
+    });
+
+    it("reads As recorded when the engine found no money to show it in", () => {
+        render(CommoditiesControl, {offer: OFFER, choice: null, mainMoney: null, onChoose: vi.fn()});
+        expect(label()).toBe("As recorded");
+    });
+
     it("stays shown under two commodities while a choice narrows the report, so it can be undone", () => {
         mount({showIn: null, atCost: false, only: ["$"]}, {present: ["$"], showIn: [], hasCosts: false});
         expect(control()).not.toBeNull();

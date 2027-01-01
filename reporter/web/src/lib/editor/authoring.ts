@@ -27,11 +27,7 @@ export function withMd(name: string): string {
 
 /** Journals whose path contains every word of `query` (any order, case-insensitive). */
 export function filterJournals(journals: readonly string[], query: string): string[] {
-    const words = query
-        .toLowerCase()
-        .split(/\s+/)
-        .filter((w) => w !== "");
-    return journals.filter((j) => words.every((w) => j.toLowerCase().includes(w)));
+    return matching(journals, query, (journal) => journal);
 }
 
 /** The ticks a checklist starts with: `preferred` (the report's own, else the folder's main) that are offered. */
@@ -78,11 +74,14 @@ export function shortFolder(folder: string, keep = 2): string {
     return parts.length <= keep ? folder : `…/${parts.slice(-keep).join("/")}`;
 }
 
-/** Trackers whose account or kind contains every word of `query`. */
-export function filterTrackers<T extends {account: string; kind: string}>(trackers: readonly T[], query: string): T[] {
+/** The `items` whose text contains every word of `query` (any order, case-insensitive). */
+export function matching<T>(items: readonly T[], query: string, text: (item: T) => string): T[] {
     const words = query
         .toLowerCase()
         .split(/\s+/)
         .filter((w) => w !== "");
-    return trackers.filter((t) => words.every((w) => `${t.account} ${t.kind}`.toLowerCase().includes(w)));
+    return items.filter((item) => {
+        const held = text(item).toLowerCase();
+        return words.every((w) => held.includes(w));
+    });
 }
