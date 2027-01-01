@@ -3,9 +3,9 @@
 // fixtures/review/, read as of its TODAY, 2026-10-30.
 //
 // Fixture facts at that date (web/e2e/review.e2e.ts reads the same files):
-// Review Unknowns has 8 cards, newest first #25 Venmo, #23 NFLX, #22 SQ *BLUE
+// Categorize has 8 cards, newest first #25 Venmo, #23 NFLX, #22 SQ *BLUE
 // BOTTLE 4412 OAKLAND (a strong coffee suggestion with the rename "Blue Bottle
-// Coffee", 7 similar), #21, #20, …; Review Recents has 17.
+// Coffee", 7 similar), #21, #20, …; Check new entries has 17.
 //
 // Nothing here saves. The card shots edit a card and check boxes, and leave it
 // unsaved; Skip (`n`) writes nothing. Even a stray save would land in
@@ -45,7 +45,7 @@ test.describe("the card", () => {
     // Tall enough that the card, with Similar open, never scrolls inside itself.
     test.beforeEach(async ({page}) => {
         await page.setViewportSize({width: 1280, height: 1300});
-        // `u` opens Review Unknowns; two Skips bring up the Blue Bottle card.
+        // `u` opens Categorize; two Skips bring up the Blue Bottle card.
         await page.keyboard.press("u");
         await expect(page.getByTestId("review-overlay")).toBeVisible();
         await expect(position(page)).toHaveText("1 of 8");
@@ -121,8 +121,8 @@ test("editor: Mark reviewed", async ({page}) => {
     // #17, "Blue Bottle Coffee", carries reviewed:2026-09-02: the editor's
     // checkbox starts checked, and leaving it so keeps that date.
     const row = page.locator("tr[data-txn='17']");
-    await row.hover();
-    await row.getByRole("button", {name: "Edit whole transaction"}).click();
+    await row.locator("td").first().click();
+    await row.getByRole("button", {name: "Edit details"}).click();
     const dialog = page.getByRole("dialog", {name: "Edit transaction"});
     const card = dialog.getByTestId("review-card");
     await expect(card).toBeFocused();

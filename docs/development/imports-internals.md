@@ -194,23 +194,78 @@ The flag does not lose either of these, both checked against the 1.52 and 2.0 bi
   that import exits 1 and writes nothing (`--dry-run` exits 1 too). With the flag, 2.0 behaves as
   1.52 does, and the generated assertions are checked at the root once written, as above.
 
-The flag goes on **that one invocation and no other**, the same rule `--alias` follows. Two unit
-tests check both directions. One asserts the import carries it ahead of the subcommand, and the
-other asserts no balance invocation does.
+The flag goes on **that one invocation and no other**, the same rule `--alias` follows. A unit
+test asserts the import carries it ahead of the subcommand.
 
-### Why the balance verifications read the root
+### How the statement balance is checked
 
-`verify_balance` and `check_assertion` send `include <ROOT>` plus the proposed entries down one
-pipe. They never use two `-f` flags, and never read the target. `include <root>` plus the
-proposed entries is *what the tree will look like once this import lands*. The proposed entries
-are hledger's own dry-run stdout, which is not in the target yet, and the target is reached through
-the root's own `include`, so nothing is counted twice.
+`import/statement.rs` asks the Reconcile page's question of the books *as the import will leave
+them*: the whole tree read from the root, with the proposed entries on the end of the target
+(`JournalEditor::open_with`). hledger isn't run for it, whichever engine imports. It opens a
+`reconcile::Session` for the account on the statement's day and tries these sets of entries:
+
+1. everything the rule for a statement says is on it, which leaves out what is tagged
+   `outstanding:`;
+2. if that doesn't match, the entries that are cleared or came from the bank, the new ones among
+   them, when that is the only such set that matches (`reconcile::explain`'s `exact`) and nothing
+   looks entered twice.
+
+When neither matches, the difference is that of the first set, and the first of `explain`'s ideas
+is the note under it. When one does, `reconcile::finish` is run on the copy, so the preview knows
+whether the statement can be recorded. The commit does the same before it writes anything, and
+refuses a balance that doesn't match. After the append it runs once more on the real editor and
+saves. A balance that matches but can't be recorded (a later statement exists, or no place in the
+file holds the right balance) doesn't stop the import. The preview says why.
+
+The day is the request's `balanceDate`, else the one the file gives (OFX `DTASOF`), else that of
+its newest row.
+
+### New rows in a reconciled period
+
+`statement.rs` runs `reconcile::settle_added` over the same copy for every import, whether or not
+there is a statement balance to check. A new row dated in a reconciled period is tagged
+`outstanding:` with the first statement that covers it, whether or not that statement matches. The
+exception is a statement that doesn't match and does with the new rows: they stay untagged, so
+they are on it.
+
+The balance check of that day, and each later one the rows change, is corrected when it passed
+before. One that failed before is left alone, even when the same import corrects another, until a
+change makes its statement match that didn't. It is then set to what the books hold. An import
+does that with the rows the statement was missing. A person does it by setting an entry
+aside (`set_aside`), or by changing or deleting one (`settle`). `corrected` says that a statement
+matches only when its balance check passes too. Only the
+figure changes (`EditOp::SetAssertedQuantity`), in the number style it had. When that can't be read
+back, the amount is written as a new one would be.
+
+`corrected` on the dry run and the commit lists each such statement, with its account, its date and
+a sentence to show, worked out from the tags that were written. `ledgeline import` prints the
+sentence.
+
+Three things refuse the import, because hledger wouldn't read the journal afterwards. The dry run
+gives the reason in `refused`, and `ledgeline import --dry-run` fails with it:
+
+- a balance somebody wrote would fail;
+- an entry whose amount hledger works out from a balance would stop adding up;
+- the bank's running balance, which a `balance` field puts on the new rows, doesn't match
+  (`KeepError::BankBalance`). Entries the bank hasn't seen can explain that, so the message says
+  so and names the field.
+
+An unattended sync has nobody to tell, so these don't stop it: the rows go in, tagged, and the
+balance that is wrong is logged. It does stop, before it writes, when a statement's own check
+can't be corrected: the check is in a file Ledgeline doesn't change, automatic posting rules add to
+the account, or an entry on the statement takes its amount from a balance (`KeepError::Assigned`).
+Once the rows are in, an error is only logged, because the import state has to be saved or the next
+sync would add them again.
+
+Any error after the journal is locked reads the files from disk again before it returns.
+
+### Why it reads the root
 
 Reading the target instead caused two failures, and the second is worse:
 
 | | what the user saw |
 | --- | --- |
-| target holds an assertion | `computed: ""` and a **refused commit**, quoting hledger's complaint about a start-of-year line the user never typed |
+| target holds an assertion | no computed balance and a **refused commit**, quoting hledger's complaint about a start-of-year line the user never typed |
 | target holds none | a plausible balance that is silently wrong by whatever the other files hold: `$2043.55` where the truth is `$2038.55`, `matches: false`, and no error anywhere |
 
 `import_endpoints.rs` tests both against the committed
@@ -218,12 +273,8 @@ Reading the target instead caused two failures, and the second is worse:
 number. Equality with the wrong one is the bug, so a test that only checked the right one would
 pass whenever the two coincided.
 
-Two reads deliberately stay on the target:
-
-- **The assertion's date.** It is appended to the target, so it is dated after the target's own
-  last entry. The root of a split layout holds no transactions at all and could not supply a date.
-- **The post-import ordering check.** Date order is a per-file property, and `sort::plan` is our
-  own pure pass over the file's text. It runs no subprocess, so an assertion cannot make it fail.
+The post-import ordering check stays on the target. Date order is a per-file property, and
+`sort::plan` is our own pure pass over the file's text.
 
 ## Keeping a rules file's `skip` count correct
 
@@ -439,7 +490,7 @@ If it fails after the append, the journal would hold the entries while the marke
 the previous import, and the **next** import of that statement would propose them again. So a
 failed catch-up **rolls the journal back** to the bytes read moments earlier under the write mutex
 and reports the whole commit as failed. That is the same all-or-nothing property
-`preflight_assertion` gives a mistyped balance. If the roll-back itself fails, the error says so
+`statement::require_match` gives a mistyped balance. If the roll-back itself fails, the error says so
 explicitly and names the duplication risk, because the user has to know about that state.
 
 ### Byte compatibility with hledger's own append
@@ -1192,7 +1243,7 @@ A new entry is first compared by its line for the account whose register it is i
 
 A pair with `"same": ["transfer"]` is one that `import_transfers` made. Those are never `leftOut`. `replaces` says that the new entry is a split that takes the place of the journal's, so it is still one more entry imported. One new split can be in several of these pairs. A pair that can't be joined without losing something is a `400`: its entry has no id to itself, its lines aren't the transfer any more, or one has a date or a balance assertion. So is one line of the journal named for two new entries.
 
-**A transfer from two files.** `import_transfers::join` runs on the built entries of a QIF file. A plain transfer that is a line of a split in the journal is `Join::Into` it: it counts as unchanged, and the journal's entry gets its id. A split with transfers in it that the journal has is `Join::Over` them: it counts as new, is written over the first and the rest are deleted. All the entries are replaced in one edit and deleted in another, so the journal is read twice however many there are. The merged entry is made before the preview, so a review shows and edits what will be written. Each `Side` and `Line` holds what it was joined with as it was then. The commit looks at it again under the lock, after its own `journalEdits`, and is a `409` when it is something else. An entry with the ids of several sides is never updated from a plain one, which knows less.
+**A transfer from two files.** `import_transfers::join` runs on the built entries of a QIF file. A plain transfer that is a line of a split in the journal is `Join::Into` it: it counts as unchanged, and the journal's entry gets its id. A split with transfers in it that the journal has is `Join::Over` them: it counts as new, is written over the first and the rest are deleted. All the entries are replaced in one edit and deleted in another, so the journal is read twice however many there are. The ones that go are emptied in the first: with a transfer counted twice, a balance after it would look wrong and the import would be refused. The merged entry is made before the preview, so a review shows and edits what will be written. Each `Side` and `Line` holds what it was joined with as it was then. The commit looks at it again under the lock, after its own `journalEdits`, and is a `409` when it is something else. An entry with the ids of several sides is never updated from a plain one, which knows less.
 
 Joining two entries that aren't one transfer loses one of them, and nothing shows it. So the journal's entry has to be shown to be the other side:
 
@@ -1212,6 +1263,8 @@ Two things are left as they are. When two of the source's accounts are one accou
 
 **Problems.** `GET …/problems?offset=200&limit=200` has the next ones after the preview's, in the same two fields, `problemCount` and `problems`. The limits are the same as for entries.
 
+**What would be refused.** `refused` on the preview is the reason a commit would give, or null. The preview makes the commit's edit on a copy of the editor (`edit_api::try_import`) to find out, and so does `ledgeline import --dry-run`, which fails with it. The command also fails when the commit would ask first. The preview leaves that question to the commit.
+
 **Reading the file again.** `PUT …` takes the corrected file as the upload that staged it did: its bytes, with its name in `X-Ledgeline-Filename`. The stage keeps its id and its Account List, so the answers made so far still apply.
 
 ```json
@@ -1230,7 +1283,7 @@ Someone's notes once went missing in an import, and nothing said so. `import/aud
 
 It runs on what would be written, and again on the files read back from disk after the save. A statement's rows are looked for in the whole journal as it was reopened, because a file with `include` lines can't be read by itself. `arrivalFailed` says why when that isn't possible. `--strict` makes anything missing an error. The tests break the reader on purpose, once for each way a note was ever lost, and check that the count names the line.
 
-An account can have every record and still come to something else: a transfer that was written twice has an entry for each of its records. So `import/register_sums.rs` adds up the raw `T` lines of each register, and what the journal has in its account from the first of their days to the last (`arrival.balances`). That second sum has the entries of the file and any other: a paycheck that got a line for money that was there already is only seen by what the account holds. A difference is then explained line by line. `why` is `twice` (each of two accounts has its own entry of a transfer), `one-sided` (its own register lacks it), `category`, `left-out`, `lost`, `again` (an entry of the journal's with the amount of one of the file's from up to five days away) or `other`. `unsure` is for a minus on an investment's fee or withdrawal that can be money out or money back: the record counts as it was read, so it can be there without a difference. A `twice` is said even when several cancel out and there is no difference, because the balance is wrong in between. `isKnown` is for a difference that is all of the person's doing: those don't fail `--strict`. An entry that was there before is the person's only when its account has something else in it than the reader makes of the file. A sub-account that the source has no name for is counted as a part of its account (`Known::parts`), if it holds money: an investment's shares aren't. The preview compares what the default answers give, so the screen drops the sums when an answer under "Probably the same" is changed, and the commit makes them again.
+An account can have every record and still come to something else: a transfer that was written twice has an entry for each of its records. So `import/register_sums.rs` adds up the raw `T` lines of each register, and what the journal has in its account from the first day of the file to the last (`arrival.balances`). A register with its opening balance has nothing before it, so there everything earlier counts too. That second sum has the entries of the file and any other: a paycheck that got a line for money that was there already is only seen by what the account holds. A difference is then explained line by line. `why` is `twice` (each of two accounts has its own entry of a transfer), `one-sided` (its own register lacks it), `category`, `left-out`, `lost`, `again` (an entry of the journal's with the amount of one of the file's from up to five days away) or `other`. `unsure` is for a minus on an investment's fee or withdrawal that can be money out or money back: the record counts as it was read, so it can be there without a difference. A `twice` is said even when several cancel out and there is no difference, because the balance is wrong in between. `isKnown` is for a difference that is all of the person's doing: those don't fail `--strict`. An entry that was there before is the person's only when its account has something else in it than the reader makes of the file. A sub-account that the source has no name for is counted as a part of its account (`Known::parts`), if it holds money: an investment's shares aren't. The preview compares what the default answers give, so the screen drops the sums when an answer under "Probably the same" is changed, and the commit makes them again.
 
 **A minus on an investment.** Quicken writes an investment's total without a sign, even for a purchase, and its action says which way the money goes ([QIF on Wikipedia](https://en.wikipedia.org/wiki/Quicken_Interchange_Format)). GnuCash reads the total with its sign (`qif-to-gnc.scm`: `xtn-amt` for income, `(n- xtn-amt)` for `XOut`, `MiscExp` and `MargInt`), so there a minus turns the action round. KMyMoney (`mymoneyqifreader.cpp`) notes that the amount of `MargInt` "is positive, like other investment actions". Other exporters write the sign of the cash ([quicken-qdf-export](https://github.com/barberd/quicken-qdf-export/releases/tag/v1.2)). So `qif_import::given_back` looks for evidence before it reads a minus on a fee or a withdrawal as money back. The balance check has its own reading of the raw lines (`register_sums::Minus`), so that it can disagree with the importer. `LEDGELINE_SIGNS_RUNS=3000` runs more of the random books that hold the two to each other than the suite does.
 
@@ -1276,12 +1329,39 @@ A failing balance assertion makes hledger refuse the whole journal, so a checkpo
 Later imports add entries before earlier checkpoints: people export one file per account or per year. `reconcile/keep.rs` takes the `Standing` of every checkpoint before the edits and puts them right after the new entries are in, before the new checkpoints:
 
 - One tagged `from-import:` was worked out from entries, so both its figures are worked out again.
-- Without the tag, a person's `statement:` figure is the bank's and never changes. `plan_flags` tags the new lines so that they aren't on that statement (`reconciled:` the day after it, or `outstanding:`), and only the asserted balance moves. An import that would still change the statement's total is refused.
+- A balance check that failed before is left alone, unless its statement matches with the new entries and didn't before. It is then set to what the books hold.
+- Without the tag, a person's `statement:` figure is the bank's and never changes. `plan_flags` tags the new lines so that they aren't on that statement (`reconciled:` the day after it, or `outstanding:`), and only the asserted balance moves. An import that changes an entry on that statement leaves it not matching, so the commit answers `422` with a question until it is sent `intoReconciled`. New entries never cause the question.
 - If every balance assertion passed before and one doesn't at the end, the import is refused. That covers assertions which are not checkpoints.
+
+A CSV or OFX file doesn't say what is reconciled, so its new rows go on a closed statement only when they are what it was missing. `statement::require_room` tries the import on a copy before anything is written, and `statement::land` makes the same change once the rows are in: `reconcile::settle_added` tags the others `outstanding:` and moves the asserted balances. A sync has nobody to refuse to, so it adds the rows and logs a hand-written balance that they make wrong.
 
 A line added on the statement's own day goes below the checkpoint. It counts towards the statement, not the asserted balance.
 
 `tests/reconcile.rs` writes random marks and reads the same set back. With `LEDGELINE_HLEDGER_IMPORT_CHECK=1` it also runs `hledger check` on the result, with hledger 1 too when it is installed as `hledger1`.
+
+## Reconciling an account against a statement
+
+The same tags and checkpoints record a statement a person matches by hand. The rules are in `ledgeline_core::reconcile`, and `/api/reconcile/*` serves them. The routes, with an example of each request and answer, are in the module docs of `crates/ledgeline-server/src/reconcile_api.rs`.
+
+| Module | What it does |
+| --- | --- |
+| `overview` | The accounts that can be reconciled, most in need first |
+| `session` | What could be on the statement of a date, and where its balance starts |
+| `draft` | The ticks of a half-done statement, in `.ledgeline-reconcile-<device>.toml` beside the journal |
+| `explain` | What a difference could be |
+| `finish` | Closes a statement, opens the newest one again, and takes it back |
+| `absorb` | Changes a reconciled period without making its statement false |
+| `periods` | Whether each reconciled period still matches, for Problems |
+
+`finish`, `remove`, `settle` and `set_aside` work on a clone of the `JournalEditor` and hand it over only when three things hold: every statement written or already there adds up to its own figure, no balance assertion that passed before fails, and both are still so under `--auto` and with the file sorted, when the user has those on. The route then saves once, which is also one change to undo.
+
+A session has a `revision`, a token over what finishing depends on: the rows, their dates, amounts, marks and tags, and the opening balance. `finish` works the session out again and refuses when the token differs. A new category or a moved entry leaves it alone, so an edit made on the way doesn't cost the ticks.
+
+An entry added or changed on a reconciled day would make its assertion fail, and hledger then refuses the whole journal. `affected` compares the reconciled periods before and after a change. If the entry simply wasn't on the statement, `settle` tags its line `outstanding:` and moves the asserted book balances by its amount. The `statement:` figure never moves. A change to something that *was* on the statement is refused: the statement has to be reopened.
+
+`explain` gives an idea only when putting it right would close the gap to exactly zero, and words it as a question. Only a changed starting balance is stated as a fact. It drops ideas that too many entries would fit (more than three pairs that add up, for example), and it never mentions that a difference divides by nine. It stops after 50 ms and says so.
+
+`tests/reconcile_timing.rs` holds the time budgets, on 50,000 generated entries: 10 ms to check every period on load, 50 ms to open a session, and 1 s to finish one that marks 13,000 entries. It is ignored by default because it needs a release build.
 
 ## Writing someone else's text
 

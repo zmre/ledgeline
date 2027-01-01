@@ -3,14 +3,14 @@
 // The two views are tested in their own files (BalancesView.svelte.test.ts and
 // series.test.ts); what is only testable here is the SWITCH — that exactly one
 // view is mounted at a time, that the collapsed header's figure follows the
-// chosen tab, and that the tab strip lives somewhere clicking it does not
-// collapse the panel.
+// chosen tab, and where the controls live.
 //
-// That last one is not fussiness. daisyUI's `collapse` lays its toggle checkbox
-// over the whole title row, so a tab button placed beside the heading would
-// have swallowed its own click and shut the box instead.
+// On a wide window they share the title row, which daisyUI's `collapse` covers
+// with its toggle checkbox: a control left under it would shut the box instead
+// of answering. They sit above it, which only a browser can show
+// (`e2e/journalHeight.e2e.ts`).
 
-import {render, screen} from "@testing-library/svelte";
+import {render, screen, within} from "@testing-library/svelte";
 import {tick} from "svelte";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {AS_RECORDED} from "#lib/components/commodityChoice.js";
@@ -25,6 +25,13 @@ import {balanceSeriesWire} from "#lib/testing/balanceSeriesFixture.js";
 import {journalView} from "#lib/stores/journalView.svelte.js";
 import {showRows, summaryBody, VIEW_GENERATION} from "#lib/testing/journalViewFixture.js";
 import InsightsPanel from "./InsightsPanel.svelte";
+
+// The width is the browser's to measure; the tests say it.
+const width = vi.hoisted(() => ({belowMd: false}));
+vi.mock("#ui/ui/appWidth.svelte.js", async (original) => ({
+    ...(await original<typeof import("#ui/ui/appWidth.svelte.js")>()),
+    belowMd: () => width.belowMd,
+}));
 
 const STYLE: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
 const usd = (cents: number): Amount => ({commodity: "$", qty: dec(cents, 2), style: STYLE});
@@ -168,11 +175,33 @@ describe("COMPONENT InsightsPanel tabs", () => {
         expect(screen.queryByTestId("balances-view")).toBeNull();
     });
 
-    it("keeps the tab strip out of the collapse title, whose checkbox would eat the click", () => {
-        mount();
-        const title = document.querySelector(".collapse-title") as HTMLElement;
-        expect(title).not.toBeNull();
-        expect(title.querySelector("[role='tab']")).toBeNull();
+    describe("the controls' place", () => {
+        const LABELS = ["Chart mode", "Category", "Account depth"];
+        const title = (): HTMLElement => document.querySelector(".collapse-title") as HTMLElement;
+        afterEach(() => (width.belowMd = false));
+
+        it("is the title row on a wide window, all of them", () => {
+            mount();
+            const controls = within(within(title()).getByTestId("insights-controls"));
+            expect(controls.getAllByRole("tab")).toHaveLength(2);
+            for (const label of LABELS) expect(controls.getByLabelText(label)).not.toBeNull();
+        });
+
+        it("is empty while the panel is closed: the title is only the title", async () => {
+            settings.insightsOpen = false;
+            mount();
+            await tick();
+            expect(screen.queryByTestId("insights-controls")).toBeNull();
+            expect(screen.queryByRole("tab")).toBeNull();
+        });
+
+        it("is the panel's body below `md`, with none lost", () => {
+            width.belowMd = true;
+            mount();
+            expect(within(title()).queryByRole("tab")).toBeNull();
+            expect(screen.getAllByRole("tab")).toHaveLength(2);
+            for (const label of LABELS) expect(screen.getByLabelText(label)).not.toBeNull();
+        });
     });
 
     describe("the pinned account's balance line", () => {

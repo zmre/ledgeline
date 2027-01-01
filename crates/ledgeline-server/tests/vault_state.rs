@@ -2,6 +2,8 @@
 //! `MemVault`, the read and edit routes through it, and `refresh()` — the
 //! change check a host with no file watcher calls.
 
+mod common;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -41,6 +43,7 @@ async fn request(
     uri: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    let uri = common::as_read(state, method, uri).await;
     let builder = Request::builder()
         .method(method)
         .uri(uri)

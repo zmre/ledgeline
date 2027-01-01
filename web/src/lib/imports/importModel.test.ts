@@ -366,7 +366,17 @@ describe("UNIT import wire decoders", () => {
         // are comparable at a glance. They used to be `2945.05` (what the user
         // typed) beside `$2945.05` (what hledger answered), which reads as a
         // mismatch above a badge saying "match".
-        expect(run.balance).toEqual({statement: "$2945.05", computed: "$2945.05", matches: true, difference: "$0.00"});
+        expect(run.balance).toEqual({statement: "$2945.05", computed: "$2945.05", matches: true, difference: "$0.00", date: null, note: null});
+    });
+
+    it("decodes the reconciled periods an import corrects, and none from an engine that doesn't say", () => {
+        const corrected = [{account: "assets:checking", date: "2026-01-17", message: "assets:checking: this adds entries."}];
+        const run = decodeDryRun({...DRY_RUN_JSON, corrected});
+        if (!run.ok) throw new Error("unreachable");
+        expect(run.corrected).toEqual(corrected);
+        expect(decodeCommitResult({...COMMIT_JSON, corrected}).corrected).toEqual(corrected);
+        expect(decodeCommitResult(COMMIT_JSON).corrected).toEqual([]);
+        expect(() => decodeDryRun({...DRY_RUN_JSON, corrected: [{account: "assets:checking", date: "2026-01-17"}]})).toThrow(ApiShapeError);
     });
 
     it("decodes a failed dry run as a VALUE carrying stderr verbatim", () => {
@@ -1082,21 +1092,24 @@ describe("UNIT dry run rendering", () => {
     });
 
     it("reports the engine's balance verdict and its own arithmetic, never ours", () => {
-        const matched = balanceVerdict({statement: "2945.05", computed: "2945.05", matches: true, difference: "0.00"});
+        const date = "2026-01-31";
+        const note = "“City Water” on Jan 10, 2026 hasn't reached the bank yet.";
+        const matched = balanceVerdict({statement: "$2945.05", computed: "$2945.05", matches: true, difference: "$0.00", date, note});
         expect(matched.tone).toBe("success");
-        expect(matched.detail).toContain("2945.05");
+        expect(matched.headline).toBe("Everything matches.");
+        expect(matched.detail).toBe(`Your statement says $2945.05 on January 31, 2026, and so do your books with these transactions. ${note}`);
 
-        const off = balanceVerdict({statement: "2945.05", computed: "1950.05", matches: false, difference: "995.00"});
+        const off = balanceVerdict({statement: "$1950.05", computed: "$2945.05", matches: false, difference: "$-995.00", date, note: null});
         expect(off.tone).toBe("error");
-        expect(off.headline).toBe("Off by 995.00.");
-        expect(off.detail).toContain("1950.05");
+        expect(off.headline).toBe("Still off by $995.00.");
+        expect(off.detail).toContain("on January 31, 2026. Your books with these transactions come to $2945.05. To import anyway");
     });
 
     it("still says the balance is wrong when the engine cannot size the gap", () => {
         // A multi-commodity balance has no single number to be off BY, so the
         // engine sends `difference: null`. Dropping the headline there would
         // hide the one fact that matters.
-        const verdict = balanceVerdict({statement: "$10, 2 AAPL", computed: "$10", matches: false, difference: null});
+        const verdict = balanceVerdict({statement: "$10, 2 AAPL", computed: "$10", matches: false, difference: null, date: null, note: null});
         expect(verdict.headline).toBe("The balance doesn't match.");
         expect(verdict.tone).toBe("error");
     });
@@ -1108,9 +1121,9 @@ describe("UNIT dry run rendering", () => {
     });
 
     it("trusts `matches` even when the two strings would compare equal as text", () => {
-        // The verdict is the engine's, computed by concatenation (fact 3). If it
-        // says they disagree, we say they disagree.
-        expect(balanceVerdict({statement: "10.0", computed: "10.0", matches: false, difference: "0.00"}).tone).toBe("error");
+        // The verdict is the engine's. If it says they disagree, we say they
+        // disagree.
+        expect(balanceVerdict({statement: "10.0", computed: "10.0", matches: false, difference: "0.00", date: null, note: null}).tone).toBe("error");
     });
 
     it("says nothing about id matches when the rules file has no id column", () => {
@@ -1189,6 +1202,16 @@ describe("UNIT dry run rendering", () => {
         expect(plain.ok && unavailableNotes(plain)).toEqual([]);
     });
 
+    it("reads why writing it would be refused, and leaves the write to the server", () => {
+        const why = "The bank says assets:checking held $990.00 on Jan 20, 2026.";
+        const run = decodeDryRun({...DRY_RUN_JSON, refused: why});
+        expect(run.ok && run.refused).toBe(why);
+        expect(canWrite(run)).toBe(true);
+        const plain = decodeDryRun(DRY_RUN_JSON);
+        expect(plain.ok && plain.refused).toBeNull();
+        expect(() => decodeDryRun({...DRY_RUN_JSON, refused: 4})).toThrow(ApiShapeError);
+    });
+
     it("counts the rows the rules file itself skipped", () => {
         expect(skippedByRulesNote(null)).toBeNull();
         expect(skippedByRulesNote(0)).toBeNull();
@@ -1217,6 +1240,7 @@ describe("UNIT sameRunRequest", () => {
         ["journalId", {journalId: "2025.journal"}],
         ["balance", {balance: "1.00"}],
         ["balanceAccount", {balanceAccount: "assets:bank"}],
+        ["balanceDate", {balanceDate: "2026-01-31"}],
     ])("treats a different %s as a different question", (_field, over) => {
         // Neither DryRunResult nor CommitResult names the request it answers, so
         // this comparison is the ONLY thing standing between a user and a

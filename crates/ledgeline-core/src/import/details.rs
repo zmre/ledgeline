@@ -155,7 +155,7 @@ pub fn missing(held: &Transaction, file: &Transaction, noted: Option<usize>) -> 
 
 /// What `side`, one side of a transfer that is a line of another entry, says of
 /// it: its notes, its tags, and its number where `is_numbered` doesn't say that
-/// is there.
+/// is there. Not the days of its lines: each of those is for one account.
 fn of_side(side: &Transaction, is_numbered: impl Fn(&str) -> bool) -> Comment {
     let number = (!side.code.is_empty() && !is_numbered(&side.code)).then(|| Comment {
         note: format!("No. {}", side.code),
@@ -164,7 +164,10 @@ fn of_side(side: &Transaction, is_numbered: impl Fn(&str) -> bool) -> Comment {
     let lines = side.postings.iter().map(|posting| &posting.comment);
     let comments = [&side.comment].into_iter().chain(lines);
     let comments = comments.map(|comment| Comment::of(comment));
-    Comment::together(comments.chain(number))
+    let mut said = Comment::together(comments.chain(number));
+    said.tags
+        .retain(|(name, _)| name != "date" && name != "date2");
+    said
 }
 
 /// The comment of `held`'s posting `line`, with what `side`, the other side of

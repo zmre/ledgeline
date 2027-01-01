@@ -24,7 +24,7 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::accrual_api::server_today;
-use crate::edit_api::{bound, json_body, lock_editor, redacted, save_and_publish};
+use crate::edit_api::{bound, json_body, lock_editor, redacted, save_change};
 use crate::error::{AppError, editing_disabled};
 use crate::reports_api::compute;
 use crate::security::no_store_json as no_store;
@@ -159,7 +159,11 @@ pub(crate) async fn rename(
                 return Ok(staged.body);
             }
             *editor = staged.editor.clone();
-            save_and_publish(&state, &mut guard)?;
+            save_change(
+                &state,
+                &mut guard,
+                format!("Account {} renamed to {}", request.from, request.to),
+            )?;
             Ok(staged.applied(bound(&mut guard)?))
         })();
         redacted(&state, outcome)

@@ -59,11 +59,17 @@ export interface JournalRow {
     /**
      * Review marker: a posting — one an `=` rule generated
      * included — is to an uncategorised account, and the transaction is not
-     * `reviewed:ignore`. Exactly what puts it in Review Unknowns (bar the window).
+     * `reviewed:ignore`. Exactly what puts it in Categorize (bar the window).
      */
     unknown: boolean;
     /** Review marker: it carries a `reviewed` tag of any value (`ignore` included), so Recents skips it. */
     reviewed: boolean;
+    /**
+     * On a statement that agreed with the books: the green circle, and never
+     * offered for review unless `unknown`. The engine decides; absent (a row
+     * built outside the decoder) reads as false.
+     */
+    reconciled?: boolean;
     /**
      * The pinned account's running balance at this row: null when
      * nothing is pinned, absent on rows from routes that never carry one (the

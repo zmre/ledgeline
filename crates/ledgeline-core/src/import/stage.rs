@@ -231,6 +231,8 @@ pub struct Stage {
     /// Which statement of a multi-statement OFX this stage holds (zero-based),
     /// or `None` for a file with only one — see [`Stage::statement`].
     statement: Option<usize>,
+    /// See [`Stage::as_of`].
+    as_of: OnceLock<String>,
     /// Numbers run directories, so no two runs share one ([`Stage::run`],
     /// [`Stage::preview_slot`]).
     runs: AtomicU64,
@@ -337,6 +339,16 @@ impl Stage {
     /// command line [`super::pipeline::cli_argv`] renders needs it too.
     pub fn statement(&self) -> Option<usize> {
         self.statement
+    }
+
+    /// The day the statement's own closing balance is of, when its format says.
+    pub fn as_of(&self) -> Option<&str> {
+        self.as_of.get().map(String::as_str)
+    }
+
+    /// Keep the day the statement gave for its balance.
+    pub fn remember_as_of(&self, date: &str) {
+        let _ = self.as_of.set(date.to_string());
     }
 
     /// A fresh run-directory name: one of this module's prefixes plus a
@@ -772,6 +784,7 @@ impl StageArea {
             format,
             upload_name: upload_name.to_string(),
             statement,
+            as_of: OnceLock::new(),
             runs: AtomicU64::new(0),
             rules_in_play: Mutex::new(None),
             cards: Mutex::new(None),

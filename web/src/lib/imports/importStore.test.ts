@@ -381,6 +381,23 @@ describe("UNIT importStore — writing", () => {
         });
     });
 
+    it("sends the statement's date with its balance, and not without one", async () => {
+        const fetchMock = routes({...BASE_ROUTES, "/api/import/stage": STAGE, "/api/import/dry-run": DRY_RUN, "/api/import/commit": COMMIT});
+        vi.stubGlobal("fetch", fetchMock);
+        await importStore.offerFile(upload("bank.csv"));
+        importStore.setBalance("100.00");
+        importStore.setBalanceDate("2026-01-31");
+        await importStore.writeChanges();
+        expect(bodyOf(fetchMock, "/commit")).toMatchObject({balance: "100.00", balanceDate: "2026-01-31"});
+
+        fetchMock.mockClear();
+        await importStore.offerFile(upload("bank.csv"));
+        importStore.setBalance("");
+        importStore.setBalanceDate("2026-01-31");
+        await importStore.writeChanges();
+        expect(bodyOf(fetchMock, "/commit")).not.toHaveProperty("balanceDate");
+    });
+
     it("fills in missing details when that is all there is to do, and otherwise only when asked", async () => {
         const fill = {entries: 1, notes: 1, checkNumbers: 0, classes: 0, tags: 0, kept: 0, notEditable: 0, list: []};
         const idMatches = {new: 0, unchanged: 3, statusChanged: [], statusChangedTotal: 0, conflicting: [], conflictingTotal: 0, fill};

@@ -22,6 +22,7 @@ afterEach(() => {
     stop = null;
     goto.mockReset();
     reviewLaunch.close(null);
+    vi.useRealTimers();
 });
 
 describe("COMPONENT SyncStatusDot", () => {
@@ -62,7 +63,7 @@ describe("COMPONENT SyncStatusDot", () => {
 });
 
 describe("COMPONENT SyncNowButton", () => {
-    it("syncs on click and toasts what came in, with Review opening Review Recents", async () => {
+    it("syncs on click and toasts what came in, with Review opening Check new entries", async () => {
         const api = fakeSyncApi();
         stop = await startFakeSync(api);
         render(SyncNowButton);
@@ -106,6 +107,7 @@ describe("COMPONENT SyncNowButton", () => {
 
 describe("COMPONENT ProblemNotice", () => {
     it("shows who, the sentence, where data stops, a real link to fix it, and I've fixed it", async () => {
+        vi.setSystemTime(new Date(2026, 10, 15, 12)); // a date of another year is shown with it
         const onEffect = vi.fn();
         render(ProblemNotice, {problem: conAuthProblem(), scope: {connectionId: "c", accountKey: "k"}, onEffect});
         expect(screen.getByText("Your bank")).toBeTruthy();

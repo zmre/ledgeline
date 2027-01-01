@@ -18,7 +18,7 @@ function categorises(ops: readonly WireEditOp[]): boolean {
 
 /**
  * The staged transactions a run of `kind` covers. Review All is every one.
- * Review Unknowns is every unknown one, less those a held override already
+ * Categorize is every unknown one, less those a held override already
  * recategorised.
  *
  * A CSV dry run applies its overrides, so those rows already read as

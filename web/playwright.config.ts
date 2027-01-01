@@ -168,6 +168,26 @@ export default defineConfig({
             reuseExistingServer: false,
         },
         {
+            // The quick-edit engine (e2e/quickEdit.e2e.ts): another scratch copy
+            // of fixtures/review-rules/ (target/e2e-quick-edit/, gitignored),
+            // because the spec edits the journal and adds a rule while
+            // review.e2e.ts is counting on its own copy's entries.
+            command: `rm -rf ../target/e2e-quick-edit && mkdir -p ../target && cp -R ../fixtures/review-rules ../target/e2e-quick-edit && exec ${process.env.LEDGELINE_BIN ?? "../target/debug/ledgeline"} --server ../target/e2e-quick-edit/main.journal --port 5088 --allow-origin http://localhost:4173`,
+            env: ENGINE_ENV,
+            url: "http://127.0.0.1:5088/",
+            reuseExistingServer: false,
+        },
+        {
+            // The reconcile engine (e2e/reconcile.e2e.ts): fixtures/reconcile/
+            // in a SCRATCH COPY (target/e2e-reconcile/, gitignored) staged fresh
+            // on every run, because the spec finishes a statement, which writes
+            // the journal, and keeps a draft beside it.
+            command: `rm -rf ../target/e2e-reconcile && mkdir -p ../target && cp -R ../fixtures/reconcile ../target/e2e-reconcile && exec ${process.env.LEDGELINE_BIN ?? "../target/debug/ledgeline"} --server ../target/e2e-reconcile/books.journal --port 5087 --allow-origin http://localhost:4173`,
+            env: ENGINE_ENV,
+            url: "http://127.0.0.1:5087/",
+            reuseExistingServer: false,
+        },
+        {
             // The whole-book import engine (e2e/bookImport.e2e.ts): an empty
             // journal in target/e2e-book-import/, gitignored and staged fresh on
             // every run, because the spec imports a Quicken file into it.

@@ -69,10 +69,14 @@ export function unsureBalances({balances}: Pick<Arrival, "balances">): readonly 
 /** One of its records, or of the user's entries: `Line 42` or `Yours`. */
 export const oddPlace = ({line}: ArrivalSum["records"][number]): string => (line === null ? "Yours" : `Line ${line}`);
 
-/** That an account comes to what it does in `app`: null when it doesn't, or has something to look at, which `message` says. */
-export function sameBalanceWords({difference, fromStart, inFile, records}: ArrivalSum, app: string): string | null {
-    if (difference !== null || records.length > 0) return null;
-    return fromStart ? `Its balance is the same as in ${app}: ${groupDigits(inFile)}.` : `The file has the same for these days: ${groupDigits(inFile)}.`;
+/**
+ * That an account comes to what it does in `app`: null when it doesn't, or has something to look at, which `message` says.
+ * `besideReconciled` when what is reconciled in it is on the page too, which is another figure.
+ */
+export function sameBalanceWords({difference, fromStart, inFile, message}: ArrivalSum, app: string, besideReconciled = false): string | null {
+    if (difference !== null || message !== "") return null;
+    const said = fromStart ? `its balance is the same as in ${app}: ${groupDigits(inFile)}.` : `the file has the same for these days: ${groupDigits(inFile)}.`;
+    return besideReconciled ? `Counting everything, reconciled or not, ${said}` : `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
 }
 
 /** The one sentence to read. `saved` is after the import. */

@@ -97,7 +97,7 @@ What you say about a parent covers its children: with `Food` as `expenses:food`,
 
 A file exported from a single account, with no account list, takes its account name from its `Opening Balance` line, or failing that from the file name.
 
-[Review Unknowns and Review All](quickbooks.md#review-before-importing) work as they do for QuickBooks.
+[Categorize and Review All](quickbooks.md#review-before-importing) work as they do for QuickBooks.
 
 ## Did everything arrive?
 
@@ -115,7 +115,7 @@ From a terminal, `--strict` makes anything missing an error, before a line is wr
 
 ### Balances that differ
 
-The records of an account, its opening balance among them, add up to its balance in the app you exported from. Ledgeline adds them up from the file's own lines, and compares that with everything your journal has in the account from the first of those days to the last. Under each account in the list is whether the two are the same. When they aren't, the reason is one of these:
+The records of an account, its opening balance among them, add up to its balance in the app you exported from. Ledgeline adds them up from the file's own lines, and compares that with everything your journal has in the account from the first day in the file to the last. An account with an opening balance in the file had nothing before that, so there everything earlier counts too. Under each account in the list is whether the two are the same. When they aren't, the reason is one of these:
 
 - **A transfer is in it twice.** The app has the two halves with different amounts, or more than two weeks apart, so nothing shows that they are one, and each was written. Delete one of the two entries. This is said even when two such transfers cancel out, because the balance is wrong in between.
 - **A transfer isn't in the account's own list.** Another account has a transfer with this one, and this one doesn't. That is so in the app as well. Look there for which is right.
@@ -129,7 +129,7 @@ A file that begins in the middle of an account's history is compared for its own
 
 ### Compare the balances
 
-The result lists what each account holds now, to check against the app the file came from. If one differs, look first for entries you had in your journal before, and for records left out.
+The result lists what each account holds now, to check against the app the file came from. If one differs, look first for entries you had in your journal before, and for records left out. If a reconciled balance doesn't match your statement, open the account on the [Reconcile page](../journal/reconciling.md), which helps you find what differs.
 
 ## What gets written
 
@@ -205,6 +205,8 @@ hledger has no reconciled mark, so Ledgeline records what the file says is recon
 
 Everything in checking through January 12 is reconciled, except the groceries. `statement:` is the total of what is reconciled, so it should be the balance on the statement you last reconciled. The `= $760.00` is the balance of the whole account, with the groceries in it. `from-import:` says that Ledgeline worked these figures out. If someone later changes, adds or deletes an entry from before that day by hand, hledger stops and reports the difference.
 
+Your next statement picks up from there on the [Reconcile](../journal/reconciling.md) page. You can also reopen the imported one there and check it against the paper. Once you have, the balance is yours: the `from-import:` tag goes, and later imports don't change it.
+
 To see an account's reconciled balance from a terminal, leave out what is outstanding:
 
 ```sh
@@ -217,7 +219,7 @@ Each account's row gives its last reconciled day and balance before you import, 
 
 > Checking: reconciled in the QIF file through Jan 12, 2026, balance $800.00. Does that match your last statement?
 
-Compare it with the statement, and answer **Yes** or **No**. Either way you can import: the answer is for you, and isn't written. When the file has a last statement of its own with another figure for that day, the row says so. The figure is lower or higher than the statement's when:
+That balance is what is reconciled, so it can be far from what the account holds now. The line under it is the [whole balance](#balances-that-differ), reconciled or not. Compare the reconciled one with the statement, and answer **Yes** or **No**. Either way you can import: the answer is for you, and isn't written. When the file has a last statement of its own with another figure for that day, the row says so. The figure is lower or higher than the statement's when:
 
 - a reconciled record [can't be read](#records-it-cant-read) and is left out, which the panel tells you;
 - the account's opening balance was never reconciled in the source app;
@@ -292,9 +294,9 @@ The action says which way the money goes, and the amount has no sign. When it ha
 
 - A minus on income or on `RtrnCap` takes money back, as a corrected dividend does.
 - A minus on a sale means that its commission was more than the shares were worth, if that adds up. Otherwise a purchase and a sale go the way their action says.
-- A minus on a fee or a withdrawal means that money came back, unless your app writes one for all money that goes out. Ledgeline looks at the other half of the transfer, then at the purchases in the file, then at the other withdrawals and fees. What nothing explains is listed under [Balances that differ](#balances-that-differ).
+- A minus on a fee or a withdrawal means that money came back, unless your app writes one for all money that goes out. Ledgeline looks at the other half of the transfer, then at the purchases in the file, then at the other withdrawals and fees. An amount without a minus goes the way its action says, unless the file shows that money going out has one. When every fee and withdrawal has a minus and the purchases have none, both are possible, so each is listed under [Balances that differ](#balances-that-differ) for you to check.
 
-An action ending in `X` (`BuyX`, `SellX`, `DivX` …) moves the cash through the `L` account instead of the investment account's own cash.
+An action ending in `X` (`BuyX`, `SellX`, `DivX` …) moves the cash through the `L` account instead of the investment account's own cash. `MiscExpX` and `MiscIncX` can have both a category and an account there, as `LFees|[Checking]`: the fee is in `Fees`, and `Checking` paid it.
 
 The commodity is the security's ticker from the file's `!Type:Security` list (`ACME`), or the name the record uses when the file has no list (`"ACME Index Fund"`, quoted because it has spaces). When the price times the shares isn't exactly the value, the total is written instead (`40 ACME @@ $2003.10`).
 

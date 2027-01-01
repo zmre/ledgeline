@@ -62,6 +62,7 @@ async fn request(
     uri: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    let uri = common::as_read(state, method, uri).await;
     let builder = Request::builder()
         .method(method)
         .uri(uri)
@@ -289,6 +290,60 @@ async fn external_change_yields_409_and_resyncs_snapshot() {
     assert_eq!(transaction_count(&state).await, 1);
     // The external content was NOT clobbered.
     assert_eq!(std::fs::read_to_string(&path).unwrap(), external);
+    let _ = std::fs::remove_file(&path);
+}
+
+/// An index is only a place: once an entry is added above it, it is another
+/// entry's. A change made for the one the client read must not land on that.
+#[tokio::test]
+async fn a_change_to_an_entry_that_moved_is_a_409_and_writes_nothing() {
+    let (state, path) = state_for(THREE_TXNS);
+    // Entry 2 is B, and that is what the client read.
+    let read = common::as_read(&state, "DELETE", "/api/transactions/2").await;
+    let grown =
+        format!("2023-12-31 * Opening\n    assets:bank  $9.00\n    equity:opening\n\n{THREE_TXNS}");
+    std::fs::write(&path, &grown).unwrap();
+    state.refresh().expect("refreshes");
+
+    let replacement = json!({
+        "date": "2024-01-02",
+        "description": "B, put right",
+        "postings": [
+            { "account": "expenses:b",
+              "amount": { "commodity": "$", "quantity": { "mantissa": "250", "places": 2 } } },
+            { "account": "assets:bank" }
+        ]
+    });
+    for (method, body) in [
+        ("DELETE", None),
+        ("PUT", Some(replacement)),
+        ("PATCH", Some(json!({ "status": "pending" }))),
+    ] {
+        let (status, _) = request(&state, method, &read, body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{method}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), grown, "{method}");
+    }
+
+    // At its new place it is the entry that was read.
+    let moved = read.replace("/2?", "/3?");
+    let (status, _) = request(&state, "DELETE", &moved, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("* B"));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[tokio::test]
+async fn a_change_that_does_not_say_which_text_it_is_for_is_a_400() {
+    let (state, path) = state_for(THREE_TXNS);
+    for (method, body) in [
+        ("DELETE", None),
+        ("PATCH", Some(json!({ "status": "pending" }))),
+    ] {
+        // The `?` keeps the helper from adding what every client sends.
+        let (status, _) = request(&state, method, "/api/transactions/2?", body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{method}");
+    }
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), THREE_TXNS);
     let _ = std::fs::remove_file(&path);
 }
 

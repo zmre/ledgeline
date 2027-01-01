@@ -274,7 +274,10 @@ impl ImportHost for BooksHost {
         Ok(EditorGuard::new(slot))
     }
 
-    fn save_and_publish(&self, slot: &mut Option<JournalEditor>) -> Result<(), ImportError> {
+    fn save_and_publish(
+        &self,
+        slot: &mut Option<JournalEditor>,
+    ) -> Result<Option<u64>, ImportError> {
         let editor = ledgeline_core::import::bound(slot)?;
         let written = editor.dirty_sources();
         if let Err(error) = editor.save() {
@@ -283,7 +286,8 @@ impl ImportHost for BooksHost {
         }
         self.publish(slot);
         self.0.folder.announce_written(&written, Wrote::Anything);
-        Ok(())
+        // Nothing is kept here to undo.
+        Ok(None)
     }
 
     fn resync_from_disk(&self, slot: &mut Option<JournalEditor>) -> Result<(), ImportError> {

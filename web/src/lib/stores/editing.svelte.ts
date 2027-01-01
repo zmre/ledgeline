@@ -6,11 +6,14 @@
 // conflict banner (409 ⇒ the file changed on disk) and a transient toast for
 // inline-edit failures.
 
-import {LedgelineApi, type AddTransactionBody, type PatchTransactionBody, type ReplaceTransactionBody, type WireBatchEdit} from "#lib/api/native.js";
-import {decodeBatchResult} from "#lib/api/reviewDecode.js";
+import {LedgelineApi, type AddTransactionBody, type ReplaceTransactionBody, type UndoableChange, type WireBatchEdit} from "#lib/api/native.js";
+import {confirmStatus, fingerprintOf, guarded, saveBatch, type SeenEntry} from "#lib/reconcile/guard.svelte.js";
 import type {BatchResult} from "#lib/review/types.js";
-import {classify, type EditFailure, type EditResult} from "#lib/api/editFailure.js";
+import {ChangeCancelled, classify, type EditFailure, type EditResult} from "#lib/api/editFailure.js";
+import {statusPatch} from "#lib/api/editMapping.js";
+import type {TxnStatus} from "#lib/domain/types.js";
 import {journal} from "./journal.svelte";
+import {lastChange} from "./lastChange.svelte";
 import {settings} from "./settings.svelte";
 
 // The taxonomy itself lives in `api/editFailure.ts` so the rules editor can
@@ -27,14 +30,18 @@ let canEdit = $state(false);
 /** Non-null when the last probe could not REACH the server, so `canEdit` is stale rather than known. */
 let probeError = $state<string | null>(null);
 let busy = $state(false);
+let wrote = false;
 /** True after a 409: the file changed on disk — the page shows a refresh banner. */
 let conflict = $state(false);
 /** Transient failure from an INLINE edit (no modal to host the message) → a toast. */
 let notice = $state<EditFailure | null>(null);
+/** The entries whose mark is being changed. */
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, nothing draws it
+const marking = new Set<number>();
 
-function client(): LedgelineApi | null {
+function client(onUndoable?: (change: UndoableChange) => void): LedgelineApi | null {
     const url = settings.serverUrl;
-    return url === null ? null : new LedgelineApi(url);
+    return url === null ? null : new LedgelineApi(url, {onUndoable});
 }
 
 /**
@@ -50,17 +57,21 @@ async function run(action: (api: LedgelineApi) => Promise<unknown>): Promise<Edi
 
 /** `run`, keeping what the write answered (the new transaction's index, a batch's result). */
 async function runFor<T>(action: (api: LedgelineApi) => Promise<T>): Promise<WriteResult<T>> {
-    const api = client();
+    const made: UndoableChange[] = [];
+    const api = client((change) => made.push(change));
     if (api === null) return {ok: false, failure: {kind: "unavailable", message: "No server is configured."}};
     busy = true;
     try {
         const value = await action(api);
+        wrote = true;
         // `force`: a refresh already in flight issued its GETs BEFORE this
         // write, so joining it would confirm the edit against pre-write data
         // and then bank that as the current fingerprint — which suppresses the
         // swap for the correct data when it does arrive (FE-5e).
         await journal.refresh({force: true});
         conflict = false;
+        // Announced once the page shows it, so the bar and the row agree.
+        for (const change of made) lastChange.made(change);
         return {ok: true, value};
     } catch (error) {
         const failure = classify(error);
@@ -72,7 +83,7 @@ async function runFor<T>(action: (api: LedgelineApi) => Promise<T>): Promise<Wri
         }
         return {ok: false, failure};
     } finally {
-        busy = false;
+        busy = wrote = false;
     }
 }
 
@@ -84,6 +95,14 @@ export const editing = {
     /** A mutation (or its follow-up refetch) is in flight. */
     get busy(): boolean {
         return busy;
+    },
+    /**
+     * The books are being read again because of what this page wrote. Not so
+     * after a refused write, nor while one is still on its way: what is read
+     * then is somebody else's change.
+     */
+    get wrote(): boolean {
+        return wrote;
     },
     /** The journal changed on disk under an edit; the page shows a refresh banner until cleared. */
     get conflict(): boolean {
@@ -99,9 +118,12 @@ export const editing = {
     clearNotice(): void {
         notice = null;
     },
-    /** Publish an inline-edit failure as a toast (the popup surfaces its own errors instead). */
+    /**
+     * Publish an inline-edit failure as a toast (the popup surfaces its own
+     * errors instead). A change the user backed out of is not one.
+     */
     reportFailure(failure: EditFailure): void {
-        notice = failure;
+        if (failure.kind !== "cancelled") notice = failure;
     },
 
     /** Why the last probe couldn't be answered, or null when it was. Non-null means `canEdit` is a GUESS. */
@@ -138,7 +160,15 @@ export const editing = {
 
     /** ADD a whole transaction (the card's add mode). Answers the new transaction's index. */
     add(body: AddTransactionBody): Promise<WriteResult<number>> {
-        return runFor(async (api) => (await api.addTransaction(body)).index);
+        return runFor((api) =>
+            guarded(
+                api,
+                "add",
+                {change: {add: body}},
+                async () => (await api.addTransaction(body)).index,
+                (answer) => answer.index ?? 0
+            )
+        );
     },
     /**
      * Apply `edits` as ONE write (the card's single mode): the
@@ -146,7 +176,7 @@ export const editing = {
      * other edit here does.
      */
     batch(edits: WireBatchEdit[]): Promise<WriteResult<BatchResult>> {
-        return runFor(async (api) => decodeBatchResult(await api.batchTransactions({edits})));
+        return runFor((api) => saveBatch(api, edits));
     },
     /**
      * Any other journal write through the same path — the transfer-matching
@@ -157,15 +187,51 @@ export const editing = {
         return runFor(action);
     },
     /** REPLACE a whole transaction. */
-    replace(index: number, body: ReplaceTransactionBody): Promise<EditResult> {
-        return run((api) => api.replaceTransaction(index, body));
+    replace(seen: SeenEntry, body: ReplaceTransactionBody): Promise<EditResult> {
+        return run(async (api) => {
+            const {index} = seen;
+            const fingerprint = await fingerprintOf(api, seen);
+            return guarded<unknown>(
+                api,
+                "edit",
+                {change: {replace: {index, fingerprint, transaction: body}}},
+                () => api.replaceTransaction(index, fingerprint, body),
+                () => null
+            );
+        });
     },
-    /** Surgical PATCH (inline description / account edits). */
-    patch(index: number, patch: PatchTransactionBody): Promise<EditResult> {
-        return run((api) => api.patchTransaction(index, patch));
+    /**
+     * Change the mark of a transaction (the row's status button and `s`).
+     * `reconciled`: it is on a statement, so taking its mark away asks first.
+     */
+    async setStatus(seen: SeenEntry, from: TxnStatus, to: TxnStatus, reconciled: boolean): Promise<EditResult> {
+        const {index} = seen;
+        // A second press before the first has landed: its row still shows the
+        // old mark, so it asks for the same new one.
+        if (marking.has(index)) return OK;
+        marking.add(index);
+        try {
+            return await run(async (api) => {
+                const fingerprint = await fingerprintOf(api, seen);
+                if (reconciled && from === "cleared" && !(await confirmStatus())) throw new ChangeCancelled();
+                return api.patchTransaction(index, fingerprint, statusPatch(to));
+            });
+        } finally {
+            marking.delete(index);
+        }
     },
     /** DELETE a transaction (the table's `x`, the card's delete). */
-    remove(index: number): Promise<EditResult> {
-        return run((api) => api.deleteTransaction(index));
+    remove(seen: SeenEntry): Promise<EditResult> {
+        return run(async (api) => {
+            const {index} = seen;
+            const fingerprint = await fingerprintOf(api, seen);
+            return guarded<unknown>(
+                api,
+                "delete",
+                {change: {delete: {index, fingerprint}}},
+                () => api.deleteTransaction(index, fingerprint),
+                () => null
+            );
+        });
     },
 };

@@ -19,7 +19,7 @@ use ledgeline_core::qb_journal::{ImportSource, QbJournal, SourceRole};
 use ledgeline_core::reconcile::checkpoint::names_its_statement;
 use ledgeline_core::reconcile::{
     AccountFlags, CheckpointSpec, Checkpoints, FlaggedEntry, HeldLines, NoCheckpoint, OUTSTANDING,
-    Place, RECONCILED, plan_flags_with, readable_date, set_tag,
+    Place, RECONCILED, Restated, plan_flags_with, set_tag, words::date as readable_date,
 };
 use ledgeline_core::reimport::{ID_TAG, IdIndex, RowClassification};
 use ledgeline_core::{Dec, JournalEditor};
@@ -152,7 +152,7 @@ impl Marks {
             checkpoint: flags.no_checkpoint.is_none() && flags.through.is_some(),
             recorded: flags.recorded,
             unrecorded: flags.unrecorded,
-            corrects: flags.corrects.as_ref().map(|check| check.date.clone()),
+            corrects: flags.corrects.first().map(|check| check.date.clone()),
             message: redactor.apply(&message),
         }
     }
@@ -214,25 +214,13 @@ impl Marks {
                 counted(flags.unrecorded, "entry is", "entries are")
             ));
         }
-        if let Some(corrected) = &flags.corrects {
-            let about = if said.is_empty() {
-                format!("{name}: this")
-            } else {
-                "This".to_string()
+        for (nth, corrected) in flags.corrects.iter().enumerate() {
+            let about = match nth {
+                0 if said.is_empty() => format!("{name}: this"),
+                0 => "This".to_string(),
+                _ => "This also".to_string(),
             };
-            let date = readable_date(&corrected.date);
-            said.push(if corrected.computed {
-                format!(
-                    "{about} adds entries from before {date}, so the balance an earlier import \
-                     wrote for that day is corrected to include them."
-                )
-            } else {
-                format!(
-                    "{about} adds entries from before {date}, when you last reconciled this \
-                     account. They are marked as not on that statement. Its balance stays as you \
-                     entered it, and the balance check of that day is corrected."
-                )
-            });
+            said.push(corrected.message(&about));
         }
         said.join(" ")
     }
@@ -588,6 +576,7 @@ pub(crate) fn plan(
     let mut planned = PlannedMarks::default();
     let mut tags: BTreeMap<u32, Vec<EditOp>> = BTreeMap::new();
     let mut checkpoints: Vec<CheckpointSpec> = Vec::new();
+    let mut restated = Restated::new();
     let told = told(journal, &held);
     for (&position, entry) in &told {
         let was = &journal.transactions[position];
@@ -736,6 +725,7 @@ pub(crate) fn plan(
             }
         }
         checkpoints = plan.checkpoints;
+        restated = plan.restated;
         planned.accounts = plan.accounts;
     }
 
@@ -772,6 +762,7 @@ pub(crate) fn plan(
             additions: additions.into_iter().map(|(what, _)| what).collect(),
             labels,
             checkpoints,
+            restated,
         },
         planned,
     ))

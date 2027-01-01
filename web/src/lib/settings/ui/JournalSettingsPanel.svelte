@@ -2,8 +2,9 @@
     // Settings → Journal: how the list lays out a transaction (`journalRows`,
     // `journalAmounts`), the automatic running balance (`journalAutoRunning`,
     // also in the list's View menu), and keeping journal files in date order
-    // (`autoSortJournal`); and whether imports write implied costs out
-    // (`importExplicitCosts`). The `d` toggle (`journalDetail`) has no control
+    // (`autoSortJournal`); whether finishing a reconciliation marks entries
+    // cleared (`reconcileMarksCleared`); and whether imports write implied costs
+    // out (`importExplicitCosts`). The `d` toggle (`journalDetail`) has no control
     // here: it is a reading mode, switched from the list.
     //
     // Date order:
@@ -153,6 +154,26 @@
         <p class="text-sm text-muted">
             Only transactions move. Directives, includes and comments stay exactly where they are, and same-day transactions keep their order. A file with dates
             that have no year is left as it is.
+        </p>
+    </section>
+
+    <section class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="text-base font-semibold">Reconciling</h2>
+            {@render pinFor("reconcileMarksCleared", "journal-reconcile-pin")}
+        </div>
+        <label class="flex cursor-pointer items-center gap-3">
+            <input
+                type="checkbox"
+                class="toggle toggle-primary"
+                checked={settings.reconcileMarksCleared}
+                onchange={(e) => (settings.reconcileMarksCleared = e.currentTarget.checked)}
+                data-testid="journal-reconcile-clears"
+            />
+            <span>When I finish reconciling, mark entries cleared (<code>*</code>)</span>
+        </label>
+        <p class="text-sm text-muted">
+            Turn this off if <code>*</code> means something else in your journal. The statement's date and balance are recorded either way.
         </p>
     </section>
 

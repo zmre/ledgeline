@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use ledgeline_core::Dec;
 use ledgeline_core::edit::render_amount;
 use ledgeline_core::model::{Journal, Posting, PostingType, Tindex, Transaction};
-use ledgeline_core::reconcile::readable_date;
+use ledgeline_core::reconcile::words::date as readable_date;
 use ledgeline_core::reimport::ID_TAG;
 use ledgeline_core::reports::account_types::AccountType;
 use ledgeline_core::view::Classes;
@@ -71,6 +71,12 @@ impl Fit {
     /// new one's is left out.
     pub(crate) fn is_only_an_id(&self) -> bool {
         self.sides.is_empty() && self.rest == Rest::None
+    }
+
+    /// The lines of `held`, the person's entry, that are one of the new one's.
+    pub(crate) fn lines_in(&self, held: &Transaction) -> impl Iterator<Item = usize> {
+        let placed = self.placed.iter();
+        placed.filter_map(|(_, line)| line.place_in(held))
     }
 
     /// Whether a line of the new one is in `entry`, another than the one it is the
@@ -255,9 +261,11 @@ impl Books<'_> {
         let mut fit = Fit::default();
         let mut used: HashSet<usize> = HashSet::new();
         let mut in_the_way = None;
+        // One that an import wrote by itself has its id, and that goes with it.
+        let is_side = |line: usize| sides_of(row).iter().any(|side| side.line == line);
         let id_of = |line: usize, entry: &Transaction| {
             let id = self.known.there.get(&(at, line))?.id.clone()?;
-            (!ids_of(entry).contains(&id.as_str())).then_some(id)
+            (!is_side(line) && !ids_of(entry).contains(&id.as_str())).then_some(id)
         };
         for line in own_lines(around) {
             let wanted = &row.transaction.postings[line];

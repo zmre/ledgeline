@@ -76,7 +76,7 @@ The cutoff is saved as `ignore-problems-through` in the ledger's [`ledgeline.tom
 
 [Customer name variants](#customer-name-variants) and [Recurring revenue moved to deferred](#recurring-revenue-moved-to-deferred) each sum up many transactions in one finding. A hidden transaction is left out before they are counted, so the finding's count and names change, or it goes away when fewer than two spellings (or no transactions) are left.
 
-The [Unknowns](review.md) review queue leaves out a transaction whose Uncategorized finding is hidden, by the tag or the date, so it counts the same transactions as the drawer.
+The [**Categorize**](review.md) queue leaves out a transaction whose Uncategorized finding is hidden, by the tag or the date, so it counts the same transactions as the drawer.
 
 ### Seeing what is hidden
 
@@ -113,6 +113,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Broken match](#broken-match) | `broken-match` |
 | [Unusual clearing posting](#unusual-clearing-posting) | `unusual-clearing` |
 | [Posting to a closed account](#posting-to-a-closed-account) | `posted-after-closed` |
+| [Reconciled period changed](#reconciled-period-changed) | `reconciled-changed` |
 | [Recognition file included](#recognition-file-included) | `recognition-file-included` |
 | [Duplicate recognition entry](#duplicate-recognition-entry) | `recognition-duplicate` |
 | [Schedule total mismatch](#schedule-total-mismatch) | `recognition-sum` |
@@ -151,6 +152,7 @@ The bottom of the drawer says how many findings are hidden, for example **3 hidd
 | [Broken match](#broken-match) | warning | transaction |
 | [Unusual clearing posting](#unusual-clearing-posting) | info | transaction |
 | [Posting to a closed account](#posting-to-a-closed-account) | warning | transaction |
+| [Reconciled period changed](#reconciled-period-changed) | warning | transaction |
 | [Recognition file included](#recognition-file-included) | warning | transaction |
 | [Duplicate recognition entry](#duplicate-recognition-entry) | warning | transaction |
 | [Schedule total mismatch](#schedule-total-mismatch) | warning | transaction |
@@ -401,7 +403,7 @@ These checks cover the whole journal, including transactions dated in the future
 
 ### Pending
 
-The transaction is marked pending with `!`. Pending usually means "not yet confirmed by the bank". Once it clears, mark it cleared: click its status badge, or press <kbd>s</kbd> with the row under the cursor until it shows `*`.
+The transaction is marked pending with `!`. Pending usually means "not yet confirmed by the bank". Once it clears, mark it cleared: click its status icon, or press <kbd>s</kbd> with the row under the cursor, until it shows a tick.
 
 ### Uncategorized
 
@@ -453,6 +455,28 @@ account assets:bank:old  ; closed: 2026-06-30
 ```
 
 A posting on the closing date itself is fine. The transaction may be a late entry for the wrong account, or the account isn't really closed yet. Move the posting to the account that replaced it, or change or remove the `closed:` tag in [Settings → Accounts](../settings/accounts.md). A closed account also no longer appears in account pickers and autocomplete after its date.
+
+### Reconciled period changed
+
+A `Statement balance` entry records what your statement said (`statement:995.00`), and the entries on that statement no longer add up to it. The problem is on that entry, and the message says how far off it is:
+
+> March 31 no longer matches your checking statement. It's off by $7.50 since you reconciled it. “Bookshop” on March 20 isn't cleared, so it may be new.
+
+Something dated by that day was added, deleted, or given another amount, date or account since you reconciled. When one entry is exactly the difference and either isn't cleared or looks like a copy of another, the message names it. That is a likely cause, not a certain one: the journal keeps no copy of what it said before, so a deleted or edited entry can't be named.
+
+**See what changed** opens the [Reconcile](reconciling.md) page on that account. For each likely entry, choose:
+
+- **It wasn't on that statement** when the entry is real but the bank hadn't seen it yet. Ledgeline corrects the statement's record and any later ones, and the entry waits for the next statement.
+- **It's a duplicate, delete it** when it is in your books twice.
+- **Open it** to put its amount, date or account back.
+
+When no entry stands out, or the statement itself was reconciled wrongly, **Reopen** goes through it again. Only an account's newest statement can be reopened. When there are later ones, take those back first.
+
+[Undo](index.md#undo) takes back any of these.
+
+A change carries into every later statement, so only the first period it touches is listed. Changing a payee, a category or a note never causes this. If the entry's `statement:` value isn't a plain number, the message says the period can't be checked.
+
+This check counts everything through the end of the statement's day. hledger's [balance assertion](#balance-assertion) stops at the entry's place in the file, so an entry of the same day further down is caught here and not by hledger. See [Reconciled entries](../imports/qif.md#reconciled-entries) for how the tags work.
 
 The next six checks run only when the [revenue and expense recognition](accrual-recognition.md) helpers are on. They compare the journal with the schedules in the recognition file.
 

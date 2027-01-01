@@ -14,11 +14,12 @@
     // in `bookMapping.ts`, `bookProblems.ts`, `bookArrival.ts` and
     // `qbJournalModel.ts`.
     //
-    // Review Unknowns and Review All open the overlay over the built
+    // Categorize and Review All open the overlay over the built
     // transactions, as the CSV dry run does. Its saves are held, and ride on
     // the Import. There is no "Remember as a rule" here: a name maps a whole
     // account, so there is no payee rule to write.
     import AsyncSection from "#ui/components/AsyncSection.svelte";
+    import {ChangeCancelled} from "#lib/api/editFailure.js";
     import {reviewLaunch} from "#lib/review/ui/launch.svelte.js";
     import {journal} from "#lib/stores/journal.svelte.js";
     import {settings} from "#lib/stores/settings.svelte.js";
@@ -250,6 +251,11 @@
                         {/if}
                     </section>
 
+                    {#if preview.refused !== null}
+                        <div class="alert items-start rounded-box py-2 text-sm alert-warning" role="alert" data-testid="imports-refused">
+                            <span class="break-words">This can't be imported as it is. {preview.refused}</span>
+                        </div>
+                    {/if}
                     {#if preview.arrival !== null}<ArrivalCount
                             arrival={withMatched(preview.arrival, qbJournalStore.matchedCount, qbJournalStore.isSameChanged)}
                             saved={false}
@@ -335,7 +341,9 @@
                     >
                         {#if qbJournalStore.commitError !== null}
                             <p class="text-sm text-error-text" role="alert" data-testid="qb-commit-error">
-                                {notImportedWords(qbJournalStore.commitError.message)}
+                                {qbJournalStore.commitError instanceof ChangeCancelled
+                                    ? "Nothing was imported. Your answers are still here."
+                                    : notImportedWords(qbJournalStore.commitError.message)}
                             </p>
                         {:else if qbJournalStore.sameMoved}
                             <p class="text-sm text-error-text" role="alert" data-testid="qb-same-moved">

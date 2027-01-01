@@ -43,6 +43,7 @@ import type {RulesDraft} from "./types";
 import type {FormItem, RulesForm} from "./model";
 import {baseName, importPrefill} from "./ruleBuilder";
 import {appendRuleTo} from "./ruleSave";
+import {importAsking} from "#lib/reconcile/guard.svelte.js";
 import {dataView, type DataView} from "#lib/stores/loadState.js";
 import {createResource} from "#lib/stores/resource.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
@@ -110,7 +111,10 @@ export const dryRun = createResource<ImportRunBody, DryRunResult>(async (serverU
  */
 export const committed = createResource<WriteRequest, CommitResult>(async (serverUrl, request) => {
     const api = new LedgelineApi(serverUrl);
-    const raw = request.kind === "import" ? await api.importCommit(request.body) : await api.importSaveCsv(request.body);
+    const raw =
+        request.kind === "import"
+            ? await importAsking((intoReconciled) => api.importCommit({...request.body, ...intoReconciled}))
+            : await api.importSaveCsv(request.body);
     // Both responses decode as a `CommitResult`: save-csv sends `{csvWritten}`
     // and the decoder already reads an absent `journalWritten` as "no journal
     // was touched", which is exactly what happened.
@@ -131,6 +135,8 @@ let csvPathTouched = $state(false);
 let journalId = $state<string | null>(null);
 let balance = $state("");
 let balanceAccount = $state("");
+/** The statement's date, `YYYY-MM-DD`. Empty: the engine takes the file's own. */
+let balanceDate = $state("");
 /**
  * The user has aimed the assertion themselves, so choosing a different rules
  * file must not re-aim it.
@@ -264,6 +270,7 @@ function resetFlow(): void {
     csvPathTouched = false;
     balance = "";
     balanceAccount = "";
+    balanceDate = "";
     balanceAccountTouched = false;
     writeAssertion = true;
     fillPick = null;
@@ -293,6 +300,7 @@ function seedFrom(file: StagedFile, journals: readonly JournalTarget[]): void {
     csvPathTouched = false;
     journalId = defaultJournalId(file.defaults, journals);
     balance = file.statement?.ledgerBalance ?? "";
+    balanceDate = file.statement?.balanceAsOf ?? "";
     balanceAccountTouched = false;
     seedBalanceAccount();
 }
@@ -328,6 +336,7 @@ function runBody(): ImportRunBody | null {
         journalId,
         balance: trimmedBalance === "" ? null : trimmedBalance,
         balanceAccount: trimmedBalance === "" ? null : balanceAccount.trim(),
+        ...(trimmedBalance === "" || balanceDate === "" ? {} : {balanceDate}),
         // Only when there are some: a body with no review edits is exactly the
         // one sent before review existed.
         ...withOverrides(),
@@ -509,6 +518,9 @@ export const importStore = {
     get balanceAccount(): string {
         return balanceAccount;
     },
+    get balanceDate(): string {
+        return balanceDate;
+    },
     get writeAssertion(): boolean {
         return writeAssertion;
     },
@@ -538,6 +550,10 @@ export const importStore = {
     setBalanceAccount(value: string): void {
         balanceAccount = value;
         balanceAccountTouched = true;
+        this.invalidateRun();
+    },
+    setBalanceDate(value: string): void {
+        balanceDate = value;
         this.invalidateRun();
     },
     setWriteAssertion(value: boolean): void {

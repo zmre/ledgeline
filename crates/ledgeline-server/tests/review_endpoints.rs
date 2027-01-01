@@ -935,6 +935,32 @@ async fn a_batch_applies_every_surgical_header_and_posting_op() {
 }
 
 #[tokio::test]
+async fn a_batch_clears_one_posting() {
+    let dir = fixture_copy(None);
+    let state = state_in(&dir);
+    let before = queue(&state, "unknowns", "").await;
+    let card = item(&before["items"], "2026-10-12", "4412");
+    let main = read(&dir, "review.journal");
+    let (status, body, text) = batch(
+        &state,
+        json!([{"index": card["index"], "fingerprint": card["fingerprint"], "ops": [
+            {"op": "setPostingStatus", "posting": 1, "status": "cleared"},
+        ]}]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    // The card is the only side a bank clears, so the entry has the mark.
+    assert_eq!(body["edited"][0]["status"], "cleared");
+    assert_eq!(
+        read(&dir, "review.journal"),
+        main.replace(
+            "2026-10-12 SQ *BLUE BOTTLE 4412",
+            "2026-10-12 * SQ *BLUE BOTTLE 4412"
+        )
+    );
+}
+
+#[tokio::test]
 async fn the_new_ops_refuse_bad_input_as_400s_and_write_nothing() {
     let dir = fixture_copy(None);
     let state = state_in(&dir);
@@ -948,6 +974,7 @@ async fn the_new_ops_refuse_bad_input_as_400s_and_write_nothing() {
         json!({"op": "setCode", "code": "a)b"}),
         json!({"op": "setCode", "code": ""}),
         json!({"op": "setStatus", "status": "bogus"}),
+        json!({"op": "setPostingStatus", "posting": 0, "status": "bogus"}),
         json!({"op": "setTxnComment", "comment": "fine\nnote: tag"}),
         json!({"op": "setTxnComment", "comment": "a\rb"}),
         json!({"op": "setPostingComment", "posting": 0, "comment": "a\u{0}b"}),

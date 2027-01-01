@@ -161,7 +161,7 @@ Each sync, whether you clicked or it ran on its own, follows the same steps for 
 
 Step 4 appends like any import, so a late-posting row can leave the journal out of date order. Turn on **Settings → Journal → Keep in date order** to have every sync re-sort the file it wrote to. See [Re-sorting by date](new-transactions.md#re-sorting-by-date).
 
-New transactions are written without a `reviewed:` tag, so they show up in **Review Recents**, and the uncategorized ones in **Review Unknowns**. After **Sync now**, a message such as "Synced 3 accounts · 9 new transactions" appears with a **Review** button.
+New transactions are written without a `reviewed:` tag, so they show up in **Check new entries**, and the uncategorized ones in **Categorize**. After **Sync now**, a message such as "Synced 3 accounts · 9 new transactions" appears with a **Review** button.
 
 ### Dates and pending transactions
 
@@ -304,6 +304,10 @@ Click an account's name to open its drawer. It shows where the account goes (**C
 ### The balance check
 
 After each sync, Ledgeline compares the balance SimpleFIN reports with your ledger's balance for the account on the same date. A difference is the best sign that a transaction is missing. It never stops a sync. See [Ledger differs from bank](#balance).
+
+### Late transactions in a reconciled month
+
+A bank can send a transaction dated in a month you have already [reconciled](../journal/reconciling.md). A sync handles it [as an import does](new-transactions.md#write-the-changes): it is tagged `outstanding:`, the balance recorded for that statement is corrected, and it waits for the next statement. If that balance can't be corrected, for example because it is in a file outside your journal's folder that Ledgeline doesn't change, the sync leaves that account's new transactions out and says why, and what to change if you can. A balance you wrote yourself never stops a sync, so if a late transaction makes one wrong, [Problems](../journal/problems.md) lists it.
 
 ## Manual downloads
 
@@ -545,7 +549,7 @@ This is the same message the New transactions tab shows when it can't run hledge
 - the bank reports the balance with the opposite sign;
 - the opening balance is wrong.
 
-**What to do.** Press **Show me** to open the journal on this account's [running balance](../journal/running-balances.md) and look for where it drifts. If the difference is exactly twice the balance, set **Balance sign** to **Reversed** in the account's drawer. This is a note, not an error. It never stops a sync.
+**What to do.** Press **Find out why** to [reconcile the account](../journal/reconciling.md) against its statement, which names what could explain the difference. Or press **Show me** to open the journal on this account's [running balance](../journal/running-balances.md) and look for where it drifts. If the difference is exactly twice the balance, set **Balance sign** to **Reversed** in the account's drawer. This is a note, not an error. It never stops a sync.
 
 <a id="target"></a>
 

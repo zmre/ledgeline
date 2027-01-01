@@ -25,6 +25,7 @@ pub mod register_sums;
 pub mod review;
 pub mod sources;
 pub mod stage;
+pub mod statement;
 
 pub use error::{ImportError, TOOL_OUTPUT_LINES, editing_disabled, tool_output_tail};
 pub use handles::{

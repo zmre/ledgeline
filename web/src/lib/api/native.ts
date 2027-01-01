@@ -109,6 +109,18 @@ function unmappedFailure(status: number, message: string, statusLine: string): E
 export {ConflictError, NotFoundError, ValidationError};
 
 /**
+ * 422 on an import's commit: it changes an entry on a statement a person
+ * reconciled, and the message says which. Nothing was written; the same body
+ * with `intoReconciled` writes it.
+ */
+export class IntoReconciledError extends Error {
+    constructor(message: string, options?: ErrorOptions) {
+        super(message, options);
+        this.name = "IntoReconciledError";
+    }
+}
+
+/**
  * Bank sync: the engine REFUSED, and said why in a structured
  * `WireProblem` (HTTP 422 `{problem}`), so the wizard can show the plan's
  * wording and its one action — "This token was already used…" with Open
@@ -632,6 +644,8 @@ export interface ImportRunBody {
     journalId: string;
     balance: string | null;
     balanceAccount: string | null;
+    /** The day `balance` is of. Omitted, the engine uses the file's own. */
+    balanceDate?: string;
     /**
      * Review edits to staged transactions, applied by the engine
      * to the regenerated entries before they are shown or appended. Omitted
@@ -663,6 +677,8 @@ export interface WireQbOverride {
 /** `POST /api/import/commit` — the dry-run body plus whether to write the balance assertion. */
 export interface ImportCommitBody extends ImportRunBody {
     writeAssertion: boolean;
+    /** Change entries on a statement that is already reconciled. Without it the engine asks first ({@link IntoReconciledError}). */
+    intoReconciled?: boolean;
     /**
      * Edits to similar EXISTING journal transactions, applied under the
      * same lock and in the same write as the append. Omitted when none.
@@ -785,6 +801,8 @@ export interface PrefsBody {
  */
 export interface QbJournalCommitBody {
     stageId: string;
+    /** As on {@link ImportCommitBody}. */
+    intoReconciled?: boolean;
     /** What each of the export's names is: every one the preview only suggested, and every one the user changed. */
     mapping?: QbMapping;
     /** Corrections to records the file has wrong. Omitted when none. */
@@ -1516,20 +1534,43 @@ export interface HoldingsBenchmarksQuery extends HoldingsSeriesQuery {
     symbols: string;
 }
 
+/** A saved change to the journal that `undoChange` can take back. */
+export interface UndoableChange {
+    id: number;
+    /** What it did, in the engine's words: "Deleted Corner Shop". */
+    what: string;
+}
+
+/** `POST /api/edit/undo`'s answer. */
+export interface UndoneChange {
+    what: string;
+    /** The transaction as it is again; absent when undoing took one away. */
+    index?: number;
+    /** What the next undo would take back. */
+    next?: UndoableChange;
+}
+
 /** Cancellation + deadline for one client's requests; see `REQUEST_TIMEOUT_MS`. */
 export interface LedgelineApiOptions {
     signal?: AbortSignal;
     timeoutMs?: number;
+    /**
+     * Hears of each change a write made that can be undone (its answer's
+     * `undo`), whichever route made it.
+     */
+    onUndoable?: (change: UndoableChange) => void;
 }
 
 export class LedgelineApi {
     readonly baseUrl: string;
     private readonly signal?: AbortSignal;
     private readonly timeoutMs: number;
+    private readonly onUndoable?: (change: UndoableChange) => void;
 
     constructor(baseUrl: string, options?: LedgelineApiOptions) {
         this.baseUrl = baseUrl.replace(/\/+$/, "");
         this.signal = options?.signal;
+        this.onUndoable = options?.onUndoable;
         this.timeoutMs = options?.timeoutMs ?? REQUEST_TIMEOUT_MS;
     }
 
@@ -1569,6 +1610,8 @@ export class LedgelineApi {
                 if (response.status === 400) {
                     throw refusesChoice(response) ? new CommodityChoiceError(message) : new EngineRefusalError(message);
                 }
+                // What was asked for can't be, as the books stand: the engine is there.
+                if (response.status === 409) throw new ConflictError(message);
                 if (response.status >= 500 && message !== fallbackLine(response, `GET ${url}`)) {
                     throw new EngineError(message, response.status);
                 }
@@ -2415,19 +2458,22 @@ export class LedgelineApi {
         return this.mutate<MutationResult>("POST", "/api/transactions", 201, body);
     }
 
+    // These three change whatever is at `index`, so each says which text it is
+    // for: a 409 (`ConflictError`) once the entry there reads otherwise.
+
     /** REPLACE the whole transaction at `index`. → 200 `{index, transaction}`. */
-    replaceTransaction(index: number, body: ReplaceTransactionBody): Promise<MutationResult> {
-        return this.mutate<MutationResult>("PUT", `/api/transactions/${index}`, 200, body);
+    replaceTransaction(index: number, fingerprint: string, body: ReplaceTransactionBody): Promise<MutationResult> {
+        return this.mutate<MutationResult>("PUT", `/api/transactions/${index}${queryString({fingerprint})}`, 200, body);
     }
 
     /** SURGICAL partial edit of `index` (send only changed fields). → 200 `{index, transaction}`. */
-    patchTransaction(index: number, patch: PatchTransactionBody): Promise<MutationResult> {
-        return this.mutate<MutationResult>("PATCH", `/api/transactions/${index}`, 200, patch);
+    patchTransaction(index: number, fingerprint: string, patch: PatchTransactionBody): Promise<MutationResult> {
+        return this.mutate<MutationResult>("PATCH", `/api/transactions/${index}${queryString({fingerprint})}`, 200, patch);
     }
 
     /** DELETE the transaction at `index`. → 200 `{deletedIndex, remaining}`. */
-    deleteTransaction(index: number): Promise<DeleteResult> {
-        return this.mutate<DeleteResult>("DELETE", `/api/transactions/${index}`, 200);
+    deleteTransaction(index: number, fingerprint: string): Promise<DeleteResult> {
+        return this.mutate<DeleteResult>("DELETE", `/api/transactions/${index}${queryString({fingerprint})}`, 200);
     }
 
     /**
@@ -2439,6 +2485,33 @@ export class LedgelineApi {
      */
     batchTransactions(body: BatchTransactionsBody): Promise<unknown> {
         return this.mutate<unknown>("POST", "/api/transactions/batch", 200, body);
+    }
+
+    // Matching an account to its statement. `#lib/reconcile/wire.ts` names the
+    // routes, their bodies and what they answer.
+
+    /** `GET /api/reconcile/<route>`. A 404 is the engine's own sentence: no such account or statement. */
+    reconcileRead(route: string, query: Record<string, string | undefined>): Promise<unknown> {
+        return this.getJson(`/api/reconcile/${route}${queryString(query)}`, (message) => new NotFoundError(message || "There is nothing to reconcile here."));
+    }
+
+    /** Any other `/api/reconcile/<route>`. A 409 (`ConflictError`): read it again. */
+    reconcileWrite(method: "POST" | "PUT" | "DELETE", route: string, body?: unknown): Promise<unknown> {
+        return this.mutate<unknown>(method, `/api/reconcile/${route}`, 200, body);
+    }
+
+    /** The changes the engine can still undo, newest first. */
+    async undoableChanges(): Promise<UndoableChange[]> {
+        return ((await this.getJson("/api/edit/undo")) as {changes: UndoableChange[]}).changes;
+    }
+
+    /**
+     * Take back change `id`. A 409 (`ConflictError`) says which file has
+     * changed since; a 404, that the change is no longer kept. Nothing is
+     * written on either.
+     */
+    undoChange(id: number): Promise<UndoneChange> {
+        return this.mutate<UndoneChange>("POST", "/api/edit/undo", 200, {id});
     }
 
     /**
@@ -2610,7 +2683,10 @@ export class LedgelineApi {
      * similarity key and suggestions, for the card's single-transaction mode.
      */
     reviewItem(index: number, today: string): Promise<unknown> {
-        return this.getJson(`/api/review/item/${index}${queryString({today})}`);
+        // An engine without the route says nothing; one that has it says which transaction isn't there.
+        return this.getJson(`/api/review/item/${index}${queryString({today})}`, (message) =>
+            message === "" ? new NativeApiUnavailableError(NATIVE_UNAVAILABLE_MESSAGE) : new NotFoundError(message)
+        );
     }
 
     /**
@@ -2736,7 +2812,7 @@ export class LedgelineApi {
 
     /** Write the CSV, run the real import, report ordering. */
     importCommit(body: ImportCommitBody): Promise<unknown> {
-        return this.mutate<unknown>("POST", "/api/import/commit", 200, body);
+        return this.mutate<unknown>("POST", "/api/import/commit", 200, body, {422: (message) => new IntoReconciledError(message)});
     }
 
     /**
@@ -2815,7 +2891,7 @@ export class LedgelineApi {
      * remain, refusing to write anything.
      */
     qbJournalCommit(body: QbJournalCommitBody): Promise<unknown> {
-        return this.mutate<unknown>("POST", "/api/import/qb-journal/commit", 200, body);
+        return this.mutate<unknown>("POST", "/api/import/qb-journal/commit", 200, body, {422: (message) => new IntoReconciledError(message)});
     }
 
     /**
@@ -2867,8 +2943,17 @@ export class LedgelineApi {
      * fire-and-forget, because nothing is left to read the answer.
      */
     patchUiPrefsOnUnload(patch: UiPrefsPatch): void {
+        this.sendOnUnload("PATCH", "/api/ui-prefs", patch);
+    }
+
+    /** `PUT /api/reconcile/draft` for a page that is going away, as {@link patchUiPrefsOnUnload}. */
+    reconcileDraftOnUnload(draft: unknown): void {
+        this.sendOnUnload("PUT", "/api/reconcile/draft", draft);
+    }
+
+    private sendOnUnload(method: string, route: string, body: unknown): void {
         const headers = authHeaders({Accept: "application/json", "Content-Type": "application/json"});
-        void fetch(`${this.baseUrl}/api/ui-prefs`, {method: "PATCH", headers, body: JSON.stringify(patch), cache: "no-store", keepalive: true}).catch(() => {
+        void fetch(`${this.baseUrl}${route}`, {method, headers, body: JSON.stringify(body), cache: "no-store", keepalive: true}).catch(() => {
             // The page is gone; there is no one to tell.
         });
     }
@@ -3222,7 +3307,10 @@ export class LedgelineApi {
         extraStatuses: Record<number, (message: string, raw: string) => Error> = {}
     ): Promise<T> {
         const headers = authHeaders(body === undefined ? {Accept: "application/json"} : {Accept: "application/json", "Content-Type": "application/json"});
-        return this.send<T>(method, route, okStatus, headers, body === undefined ? undefined : JSON.stringify(body), extraStatuses);
+        const answer = await this.send<T>(method, route, okStatus, headers, body === undefined ? undefined : JSON.stringify(body), extraStatuses);
+        const undo = (answer as {undo?: UndoableChange | null} | null)?.undo ?? null;
+        if (undo !== null) this.onUndoable?.(undo);
+        return answer;
     }
 
     /**

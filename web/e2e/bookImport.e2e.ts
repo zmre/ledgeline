@@ -138,4 +138,14 @@ test("moves eleven years in from the keyboard, and shows that everything arrived
     // Importing the same file again adds nothing.
     await open(page, onDisk("Family.qif", quickenBook()));
     await expect(page.getByTestId("qb-summary")).toContainText("there is nothing new to import");
+
+    // What was reconciled there is reconciled here.
+    await page.goto("/reconcile");
+    await expect(page.getByTestId("reconcile-accounts")).toContainText("Reconciled through");
+
+    // One more entry from those years corrects what the import worked out, so there is nothing to ask.
+    await open(page, onDisk("Late.qif", "!Account\nNChecking\nTBank\n^\n!Type:Bank\nD3/4'20\nT-9.75\nPJuniper Clinic\nLHealth\n^\n"));
+    await page.getByTestId("qb-commit").click();
+    await expect(page.getByTestId("qb-imported")).toBeVisible({timeout: 30_000});
+    await expect(page.getByTestId("reconciled-guard")).toHaveCount(0);
 });

@@ -101,6 +101,7 @@ import type {
     CandidatesRefresh,
     CliParity,
     CommitResult,
+    CorrectedPeriod,
     ConfRefusalReason,
     ConfWritten,
     Conflict,
@@ -1517,6 +1518,8 @@ interface RawBalanceCheck {
     computed?: string;
     matches?: boolean;
     difference?: string | null;
+    date?: string;
+    note?: string | null;
 }
 
 interface RawStatusChange {
@@ -1578,6 +1581,8 @@ interface RawDryRun {
     rulesRevision?: string | null;
     // The file's own check numbers and memos, against what the rules made.
     arrival?: unknown;
+    corrected?: unknown;
+    refused?: string | null;
     // Additive and nullable: why id matching / the review queue is off for a
     // proposal the engine could not read back. See WireProposal.
     idMatchingUnavailable?: string | null;
@@ -1611,6 +1616,7 @@ interface RawCommitResult {
     overrides?: number;
     journalEdited?: number;
     arrival?: unknown;
+    corrected?: unknown;
     arrivalFailed?: string | null;
 }
 
@@ -1684,6 +1690,8 @@ interface RawQbPreview {
     fill?: unknown;
     // Null while a name has no account.
     similar?: number | null;
+    // Absent from an engine that doesn't try the import first.
+    refused?: string | null;
 }
 
 interface RawQbFileOrdering {
@@ -1761,6 +1769,8 @@ interface RawJournalInfo {
     reloadError?: unknown;
     // Account → closed date; absent from older engines.
     closedAccounts?: unknown;
+    // Some account was matched to a statement; absent when none was.
+    reconciled?: unknown;
 }
 
 // ---------------------------------------------------------------------------
@@ -5370,12 +5380,14 @@ function decodeBalanceCheck(raw: RawBalanceCheck | null | undefined, context: st
     return Object.freeze({
         statement: str(raw.statement, `${context} statement`),
         computed: str(raw.computed, `${context} computed`),
-        // `matches` is the ENGINE's verdict, computed by concatenation (fact 3).
-        // Nothing on this side re-derives it from the two strings.
+        // `matches` is the ENGINE's verdict. Nothing on this side re-derives
+        // it from the two strings.
         matches: raw.matches === true,
         // Null when the engine could not subtract the two — a multi-commodity
         // balance has no single gap to report. The mismatch is still a fact.
         difference: optStr(raw.difference, `${context} difference`),
+        date: optStr(raw.date, `${context} date`),
+        note: optStr(raw.note, `${context} note`),
     });
 }
 
@@ -5454,7 +5466,24 @@ export function decodeDryRun(raw: unknown): DryRunResult {
         reviewUnavailable: optStr(run.reviewUnavailable, "dry run reviewUnavailable"),
         skippedByRules: skippedByRules(run.records),
         arrival: decodeArrival(run.arrival, "dry run arrival"),
+        corrected: decodeCorrected(run.corrected, "dry run corrected"),
+        refused: optStr(run.refused, "dry run refused"),
     });
+}
+
+/** The reconciled periods an import corrects. Absent from an engine that doesn't say. */
+function decodeCorrected(raw: unknown, context: string): readonly CorrectedPeriod[] {
+    return frozen(
+        qbArray(raw, context).map((item, i) => {
+            const at = `${context}[${i}]`;
+            const period = qbObject(item, at);
+            return Object.freeze({
+                account: str(period.account, `${at} account`),
+                date: str(period.date, `${at} date`),
+                message: str(period.message, `${at} message`),
+            });
+        })
+    );
 }
 
 function decodeSortMove(raw: RawSortMove | undefined, context: string): SortMove {
@@ -5493,6 +5522,7 @@ export function decodeCommitResult(raw: unknown): CommitResult {
         overrides: optNum(result.overrides, "commit result overrides") ?? 0,
         journalEdited: optNum(result.journalEdited, "commit result journalEdited") ?? 0,
         arrival: decodeArrival(result.arrival, "commit result arrival"),
+        corrected: decodeCorrected(result.corrected, "commit result corrected"),
         arrivalFailed: optStr(result.arrivalFailed, "commit result arrivalFailed"),
     });
 }
@@ -5883,6 +5913,7 @@ export function decodeQbPreview(raw: unknown): QbPreview {
         arrival: decodeArrival(preview.arrival, "qb preview arrival"),
         fill: decodeBookFill(preview.fill, "qb preview fill"),
         similar: optNum(preview.similar, "qb preview similar") ?? 0,
+        refused: optStr(preview.refused, "qb preview refused"),
     });
 }
 
@@ -5995,6 +6026,8 @@ export interface JournalInfo {
      * Empty when everything is inside the folder (or the engine predates it).
      */
     outsideFiles: readonly string[];
+    /** Some account has been matched to a statement, so a change is checked against it before it is saved. */
+    reconciled: boolean;
     /** Why the engine couldn't re-read the changed journal, so this is still the one from before; null when it could. */
     reloadError: ReloadError | null;
     /**
@@ -6092,6 +6125,7 @@ export function decodeJournalInfo(raw: unknown): JournalInfo {
         outsideFiles: decodeLenientStrings(info.outsideFiles),
         reloadError: decodeReloadError(info.reloadError),
         closedAccounts: decodeClosedAccounts(info.closedAccounts),
+        reconciled: info.reconciled === true,
     });
 }
 
@@ -6206,6 +6240,7 @@ export function decodeUiPrefsState(raw: unknown): UiPrefsState {
         autoSortJournal: prefs.autoSortJournal === undefined ? false : bool("autoSortJournal"),
         // Defaulted when absent, like the keys above.
         importExplicitCosts: prefs.importExplicitCosts === undefined ? true : bool("importExplicitCosts"),
+        reconcileMarksCleared: prefs.reconcileMarksCleared === undefined ? true : bool("reconcileMarksCleared"),
         // Defaulted when absent like the keys above. No skipped
         // version may come as null or "" (the engine's empty string).
         checkForUpdates:

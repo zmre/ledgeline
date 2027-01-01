@@ -58,6 +58,7 @@ async fn send(
     uri: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    let uri = common::as_read(state, method, uri).await;
     let builder = Request::builder().method(method).uri(uri);
     let request = match body {
         Some(json) => builder

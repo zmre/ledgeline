@@ -786,13 +786,15 @@ const MAX_TAG_NAME_BYTES: usize = 256;
 
 /// A journal row plus its review markers: what `/api/journal/rows`,
 /// `/api/transactions/{index}` and every route here serve. See the module
-/// docs for what `unknown` and `reviewed` mean.
+/// docs for what `unknown` and `reviewed` mean. `reconciled` is
+/// [`crate::reconcile::Reconciled::entry`].
 #[derive(Serialize)]
 pub struct ReviewRow<'a> {
     #[serde(flatten)]
     pub row: Row<'a>,
     pub unknown: bool,
     pub reviewed: bool,
+    pub reconciled: bool,
 }
 
 impl<'a> ReviewRow<'a> {
@@ -800,17 +802,28 @@ impl<'a> ReviewRow<'a> {
     /// for it.
     pub fn at(index: &ReviewIndex, position: usize, row: Row<'a>) -> Self {
         let state = index.state_at(position);
-        Self::marked(row, state, index.unknown_at(position))
+        Self::marked(
+            row,
+            state,
+            index.unknown_at(position),
+            index.reconciled_at(position),
+        )
     }
 
     /// `row` with the markers for a transaction in `state` that is, or is
-    /// not, [`crate::review::is_unknown`]. Public: an import's staged transactions
+    /// not, [`crate::review::is_unknown`] and reconciled. Public: an import's staged transactions
     /// are in no review index, so they are judged directly.
-    pub fn marked(row: Row<'a>, state: Option<&ReviewState>, unknown: bool) -> Self {
+    pub fn marked(
+        row: Row<'a>,
+        state: Option<&ReviewState>,
+        unknown: bool,
+        reconciled: bool,
+    ) -> Self {
         Self {
             row,
             unknown: unknown && state != Some(&ReviewState::Ignored),
             reviewed: state.is_some_and(ReviewState::is_tagged),
+            reconciled,
         }
     }
 }
@@ -890,6 +903,7 @@ impl From<Suggestion> for WireSuggestion {
 /// {"op": "setDate2", "date2": "2026-10-14"}
 /// {"op": "setDate2", "date2": null}
 /// {"op": "setStatus", "status": "cleared"}
+/// {"op": "setPostingStatus", "posting": 1, "status": "cleared"}
 /// {"op": "setCode", "code": "1042"}
 /// {"op": "setCode", "code": null}
 /// {"op": "setPostingComment", "posting": 1, "comment": "gift card\nask Sam"}
@@ -907,6 +921,9 @@ impl From<Suggestion> for WireSuggestion {
 /// tag on that posting. The posting-tag ops touch only the tag they
 /// name, on the posting's own comment; `addPostingTagValue` and
 /// `removePostingTagValue` keep a tag's other values (`nomatch:a, nomatch:b`).
+/// `setPostingStatus` is what hledger counts that posting as. The mark goes on
+/// the entry when its asset and liability postings all agree, else on the lines
+/// that differ ([`EditOp::SetPostingStatus`]).
 /// `setTxnComment` and `setPostingComment` take several lines, joined by
 /// `\n`.
 #[derive(Deserialize)]
@@ -935,6 +952,10 @@ pub enum EditOpIn {
         date2: Option<String>,
     },
     SetStatus {
+        status: StatusIn,
+    },
+    SetPostingStatus {
+        posting: usize,
         status: StatusIn,
     },
     SetCode {
@@ -1041,7 +1062,9 @@ pub fn check_op_list(ops: &[EditOpIn]) -> Result<(), ImportError> {
                     check_text("a comment", comment, MAX_COMMENT_BYTES, COMMENT)?;
                 }
             }
-            EditOpIn::SetStatus { .. } | EditOpIn::RemovePostingAssertion { .. } => {}
+            EditOpIn::SetStatus { .. }
+            | EditOpIn::SetPostingStatus { .. }
+            | EditOpIn::RemovePostingAssertion { .. } => {}
             EditOpIn::Replace { transaction } => refuse_generated(transaction)?,
         }
     }
@@ -1078,6 +1101,10 @@ pub fn engine_ops(journal: &Journal, ops: &[EditOpIn]) -> Result<Vec<EditOp>, Im
                 EditOpIn::SetDate { date } => EditOp::SetDate(date.clone()),
                 EditOpIn::SetDate2 { date2 } => EditOp::SetDate2(date2.clone()),
                 EditOpIn::SetStatus { status } => EditOp::SetStatus((*status).into()),
+                EditOpIn::SetPostingStatus { posting, status } => EditOp::SetPostingStatus {
+                    posting: *posting,
+                    status: (*status).into(),
+                },
                 EditOpIn::SetCode { code } => EditOp::SetCode(code.clone()),
                 EditOpIn::SetPostingComment { posting, comment } => EditOp::SetPostingComment {
                     posting: *posting,

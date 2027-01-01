@@ -24,6 +24,7 @@ import {goto} from "$app/navigation";
 import {txnModal} from "#lib/journal/edit/modalState.svelte.js";
 import {wireRow} from "#lib/testing/journalViewFixture.js";
 import {qbStagedTxnWire, txnFixture} from "#lib/testing/reviewFixture.js";
+import ChangeGuard from "#lib/reconcile/ui/ChangeGuard.svelte";
 import QbJournalPanel from "./QbJournalPanel.svelte";
 
 vi.mock("$app/navigation", () => ({goto: vi.fn()}));
@@ -195,6 +196,41 @@ describe("COMPONENT QbJournalPanel — the commit flow", () => {
 
         await vi.waitFor(() => expect(screen.getByTestId("qb-commit-error")).toBeTruthy());
         expect(screen.getByTestId("qb-commit-error").textContent).toContain("3000 Member Equity");
+    });
+
+    it("asks before it changes a reconciled period, and keeps the answers when told not to", async () => {
+        const stageId = "commit-reconciled";
+        const question =
+            "This changes entries in a period you have already reconciled: checking through Jan 12, 2026, and it won't match its statement until you have put it right.";
+        const idMatches = {new: 2, unchanged: 0, conflicting: [], conflictingTotal: 0};
+        const bodies: {intoReconciled?: boolean}[] = [];
+        vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+            if (url.endsWith("/version")) return Promise.resolve(json("1.52"));
+            if (url.endsWith(`/qb-journal/${stageId}/preview`)) return Promise.resolve(json({...previewMapped(stageId), idMatches}));
+            if (!url.endsWith("/qb-journal/commit")) return Promise.resolve(new Response("no route", {status: 404}));
+            const body = JSON.parse(String(init?.body)) as {intoReconciled?: boolean};
+            bodies.push(body);
+            const written = {imported: 2, updated: 0, idMatches, ordering: {inOrder: true, files: []}};
+            return Promise.resolve(body.intoReconciled === true ? json(written) : new Response(question, {status: 422}));
+        });
+        if (settings.serverUrl === null) await settings.setServerUrl(FAKE_ENGINE);
+        render(ChangeGuard);
+        render(QbJournalPanel, {props: {stageId, accountNames: []}});
+        await vi.waitFor(() => expect((screen.getByTestId("qb-commit") as HTMLButtonElement).disabled).toBe(false));
+
+        await fireEvent.click(screen.getByTestId("qb-commit"));
+        await vi.waitFor(() => expect(screen.getByTestId("reconciled-guard").textContent).toContain(question));
+        await fireEvent.click(screen.getByTestId("guard-cancel"));
+        await vi.waitFor(() =>
+            expect(screen.getByTestId("qb-commit-error").textContent).toMatch(/^\s*Nothing was imported\.\s+Your answers are still here\.\s*$/)
+        );
+        expect(bodies.map((body) => body.intoReconciled)).toEqual([undefined]);
+
+        await fireEvent.click(screen.getByTestId("qb-commit"));
+        await vi.waitFor(() => expect(screen.getByTestId("reconciled-guard")).toBeTruthy());
+        await fireEvent.click(screen.getByText("Import them anyway"));
+        await vi.waitFor(() => expect(screen.getByTestId("qb-result")).toBeTruthy());
+        expect(bodies.map((body) => body.intoReconciled)).toEqual([undefined, undefined, true]);
     });
     it("lists each differing row and replaces only the rows chosen to take the export's version", async () => {
         const stageId = "commit-update";
@@ -374,6 +410,34 @@ describe("COMPONENT QbJournalPanel — reconciled entries", () => {
         // The question was asked before the import. The result keeps only the fact.
         const kept = message.replace(" Does that match your last statement?", "");
         await vi.waitFor(() => expect(within(screen.getByTestId("qb-result")).getByTestId("qb-reconciled").textContent).toBe(kept));
+    });
+
+    it("names the cash and the shares of one account, before Import and in the result", async () => {
+        const stageId = "reconciled-shares";
+        const messages = ["Broker: this adds entries of cash.", "Broker: this adds entries of shares."];
+        const marks = {reconciled: messages.map((message) => ({account: "assets:broker", message})), reconciledNotes: []};
+        const idMatches = {new: 2, unchanged: 0, conflicting: [], conflictingTotal: 0};
+        await connectFakeEngine({
+            "/api/import/qb-journal/commit": {imported: 2, updated: 0, idMatches, ordering: {inOrder: true, files: []}, ...marks},
+            [`/api/import/qb-journal/${stageId}/preview`]: {...previewMapped(stageId), idMatches, ...marks},
+        });
+        const said = (entries: readonly HTMLElement[]) => entries.map((entry) => entry.textContent);
+
+        render(QbJournalPanel, {props: {stageId, accountNames: []}});
+
+        await vi.waitFor(() => expect(said(screen.getAllByTestId("qb-reconciled"))).toEqual(messages));
+        await fireEvent.click(screen.getByTestId("qb-commit"));
+        await vi.waitFor(() => expect(said(within(screen.getByTestId("qb-result")).getAllByTestId("qb-reconciled"))).toEqual(messages));
+    });
+
+    it("says why nothing can be imported before the write is tried", async () => {
+        const stageId = "refused-1";
+        const refused = "Your journal says assets:checking holds $1000.00 on Mar 31, 2026.";
+        await connectFakeEngine({[`/api/import/qb-journal/${stageId}/preview`]: {...previewMapped(stageId), refused}});
+
+        render(QbJournalPanel, {props: {stageId, accountNames: []}});
+
+        await vi.waitFor(() => expect(screen.getByTestId("imports-refused").textContent).toBe(`This can't be imported as it is. ${refused}`));
     });
 });
 

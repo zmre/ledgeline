@@ -1152,3 +1152,131 @@ fn the_recurring_fill_takes_the_newest_charge_s_funding_account() {
     let fill = suggestions[0].recurring.as_ref().expect("a recurring fill");
     assert_eq!(fill.account, "liabilities:amex");
 }
+
+// ---------------------------------------------------------------------------
+// Reconciled entries
+// ---------------------------------------------------------------------------
+
+/// March, reconciled on the 31st, then `more`.
+fn march_and(more: &str) -> Journal {
+    inline(&format!(
+        "2026-03-01 * Opening balance
+    assets:bank:checking    $1000.00
+    equity:opening
+
+2026-03-12 * Corner Shop
+    expenses:food              $5.00
+    assets:bank:checking
+
+2026-03-20 * Mystery
+    expenses:unknown          $10.00
+    assets:bank:checking
+
+2026-03-28 * Landlord
+    expenses:rent            $300.00
+    assets:bank:checking    $-300.00  ; outstanding:2026-03-31
+
+2026-03-31 * Statement balance  ; assert:, reconciled:2026-03-31, statement:985.00
+    assets:bank:checking       $0.00 = $685.00
+
+2026-04-02 Corner Shop
+    expenses:food              $6.00
+    assets:bank:checking
+
+{more}"
+    ))
+}
+
+fn recents(journal: &Journal) -> Vec<String> {
+    let (_, index) = indexed(journal);
+    described(
+        journal,
+        &index.queue(journal, &opts(QueueKind::Recents)).items,
+    )
+    .into_iter()
+    .map(|(date, name)| format!("{date} {name}"))
+    .collect()
+}
+
+#[test]
+fn a_reconciled_entry_is_queued_only_while_its_category_is_unknown() {
+    let journal = march_and("");
+    // Not the statement's own entry either.
+    assert_eq!(
+        recents(&journal),
+        [
+            "2026-04-02 Corner Shop",
+            "2026-03-28 Landlord",
+            "2026-03-20 Mystery"
+        ]
+    );
+    let (classes, index) = indexed(&journal);
+    let unknowns = index.queue(&journal, &opts(QueueKind::Unknowns));
+    assert_eq!(dates(&journal, &unknowns.items), ["2026-03-20"]);
+    let later = find(&journal, "2026-04-02", "Corner Shop");
+    assert_eq!(index.similar(&journal, &classes, later).candidates, []);
+}
+
+#[test]
+fn reconciled_entries_that_cannot_be_edited_are_not_counted_either() {
+    let journal = march_and("");
+    let index = ReviewIndex::build(&journal, &Classes::of(&journal), |_| false);
+    let queue = index.queue(&journal, &opts(QueueKind::Recents));
+    assert_eq!((queue.total, queue.not_editable), (0, 3));
+}
+
+#[test]
+fn what_broke_a_period_is_not_hidden_by_its_date() {
+    let twice = "2026-03-12 Corner Shop
+    expenses:food              $5.00
+    assets:bank:checking
+
+";
+    let journal = march_and(twice);
+    // The one with no `*`. What finishing marked is still settled.
+    let march: Vec<String> = recents(&journal)
+        .into_iter()
+        .filter(|name| name.starts_with("2026-03-12"))
+        .collect();
+    assert_eq!(march, ["2026-03-12 Corner Shop"]);
+}
+
+#[test]
+fn a_period_that_changed_does_not_unsettle_the_next_one() {
+    let april = "2026-04-30 * Statement balance  ; assert:, reconciled:2026-04-30, statement:979.00
+    assets:bank:checking       $0.00 = $679.00
+
+2026-03-12 Corner Shop
+    expenses:food              $5.00
+    assets:bank:checking
+
+";
+    let journal = march_and(april);
+    let april = "2026-04-02 Corner Shop".to_string();
+    assert!(!recents(&journal).contains(&april));
+}
+
+#[test]
+fn with_no_statement_only_a_dated_tag_counts() {
+    let journal = inline(
+        "2026-03-01 Bank says so
+    assets:bank:checking    $-5.00  ; reconciled:2026-03-31
+    expenses:food
+
+2026-03-02 Nobody said when
+    assets:bank:checking    $-5.00  ; reconciled:yes
+    expenses:food
+
+2026-03-03 * Marked for some other reason
+    assets:bank:checking    $-5.00
+    expenses:food
+",
+    );
+    assert_eq!(
+        recents(&journal),
+        [
+            "2026-03-03 Marked for some other reason",
+            "2026-03-02 Nobody said when"
+        ]
+    );
+}

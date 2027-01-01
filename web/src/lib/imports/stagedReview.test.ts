@@ -29,7 +29,7 @@ describe("UNIT stagedReview — what a run covers", () => {
         expect(stagedRunItems("all", txns, []).map((txn) => txn.txn.index)).toEqual([1, 2, 3]);
     });
 
-    it("covers the unknowns for Review Unknowns", () => {
+    it("covers the unknowns for Categorize", () => {
         expect(stagedRunItems("unknowns", txns, []).map((txn) => txn.txn.index)).toEqual([1, 3]);
     });
 

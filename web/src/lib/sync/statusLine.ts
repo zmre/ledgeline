@@ -69,7 +69,7 @@ export interface RunToast {
  *
  * Review counts the new rows that landed uncategorized when the engine says
  * so (`uncategorized`, requested of WP-S), and every new row otherwise —
- * either way, the ones Review Recents will show. Held rows are said
+ * either way, the ones Check new entries will show. Held rows are said
  * separately: they are not written, so the card review cannot show them.
  */
 export function runToast(run: WireSyncRun): RunToast {

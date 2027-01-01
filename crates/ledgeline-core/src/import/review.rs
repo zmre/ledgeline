@@ -27,6 +27,7 @@ use super::ImportError;
 use super::host::ReviewView;
 use crate::edit_wire::{EditOpIn, ReviewRow, WireSuggestion, check_op_list, engine_ops};
 use crate::model::{Journal, Transaction};
+use crate::reconcile::Reconciled;
 use crate::review::{self, ReviewState, is_unknown, similarity_key};
 use crate::rules::{
     self, EditPlan, HledgerField, ItemBody, ItemKind, MatchScope, MatcherGroupSpec, MatcherSpec,
@@ -432,9 +433,9 @@ pub fn check_override_count(count: usize) -> Result<(), ImportError> {
 pub enum StagedPlace {
     /// A CSV proposal's ordinal.
     Csv(usize),
-    /// An entry of a whole-book export: its place among them all, its id and
-    /// its classification.
-    Qb(usize, String, &'static str),
+    /// An entry of a whole-book export: its place among them all, its id, its
+    /// classification, and whether the source says a line of it is reconciled.
+    Qb(usize, String, &'static str, bool),
 }
 
 /// Every staged transaction in the review row shape, in order.
@@ -442,6 +443,7 @@ pub enum StagedPlace {
 /// Rows are judged against the OPEN journal (`view`): its account
 /// classes decide "unknown", its declared styles render the amounts, and its
 /// review index gives the precedent. `rules` adds the rules file's suggestions.
+/// Whether one is reconciled is what its source, or a tag a rule gave it, says.
 pub fn wire_txns(
     view: &ReviewView,
     staged: &StagedText,
@@ -452,6 +454,7 @@ pub fn wire_txns(
     let (classes, review) = (&view.classes, &view.review);
     let context = RowContext::new(journal, &view.declared);
     let mut suggester = review.staged_suggester(journal, classes);
+    let no_statements = Reconciled::default();
     // One statement names the same payees again and again.
     let mut rule_files: HashMap<&str, Vec<review::Suggestion>> = HashMap::new();
     staged
@@ -470,15 +473,16 @@ pub fn wire_txns(
                     .clone()
             });
             let mut row = context.row(current, Vec::new());
-            let (ordinal, id, classification) = match place(position) {
-                StagedPlace::Csv(ordinal) => (Some(ordinal), None, None),
-                StagedPlace::Qb(at, id, classification) => {
+            let tagged = no_statements.entry(current);
+            let (ordinal, id, classification, reconciled) = match place(position) {
+                StagedPlace::Csv(ordinal) => (Some(ordinal), None, None, tagged),
+                StagedPlace::Qb(at, id, classification, marked) => {
                     row.renumber(at + 1);
-                    (None, Some(id), Some(classification))
+                    (None, Some(id), Some(classification), marked || tagged)
                 }
             };
             WireStagedTxn {
-                row: ReviewRow::marked(row, Some(&state), is_unknown(current, classes)),
+                row: ReviewRow::marked(row, Some(&state), is_unknown(current, classes), reconciled),
                 fingerprint: staged.token(position).unwrap_or_default(),
                 key: similarity_key(&generated.description),
                 suggestions: suggester

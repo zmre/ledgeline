@@ -349,6 +349,12 @@ describe("UNIT row stripes", () => {
         expect(rowMarker(row("2026-10-18", false, true), TODAY, 365, true)).toBeNull();
     });
 
+    it("leaves a reconciled row alone unless its category is unknown", () => {
+        const reconciled = (unknown: boolean) => ({...row("2026-10-25", unknown, false), reconciled: true});
+        expect(rowMarker(reconciled(false), TODAY, 365, true)).toBeNull();
+        expect(rowMarker(reconciled(true), TODAY, 365, true)).toBe("unknown");
+    });
+
     it("stops at the window, inclusive at its far edge, and never marks the future", () => {
         expect(rowMarker(row("2025-10-30", false, false), TODAY, 365, true)).toBe("unreviewed");
         expect(rowMarker(row("2025-10-29", false, false), TODAY, 365, true)).toBeNull();
