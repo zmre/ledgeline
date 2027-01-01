@@ -83,8 +83,8 @@ use ledgeline_core::qif_import;
 use ledgeline_core::reconcile;
 use ledgeline_core::reimport::{self, RowClassification};
 use ledgeline_core::reports::{
-    AccountType, AccountTypes, KpiRole, account_decls_from, declared_kpi_roles, declared_types,
-    kpi_resolver,
+    AccountType, AccountTypes, KpiRole, account_decls, account_decls_from, declared_kpi_roles,
+    declared_types, kpi_resolver,
 };
 use ledgeline_core::review::is_unknown;
 use ledgeline_core::sort;
@@ -1105,8 +1105,13 @@ fn preview_of(
         NameMode::Rename => {
             let unmapped =
                 qb_import::unmapped_accounts(|name| names.resolve(name), &parsed.transactions);
-            let suggested =
-                qb_import::suggest_accounts(parsed, &unmapped, &sources::journal_accounts(journal));
+            let types = AccountTypes::new(&account_decls(journal));
+            let suggested = qb_import::suggest_accounts(
+                parsed,
+                &unmapped,
+                &sources::journal_accounts(journal),
+                &types,
+            );
             let list_types = list.map_or_else(Default::default, |list| {
                 crate::qb_accounts_api::list_types(&unmapped, &list.list)
             });
