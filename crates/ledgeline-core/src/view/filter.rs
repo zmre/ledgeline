@@ -25,12 +25,13 @@
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
+use super::Classes;
 use super::wire::js_trim;
 use crate::assertions::PostingRef;
 use crate::commands::print::Selector;
 use crate::model::{Journal, Posting};
 use crate::report_options::{Command, DateTerms, OptionsError, ReportOptions, interpret};
-use crate::reports::account_matches;
+use crate::reports::{AccountType, account_matches};
 use crate::scope::{Counting, Filter, Scope};
 
 /// hledger's query prefixes (`queryprefixes` in its `Hledger.Query`), each
@@ -350,6 +351,61 @@ impl JournalFilter {
         }
     }
 
+    /// The account this is a register of: the one asset or liability account
+    /// selected, or, with none selected, the one the search names. A parent
+    /// stands for everything below it.
+    ///
+    /// `None` with several accounts, and for an account of any other type: a
+    /// list of what went into `expenses:food` is read for the kinds of food.
+    #[must_use]
+    pub fn register_account(&self, classes: &Classes) -> Option<String> {
+        let account = if self.accounts.is_empty() {
+            self.searched_account(classes)?
+        } else {
+            let mut roots = self.accounts.iter().filter(|account| {
+                !self
+                    .accounts
+                    .iter()
+                    .any(|other| other != *account && account_matches(other, account))
+            });
+            let (root, None) = (roots.next()?, roots.next()) else {
+                return None;
+            };
+            root.clone()
+        };
+        [AccountType::Asset, AccountType::Liability]
+            .into_iter()
+            .any(|category| classes.is_type(&account, category))
+            .then_some(account)
+    }
+
+    /// The one account the search names: written in full, or the one all that a
+    /// query's account terms pick are in, when they pick it too.
+    fn searched_account(&self, classes: &Classes) -> Option<String> {
+        match &self.search {
+            Search::None => None,
+            Search::Text(text) => classes
+                .names()
+                .find(|name| text.contains(':') && name.to_lowercase() == *text)
+                .map(str::to_string),
+            Search::Query(query) => {
+                let named = query.options.query.names_account()?;
+                let mut picked = classes.names().filter(|name| named(name));
+                let first = picked.next()?.to_string();
+                let shared = picked.try_fold(first, |shared, name| {
+                    let whole = shared
+                        .split(':')
+                        .zip(name.split(':'))
+                        .take_while(|(a, b)| a == b)
+                        .map(|(part, _)| part)
+                        .collect::<Vec<_>>();
+                    (!whole.is_empty()).then(|| whole.join(":"))
+                })?;
+                named(&shared).then_some(shared)
+            }
+        }
+    }
+
     /// Whether a posting on `account` counts under the account selection —
     /// the SPA's `postingIncluded` with no category.
     #[must_use]
@@ -641,5 +697,89 @@ mod tests {
             .unwrap_or_else(|e| panic!("{e}"));
         assert_ne!(filter("date:lastmonth"), other);
         assert_eq!(filter("date:lastmonth"), filter("date:lastmonth"));
+    }
+
+    /// The account a view of `accounts` and `search` is a register of.
+    fn register(accounts: &[&str], search: &str) -> Option<String> {
+        let books = format!(
+            "{BOOKS}
+2026-04-01 Bike
+    expenses:fun             $300
+    assets:bank one:joint   $-200
+    assets:bank one:own     $-100
+
+2026-04-02 Move
+    assets:bank two:own      $500
+    assets:checking
+"
+        );
+        let journal =
+            crate::parse::parse_journal(&books, "t.journal").unwrap_or_else(|e| panic!("{e}"));
+        let accounts = accounts.iter().map(ToString::to_string);
+        JournalFilter::new(None, None, accounts, search, TODAY)
+            .unwrap_or_else(|e| panic!("{search}: {e}"))
+            .register_account(&Classes::of(&journal))
+    }
+
+    #[test]
+    fn a_view_of_one_asset_or_liability_account_is_its_register() {
+        for (accounts, search, of) in [
+            (&["assets:checking"][..], "", Some("assets:checking")),
+            (&["liabilities:card"], "", Some("liabilities:card")),
+            // With everything below it, chosen on its own or too.
+            (&["assets:bank one"], "", Some("assets:bank one")),
+            (
+                &["assets:bank one:own", "assets:bank one"],
+                "",
+                Some("assets:bank one"),
+            ),
+            (&["assets"], "", Some("assets")),
+            // What else the search asks for is no matter.
+            (&["assets:checking"], "acct:food", Some("assets:checking")),
+            (&["assets:checking"], "rent", Some("assets:checking")),
+            (&["assets:checking", "liabilities:card"], "", None),
+            (&["assets:bank one:own", "assets:bank one:joint"], "", None),
+            // Categories are what such a list is read for.
+            (&["expenses:food"], "", None),
+            (&["income:salary"], "", None),
+            (&["equity:closing"], "", None),
+            (&[], "", None),
+        ] {
+            assert_eq!(
+                register(accounts, search).as_deref(),
+                of,
+                "{accounts:?} {search}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_search_that_names_one_account_shows_its_register() {
+        for (search, of) in [
+            ("acct:checking", Some("assets:checking")),
+            ("acct:^assets:checking(:|$)", Some("assets:checking")),
+            ("checking amt:>200", Some("assets:checking")),
+            ("acct:checking payee:rent", Some("assets:checking")),
+            ("acct:'bank one'", Some("assets:bank one")),
+            ("acct:one:own", Some("assets:bank one:own")),
+            ("acct:assets", Some("assets")),
+            ("Assets:Checking", Some("assets:checking")),
+            // Two accounts, though both are in `assets`.
+            ("acct:bank", None),
+            ("acct:own", None),
+            ("acct:checking acct:card", None),
+            ("expr:'acct:checking AND acct:food'", None),
+            ("acct:food", None),
+            ("acct:nosuch", None),
+            ("not:acct:checking", None),
+            ("expr:'acct:checking OR payee:rent'", None),
+            ("payee:rent", None),
+            ("amt:>200", None),
+            // Found as text anywhere.
+            ("checking", None),
+            ("assets:check", None),
+        ] {
+            assert_eq!(register(&[], search).as_deref(), of, "{search}");
+        }
     }
 }

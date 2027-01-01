@@ -261,6 +261,31 @@ async fn rows_apply_dates_accounts_and_a_case_insensitive_query() {
     assert!(lower["total"].as_u64().expect("total") > 0);
 }
 
+/// Every window of one account's view says whose it is, and no other view says
+/// anything.
+#[tokio::test]
+async fn rows_say_which_account_they_are_a_register_of() {
+    let state = sample_state();
+    for (query, of) in [
+        ("accounts=assets:bank:checking", "assets:bank:checking"),
+        ("accounts=assets:bank&offset=20", "assets:bank"),
+        ("q=acct:checking", "assets:bank:checking"),
+    ] {
+        let body = json(&state, &format!("/api/journal/rows?limit=3&{query}")).await;
+        assert_eq!(body["registerOf"], of, "{query}");
+    }
+    for query in [
+        "",
+        "accounts=expenses:food",
+        "accounts=assets:bank:checking,assets:bank:savings",
+        "q=safeway",
+        "balance=assets:bank:checking",
+    ] {
+        let body = json(&state, &format!("/api/journal/rows?limit=3&{query}")).await;
+        assert!(body.get("registerOf").is_none(), "{query}");
+    }
+}
+
 /// Rows carry the domain shape the SPA renders, string mantissas, and their
 /// check findings as `flags`.
 #[tokio::test]
