@@ -7,6 +7,7 @@ mod common;
 use common::fixtures_dir;
 use ledgeline_core::qb_import::suggest_accounts;
 use ledgeline_core::qb_journal::{QbJournal, SourceAccountKind};
+use ledgeline_core::reports::account_types::{AccountType, AccountTypes};
 use std::collections::BTreeMap;
 
 fn read(path: &str) -> Vec<u8> {
@@ -25,7 +26,40 @@ fn accounts(parsed: &QbJournal) -> Vec<String> {
 
 fn suggestions(parsed: &QbJournal, existing: &[&str]) -> BTreeMap<String, String> {
     let existing: Vec<String> = existing.iter().map(|name| (*name).to_string()).collect();
-    suggest_accounts(parsed, &accounts(parsed), &existing)
+    suggest_accounts(
+        parsed,
+        &accounts(parsed),
+        &existing,
+        &AccountTypes::new(&[]),
+    )
+}
+
+/// A category that has the name of a bank account isn't that account: what was spent
+/// would be in the bank then.
+#[test]
+fn a_category_is_never_suggested_as_an_account_that_holds_money() {
+    let file = b"!Account\nNChecking\nTBank\n^\n!Type:Bank\nD1/5/26\nT-10.00\nPShop\n\
+                 LSavings\n^\nD1/6/26\nT-20.00\nPShop\nLGifts\n^\n";
+    let parsed = ledgeline_core::qif_import::parse_and_import("books.qif", file).expect("imports");
+    let held = [
+        "assets:bank:Savings",
+        "liabilities:gifts",
+        "expenses:presents:gifts",
+        "income:checking",
+    ];
+    let suggested = suggestions(&parsed, &held);
+    assert_eq!(suggested["Savings"], "expenses:Savings");
+    assert_eq!(suggested["Gifts"], "expenses:presents:gifts");
+    assert_eq!(suggested["Checking"], "assets:bank:Checking");
+
+    // By what the journal says it is, in any language.
+    let types = AccountTypes::from_declared(BTreeMap::from([(
+        "Aktiva:Savings".to_string(),
+        AccountType::Asset,
+    )]));
+    let held = ["Aktiva:Savings".to_string()];
+    let suggested = suggest_accounts(&parsed, &accounts(&parsed), &held, &types);
+    assert_eq!(suggested["Savings"], "expenses:Savings");
 }
 
 #[test]
@@ -69,7 +103,7 @@ fn an_existing_account_with_the_same_last_segment_is_preferred_when_it_is_the_on
         &[
             "assets:bank:chase:checking",
             "assets:wallet",
-            "expenses:gifts:wallet",
+            "assets:old:wallet",
         ],
     );
     assert_eq!(suggested["Checking"], "assets:bank:chase:checking");

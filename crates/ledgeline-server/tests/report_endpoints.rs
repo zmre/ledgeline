@@ -1976,7 +1976,11 @@ async fn a_bad_issection_tag_is_a_diagnostic_and_the_statement_still_serves() {
         parse_journal(&text, "is-sections-typo.journal").expect("the FILE is still valid");
 
     // The statement serves, and it is a real statement rather than an empty one.
-    let body = body_ok(&journal, "/api/reports/incomestatement/grouped").await;
+    let body = body_ok(
+        &journal,
+        "/api/reports/incomestatement/grouped?from=2026-01-01&to=2026-12-31",
+    )
+    .await;
     assert!(
         body["sections"]
             .as_array()

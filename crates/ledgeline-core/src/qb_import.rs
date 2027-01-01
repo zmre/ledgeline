@@ -44,6 +44,7 @@ use crate::qb_journal::{
     SourceRole,
 };
 use crate::reimport::IdIndex;
+use crate::reports::account_types::{AccountType, AccountTypes};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -282,7 +283,9 @@ pub fn under_earlier_names<'a>(
 ///
 /// 1. The one existing account in `existing` whose last segment matches the
 ///    source name's last segment, ignoring case: `Groceries` → an existing
-///    `expenses:food:groceries`. Two or more candidates suggest none of them.
+///    `expenses:food:groceries`. Two or more candidates suggest none of them. A
+///    category is never suggested as an account that holds money, nor an account
+///    as a category: `types` says which is which.
 /// 2. GnuCash and hledger CSV names are already full hierarchical account
 ///    names, so they are suggested as they are.
 /// 3. A new name under hledger's standard roots from the account's kind
@@ -300,8 +303,9 @@ pub fn suggest_accounts(
     parsed: &QbJournal,
     unmapped: &[String],
     existing: &[String],
+    types: &AccountTypes,
 ) -> BTreeMap<String, String> {
-    let suggester = AccountSuggester::new(parsed.source, existing);
+    let suggester = AccountSuggester::new(parsed.source, existing, types);
     let sources: BTreeMap<Cow<'_, str>, &SourceAccount> = parsed
         .sources
         .iter()
@@ -318,16 +322,18 @@ pub fn suggest_accounts(
 
 /// Suggests journal accounts for the names of one kind of export, as
 /// [`suggest_accounts`] describes.
-pub struct AccountSuggester {
+pub struct AccountSuggester<'a> {
     source: ImportSource,
     /// The journal's accounts by their last part, in lower case.
     by_leaf: BTreeMap<String, BTreeSet<String>>,
+    types: &'a AccountTypes,
 }
 
-impl AccountSuggester {
-    /// For an export of `source`, into a journal with the accounts `existing`.
+impl<'a> AccountSuggester<'a> {
+    /// For an export of `source`, into a journal with the accounts `existing`, which
+    /// are of `types`.
     #[must_use]
-    pub fn new(source: ImportSource, existing: &[String]) -> Self {
+    pub fn new(source: ImportSource, existing: &[String], types: &'a AccountTypes) -> Self {
         let mut by_leaf: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for account in existing {
             by_leaf
@@ -335,7 +341,11 @@ impl AccountSuggester {
                 .or_default()
                 .insert(account.clone());
         }
-        Self { source, by_leaf }
+        Self {
+            source,
+            by_leaf,
+            types,
+        }
     }
 
     /// The account for the source's `name`, which is a `kind`.
@@ -343,12 +353,17 @@ impl AccountSuggester {
     pub fn suggest(&self, name: &str, kind: Option<SourceAccountKind>) -> Option<String> {
         let display = name.strip_suffix(CATEGORY_SUFFIX).unwrap_or(name);
         let usual = kind.and_then(usual_account);
-        let existing_match = self
+        let alike = self
             .by_leaf
-            .get(&leaf(usual.unwrap_or(display)).to_lowercase())
-            .filter(|candidates| candidates.len() == 1)
-            .and_then(|candidates| candidates.first())
-            .cloned();
+            .get(&leaf(usual.unwrap_or(display)).to_lowercase());
+        let mut alike = alike
+            .into_iter()
+            .flatten()
+            .filter(|account| self.can_be(account, kind));
+        let existing_match = match (alike.next(), alike.next()) {
+            (Some(only), None) => Some(only.clone()),
+            _ => None,
+        };
         let suggestion = existing_match.or_else(|| match (self.source, usual) {
             (ImportSource::GnuCash | ImportSource::HledgerCsv, _) => Some(display.to_string()),
             (_, Some(usual)) => Some(usual.to_string()),
@@ -356,6 +371,31 @@ impl AccountSuggester {
         })?;
         let suggestion = journal_text::account_name(&suggestion);
         (!suggestion.is_empty()).then_some(suggestion)
+    }
+
+    /// Whether a `kind` can be `account`. A category with the name of a bank account
+    /// would put what was spent in that.
+    fn can_be(&self, account: &str, kind: Option<SourceAccountKind>) -> bool {
+        use SourceAccountKind as Kind;
+        match kind {
+            Some(Kind::Income | Kind::Expense | Kind::NoCategory) => {
+                !self.types.is_balance_sheet(account)
+            }
+            Some(
+                Kind::Bank
+                | Kind::Cash
+                | Kind::CreditCard
+                | Kind::OtherAsset
+                | Kind::Tracked
+                | Kind::OtherLiability
+                | Kind::Investment,
+            ) => {
+                !self.types.is_type(account, AccountType::Revenue)
+                    && !self.types.is_type(account, AccountType::Expense)
+            }
+            Some(Kind::Transfers | Kind::Equity | Kind::OpeningBalance | Kind::Adjustment)
+            | None => true,
+        }
     }
 }
 

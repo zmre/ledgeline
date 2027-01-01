@@ -3039,6 +3039,13 @@ pub(crate) fn today_utc() -> String {
     periods::iso_from_days(days)
 }
 
+/// Whether `date` is today somewhere, when it is `utc_today` in UTC. The page
+/// sends its reader's own date: a day behind UTC's on a US evening, a day ahead
+/// of it on an Asian morning.
+fn could_be_today(date: &str, utc_today: &str) -> bool {
+    (-1..=1).any(|days| periods::add_days(utc_today, days) == date)
+}
+
 /// Parse a report interval, defaulting to monthly when absent. Returns a `400`
 /// for an unrecognized value.
 pub(crate) fn parse_interval(raw: Option<&str>) -> Result<Interval, AppError> {
@@ -6166,9 +6173,9 @@ fn anchor_for(
 
 /// What `live=1` adds to one request: the journal's prices plus
 /// today's cached quotes as same-day directives, and each quoted symbol's
-/// trade time for `liveAt`. Built only when `asOf` is today and the cache
-/// holds a usable quote dated today — otherwise the request is exactly the
-/// non-live one. Reads memory only; never the network, never a file.
+/// trade time for `liveAt`. Built only when `asOf` is someone's today
+/// ([`could_be_today`]) and the cache holds a usable quote of that date —
+/// otherwise the request is exactly the non-live one. Reads memory only; never the network, never a file.
 struct Live {
     prices: PriceStack,
     times: BTreeMap<String, i64>,
@@ -6176,7 +6183,7 @@ struct Live {
 
 impl Live {
     fn new(cache: &crate::intraday::QuoteCache, journal: &Journal, as_of: &str) -> Option<Self> {
-        if as_of != today_utc() {
+        if !could_be_today(as_of, &today_utc()) {
             return None;
         }
         let cached = crate::intraday::cached_quotes(cache, journal);

@@ -83,7 +83,11 @@ async function begin(balance = "690"): Promise<void> {
 }
 
 const listen = (event: KeyboardEvent): void => void keymap.handle(event);
-beforeEach(() => window.addEventListener("keydown", listen));
+beforeEach(() => {
+    // Dates of another year are shown with it, so the clock stays in the fixtures' year.
+    vi.setSystemTime(new Date(2026, 11, 5, 12));
+    window.addEventListener("keydown", listen);
+});
 afterEach(() => {
     window.removeEventListener("keydown", listen);
     cleanup();

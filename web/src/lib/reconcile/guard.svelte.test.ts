@@ -70,12 +70,15 @@ async function press(key: string): Promise<void> {
 }
 
 beforeEach(() => {
+    // Dates of another year are shown with it, so the clock stays in the fixtures' year.
+    vi.setSystemTime(new Date(2026, 11, 5, 12));
     goto.mockClear();
     render(ChangeGuard);
 });
 afterEach(() => {
     if (guard.question !== null) guard.answer("cancel");
     vi.unstubAllGlobals();
+    vi.useRealTimers();
     keymap.reset();
 });
 
