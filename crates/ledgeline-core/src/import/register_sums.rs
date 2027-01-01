@@ -355,9 +355,9 @@ fn records<'a>(parsed: &'a QbJournal, raw: &'a RawFile, known: &'a Known<'_>) ->
         [only] => Some(only.as_str()),
         _ => None,
     };
-    let minus = Minus::of(parsed, raw);
     let read = parsed.transactions.iter();
     let read: HashMap<&str, &QbTransaction> = read.map(|txn| (&*txn.id, txn)).collect();
+    let minus = Minus::of(parsed, raw, &read);
     raw.records
         .iter()
         .filter(|record| record.unread_section.is_none())
@@ -372,11 +372,8 @@ fn records<'a>(parsed: &'a QbJournal, raw: &'a RawFile, known: &'a Known<'_>) ->
             let (name, account) = known.accounts.get_key_value(name)?;
             let at = problems.partition_point(|line| *line < record.first);
             let (amount, is_unsure) = record.moves(raw.mark, place, &minus);
-            let date = place.and_then(|place| read.get(&*place.id)).map(|txn| {
-                let own = txn.postings.iter().find(|line| line.account == *name);
-                let own = own.and_then(|line| line.date.as_deref());
-                own.unwrap_or(&txn.date)
-            });
+            let date = place.and_then(|place| read.get(&*place.id));
+            let date = date.map(|txn| date_in(txn, name));
             Some(Record {
                 raw: record,
                 name,
@@ -389,6 +386,13 @@ fn records<'a>(parsed: &'a QbJournal, raw: &'a RawFile, known: &'a Known<'_>) ->
             })
         })
         .collect()
+}
+
+/// The day that `txn` has in the account the file calls `name`.
+fn date_in<'a>(txn: &'a QbTransaction, name: &str) -> &'a str {
+    let own = txn.postings.iter().find(|line| line.account == name);
+    let own = own.and_then(|line| line.date.as_deref());
+    own.unwrap_or(&txn.date)
 }
 
 /// The entries that the file's records became.
@@ -921,11 +925,16 @@ impl Cash {
 ///
 /// The action says that it goes out, so most programs write no sign, and a minus is
 /// money back. Others write one because it goes out. What was bought tells which, and
-/// what is known to have gone elsewhere, or else what may have.
+/// what is known to have gone elsewhere, or else what may have. A program can still
+/// write one on each fee and none on a purchase, so it is only sure when a fee or a
+/// withdrawal has none, or the other half of one is there and can be of no other, or a
+/// purchase has one too.
 struct Minus<'a> {
     /// Whether it is money that goes out. `None` when nothing tells.
     is_out: Option<bool>,
-    /// Whether all that tells says the same.
+    /// Whether what was bought, or what has its other half, says so.
+    is_known: bool,
+    /// Whether all that tells says the same, and enough does.
     is_sure: bool,
     /// The entries that have the other half of a transfer, which says which way it
     /// went.
@@ -933,27 +942,47 @@ struct Minus<'a> {
 }
 
 impl<'a> Minus<'a> {
-    fn of(parsed: &'a QbJournal, raw: &RawFile) -> Self {
+    fn of(parsed: &'a QbJournal, raw: &RawFile, read: &HashMap<&str, &QbTransaction>) -> Self {
         let places: HashMap<usize, &RecordPlace> =
             parsed.places.iter().map(|p| (p.line, p)).collect();
         let place = |record: &RawRecord| places.get(&record.first).copied();
         let banks = raw.records.iter().filter(|record| !record.investment);
-        let joined: HashSet<&str> = banks
-            .filter_map(place)
-            .map(|place| place.id.as_str())
-            .collect();
+        let day = |place: &RecordPlace| {
+            let txn = read.get(place.id.as_str())?;
+            day_number(date_in(txn, &place.account))
+        };
+        let (mut joined, mut in_banks) = (HashSet::new(), HashMap::<_, Vec<i64>>::new());
+        for place in banks.filter_map(place) {
+            joined.insert(place.id.as_str());
+            let days = in_banks.entry(digits(place.amount)).or_default();
+            days.extend(day(place));
+        }
+        // Whether the bank has as much the other way about then, which can be its half.
+        let is_either = |half: &RecordPlace| {
+            let days = in_banks.get(&digits(half.amount)).into_iter().flatten();
+            let own = day(half);
+            days.into_iter()
+                .any(|other| own.is_none_or(|own| (other - own).abs() <= TRANSIT_DAYS))
+        };
         // How many say that it is money back, and money out: those that are known, and
         // the others.
         let (mut known, mut others) = ([0_usize; 2], [0_usize; 2]);
+        let mut is_shown = false;
         for record in raw.records.iter().filter(|record| record.investment) {
             let action = record.action.as_ref().map_or("", |action| &action.text);
             let bought = Cash::of(action.trim_end_matches(['x', 'X'])) == Cash::Bought;
+            if Cash::of(action) == Cash::Fee {
+                let totals = record.totals_of(raw.mark);
+                is_shown |= totals.iter().any(|total| *total > Dec::zero());
+            }
             if !bought && Cash::of(action) != Cash::Out {
                 continue;
             }
             let half = place(record).filter(|place| joined.contains(place.id.as_str()));
+            let is_told = half.is_some_and(|half| !is_either(half));
             for total in record.totals_of(raw.mark).iter().filter(|t| !t.is_zero()) {
                 let is_negative = *total < Dec::zero();
+                is_shown |= bought == is_negative || (is_told && !bought);
                 match half.filter(|_| !bought) {
                     Some(half) => {
                         let went_out = half.amount < Dec::zero();
@@ -967,7 +996,8 @@ impl<'a> Minus<'a> {
         let [back, out] = if known == [0, 0] { others } else { known };
         Self {
             is_out: (out != back).then_some(out > back),
-            is_sure: out == 0 || back == 0,
+            is_known: known != [0, 0],
+            is_sure: is_shown && (out == 0 || back == 0),
             joined,
         }
     }
@@ -977,12 +1007,16 @@ impl<'a> Minus<'a> {
     fn moves(&self, total: Dec, is_bought: bool) -> Option<Dec> {
         let is_negative = total < Dec::zero();
         let is_as_usual = match self.is_out {
+            // What has none goes the way its action says, unless it is known that money
+            // going out has one.
+            Some(_) if !is_negative && !self.is_known => true,
             Some(is_out) => is_out == is_negative,
             None if is_negative => return None,
             None => true,
         };
         let size = total.abs().ok()?;
         match is_as_usual {
+            true if is_negative && !self.is_sure && !is_bought => None,
             true => size.neg().ok(),
             false => (self.is_sure && !is_bought).then_some(size),
         }
