@@ -343,7 +343,7 @@ fn no_stand_ins(world: Option<&std::ffi::OsStr>, has_them: bool) -> Option<Strin
 
 /// What an app's `main` does before it reads its arguments or makes a window: answer
 /// with the exit code when this process isn't to be the app. It was started as the
-/// helper ([`run_helper_if_requested`]), or for a test that this build can't keep off
+/// helper ([`HELPER_ARG`]), or for a test that this build can't keep off
 /// the computer's own tool.
 #[must_use]
 pub fn run_before_the_app() -> Option<ExitCode> {

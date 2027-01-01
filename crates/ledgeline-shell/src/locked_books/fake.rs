@@ -8,6 +8,7 @@
 //! | `.locked/Our Books/<folder>/…` | what is in it, while it is locked |
 //! | `Volumes/<folder>/…` | the same, moved here, while it is unlocked |
 //! | `.unlocked/Our Books` | which unlocking this is |
+//! | `locked-books/…` | what the apps keep track of: see `session.rs` |
 //!
 //! So a journal in it is truly out of reach while it is locked, and every
 //! process sees the same. Removing a folder from `Volumes` by hand is a disk
@@ -65,11 +66,17 @@ impl FakeUnlocker {
         }
     }
 
+    /// The world the environment names, if it does.
+    pub(super) fn world_from_env() -> Option<PathBuf> {
+        std::env::var_os(FAKE_ENV)
+            .filter(|world| !world.is_empty())
+            .map(PathBuf::from)
+    }
+
     /// The one the environment asks for. This process then also notes where it is
     /// stopped, if it is: see `stopped.rs`.
     pub(super) fn from_env() -> Option<Self> {
-        let world = std::env::var_os(FAKE_ENV).filter(|world| !world.is_empty())?;
-        let fake = Self::new(Path::new(&world));
+        let fake = Self::new(&Self::world_from_env()?);
         #[cfg(target_os = "macos")]
         super::stopped::note_stops(&fake.world);
         Some(fake)

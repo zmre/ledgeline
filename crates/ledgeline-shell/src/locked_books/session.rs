@@ -1,7 +1,8 @@
 //! Which apps have a protected file open, and who has to lock it.
 //!
 //! Each protected file in use has a folder under
-//! `<data dir>/locked-books/`, shared by all the apps:
+//! `<data dir>/locked-books/`, shared by all the apps. A test build keeps it in its
+//! made-up world instead:
 //!
 //! | File | What it says |
 //! | --- | --- |
@@ -39,10 +40,10 @@ use super::{
 };
 use crate::{AppDirs, AppIdentity};
 
-const STATE_DIR: &str = "locked-books";
+pub(super) const STATE_DIR: &str = "locked-books";
 const GATE_FILE: &str = "gate.lock";
 const LEASE_EXTENSION: &str = "lease";
-const MARKER_FILE: &str = "unlocked-by-us.json";
+pub(super) const MARKER_FILE: &str = "unlocked-by-us.json";
 /// How often to try for a gate whose folder keeps being tidied away.
 const GATE_ATTEMPTS: usize = 100;
 /// How long a file somebody is ejecting may take to go.
@@ -69,7 +70,7 @@ pub struct HoldingFile {
 /// Opens protected books for one app.
 #[derive(Clone)]
 pub struct LockedBooks {
-    /// `<data dir>/locked-books`.
+    /// `locked-books`, in the data folder or a made-up world.
     state: PathBuf,
     unlocker: Arc<dyn Unlocker>,
     /// The app's name, for another app's "still open in".
@@ -82,7 +83,16 @@ impl LockedBooks {
     /// or there is nowhere to keep track of them.
     #[must_use]
     pub fn for_app(app: &AppIdentity, dirs: &AppDirs) -> Option<Self> {
-        let state = dirs.data_dir.as_ref()?.join(STATE_DIR);
+        // Never the data folder for made-up books: the user's own aren't among those, so
+        // they would count as locked already, and be forgotten.
+        #[cfg(any(test, feature = "test-fakes"))]
+        let keep_in = {
+            let _ = dirs;
+            super::FakeUnlocker::world_from_env()
+        };
+        #[cfg(not(any(test, feature = "test-fakes")))]
+        let keep_in = dirs.data_dir.clone();
+        let state = keep_in?.join(STATE_DIR);
         Some(Self::new(state, system_unlocker()?, app.name, |lease| {
             let mut command = Command::new(std::env::current_exe()?);
             command.arg(HELPER_ARG).arg(lease);

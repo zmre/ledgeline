@@ -12,6 +12,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use super::fake::STOPPED;
+use super::session::{MARKER_FILE, STATE_DIR};
 use super::{BookDirs, FAKE_ENV, FakeUnlocker, HELPER_ARG, LockedBooks, ProtectedBooks, canonical};
 use crate::AppDirs;
 
@@ -209,6 +210,42 @@ pub fn unlock_with_nobody_reading(server: Command, token_env: &str, world: &Fake
     }
     drop(server);
     reader.join().expect("read");
+}
+
+/// Assert that `server` (see [`start`]) forgets nothing about the user's own protected
+/// books. It knows only made-up ones, so to it those in the data folder are gone.
+pub fn assert_leaves_the_data_folder_alone(server: Command, token_env: &str, world: &FakeWorld) {
+    let unlocked_by_us = |state: PathBuf| {
+        let books = state.join("some-books");
+        std::fs::create_dir_all(&books).expect("a folder");
+        let marker = books.join(MARKER_FILE);
+        std::fs::write(&marker, r#"{"file":"/gone.dmg","instance":"1"}"#).expect("a file");
+        marker
+    };
+    let theirs = unlocked_by_us(world.root.join("data").join(STATE_DIR));
+    let made_up = unlocked_by_us(world.root.join(STATE_DIR));
+    let mut server = start(server, token_env, world);
+    let (said, lines) = mpsc::channel();
+    let readers = [
+        server
+            .0
+            .stdout
+            .take()
+            .map(|from| read_lines(from, said.clone())),
+        server.0.stderr.take().map(|from| read_lines(from, said)),
+    ];
+    let _ = port_of(&lines);
+    // It looks for what was left unlocked on a thread of its own.
+    let give_up = Instant::now() + PATIENCE;
+    while theirs.exists() && made_up.exists() {
+        assert!(Instant::now() < give_up, "it never looked");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(theirs.exists(), "it looked in the data folder");
+    drop(server);
+    readers.into_iter().flatten().for_each(|reader| {
+        reader.join().expect("read");
+    });
 }
 
 /// Assert that `program`, started as the helper that locks books after the app has

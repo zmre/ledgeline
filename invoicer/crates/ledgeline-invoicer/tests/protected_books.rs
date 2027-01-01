@@ -49,3 +49,16 @@ fn a_server_is_never_the_active_app() {
         &FakeWorld::new(scratch.path()),
     );
 }
+
+/// A test's server must not forget which of the user's own books are to be locked.
+#[test]
+fn a_server_with_made_up_books_leaves_the_data_folder_alone() {
+    let scratch = tempfile::tempdir().expect("a scratch folder");
+    let mut server = Command::new(env!("CARGO_BIN_EXE_ledgeline-invoicer"));
+    server.args(["--server", "--port", "0"]);
+    ledgeline_shell::locked_books::testing::assert_leaves_the_data_folder_alone(
+        server,
+        "LEDGELINE_INVOICER_TOKEN",
+        &FakeWorld::new(scratch.path()),
+    );
+}
