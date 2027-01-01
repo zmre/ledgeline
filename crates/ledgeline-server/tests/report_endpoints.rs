@@ -3036,9 +3036,16 @@ async fn empty_date_is_400_except_the_gain_since_sentinel() {
 async fn hledger_date_spellings_normalize_to_the_iso_date() {
     let journal = sample_journal();
     for (endpoint, param) in DATE_PARAMS {
-        let iso = body_ok(&journal, &format!("{endpoint}?{param}=2026-06-30")).await;
+        // Without a `from`, this report starts on Jan 1 of the current year,
+        // which is after June 2026 from 2027 on.
+        let endpoint = if (endpoint, param) == ("/api/reports/incomestatement/grouped", "to") {
+            format!("{endpoint}?from=2026-01-01&{param}")
+        } else {
+            format!("{endpoint}?{param}")
+        };
+        let iso = body_ok(&journal, &format!("{endpoint}=2026-06-30")).await;
         for spelling in ["2026-6-30", "2026/6/30", "2026.6.30", "2026/06/30"] {
-            let uri = format!("{endpoint}?{param}={spelling}");
+            let uri = format!("{endpoint}={spelling}");
             assert_eq!(
                 body_ok(&journal, &uri).await,
                 iso,
