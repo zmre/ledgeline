@@ -52,12 +52,14 @@ use ledgeline_core::model::{
 };
 use ledgeline_core::qb_import::plain_aliases;
 use ledgeline_core::qb_journal::{ImportSource, Origin, QbJournal, QbTransaction};
+use ledgeline_core::qif_import::halves::{self, Half};
 use ledgeline_core::qif_import::{TRANSIT_DAYS, is_record_id, is_transfer_id, transfer_ids};
 use ledgeline_core::reconcile::checkpoint::is_checkpoint;
 use ledgeline_core::reconcile::{OUTSTANDING, RECONCILED, readable_date, set_tag};
 use ledgeline_core::reimport::{self, ID_TAG, RowClassification};
 use ledgeline_core::reports::account_types::AccountType;
 use ledgeline_core::reports::periods::add_days;
+use ledgeline_core::reports::periods::days_between;
 use ledgeline_core::source_names::ORIGINAL;
 use ledgeline_core::view::Classes;
 
@@ -457,6 +459,38 @@ impl<'a> Row<'a> {
     }
 }
 
+/// The two accounts of a transfer, as the file has them, and the amount.
+type Way<'a> = (&'a str, &'a str, (i128, u32));
+
+/// Transfers that are alike but for their days.
+#[derive(Default)]
+struct Alike<'a> {
+    /// Those of the file: the day, and which of the rows.
+    rows: Vec<(&'a str, usize)>,
+    /// The lines of the journal that can be the other side of one: the day, the entry
+    /// and the line.
+    lines: BTreeSet<(&'a str, usize, usize)>,
+}
+
+impl Alike<'_> {
+    /// The row, the entry and the line of each two that go together: as many as can,
+    /// and then the nearest.
+    fn pairs(mut self) -> Vec<(usize, usize, usize)> {
+        self.rows.sort_unstable();
+        let lines: Vec<(&str, usize, usize)> = self.lines.into_iter().collect();
+        let half = |date: &str| Half {
+            day: days_between("1970-01-01", date),
+            is_line: false,
+        };
+        let rows: Vec<Half> = self.rows.iter().map(|(date, _)| half(date)).collect();
+        let sides: Vec<Half> = lines.iter().map(|(date, ..)| half(date)).collect();
+        halves::pairs(&rows, &sides, TRANSIT_DAYS)
+            .into_iter()
+            .map(|(row, line)| (self.rows[row].1, lines[line].1, lines[line].2))
+            .collect()
+    }
+}
+
 struct Joining<'a> {
     parsed: &'a QbJournal,
     names: &'a Names,
@@ -473,6 +507,8 @@ struct Joining<'a> {
     settled: HashSet<usize>,
     /// The ids of the copies that the reader dropped.
     copy_ids: HashSet<&'a str>,
+    /// The first and the last day that the journal has from each account's register.
+    days: HashMap<&'a str, Days<'a>>,
     /// Lines of new splits, a row and its line, that are written over an entry.
     joined: HashSet<(usize, usize)>,
     classes: Arc<Classes>,
@@ -576,6 +612,7 @@ pub(crate) fn join(
         used: HashSet::new(),
         settled: HashSet::new(),
         copy_ids,
+        days: days_in(journal),
         joined: HashSet::new(),
         classes: snapshot.classes(),
     };
@@ -836,10 +873,16 @@ impl<'a> Joining<'a> {
     }
 
     /// The first line of `held` for `moved`'s account and amount that is no
-    /// other transfer's.
+    /// other transfer's. Of several, one of its day.
     fn free_line(&self, held: &Held<'_>, moved: &Moved<'_>) -> Option<usize> {
-        self.lines(held, moved)
-            .find(|line| self.is_free(held, *line))
+        let lines = self.lines(held, moved);
+        let is_other_day = |line: &usize| {
+            let date = held.entry.postings[*line].date.as_deref();
+            date.unwrap_or(&held.entry.date) != moved.date
+        };
+        lines
+            .filter(|line| self.is_free(held, *line))
+            .min_by_key(is_other_day)
     }
 
     fn lines(&self, held: &Held<'_>, moved: &Moved<'_>) -> impl Iterator<Item = usize> {
@@ -1063,13 +1106,13 @@ impl<'a> Joining<'a> {
         true
     }
 
-    /// Join what is left of `rows`, transfers, with the nearest that an earlier file
-    /// has on another day, and take those out. See the docs of [`qif_import`]: each
-    /// account has what its register has, whichever two are joined.
+    /// Join what is left of `rows`, transfers, with those that an earlier file has on
+    /// other days, and take them out: as many as can be, and then the nearest. See the
+    /// docs of [`qif_import`]: each account has what its register has, whichever two are
+    /// joined.
     ///
-    /// That the other file has a transfer with this account, and this account's file
-    /// goes on before and after that day and doesn't have it, shows that it is
-    /// here on another day.
+    /// That one of the two registers goes on before and after the other's day, and doesn't
+    /// have it, shows that it is there on another day.
     ///
     /// [`qif_import`]: ledgeline_core::qif_import
     fn join_near(&mut self, rows: &mut Vec<&Row<'_>>, built: &mut [Classified]) {
@@ -1077,12 +1120,13 @@ impl<'a> Joining<'a> {
             return;
         }
         let days = days_of(self.parsed);
-        let mut pairs: Vec<(i64, usize, usize)> = Vec::new();
+        let mut alike: BTreeMap<Way<'_>, Alike<'_>> = BTreeMap::new();
         for (at, row) in rows.iter().enumerate() {
             let RowSide { moved, copy, .. } = row.own();
-            let (None, Some((first, last))) = (copy, days.get(moved.name)) else {
+            if copy.is_some() {
                 continue;
-            };
+            }
+            let is_in_journal = is_within_days(self.days.get(moved.from_account), moved.date);
             // One of its own day that a person changed says more. That is listed.
             let mut same_day = self.about(moved.date, 0).map(|(_, held)| held);
             if same_day.any(|held| {
@@ -1094,26 +1138,34 @@ impl<'a> Joining<'a> {
             }
             let found = self
                 .about(moved.date, TRANSIT_DAYS)
-                .filter(|(_, held)| (*first..=*last).contains(&held.entry.date.as_str()))
-                .filter(|(_, held)| self.is_open(held, None) && held.own_id.is_some())
-                .filter(|(_, held)| !self.is_ruled_out(held, moved.from, None))
-                .filter(|(_, held)| self.is_shown_but_for_day(held, &moved))
-                .map(|(days, held)| (days, at, held.position));
-            pairs.extend(found);
+                .map(|(_, held)| held)
+                .filter(|held| {
+                    is_in_journal || is_within_days(days.get(moved.name), &held.entry.date)
+                })
+                .filter(|held| self.is_open(held, None) && held.own_id.is_some())
+                .filter(|held| !self.is_ruled_out(held, moved.from, None))
+                .filter(|held| self.is_shown_but_for_day(held, &moved));
+            let lines = found.flat_map(|held| {
+                // One with a day of its own is another.
+                self.lines(held, &moved)
+                    .filter(|&line| self.is_free(held, line))
+                    .filter(|&line| held.entry.postings[line].date.is_none())
+                    .map(|line| (held.entry.date.as_str(), held.position, line))
+            });
+            let amount = moved.amount.normalized();
+            let way = (moved.name, moved.from, (amount.mantissa, amount.places));
+            let alike = alike.entry(way).or_default();
+            alike.rows.push((moved.date, at));
+            alike.lines.extend(lines);
         }
-        pairs.sort_unstable();
         let mut joined: HashSet<usize> = HashSet::new();
         let places: HashMap<usize, usize> = self.places();
-        for (_, at, position) in pairs {
+        for (at, position, line) in alike.into_values().flat_map(Alike::pairs) {
             let held = &self.held[places[&position]];
-            let moved = rows[at].own().moved;
-            // One with a day of its own is another.
-            let line = self
-                .lines(held, &moved)
-                .find(|&line| self.is_free(held, line) && held.entry.postings[line].date.is_none());
-            let Some(line) = line.filter(|_| !joined.contains(&at)) else {
+            // Two accounts of the file can be one in the journal, and have one entry.
+            if !self.is_free(held, line) {
                 continue;
-            };
+            }
             joined.insert(at);
             let count = held.entry.postings.len();
             let row = &mut built[rows[at].at];
@@ -1561,19 +1613,40 @@ impl<'a> Joining<'a> {
     }
 }
 
-/// The first and the last day that each account of `parsed` has something on, by the
-/// file's name for it.
-fn days_of(parsed: &QbJournal) -> HashMap<&str, (&str, &str)> {
-    let mut days: HashMap<&str, (&str, &str)> = HashMap::new();
-    for txn in &parsed.transactions {
-        for line in &txn.postings {
+/// The first and the last day of what `parsed` has in each account, by the file's name
+/// for it.
+fn days_of(parsed: &QbJournal) -> HashMap<&str, Days<'_>> {
+    days(parsed.transactions.iter().flat_map(|txn| {
+        txn.postings.iter().map(|line| {
             let date = line.date.as_deref().unwrap_or(&txn.date);
-            let (first, last) = days.entry(&line.account).or_insert((date, date));
-            *first = date.min(first);
-            *last = date.max(last);
-        }
+            (line.account.as_str(), date)
+        })
+    }))
+}
+
+/// The same of what earlier files had in each account's own register, by the journal's
+/// name for it. An entry starts with the account it was read from.
+fn days_in(journal: &Journal) -> HashMap<&str, Days<'_>> {
+    let read = journal.transactions.iter();
+    let read = read.filter(|entry| !ids_of(entry).is_empty());
+    days(read.filter_map(|entry| Some((&*entry.postings.first()?.account.0, &*entry.date))))
+}
+
+/// The first and the last day of something.
+type Days<'a> = (&'a str, &'a str);
+
+fn days<'a>(all: impl Iterator<Item = (&'a str, &'a str)>) -> HashMap<&'a str, Days<'a>> {
+    let mut days: HashMap<&str, Days<'_>> = HashMap::new();
+    for (account, date) in all {
+        let (first, last) = days.entry(account).or_insert((date, date));
+        *first = date.min(first);
+        *last = date.max(last);
     }
     days
+}
+
+fn is_within_days(days: Option<&Days<'_>>, date: &str) -> bool {
+    days.is_some_and(|(first, last)| (*first..=*last).contains(&date))
 }
 
 /// How alike two are: whether nothing proves that the journal's is of the other

@@ -61,8 +61,9 @@
 //! one day stay two.
 //!
 //! The two registers can have different dates for one transfer: the day it was sent
-//! and the day it came. So what is left over is paired again with the nearest in
-//! time, up to [`TRANSIT_DAYS`] apart. The entry has the date of the copy that
+//! and the day it came. So what is left over is paired again, up to [`TRANSIT_DAYS`]
+//! apart: as many as can be, even when that parts two of one day, and of all the ways
+//! to do that the one with the fewest days ([`halves`]). The entry has the date of the copy that
 //! stays, and its line for the other account has the other's
 //! ([`QbPosting::date`]), so each account has what its register has, on the day it
 //! has it. That is so even when the two weren't one transfer.
@@ -100,6 +101,7 @@ use crate::decimal::{Dec, DecError};
 use crate::edit::render_dec;
 use crate::grouped_csv::day_number;
 use crate::import::audit;
+use crate::import::register_sums::digits;
 use crate::qb_import::{is_no_category, name_suggests_other};
 use crate::qb_journal::{
     CheckReason, ImportProblem, ImportSource, ImportStatus, Mark, Origin, ProblemReason, QbJournal,
@@ -107,10 +109,11 @@ use crate::qb_journal::{
     SourceRole, StatedBalance, Units, UnplacedMark, mark_lines,
 };
 use crate::qif::{self, QifError, QifFile, QifRecord, RegisterKind, bracketed, category_and_class};
-use crate::reports::periods::add_days;
+use halves::Half;
 use signs::given_back;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+pub mod halves;
 mod signs;
 
 /// The source name for a record or split with no category.
@@ -1653,23 +1656,24 @@ fn mirrored(built: &[Built], ids: &[String], names: &Names) -> Vec<Copied> {
             }
         }
     }
-    let mut near: Vec<(i64, usize, usize, usize)> = Vec::new();
-    for (order, &at) in both.iter().enumerate() {
-        for days in 1..=TRANSIT_DAYS {
-            for off in [-days, days] {
-                let date = add_days(&built[at].date, off);
-                let found = pairing.partners(at, &date);
-                near.extend(found.into_iter().map(|kept| (days, order, at, kept)));
-            }
-        }
+    for group in pairing.groups() {
+        pairing.pair_near(&group);
     }
-    near.sort_by_key(|(days, order, ..)| (*days, *order));
-    for (.., at, kept) in near {
-        pairing.pair(at, kept);
-    }
-    pairing.share();
     pairing.copies
 }
+
+/// One half of a transfer: a record, or one line of a split.
+#[derive(Clone, Copy)]
+struct Side {
+    half: Half,
+    at: usize,
+    /// The line of the split.
+    leg: Option<usize>,
+}
+
+/// All that two registers say of one amount that goes between them, in order of its
+/// days. Those of the first in the alphabet come first.
+type Group = [Vec<Side>; 2];
 
 /// Which records are paired so far.
 struct Pairing<'a> {
@@ -1728,91 +1732,126 @@ impl<'a> Pairing<'a> {
         }
     }
 
-    /// Two lines of splits that are left over can't go together: a split is more than
-    /// a transfer. Give each of them one of two transfers that went together.
-    fn share(&mut self) {
-        let built = self.built;
-        let is_one = |at: usize| {
-            built[at].transfer_to.is_some() || built[at].one_line_to(self.names).is_some()
-        };
+    /// Every half of a transfer between two registers, with those it can go with.
+    fn groups(&self) -> Vec<Group> {
         let registers: HashSet<&str> = self.by_register.keys().map(|(name, _)| *name).collect();
-        let mut open: HashMap<(&str, &str), Vec<(usize, usize)>> = HashMap::new();
-        for at in (0..built.len()).filter(|at| !self.dropped.contains(at) && !is_one(*at)) {
-            let register = built[at].register.as_str();
-            for (leg, line) in built[at].postings.iter().enumerate() {
-                let to = line.account.as_str();
-                let is_left = !self.consumed.contains(&(at, leg));
-                if to != register && registers.contains(to) && is_left {
-                    open.entry((register, to)).or_default().push((at, leg));
+        let mut groups: BTreeMap<(&str, &str, (i128, u32)), Group> = BTreeMap::new();
+        for (at, row) in self.built.iter().enumerate() {
+            let Some(day) = day_number(&row.date) else {
+                continue;
+            };
+            let other = row.transfer_to.as_deref();
+            let other = other.or_else(|| row.one_line_to(self.names));
+            let own = row.register.as_str();
+            // The other account, and what comes to it.
+            let own_side = other.and_then(|to| Some((to, None, row.amount().neg().ok()?)));
+            let lines = row.postings.iter().enumerate();
+            let lines = lines
+                .filter(|_| other.is_none())
+                .map(|(leg, line)| (line.account.as_str(), Some(leg), line.amount));
+            for (to, leg, sent) in own_side.into_iter().chain(lines) {
+                if to == own || !registers.contains(to) {
+                    continue;
                 }
+                let is_first = own < to;
+                let (key, to_second) = match (is_first, sent.neg()) {
+                    (true, _) => ((own, to), sent),
+                    (false, Ok(back)) => ((to, own), back),
+                    (false, Err(_)) => continue,
+                };
+                let group = groups.entry((key.0, key.1, digits(to_second))).or_default();
+                let half = Half {
+                    day,
+                    is_line: leg.is_some(),
+                };
+                group[usize::from(!is_first)].push(Side { half, at, leg });
             }
         }
-        let is_near = |a: usize, b: usize| {
-            let day = |at: usize| day_number(&built[at].date);
-            day(a)
-                .zip(day(b))
-                .is_some_and(|(a, b)| (a - b).abs() <= TRANSIT_DAYS)
+        let mut groups: Vec<Group> = groups.into_values().collect();
+        for side in groups.iter_mut().flatten() {
+            side.sort_by_key(|side| side.half.day);
+        }
+        groups
+    }
+
+    /// Whether nothing goes with it yet.
+    fn is_open(&self, side: &Side) -> bool {
+        match side.leg {
+            Some(leg) => !self.consumed.contains(&(side.at, leg)),
+            None => !self.dropped.contains(&side.at) && !self.has_copy.contains(&side.at),
+        }
+    }
+
+    /// Pair the halves of `group` that are on different days: as many as can be, and
+    /// then the nearest. Those of one day stay together, unless more can be paired when
+    /// they don't.
+    fn pair_near(&mut self, group: &Group) {
+        let open = |pairing: &Self| {
+            let open = |sides: &Vec<Side>| -> Vec<Side> {
+                let sides = sides.iter().filter(|side| pairing.is_open(side));
+                sides.copied().collect()
+            };
+            [open(&group[0]), open(&group[1])]
         };
-        // Both of two accounts are looked at from the first in the alphabet.
-        let own = open.iter().filter(|((register, to), _)| register < to);
-        let mut own: Vec<_> = own.collect();
-        own.sort_unstable();
-        for ((register, to), lines) in own {
-            let mut others = open.get(&(*to, *register)).cloned().unwrap_or_default();
-            for &(a, leg_a) in lines {
-                let amount = built[a].postings[leg_a].amount;
-                let is_back = |&(b, leg_b): &(usize, usize)| {
-                    let back = built[b].postings[leg_b].amount;
-                    amount.neg().is_ok_and(|amount| amount == back)
-                };
-                let shared = (0..others.len())
-                    .filter(|&other| is_back(&others[other]))
-                    .find_map(|other| {
-                        let (b, _) = others[other];
-                        let copy =
-                            self.copies
-                                .iter()
-                                .position(|&Copied { dropped, kept, .. }| {
-                                    let (own, back) = match built[dropped].register == **register {
-                                        true => (dropped, kept),
-                                        false => (kept, dropped),
-                                    };
-                                    built[own].register == **register
-                                        && built[back].register == **to
-                                        && built[back].amount() == amount
-                                        && is_one(kept)
-                                        && is_near(back, a)
-                                        && is_near(own, b)
-                                });
-                        Some((other, copy?))
-                    });
-                let Some((other, copy)) = shared else {
-                    continue;
-                };
-                let (b, leg_b) = others.swap_remove(other);
-                let Copied { dropped, kept, leg } = self.copies.swap_remove(copy);
-                self.consumed.remove(&(kept, leg));
+        let pairs = |[first, second]: &Group| -> Vec<(Side, Side)> {
+            let halves = |sides: &[Side]| sides.iter().map(|side| side.half).collect::<Vec<_>>();
+            let found = halves::pairs(&halves(first), &halves(second), TRANSIT_DAYS);
+            let found = found.into_iter();
+            found.map(|(a, b)| (first[a], second[b])).collect()
+        };
+        let left = open(self);
+        if left.iter().any(Vec::is_empty) {
+            return;
+        }
+        let mut found = pairs(&left);
+        if found.len() < left[0].len().min(left[1].len()) {
+            let all = pairs(group);
+            let together = group[0].len() - left[0].len();
+            if all.len() > together + found.len() {
+                let sides = group.iter().flatten().filter(|side| side.leg.is_none());
+                self.part(&sides.map(|side| side.at).collect());
+                found = all;
+            }
+        }
+        for (one, other) in found {
+            let (dropped, kept) = match (one.leg, other.leg) {
+                (Some(_), _) => (other, one),
+                (None, Some(_)) => (one, other),
+                _ if self.rank(one.at) < self.rank(other.at) => (other, one),
+                _ => (one, other),
+            };
+            self.pair(dropped.at, kept.at);
+        }
+    }
+
+    /// Take each of `dropped` from what it went with.
+    fn part(&mut self, dropped: &HashSet<usize>) {
+        let (parted, copies) = std::mem::take(&mut self.copies)
+            .into_iter()
+            .partition(|copy| dropped.contains(&copy.dropped));
+        self.copies = copies;
+        let parted: Vec<Copied> = parted;
+        let has_other: HashSet<usize> = self.copies.iter().map(|copy| copy.kept).collect();
+        for Copied { dropped, kept, leg } in parted {
+            self.dropped.remove(&dropped);
+            self.consumed.remove(&(kept, leg));
+            if !has_other.contains(&kept) {
                 self.has_copy.remove(&kept);
-                let (own, back) = match built[dropped].register == **register {
-                    true => (dropped, kept),
-                    false => (kept, dropped),
-                };
-                for (dropped, kept, leg) in [(back, a, leg_a), (own, b, leg_b)] {
-                    self.consumed.insert((kept, leg));
-                    self.has_copy.insert(kept);
-                    self.dropped.insert(dropped);
-                    self.copies.push(Copied { dropped, kept, leg });
-                }
             }
         }
     }
 
+    /// Which of two that are no more than a transfer stays: the least.
+    ///
+    /// A plain one does, because its id is the same from either register, whatever its
+    /// payee is. Then it is the first in time, and then in the file.
+    fn rank(&self, at: usize) -> (bool, &str, usize) {
+        let row = &self.built[at];
+        (row.transfer_to.is_none(), &row.date, at)
+    }
+
     /// The records of `date` that say what `at` does, from its other account: those
     /// that say more first.
-    ///
-    /// Of two that are no more than a transfer, a plain one stays: its id is the same
-    /// from either register, whatever its payee is. Then it is the first in time, and
-    /// then in the file.
     fn partners(&self, at: usize, date: &str) -> Vec<usize> {
         let row = &self.built[at];
         let to = |at: usize| self.built[at].one_line_to(self.names);
@@ -1823,10 +1862,6 @@ impl<'a> Pairing<'a> {
         // to go with. A split of one line has more to choose from.
         let (one_line, longer): (Vec<usize>, Vec<usize>) =
             candidates.iter().partition(|&&at| to(at).is_some());
-        let rank = |at: usize| {
-            let row = &self.built[at];
-            (row.transfer_to.is_none(), &row.date, at)
-        };
         longer
             .into_iter()
             .chain(one_line)
@@ -1834,7 +1869,7 @@ impl<'a> Pairing<'a> {
                 let side = &self.built[candidate];
                 let is_one = side.transfer_to.is_some() || to(candidate).is_some();
                 candidate != at
-                    && !(is_one && rank(candidate) > rank(at))
+                    && !(is_one && self.rank(candidate) > self.rank(at))
                     && self.line_of(at, candidate).is_some()
             })
             .collect()
@@ -1983,6 +2018,7 @@ fn unique_ids(transactions: Vec<QbTransaction>) -> Vec<QbTransaction> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reports::periods::add_days;
 
     fn dec(text: &str) -> Dec {
         Dec::parse(text, '.').expect("test literal parses")
@@ -2481,6 +2517,87 @@ mod tests {
                 .map_or(String::new(), |(_, r)| format!("D{r}"))
         ));
         assert_eq!(two.transactions.len(), 2, "{:#?}", two.transactions);
+    }
+
+    /// `count` equal transfers to savings, `step` days apart, that each take `lag` days.
+    fn regular(count: i64, step: i64, lag: i64) -> String {
+        let records = |lag: i64, amount: &str, to: &str| -> String {
+            (0..count)
+                .map(|at| {
+                    let day = add_days("2005-01-03", at * step + lag).replace('-', "/");
+                    format!("D{day}\nT{amount}\nPSave\nL[{to}]\n^\n")
+                })
+                .collect()
+        };
+        format!(
+            "!Account\nNChecking\nTBank\n^\n!Type:Bank\n{}\
+             !Account\nNSavings\nTBank\n^\n!Type:Bank\n{}",
+            records(0, "-100", "Savings"),
+            records(lag, "100", "Checking")
+        )
+    }
+
+    #[test]
+    fn regular_transfers_that_take_days_are_each_there_once() {
+        for (step, lag) in [
+            (7, 1),
+            (7, 4),
+            (7, 5),
+            (7, 6),
+            (7, 7),
+            (7, 8),
+            (14, 8),
+            (14, 10),
+            (14, 13),
+            (14, 14),
+            (30, 14),
+        ] {
+            let journal = import_text(&regular(10, step, lag));
+            let count = journal.transactions.len();
+            assert_eq!(count, 10, "every {step} days, {lag} later");
+            assert_eq!(held(&journal, "Checking"), dec("-1000"));
+        }
+        // Too far apart to be known for one.
+        assert_eq!(import_text(&regular(10, 30, 15)).transactions.len(), 20);
+    }
+
+    /// Lines of splits that are left over look through every transfer that went
+    /// together, and there can be many of both.
+    #[test]
+    fn many_splits_that_are_left_over_take_no_time() {
+        let splits = |register: &str, to: &str, amount: i64| {
+            let one = format!(
+                "D1/3/05\nT{}\nPPay\nS[{to}]\n${amount}\nSSalary\n$1000\n^\n",
+                1000 + amount
+            );
+            let text = one.repeat(2000);
+            format!("!Account\nN{register}\nTBank\n^\n!Type:Bank\n{text}")
+        };
+        let text = [
+            regular(3000, 1, 0),
+            splits("Checking", "Savings", -100),
+            splits("Savings", "Checking", 100),
+        ]
+        .concat();
+        let journal = import_text(&text);
+        balanced(&journal);
+        let count = journal.transactions.len();
+        assert!(
+            (3000 + 4000 - 100..=3000 + 4000).contains(&count),
+            "{count}"
+        );
+    }
+
+    /// Splits have the transfers of one register, a few days before the other's.
+    #[test]
+    fn regular_lines_of_splits_each_take_their_own_half() {
+        let text = regular(10, 14, 8).replace(
+            "T-100\nPSave\nL[Savings]\n",
+            "T900\nPPay\nS[Savings]\n$-100\nSSalary\n$1000\n",
+        );
+        let journal = import_text(&text);
+        assert_eq!(journal.transactions.len(), 10);
+        assert_eq!(held(&journal, "Savings"), dec("1000"));
     }
 
     #[test]

@@ -2338,7 +2338,7 @@ async fn assert_nothing_new(tree: &Tree, files: &[&str], is_updated: bool) {
         assert_eq!(
             (other, before.len()),
             (None, after.len()),
-            "{file}\n{before}"
+            "{file}\n{before}\nafter:\n{after}"
         );
     }
 }
