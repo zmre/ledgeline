@@ -292,7 +292,7 @@ The action says which way the money goes, and the amount has no sign. When it ha
 
 - A minus on income or on `RtrnCap` takes money back, as a corrected dividend does.
 - A minus on a sale means that its commission was more than the shares were worth, if that adds up. Otherwise a purchase and a sale go the way their action says.
-- A minus on a fee or a withdrawal means that money came back, unless your app writes one for all money that goes out. Ledgeline looks at the other half of the transfer, then at the purchases in the file, then at the other withdrawals and fees. What nothing explains is listed under [Balances that differ](#balances-that-differ).
+- A minus on a fee or a withdrawal means that money came back, unless your app writes one for all money that goes out. Ledgeline looks at the other half of the transfer, then at the purchases in the file, then at the other withdrawals and fees. An amount without a minus goes the way its action says, unless the file shows that money going out has one. When every fee and withdrawal has a minus and the purchases have none, both are possible, so each is listed under [Balances that differ](#balances-that-differ) for you to check.
 
 An action ending in `X` (`BuyX`, `SellX`, `DivX` …) moves the cash through the `L` account instead of the investment account's own cash. `MiscExpX` and `MiscIncX` can have both a category and an account there, as `LFees|[Checking]`: the fee is in `Fees`, and `Checking` paid it.
 
