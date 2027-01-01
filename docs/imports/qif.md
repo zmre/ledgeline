@@ -118,10 +118,11 @@ From a terminal, `--strict` makes anything missing an error, before a line is wr
 The records of an account, its opening balance among them, add up to its balance in the app you exported from. Ledgeline adds them up from the file's own lines, and compares that with everything your journal has in the account from the first day in the file to the last. An account with an opening balance in the file had nothing before that, so there everything earlier counts too. Under each account in the list is whether the two are the same. When they aren't, the reason is one of these:
 
 - **A transfer is in it twice.** The app has the two halves with different amounts, or more than two weeks apart, so nothing shows that they are one, and each was written. Delete one of the two entries. This is said even when two such transfers cancel out, because the balance is wrong in between.
-- **A transfer isn't in the account's own list.** Another account has a transfer with this one, and this one doesn't. That is so in the app as well. Look there for which is right.
+- **A transfer isn't in the account's own list.** Another account has a transfer with this one, and this one doesn't. That is so in the app as well. Look there for which is right. If you typed a correction that makes up for it, the balance is right and nothing is said.
 - **An entry of another account is in a category that goes to this account.** You gave a category the account of a register, so its entries count there too. Give the category another account.
-- **An entry that isn't from the file has the amount of one that is.** You typed it, or a bank sync wrote it, and the file has the same. If they are the same, delete yours, or say so under [Probably the same](#probably-the-same) before you import.
+- **An entry that isn't from the file has the amount of one that is.** You typed it, or a bank sync wrote it, and the file has the same. If they are the same, delete yours, or say so under [Probably the same](#probably-the-same) before you import. This too is said when several cancel out.
 - **An entry isn't in the file.** Your journal has more than the app. That can be right.
+- **An entry from before or after the days in this file looks like one in it.** You typed it or the bank has it, with the same amount and up to five days from one in the file: a bank often has a payment a few days later. Or it is a transfer that came with another account's file, and this file has one with about the same amount, up to four weeks from it, that can be its other half. The balance for the days of this file is right. If the two are the same, you have it twice, so delete one of them. If not, all is well.
 - **A record has a minus that can mean two things.** Some apps put a minus on every fee and withdrawal of an investment account, and in others it means that money came back. Nothing else in the file says which, so look at the record and turn its amounts round if it is wrong. The balance can be right.
 - **Records can't be read**, or **you changed entries** since an earlier import. The file has them another way.
 
@@ -233,6 +234,7 @@ Some accounts get their marks and no balance entry, and the panel says which:
 - Shares in an investment account. Its cash is recorded like a bank account's.
 - An account your journal already has reconciled through a later day.
 - An account where the balance can't be shown to hold on that day, because its last transaction by then comes from a CSV file or from a file outside the journal's folder. The panel says so in the result.
+- An account whose last reconciled day has a line of an entry from a later day. A paycheck of January 8 puts money in savings, and savings has it on January 5. hledger counts that line on the 5th, but it is written below everything of that day, so a balance check there would miss it. This happens to a few accounts when the two sides of a transfer have different dates.
 
 Some investment actions, such as `DivX`, move money through another account and nothing in their own. A reconciled mark on one of those has no line to go on. The panel counts them.
 
@@ -250,12 +252,12 @@ Losing a transfer is worse than having one twice, so two sides from two files ar
 
 Every other transfer that may be there already is written, and listed under [Probably the same](#probably-the-same) for you to decide. That happens when you have changed the entry since: its date, a split's payee, or the line for the other account, such as one you divided in two or gave a fee. It also happens when you typed the entry, and when two accounts of the file are one account in your journal.
 
-A few are written twice and not listed. Delete one of the two when you see:
+A few are written twice and not listed there. [Balances that differ](#balances-that-differ) says when an account has one. Delete one of the two when you see:
 
-- a transfer whose two sides are more than two weeks apart in the source app;
+- a transfer whose two sides are more than two weeks apart in the source app, or have different amounts;
 - one you have moved by more than five days since;
 - a transfer whose other side is in a file Ledgeline doesn't change;
-- one you have changed both lines of, or with an `id:` you edited by hand.
+- one you have changed both lines of, or one line more than once, or with an `id:` you edited by hand.
 
 Two sides from two files can have different dates as well. They are joined, and each keeps its date, when the second file goes back far enough to show that its account has no such transfer on the first date. Otherwise the transfer is listed for you to decide. If you import a file of one account and later one of both, an entry you had already doesn't get the other date.
 
@@ -294,7 +296,7 @@ The action says which way the money goes, and the amount has no sign. When it ha
 
 - A minus on income or on `RtrnCap` takes money back, as a corrected dividend does.
 - A minus on a sale means that its commission was more than the shares were worth, if that adds up. Otherwise a purchase and a sale go the way their action says.
-- A minus on a fee or a withdrawal means that money came back, unless your app writes one for all money that goes out. Ledgeline looks at the other half of the transfer, then at the purchases in the file, then at the other withdrawals and fees. An amount without a minus goes the way its action says, unless the file shows that money going out has one. When every fee and withdrawal has a minus and the purchases have none, both are possible, so each is listed under [Balances that differ](#balances-that-differ) for you to check.
+- A minus on a fee or a withdrawal means that money came back, unless your app writes one for all money that goes out. Ledgeline looks at the other half of the transfer, then at the purchases in the file, then at the other withdrawals and fees. An amount without a minus goes the way its action says. Some apps write a minus on everything that goes out. When the purchases in a file have one, the whole file is read that way, and a fee or a withdrawal without a minus is money that came back. Ledgeline 0.5.1 and earlier ignored the minus. If you imported the file with one of those, import it again: the entries that change are listed, and **Use the export's** puts them right. When every fee and withdrawal has a minus and the purchases have none, both are possible, so each is listed under [Balances that differ](#balances-that-differ) for you to check.
 
 An action ending in `X` (`BuyX`, `SellX`, `DivX` …) moves the cash through the `L` account instead of the investment account's own cash. `MiscExpX` and `MiscIncX` can have both a category and an account there, as `LFees|[Checking]`: the fee is in `Fees`, and `Checking` paid it.
 

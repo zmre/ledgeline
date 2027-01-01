@@ -12,6 +12,7 @@ import {editing} from "#lib/stores/editing.svelte.js";
 import {journal} from "#lib/stores/journal.svelte.js";
 import {journalView, resetJournalView} from "#lib/stores/journalView.svelte.js";
 import {lastChange} from "#lib/stores/lastChange.svelte.js";
+import {settings} from "#lib/stores/settings.svelte.js";
 import {connectFakeEngine, FAKE_ENGINE, FAKE_JOURNAL_INFO} from "#lib/testing/fakeEngine.js";
 import {summaryBody, wireRow} from "#lib/testing/journalViewFixture.js";
 import {transferHalf} from "#lib/testing/matchFixture.js";
@@ -36,6 +37,8 @@ let statuses: string[] = [];
 let generation = 1;
 let alike: Transaction[] = [];
 let rulesFor: unknown;
+/** The one account the rows are a register of. */
+let registerOf: string | null = null;
 /** Holds the batch's answer back until it is called. */
 let hold: Promise<void> | null = null;
 
@@ -66,6 +69,7 @@ beforeEach(async () => {
     alike = [];
     rulesFor = {index: 2, needsChoice: false, candidates: []};
     hold = null;
+    registerOf = null;
     await connectFakeEngine();
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
         const path = new URL(String(input)).pathname;
@@ -92,7 +96,14 @@ beforeEach(async () => {
         if (path.endsWith("/api/transactions")) return new Response("", {status: 405});
         if (path.endsWith("/api/journal")) return json({...FAKE_JOURNAL_INFO, generation: at});
         if (path.endsWith("/api/diagnostics")) return json({count: 0, maxSeverity: null, diagnostics: []});
-        if (path.endsWith("/api/journal/rows")) return json({generation: at, total: txns.length, offset: 0, rows: txns.map((txn) => wireRow(txn))});
+        if (path.endsWith("/api/journal/rows"))
+            return json({
+                generation: at,
+                total: txns.length,
+                offset: 0,
+                rows: txns.map((txn) => wireRow(txn)),
+                ...(registerOf === null ? {} : {registerOf}),
+            });
         if (path.endsWith("/api/journal/summary")) return json({...summaryBody(txns.length), generation: at});
         if (path.endsWith("/api/review/similar-key"))
             return json(
@@ -377,6 +388,101 @@ describe("COMPONENT TransactionTable quick edit", () => {
         await vi.waitFor(() => expect(editing.notice?.message).toMatch(/journal changed/));
         expect(batches).toEqual([]);
         expect(row(2).getByTestId("row-description").textContent?.trim()).toBe("BAKERY 44");
+    });
+});
+
+describe("COMPONENT TransactionTable in one account's register", () => {
+    const CHECKING = "assets:checking";
+    const amount = (cents: number) => transferHalf(0, "2026-11-03", "", "a", cents).postings[0].amounts;
+    /** An entry of these postings, in cents. */
+    const entry = (index: number, ...postings: [string, number][]): Transaction => ({
+        ...transferHalf(index, "2026-11-03", `Entry ${index}`, "a", 0),
+        postings: postings.map(([account, cents]) => ({account, amounts: amount(cents), status: "unmarked", comment: "", tags: []})),
+    });
+    /** The accounts on a row: what its chips, to be clicked for the category, are of. */
+    const names = (index: number) =>
+        [...document.querySelectorAll<HTMLElement>(`tr[data-txn='${index}'] button[title^='Edit category']`)].map((chip) =>
+            chip.title.replace("Edit category · ", "")
+        );
+
+    async function show(of: string | null, ...entries: Transaction[]): Promise<void> {
+        registerOf = of;
+        txns = entries;
+        generation += 1;
+        await load();
+        await vi.waitFor(() => expect(journalView.registerOf).toBe(of));
+    }
+
+    it("leaves the account out of the rows, and says so in the heading alone", async () => {
+        const entries = [
+            entry(1, ["expenses:food", 500], [CHECKING, -500]),
+            entry(2, [CHECKING, 9000], ["income:salary", -12000], ["expenses:tax", 3000]),
+            entry(3, [CHECKING, -700], ["assets:checking:joint", 700]),
+        ];
+        await show(null, ...entries);
+        expect(screen.getByRole("columnheader", {name: "Accounts"})).toBeTruthy();
+        expect(names(1)).toEqual([CHECKING, "expenses:food"]);
+
+        await show(CHECKING, ...entries);
+        expect(screen.getByRole("columnheader", {name: "Other accounts"}).title).toContain(CHECKING);
+        expect(names(1)).toEqual(["expenses:food"]);
+        expect(row(1).getByLabelText("to")).toBeTruthy();
+        expect(names(2)).toEqual(["income:salary", "expenses:tax"]);
+        expect(row(2).getByLabelText("from")).toBeTruthy();
+        // What came into the account, not the $120.00 of the whole entry.
+        expect(row(2).getByText("$90.00")).toBeTruthy();
+        // All of it is in the account: shown as ever.
+        expect(names(3)).toEqual([CHECKING, "assets:checking:joint"]);
+        expect(row(1).getByText("$5.00")).toBeTruthy();
+    });
+
+    it.each([
+        ["first", [CHECKING, -500], ["expenses:unknown", 300], ["expenses:home", 200]],
+        ["in the middle", ["expenses:unknown", 300], [CHECKING, -500], ["expenses:home", 200]],
+        ["last", ["expenses:unknown", 300], ["expenses:home", 200], [CHECKING, -500]],
+    ] as [string, ...[string, number][]][])("changes the posting that was clicked with the account's own %s", async (_where, ...postings) => {
+        await show(CHECKING, entry(1, ...postings));
+        for (const [account, typed] of [
+            ["expenses:unknown", "expenses:food"],
+            ["expenses:home", "expenses:garden"],
+        ]) {
+            await click(row(1).getByRole("button", {name: account}));
+            expect(category()?.value).toBe(account);
+            await type(category(), typed);
+            await fireEvent.keyDown(category() as Element, {key: "Enter"});
+            await vi.waitFor(() => expect(lastChange.notice?.undo).toMatchObject({what: "Changed"}));
+            const at = postings.findIndex(([name]) => name === account);
+            expect(batches.at(-1)?.[0]?.ops).toEqual([{op: "setPostingAccount", posting: at, account: typed}]);
+            lastChange.reset();
+            await load();
+            await later();
+        }
+        expect(txns[0]?.postings.find((posting) => posting.account === CHECKING)?.amounts[0]?.qty.m).toBe(-500n);
+        expect(names(1)).toEqual(["expenses:food", "expenses:garden"]);
+    });
+
+    it("opens the category that shows from the keyboard, where the money came from too", async () => {
+        await show(CHECKING, entry(1, [CHECKING, 9000], ["income:unknown", -9000]));
+        await press("j");
+        await press("c");
+        expect(category()?.value).toBe("income:unknown");
+        // The account left out stays out while the field is open.
+        expect(document.querySelector("tr[data-quick-editing]")?.textContent).not.toContain(CHECKING);
+        await type(category(), "income:salary");
+        await fireEvent.keyDown(category() as Element, {key: "Enter"});
+        await saved();
+        expect(batches[0]?.[0]?.ops).toEqual([{op: "setPostingAccount", posting: 1, account: "income:salary"}]);
+    });
+
+    it("keeps every account when every posting shows", async () => {
+        settings.journalDetail = true;
+        try {
+            await show(CHECKING, entry(1, ["expenses:food", 500], [CHECKING, -500]));
+            expect(screen.getByRole("columnheader", {name: "Accounts"})).toBeTruthy();
+            expect(names(1)).toEqual([CHECKING, "expenses:food"]);
+        } finally {
+            settings.journalDetail = false;
+        }
     });
 });
 

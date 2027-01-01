@@ -21,7 +21,7 @@ use ledgeline_core::reports::account_types::AccountType;
 use ledgeline_core::view::Classes;
 
 use crate::import_transfers::{
-    Around, Join, Known, Line, Side, There, ids_of, is_like, is_same_amounts, plain_money,
+    Around, Join, Known, Line, Moves, Side, There, ids_of, is_like, is_same_amounts, plain_money,
     say_above, take_over, with_id,
 };
 use crate::qb_journal_api::Classified;
@@ -77,6 +77,12 @@ impl Fit {
     pub(crate) fn lines_in(&self, held: &Transaction) -> impl Iterator<Item = usize> {
         let placed = self.placed.iter();
         placed.filter_map(|(_, line)| line.place_in(held))
+    }
+
+    /// The places in `journal` of the other entries that lines of the new one are in.
+    pub(crate) fn elsewhere_in(&self, journal: &Journal) -> impl Iterator<Item = usize> {
+        let indexes = self.elsewhere.iter().map(|other| other.index);
+        indexes.filter_map(|index| crate::import_marks::position_of(journal, index))
     }
 
     /// Whether a line of the new one is in `entry`, another than the one it is the
@@ -263,9 +269,18 @@ impl Books<'_> {
         let mut in_the_way = None;
         // One that an import wrote by itself has its id, and that goes with it.
         let is_side = |line: usize| sides_of(row).iter().any(|side| side.line == line);
-        let id_of = |line: usize, entry: &Transaction| {
-            let id = self.known.there.get(&(at, line))?.id.clone()?;
-            (!is_side(line) && !ids_of(entry).contains(&id.as_str())).then_some(id)
+        // The ids that an entry has already, each of which one of the lines has.
+        let mut ids_left: HashMap<(Tindex, &Moves), usize> = HashMap::new();
+        let mut id_of = |line: usize, entry: &Transaction| {
+            let in_books = self.known.there.get(&(at, line))?;
+            let id = in_books.id.clone().filter(|_| !is_side(line))?;
+            let moves = &in_books.moves;
+            let left = ids_left
+                .entry((entry.index, moves))
+                .or_insert_with(|| moves.ids_in(entry));
+            let is_named = *left > 0;
+            *left = left.saturating_sub(1);
+            (!is_named && !ids_of(entry).contains(&id.as_str())).then_some(id)
         };
         for line in own_lines(around) {
             let wanted = &row.transaction.postings[line];

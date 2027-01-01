@@ -77,6 +77,11 @@ impl Classes {
         }
     }
 
+    /// Every account the journal knows, in name order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.known.keys().map(String::as_str)
+    }
+
     /// Whether `account` belongs to `category`, subtypes included
     /// (`isAccountType`).
     #[must_use]

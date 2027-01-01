@@ -407,6 +407,11 @@ pub struct QbJournal {
     /// [`crate::qb_import::under_earlier_names`].
     #[serde(default)]
     pub earlier_names: BTreeMap<String, String>,
+    /// Entries that have another id than an earlier version gave them, with those that
+    /// were like them then: each one's id, then its earlier one. See
+    /// [`crate::qb_import::under_earlier_ids`].
+    #[serde(default)]
+    pub earlier_ids: Vec<Vec<(String, String)>>,
     /// The records the source marks reconciled in an account that they put
     /// nothing in, so there is no line to say it on.
     #[serde(default)]
@@ -530,6 +535,7 @@ impl QbJournal {
             problems: Vec::new(),
             ignored: Vec::new(),
             earlier_names: BTreeMap::new(),
+            earlier_ids: Vec::new(),
             unplaced_marks: Vec::new(),
             places: Vec::new(),
             raw: None,

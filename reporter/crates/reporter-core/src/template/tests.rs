@@ -75,12 +75,16 @@ fn opts(pairs: &[(&str, &str)]) -> Vec<DisplayOption> {
 }
 
 fn run(source: &str) -> Result<String, TemplateError> {
+    run_in(ThemeMode::Snapshot, source)
+}
+
+fn run_in(theme: ThemeMode, source: &str) -> Result<String, TemplateError> {
     let t = table();
     let options = opts(&[("file", "blocks/t.html"), ("label", "Spend")]);
     let input = TemplateInput {
         table: &t,
         options: &options,
-        theme: ThemeMode::Snapshot,
+        theme,
         block_id: "lr-0000abcd",
     };
     render_template("blocks/t.html", source, &input)
@@ -414,5 +418,134 @@ fn only_lr_classes_survive_the_allowlist() {
     assert!(html.contains("<svg class=\"lr-spark\">"), "{html}");
     for gone in ["fixed", "inset-0", "z-50", "container", "mbr-grid", "LR-x"] {
         assert!(!html.contains(gone), "{gone}: {html}");
+    }
+}
+
+/// The `style` of the one `<p>` in `html`, or nothing when it lost it.
+fn style_of(style: &str) -> String {
+    let html = sanitize_html(&format!("<p style=\"{style}\">x</p>"));
+    html.strip_prefix("<p style=\"")
+        .and_then(|rest| rest.strip_suffix("\">x</p>"))
+        .unwrap_or_default()
+        .to_string()
+}
+
+// The sanitiser refuses `var()`, and the live theme's colours are all written
+// with it.
+#[test]
+fn a_theme_colour_survives_the_allowlist() {
+    for (style, kept) in [
+        (
+            "color: var(--chart-2, #16a773)",
+            "color:var(--chart-2,#16a773)",
+        ),
+        ("color:var(--chart-2)", "color:var(--chart-2)"),
+        (
+            "color:var( --color-base-content , #18181BFF )",
+            "color:var(--color-base-content,#18181BFF)",
+        ),
+        (
+            "border:1px solid var(--a,#fff);fill:var(--b)",
+            "border:1px solid var(--a,#fff);fill:var(--b)",
+        ),
+        (
+            "color:var(--a,#fff)!important",
+            "color:var(--a,#fff) ! important",
+        ),
+        ("width:calc(var(--a) * 2)", "width:calc(var(--a) * 2)"),
+    ] {
+        assert_eq!(style_of(style), kept, "{style}");
+    }
+    // Every colour a template is handed, faded ones included.
+    let live = run_in(
+        ThemeMode::Live,
+        concat!(
+            "{% for c in theme.chart %}<p style=\"color:{{ c }}\"></p>{% endfor %}",
+            "<p style=\"color:{{ theme.ink }}\"></p><p style=\"color:{{ theme.muted }}\"></p>",
+            "<p style=\"color:{{ theme.surface }}\"></p><p style=\"color:{{ theme.track }}\"></p>",
+            "<p style=\"color:{{ theme.good }}\"></p><p style=\"color:{{ theme.warn }}\"></p>",
+            "<p style=\"color:{{ theme.bad }}\"></p><p style=\"color:{{ theme.info }}\"></p>",
+        ),
+    )
+    .unwrap();
+    assert_eq!(live.matches("var(--").count(), 22, "{live}");
+    assert_eq!(
+        live.matches('(').count(),
+        live.matches(')').count(),
+        "{live}"
+    );
+    assert!(live.contains("color-mix(in srgb"), "{live}");
+}
+
+#[test]
+fn a_variable_with_anything_else_in_it_is_removed() {
+    for style in [
+        "color:var(--a, url(https://example.com/x))",
+        "color:var(--a, var(--b))",
+        "color:var(--a, var(--b, #fff))",
+        "color:var(--a, image-set('https://example.com/x'))",
+        "color:var(--a, image(x))",
+        "color:var(--a, red)",
+        "color:var(--a, #ggg)",
+        "color:var(--a, #12345)",
+        "color:var(--a, #fff, #000)",
+        "color:var(--a, #fff;background-color:red)",
+        "color:var(--a b)",
+        "color:var(--a_b)",
+        "color:var(--)",
+        "color:var(-a)",
+        "color:var(a)",
+        "color:var(--a",
+        "color:var(--a/**/)",
+        "color:attr(--a)",
+        "color:foovar(--a)",
+        "color:-var(--a)",
+        "color:\u{e9}var(--a)",
+        "color:VAR(--a)",
+    ] {
+        let kept = style_of(style);
+        assert!(!kept.contains("--a"), "{style} kept {kept}");
+        assert!(!kept.contains("example.com"), "{style} kept {kept}");
+    }
+    // Nor can a template give a variable a value of its own.
+    for style in [
+        "--chart-1:red",
+        "--chart-1:url(https://example.com/x)",
+        "--chart-1:var(--a)",
+        "color:red;--chart-1:blue",
+    ] {
+        assert!(!style_of(style).contains("--"), "{style}");
+    }
+}
+
+// The stand-in for a `var()` can't be told from the outside, and a name that
+// looks like one, or like a `var()`, is only text.
+#[test]
+fn a_name_like_a_variable_is_shown_as_typed() {
+    for name in [
+        "var(--x)",
+        "var(--x, #fff)",
+        "lrvar",
+        "lrvar0123456789abcdef0123456789abcdef--x_fff_",
+        "lrvar--x__",
+    ] {
+        let html = sanitize_html(&format!(
+            "<p title=\"{name}\" style=\"color:var(--y)\">{name}</p>"
+        ));
+        assert_eq!(
+            html,
+            format!("<p title=\"{name}\" style=\"color:var(--y)\">{name}</p>")
+        );
+    }
+    // In a style too: it is the plain word it was.
+    assert_eq!(style_of("color:lrvar--x__"), "color:lrvar--x__");
+}
+
+#[test]
+fn deeply_nested_css_does_not_panic() {
+    for (open, close) in [("(", ")"), ("calc(", ")"), ("[", "]"), ("{", "}")] {
+        let deep = format!("color:{}1{}", open.repeat(20_000), close.repeat(20_000));
+        let html = sanitize_html(&format!("<p style=\"{deep}\">shown</p>"));
+        assert!(html.contains(">shown</p>"), "{open}");
     }
 }

@@ -387,11 +387,15 @@ impl Standing {
         let journal = Arc::clone(editor.journal());
         let now = Self::of(&journal)?;
         let mut changed: BTreeMap<usize, Vec<EditOp>> = BTreeMap::new();
-        for (old, new) in self.periods.iter().zip(&now.periods) {
-            let checkpoint = &new.checkpoint;
-            if !old.is(new) {
+        // A period that the import closes can be between those that were there.
+        let mut left = now.periods.as_slice();
+        for old in &self.periods {
+            let Some(at) = left.iter().position(|new| old.is(new)) else {
                 continue;
-            }
+            };
+            let new = &left[at];
+            left = &left[at + 1..];
+            let checkpoint = &new.checkpoint;
             // One that didn't match before is for a person to look at.
             let restated = new
                 .total

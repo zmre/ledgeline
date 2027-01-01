@@ -97,6 +97,8 @@ let layout = $state.raw<{key: string; value: JournalLayout} | null>(null);
 let wantLayout = $state(false);
 /** The filtered count, from whichever answered first for this filter: the summary or a block. */
 let total = $state<number | null>(null);
+/** The account the rows are a register of (`RowsPage.registerOf`), which comes with them. */
+let registerOf = $state<string | null>(null);
 let blocks = $state.raw<ReadonlyMap<number, Block>>(new Map());
 /**
  * The last failure of a ROWS request, cleared by the next block that loads.
@@ -190,6 +192,7 @@ async function loadBlock(target: ViewQuery, block: number): Promise<void> {
         evict(next);
         blocks = next;
         total = page.total;
+        registerOf = page.registerOf;
         rowsError = null;
         rowsRefused = false;
         // The engine moved on (an edit elsewhere, a file change) before the
@@ -262,6 +265,10 @@ export const journalView = {
     get total(): number | null {
         return total;
     },
+    /** The one account the rows are a register of, or null: the list leaves it out of each row's accounts. */
+    get registerOf(): string | null {
+        return registerOf;
+    },
     /** The last request failure (the rows' first), cleared by the next success of the same kind. */
     get error(): string | null {
         return rowsError ?? summaryError ?? layoutError;
@@ -326,6 +333,7 @@ export const journalView = {
             key = nextKey;
             blocks = new Map();
             total = null;
+            registerOf = null;
             focusBlock = 0;
             layout = null;
             // The failure was the old list's; this one is being asked for now.
@@ -409,6 +417,7 @@ export function resetJournalView(): void {
     layout = null;
     wantLayout = false;
     total = null;
+    registerOf = null;
     blocks = new Map();
     rowsError = null;
     rowsRefused = false;

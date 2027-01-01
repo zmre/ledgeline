@@ -24,9 +24,10 @@ const txn = (index: number, description = `txn ${index}`): Transaction => ({
 const ALL = {from: null, to: null, accounts: new Set<string>(), query: ""};
 
 /** A fake engine over `count` rows, tagging each row's description with the generation it was served at. */
-function serve(count: number): {calls: URL[]; generation: {value: string}} {
+function serve(count: number): {calls: URL[]; generation: {value: string}; register: {value: string | undefined}} {
     const calls: URL[] = [];
     const generation = {value: "g1"};
+    const register: {value: string | undefined} = {value: undefined};
     vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
         const url = new URL(String(input));
         calls.push(url);
@@ -41,11 +42,11 @@ function serve(count: number): {calls: URL[]; generation: {value: string}} {
                 const index = asc ? position + 1 : count - position;
                 return wireRow(txn(index, `${generation.value}:${index}`));
             });
-            return Promise.resolve(new Response(JSON.stringify({generation: generation.value, total: count, offset, rows})));
+            return Promise.resolve(new Response(JSON.stringify({generation: generation.value, total: count, offset, rows, registerOf: register.value})));
         }
         return Promise.resolve(new Response("no route", {status: 404}));
     });
-    return {calls, generation};
+    return {calls, generation, register};
 }
 
 const rowsCalls = (calls: URL[]): number[] =>
@@ -110,6 +111,20 @@ describe("UNIT journalView", () => {
         expect(journalView.total).toBeNull();
         expect(journalView.summary).toBeNull();
         await vi.waitFor(() => expect(journalView.rowAt(0)).not.toBeNull());
+    });
+
+    it("knows the account the rows are a register of, until the list is another", async () => {
+        const {register} = serve(500);
+        register.value = "assets:checking";
+        journalView.sync(FAKE_ENGINE, "g1", {...ALL, accounts: new Set(["assets:checking"])});
+        expect(journalView.registerOf).toBeNull();
+        await vi.waitFor(() => expect(journalView.rowAt(0)).not.toBeNull());
+        expect(journalView.registerOf).toBe("assets:checking");
+        register.value = undefined;
+        journalView.sync(FAKE_ENGINE, "g1", ALL);
+        expect(journalView.registerOf).toBeNull();
+        await vi.waitFor(() => expect(journalView.rowAt(0)).not.toBeNull());
+        expect(journalView.registerOf).toBeNull();
     });
 
     it("holds a bounded number of blocks, evicting the furthest from where the table looks", async () => {

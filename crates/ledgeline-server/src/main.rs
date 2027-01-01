@@ -816,12 +816,12 @@ fn watch_loop(
             &current_sources(state, target),
         );
         drop(watcher);
-        // Re-stamp AFTER the reload: reloading can change the source set (an
-        // `include` added or removed), and a save that lands during the reload
-        // must still be seen as a change by the next round. The generation
-        // first, for a save between the two.
-        let generation = state.generation();
-        last = Some((generation, stamp_sources(&current_sources(state, target))));
+        // As they were BEFORE the reload: a save that lands after the reload read
+        // them must still be a change to the next round, and a stamp taken now
+        // could hold it already. So the event after a reload always gets to
+        // `reload_journal`, which reads the files and publishes nothing when they
+        // are what the app has.
+        last = Some(current);
     }
 }
 
@@ -1522,6 +1522,56 @@ mod tests {
         drop(sender);
         // Returns once the event is handled.
         watching.join().unwrap();
+        assert_eq!(state.refresh().unwrap(), ledgeline::Refreshed::Unchanged);
+    }
+
+    /// Something else saved after the reload read the files, and before the watcher
+    /// was done with it. Its event comes then.
+    #[test]
+    fn a_save_that_lands_during_a_reload_is_loaded() {
+        let dir = temp_dir("during_reload");
+        let main = dir.path().join("main.journal");
+        let of = |amount: &str| format!("2024-01-01 x\n    expenses:a  {amount}\n    assets:b\n");
+        std::fs::write(&main, of("$1")).unwrap();
+        let state = AppState::from_journal_path(&main).unwrap();
+        let watcher = Arc::new(Mutex::new(
+            notify::recommended_watcher(|_: notify::Result<notify::Event>| {}).unwrap(),
+        ));
+        let (sender, receiver) = mpsc::channel();
+        let watching = {
+            let (main, state, watcher) = (main.clone(), state.clone(), Arc::downgrade(&watcher));
+            std::thread::spawn(move || watch_loop(&receiver, &main, &state, &watcher, Vec::new()))
+        };
+        let loaded = |what: &str, was: &str| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(30);
+            while state.generation() == was {
+                assert!(std::time::Instant::now() < deadline, "{what} isn't loaded");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            state.generation()
+        };
+
+        // A reload needs the watcher once it has read the files, and waits for it here.
+        let busy = watcher.lock().unwrap();
+        let first = state.generation();
+        std::fs::write(&main, of("$2")).unwrap();
+        sender.send(()).unwrap();
+        let second = loaded("the first save", &first);
+        std::fs::write(&main, of("$3")).unwrap();
+        drop(busy);
+        // Past the end of that reload, so this is an event of its own.
+        std::thread::sleep(WATCH_DEBOUNCE);
+        sender.send(()).unwrap();
+        let third = loaded("the save during the reload", &second);
+
+        // Events that change nothing publish nothing.
+        for _ in 0..3 {
+            std::thread::sleep(WATCH_DEBOUNCE * 2);
+            sender.send(()).unwrap();
+        }
+        drop(sender);
+        watching.join().unwrap();
+        assert_eq!(state.generation(), third);
         assert_eq!(state.refresh().unwrap(), ledgeline::Refreshed::Unchanged);
     }
 

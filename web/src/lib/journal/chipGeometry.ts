@@ -67,6 +67,12 @@ export function splitChipRooms(names: readonly string[], cellWidth: number, root
     return names.map(() => cellWidth - chrome);
 }
 
+/** {@link splitChipRooms} for the accounts of a register's row, which an arrow and its `gap-1` come before. */
+export function othersChipRooms(names: readonly string[], cellWidth: number, root: number): number[] {
+    const {flowGap, flowArrow} = chipMetrics(root);
+    return splitChipRooms(names, cellWidth - flowArrow - flowGap / 2, root);
+}
+
 // Passes of hand-back below. Each one buys at least one chip one more rung, so
 // a two-chip row settles in a few; the bound is only here so that a deep enough
 // name cannot spin.

@@ -77,13 +77,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 tera = { version = "2", default-features = false, features = ["preserve_order"] }
 # A template's output is sanitised with MBR's allowlist sanitiser (ammonia 4,
 # in Cargo.lock and Invoicer's iOS build through mbr-core).
-# Held at 4.2.7: 4.2.8 lets through only the CSS functions on its own list,
-# and `var()` isn't on it, so every `theme.chart` colour in a template came out
-# as `color:var(`. What 4.2.8 fixes can't reach us: `ping`, `background` and
-# every style property that takes an image are outside our allowlist (and
-# mbr-core's). Lift it when `template_blocks_render_their_sanitised_html`
-# passes on a newer release.
-ammonia = "=4.2.7"
+# 4.2.9 is the first that doesn't panic on deeply nested CSS
+# (RUSTSEC-2026-0756). From 4.2.8 it refuses `var()`, which
+# `template/sanitize.rs` carries past it for the theme's colours.
+ammonia = "4.2.9"
 # Inline snapshot images are `data:image/svg+xml;base64,…` (the version axum
 # already brings).
 base64 = "0.23"

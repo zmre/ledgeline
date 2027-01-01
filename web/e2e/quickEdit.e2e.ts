@@ -74,6 +74,36 @@ test("a category is one click, a name and Enter, and z puts the file back byte f
     await expect(row.getByRole("button", {name: "expenses:unknown"})).toBeVisible();
 });
 
+test("in one bank account's list only the other accounts show, and the one that shows is the one that changes", async ({page}) => {
+    await page.goto("/?preset=all&acct=assets:bank:schwab");
+    const [fee, interest] = [rowOf(page, "SCHWAB FEE"), rowOf(page, "SCHWAB INTEREST")];
+    await expect(page.getByRole("columnheader", {name: "Other accounts"})).toBeVisible();
+    await expect(fee).toContainText("→");
+    await expect(fee.getByRole("button", {name: "expenses:unknown"})).toBeVisible();
+    await expect(interest).toContainText("←");
+    await expect(interest.getByRole("button", {name: "income:interest"})).toBeVisible();
+    await expect(page.locator("tbody")).not.toContainText("schwab");
+
+    // Its own posting comes first here, and the other is the one to change.
+    await interest.locator("td").first().click();
+    await page.keyboard.press("c");
+    const category = editing(page).getByLabel("Edit category");
+    await expect(category).toHaveValue("income:interest");
+    await page.keyboard.type("income:bank");
+    await page.keyboard.press("Escape"); // the list of accounts
+    await page.keyboard.press("Enter");
+    await expect(bar(page)).toContainText("Category changed to bank");
+    expect(onDisk()).toBe(before.replace(/(SCHWAB INTEREST\n.*\n +)income:interest/, "$1income:bank"));
+    await page.keyboard.press("z");
+    await expect(bar(page)).toContainText("Undone");
+    expect(onDisk()).toBe(before);
+
+    // Every posting, when that is asked for.
+    await page.keyboard.press("d");
+    await expect(page.getByRole("columnheader", {name: "Accounts", exact: true})).toBeVisible();
+    await expect(page.locator("tbody")).toContainText("schwab");
+});
+
 test("Tab goes from the description to the category, and a click away saves both as one change", async ({page}) => {
     await rowOf(page, "CORNER STORE").getByTestId("row-description").click();
     await expect(editing(page).getByLabel("Edit description")).toBeFocused();

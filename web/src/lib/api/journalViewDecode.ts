@@ -623,6 +623,7 @@ export function decodeRowsPage(raw: unknown): RowsPage {
         offset,
         rows: Object.freeze(arr(page.rows, "journal rows rows").map((row, i) => decodeRow(row, `journal rows[${offset + i}]`))) as JournalRow[],
         recognitionHidden: hiddenCount(page.recognitionHidden, "journal rows recognitionHidden"),
+        registerOf: page.registerOf === undefined ? null : str(page.registerOf, "journal rows registerOf"),
     });
 }
 

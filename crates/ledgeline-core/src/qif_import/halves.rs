@@ -3,7 +3,8 @@
 //! Weekly transfers of one amount that take a few days each have a wrong half nearer
 //! than their own. If each took the nearest, the first and the last of them would be
 //! left over, years apart. So as many as can go together do, and of all the ways to do
-//! that it is the one with the fewest days between them.
+//! that it is the one with the fewest days between them. What goes together on one day
+//! is settled before this: a half that has its own day is no other's.
 //!
 //! The best pairs of points on a line never cross, so a table finds them. Two lines of
 //! splits can't go together, though, and then crossing can make more pairs of them.

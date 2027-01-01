@@ -1053,7 +1053,7 @@ impl RowSelection {
     }
 }
 
-/// `{generation, total, offset, rows, recognitionHidden?}`.
+/// `{generation, total, offset, rows, recognitionHidden?, registerOf?}`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RowsBody<'a> {
@@ -1065,6 +1065,10 @@ struct RowsBody<'a> {
     /// out of the rows (they still count in every total).
     #[serde(skip_serializing_if = "is_zero")]
     recognition_hidden: usize,
+    /// The one account the rows are a register of
+    /// ([`JournalFilter::register_account`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    register_of: Option<String>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -1434,6 +1438,7 @@ pub(crate) async fn rows(
             offset,
             rows,
             recognition_hidden: hidden,
+            register_of: selection.filter.register_account(&view.classes(journal)),
         })
     })
     .await

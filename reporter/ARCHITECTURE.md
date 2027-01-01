@@ -161,7 +161,9 @@ DataTable + options + theme ──template::context──▶ Tera (sandboxed) �
   `Builder::empty()` and Reporter's allowlist: text, structure, tables and
   SVG basics; `class`, `style`, `title`, `role`, some `aria-*`; no `id`, no
   `href`/`src`, no URL scheme; `style` filtered to a property allowlist and
-  re-serialised by cssparser; any attribute whose squeezed, lower-cased
+  re-serialised by cssparser; in it only `var(--name)` and
+  `var(--name, #hex)` are kept, carried past ammonia, which refuses every
+  `var()`; any attribute whose squeezed, lower-cased
   value holds `url(`, `expression`, `@import`, `javascript:`, `vbscript:`,
   `data:` or `\` is dropped whole; comments, `script` and `style` removed
   with their content.

@@ -2,7 +2,7 @@
 // re-renders on the SSE `changed` event without reloading the page. Every test
 // that edits this copy is in this file: files run at the same time, and one's
 // edit would set off the other's automatic snapshot.
-import {appendFileSync, readFileSync, writeFileSync} from "node:fs";
+import {appendFileSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {expect, test} from "@playwright/test";
 import {LIVE_COPY, LIVE_SERVER_URL} from "../playwright.config";
@@ -41,4 +41,27 @@ test("snapshots: auto writes the snapshot after a journal changes, then waits ou
     appendFileSync(join(LIVE_COPY, "money.journal"), "\n2026-12-02 groceries\n    expenses:food      $1.00\n    assets:checking\n");
     await new Promise((resolve) => setTimeout(resolve, 3_000));
     expect(readFileSync(report, "utf8")).toBe(first);
+});
+
+// The sanitiser between a template and the page refuses `var()` by itself, and
+// the theme's colours are all written with it.
+test("a template block is drawn in the theme's colour, and follows it", async ({page}) => {
+    mkdirSync(join(LIVE_COPY, "blocks"), {recursive: true});
+    writeFileSync(
+        join(LIVE_COPY, "blocks/colour.html"),
+        '<p class="lr-colour" style="color: {{ theme.chart[1] }}; font-weight: 700">{{ rows | length }}</p>\n'
+    );
+    writeFileSync(
+        join(LIVE_COPY, "reports/template.md"),
+        "---\ntype: report\ntitle: Template\njournal: ../all.journal\n---\n\n```ledgeline-report\nbal expenses -b 2026-09 -e 2026-12\n\nTemplate\n  file=/blocks/colour.html\n```\n"
+    );
+    await openApp(page, LIVE_SERVER_URL, "reports/template.md");
+    await blocksRendered(page);
+    const text = reportFrame(page).locator(".lr-colour");
+    await expect(text).toBeVisible();
+    await expect(text).toHaveCSS("font-weight", "700");
+    await expect(text).toHaveAttribute("style", /^color:var\(--chart-2,#[0-9a-f]{6}\);/);
+    // Set nearer than any theme's own value, so it is the one that counts.
+    await text.evaluate((element) => element.parentElement!.style.setProperty("--chart-2", "rgb(1, 2, 3)"));
+    await expect(text).toHaveCSS("color", "rgb(1, 2, 3)");
 });
