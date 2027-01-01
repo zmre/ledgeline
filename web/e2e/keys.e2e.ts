@@ -186,13 +186,14 @@ test.describe("the journal cursor", () => {
         await journalReady(page);
 
         await page.keyboard.press("Shift+G");
+        // The last row can be in a block that is still being drawn.
+        await expect(page.locator("[aria-current='true']")).toHaveCount(1);
 
         const geometry = await page.evaluate(() => {
-            // Anchored to the table, NOT `document.querySelector(".overflow-y-auto")`:
-            // the account-tree filter's <ul> carries that class too and renders
-            // earlier in the document (it is inside a closed <details>, so it is
-            // in the DOM but has no size).
-            const scroller = document.querySelector("tbody")?.closest<HTMLElement>(".overflow-y-auto") ?? null;
+            // By its own attribute, NOT by `.overflow-y-auto`: the list has that
+            // class only while the page holds it in place, and a few pixels of
+            // late growth above it (a slow runner) take the class away again.
+            const scroller = document.querySelector<HTMLElement>("[data-journal-list]");
             const row = document.querySelector("[aria-current='true']");
             return {
                 scrollTop: scroller?.scrollTop ?? -1,
