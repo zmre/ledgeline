@@ -800,6 +800,26 @@ async fn a_transfer_that_is_there_twice_is_reconciled_once() {
     assert_nothing_new(&tree, &[&all, &savings, &checking], false).await;
 }
 
+/// The mark of one that is there twice goes to the entry that is the record's own.
+#[tokio::test]
+async fn a_later_mark_of_a_transfer_that_is_there_twice_is_kept() {
+    let paycheck = "D1/5/26\nT900.00\nPAcme Payroll\nS[Savings]\n$-100.00\nSSalary\n\
+                    $1000.00\n^\n";
+    let checking = registers(&[("Checking", paycheck)]);
+    let savings = |mark: &str| {
+        let pay = record("1/14/26", "100.00", mark, "Pay", "[Checking]");
+        registers(&[("Savings", &pay)])
+    };
+    let tree = Tree::with_journal(&aliases());
+    import_all(&tree, &[&checking, &savings("")]).await;
+    let all = format!("{checking}{}", savings("X"));
+    import_and_fill(&tree, &all).await;
+    let text = tree.journal_text();
+    assert!(text.contains("2026-01-14 * Statement balance"), "{text}");
+    assert!(text.contains("statement:100.00"), "{text}");
+    assert_nothing_new(&tree, &[&all, &savings("X"), &checking], false).await;
+}
+
 /// A file of one account can't see how another spells its name: `L[checking]`.
 #[tokio::test]
 async fn a_name_in_other_letters_is_the_same_account() {

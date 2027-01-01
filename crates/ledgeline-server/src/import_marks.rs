@@ -487,9 +487,14 @@ pub(crate) fn carried_flags(
 }
 
 /// Add `flags`, which are about `from`, to those `known` of the same lines in
-/// `to`. A line that has one is another entry's.
-fn add_flags(known: &mut [Option<bool>], from: &[Posting], flags: &[Option<bool>], to: &[Posting]) {
-    let free: Vec<usize> = (0..to.len()).filter(|&at| known[at].is_none()).collect();
+/// `to` that `is_free` says can get one.
+fn add_flags(
+    known: &mut [Option<bool>],
+    is_free: impl Fn(Option<bool>) -> bool,
+    (from, flags): (&[Posting], &[Option<bool>]),
+    to: &[Posting],
+) {
+    let free: Vec<usize> = (0..to.len()).filter(|&at| is_free(known[at])).collect();
     let lines: Vec<Posting> = free.iter().map(|&at| to[at].clone()).collect();
     for (at, flag) in free
         .into_iter()
@@ -649,7 +654,7 @@ pub(crate) fn plan(
             flags: row.flags.clone(),
             place: Place::New,
         });
-        let replaced = replacements.iter().map(|(replacement, row)| FlaggedEntry {
+        let rewritten = replacements.iter().map(|(replacement, row)| FlaggedEntry {
             transaction: &replacement.transaction,
             flags: row.flags.clone(),
             place: Place::Replaces {
@@ -680,8 +685,24 @@ pub(crate) fn plan(
                 }
                 known[line] = Some(known[line].unwrap_or(true) && flag);
             }
-            add_flags(known, &row.transaction.postings, &flags, postings);
+            // A line that has one is another entry's.
+            let own = (&*row.transaction.postings, &*flags);
+            add_flags(known, |flag| flag.is_none(), own, postings);
             planned.unmatched += (before + wanted).saturating_sub(claims(known));
+        }
+        // What is there twice is reconciled on the line of the one that is its own.
+        for (index, line) in rows.iter().flat_map(|row| &row.reconciled_in) {
+            let position = position_of(journal, *index).filter(|at| !replaced.contains(at));
+            let known = position.and_then(|position| {
+                let postings = &journal.transactions[position].postings;
+                let known = flags.entry(position);
+                let known = known.or_insert_with(|| vec![None; postings.len()]);
+                let before = claims(known);
+                let reconciled = (std::slice::from_ref(line), &[Some(true)][..]);
+                add_flags(known, |flag| flag != Some(true), reconciled, postings);
+                (claims(known) > before).then_some(())
+            });
+            planned.unmatched += usize::from(known.is_none());
         }
         let known_at: Vec<usize> = flags.keys().copied().collect();
         let known = flags.into_iter().map(|(position, flags)| {
@@ -712,7 +733,8 @@ pub(crate) fn plan(
             flags: Vec::new(),
             place: Place::Replaces { position },
         });
-        let entries: Vec<FlaggedEntry<'_>> = new.chain(replaced).chain(known).chain(gone).collect();
+        let entries: Vec<FlaggedEntry<'_>> =
+            new.chain(rewritten).chain(known).chain(gone).collect();
         let held_lines = if fill {
             HeldLines::Record
         } else {

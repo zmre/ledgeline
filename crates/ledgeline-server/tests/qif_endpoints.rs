@@ -2938,6 +2938,15 @@ async fn commit_with(tree: &Tree, stage_id: &str, more: &[(&str, Value)]) -> (St
     with_json(tree, "POST", "/api/import/qb-journal/commit", request).await
 }
 
+/// Import `file`, and give what `tree` has already what it is missing of it.
+async fn import_and_fill(tree: &Tree, file: &str) -> Value {
+    let stage_id = stage_text(tree, file).await;
+    let (status, result) = commit_with(tree, &stage_id, &[("fillDetails", json!(true))]).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    sound(tree);
+    result
+}
+
 /// A paycheck somebody typed, and savings' side of it that a file brought in.
 /// The file's paycheck is joined with that side, and is the typed one too.
 #[tokio::test]

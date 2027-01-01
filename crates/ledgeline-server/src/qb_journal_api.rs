@@ -1536,6 +1536,8 @@ pub(crate) struct Classified {
     /// The journal has a transfer in it as another entry, and its own has no line
     /// for that.
     pub(crate) is_apart: bool,
+    /// What of it is reconciled on a line of another entry of the journal's.
+    pub(crate) reconciled_in: Vec<(Tindex, Posting)>,
 }
 
 impl Classified {
@@ -1577,6 +1579,7 @@ fn build_and_classify(
             transfers,
         )
     };
+    let own_ids: HashSet<&str> = parsed.transactions.iter().map(|txn| &*txn.id).collect();
     parsed
         .transactions
         .iter()
@@ -1609,7 +1612,8 @@ fn build_and_classify(
                 .into_iter()
                 .map(|flag| parsed.source.marks_reconciled().then_some(flag))
                 .collect();
-            for (leg, _) in copies_apart(index, qb_txn, origin) {
+            let mut reconciled_in = Vec::new();
+            for (leg, other) in copies_apart(index, &own_ids, qb_txn, origin) {
                 let QbPosting {
                     account, amount, ..
                 } = &qb_txn.postings[*leg];
@@ -1620,8 +1624,9 @@ fn build_and_classify(
                         && Some(&line.account.0) == account.as_ref()
                         && line.amounts.iter().all(|a| a.quantity == *amount)
                 });
-                if let Some((_, flag)) = line {
+                if let Some((line, flag)) = line {
                     *flag = None;
+                    reconciled_in.push((other, line.clone()));
                 }
             }
             Ok(Classified {
@@ -1635,6 +1640,7 @@ fn build_and_classify(
                 maybe: Vec::new(),
                 around: None,
                 is_apart: false,
+                reconciled_in,
                 flags,
             })
         })
@@ -1669,19 +1675,22 @@ fn classify(
     }
 }
 
-/// The copies of `qb_txn`'s transfers that the journal has as entries of their own
-/// beside it, each with its line. What the file says of such a copy is that entry's:
-/// a statement has the money once.
+/// The lines of `qb_txn` that are a copy of a transfer which the journal has as an entry
+/// of its own beside it, each with that entry. What the file says of such a copy is
+/// that entry's: a statement has the money once. `own_ids` are those of the file's
+/// entries, so one of theirs is no copy's.
 fn copies_apart<'a>(
     index: &reimport::IdIndex<'_>,
+    own_ids: &HashSet<&str>,
     qb_txn: &QbTransaction,
     origin: Option<&'a ledgeline_core::qb_journal::Origin>,
-) -> impl Iterator<Item = &'a (usize, String)> {
-    let own = index.get(&qb_txn.id).map(|(entry, _)| entry.index);
+) -> impl Iterator<Item = (&'a usize, Tindex)> {
+    let own = index.get(&qb_txn.id).map(|(entry, _)| entry);
     let copies = origin.map_or(&[][..], |origin| &origin.copies).iter();
-    copies.filter(move |(_, id)| {
-        let other = index.get(id).map(|(entry, _)| entry.index);
-        own.is_some() && other.is_some() && own != other
+    copies.filter_map(move |(leg, id)| {
+        let is_in_it = reimport::ids_of(own?, reimport::ID_TAG).contains(&id.as_str());
+        let (other, _) = index.get(id)?;
+        (!is_in_it && !own_ids.contains(id.as_str())).then_some((leg, other.index))
     })
 }
 
