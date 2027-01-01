@@ -222,9 +222,9 @@ mod export_loop {
 
     use std::sync::Arc;
 
-    use ::mbr::pdf_export;
+    use ledgeline_shell::gui;
     use tao::event::Event;
-    use tao::event_loop::{ControlFlow, EventLoopBuilder};
+    use tao::event_loop::ControlFlow;
     use tao::platform::run_return::EventLoopExtRunReturn as _;
 
     use super::super::desktop::{self, DesktopHost, LoopNative, NativeEvent};
@@ -237,8 +237,7 @@ mod export_loop {
     }
 
     pub(super) fn run(runtime: tokio::runtime::Runtime, setup: Setup) -> Result<(), String> {
-        let mut event_loop = EventLoopBuilder::<HostEvent>::with_user_event().build();
-        pdf_export::configure_cli_event_loop(&mut event_loop);
+        let mut event_loop = gui::build_server_event_loop::<HostEvent>();
         let native: Arc<dyn Native> = Arc::new(LoopNative::new(
             event_loop.create_proxy(),
             HostEvent::Native,

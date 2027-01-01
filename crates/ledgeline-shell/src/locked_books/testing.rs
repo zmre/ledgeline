@@ -211,6 +211,42 @@ pub fn unlock_with_nobody_reading(server: Command, token_env: &str, world: &Fake
     reader.join().expect("read");
 }
 
+/// Assert that macOS lists `server` (see [`start`]) as a program in the background: it
+/// never becomes the active app, which takes the keyboard from the one in use and ends
+/// the process of a user who isn't logged in. Such a user's isn't listed at all.
+#[cfg(target_os = "macos")]
+pub fn assert_in_background(server: Command, token_env: &str, world: &FakeWorld) {
+    let mut server = start(server, token_env, world);
+    let (said, lines) = mpsc::channel();
+    let readers = [
+        server
+            .0
+            .stdout
+            .take()
+            .map(|from| read_lines(from, said.clone())),
+        server.0.stderr.take().map(|from| read_lines(from, said)),
+    ];
+    // Until tao has done what it does for any app, which includes making it active.
+    while !lines
+        .recv_timeout(PATIENCE)
+        .expect("the app launches")
+        .contains("Completed `applicationDidFinishLaunching`")
+    {}
+    let asked = |arguments: &[&str]| {
+        let answer = Command::new("/usr/bin/lsappinfo").args(arguments).output();
+        String::from_utf8_lossy(&answer.expect("macOS has it").stdout).into_owned()
+    };
+    let found = asked(&["find", &format!("pid={}", server.0.id())]);
+    if let Some((app, _)) = found.split_once("-\"") {
+        let listed = asked(&["info", app]);
+        assert!(listed.contains(r#"type="BackgroundOnly""#), "{listed}");
+    }
+    drop(server);
+    readers.into_iter().flatten().for_each(|reader| {
+        reader.join().expect("read");
+    });
+}
+
 /// Everything `server` (see [`start`]) prints while its unlock page is given a wrong
 /// password, the right one, and one in a request it can't read.
 #[must_use]

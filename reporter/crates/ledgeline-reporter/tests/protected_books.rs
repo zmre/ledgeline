@@ -35,3 +35,17 @@ fn books_open_when_nobody_reads_the_log() {
         &FakeWorld::new(scratch.path()),
     );
 }
+
+/// It has no window, so it never takes the keyboard from the app in use.
+#[cfg(all(target_os = "macos", feature = "gui"))]
+#[test]
+fn a_server_is_never_the_active_app() {
+    let scratch = tempfile::tempdir().expect("a scratch folder");
+    let mut server = Command::new(env!("CARGO_BIN_EXE_ledgeline-reporter"));
+    server.args(["--server", "--port", "0"]);
+    ledgeline_shell::locked_books::testing::assert_in_background(
+        server,
+        "LEDGELINE_REPORTER_TOKEN",
+        &FakeWorld::new(scratch.path()),
+    );
+}
