@@ -202,6 +202,9 @@ pub struct QifRecord {
     pub status: Option<char>,
     /// Raw `L` text, class included.
     pub category: Option<String>,
+    /// What `MiscExp` was for, or what `MiscInc` came from, when `L` has an account
+    /// as well: `LFees|[Checking]`. Then `category` is that account.
+    pub purpose: Option<String>,
     pub splits: Vec<QifSplit>,
     /// `N` in an investment register: `Buy`, `SellX`, `Div` …
     pub action: Option<String>,
@@ -902,6 +905,21 @@ pub(crate) fn category_and_class(raw: &str) -> (&str, &str) {
     (category.trim(), class.trim())
 }
 
+/// `Fees/Class|[Checking]/Class` as what it was for and where the money is.
+fn two_sides(raw: &str) -> Option<(&str, &str)> {
+    let (purpose, account) = raw.split_once('|')?;
+    let account = account.trim();
+    bracketed(category_and_class(account).0)?;
+    Some((purpose.trim(), account))
+}
+
+/// Whether `action` is a fee or an income that no other action is for. Only those
+/// have a category and an account.
+fn is_miscellaneous(action: Option<&str>) -> bool {
+    let action = action.unwrap_or("").trim().to_ascii_lowercase();
+    ["miscexp", "miscexpx", "miscinc", "miscincx"].contains(&action.as_str())
+}
+
 /// `[Savings]` as `Savings`.
 pub(crate) fn bracketed(category: &str) -> Option<&str> {
     let inside = category.strip_prefix('[')?.strip_suffix(']')?;
@@ -1262,6 +1280,11 @@ fn read_record(kind: RegisterKind, fields: &[Field<'_>], mark: Option<char>) -> 
         record.action = owned(&number);
     } else {
         record.number = owned(&number);
+    }
+    if let Some((purpose, account)) = record.category.as_deref().and_then(two_sides)
+        && is_miscellaneous(record.action.as_deref())
+    {
+        (record.purpose, record.category) = (non_empty(purpose), Some(account.to_string()));
     }
     record.status = status.get();
     record.price = price.get();

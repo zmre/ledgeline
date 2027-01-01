@@ -757,14 +757,21 @@ enum Target {
     Uncategorized,
 }
 
-/// The only one of `accounts` whose name is `name` but for case and spaces.
-fn alike<'a>(accounts: &'a HashSet<String>, name: &str) -> Option<&'a str> {
+/// Whether two names differ in no more than case and spaces.
+#[must_use]
+pub fn is_spelt_alike(one: &str, other: &str) -> bool {
     let plain = |name: &str| {
         let words: Vec<&str> = name.split_whitespace().collect();
         words.join(" ").to_lowercase()
     };
-    let wanted = plain(name);
-    let mut found = accounts.iter().filter(|account| plain(account) == wanted);
+    one == other || plain(one) == plain(other)
+}
+
+/// The only one of `accounts` whose name is `name` but for case and spaces.
+fn alike<'a>(accounts: &'a HashSet<String>, name: &str) -> Option<&'a str> {
+    let mut found = accounts
+        .iter()
+        .filter(|account| is_spelt_alike(account, name));
     let only = found.next().filter(|_| found.next().is_none())?;
     Some(only.as_str())
 }
@@ -798,7 +805,9 @@ impl Names {
             .flat_map(|register| &register.records)
             .flat_map(|record| {
                 let splits = record.splits.iter().map(|split| &split.category);
-                std::iter::once(&record.category).chain(splits)
+                [&record.category, &record.purpose]
+                    .into_iter()
+                    .chain(splits)
             })
             .filter_map(|raw| bracketed(category_and_class(raw.as_deref()?).0))
             .filter(|name| !name.is_empty() && !accounts.contains(*name))
@@ -1382,9 +1391,27 @@ fn investment(
         register.to_string()
     };
     let linked = || names.source(&link);
-    let income = |kind: &str| match (&link, via_link) {
-        (Target::Category(_), false) => linked(),
-        _ => format!("{INVESTMENT_INCOME}:{kind}"),
+    let (purpose, class) = match record.purpose.as_deref() {
+        Some(raw) => {
+            let (purpose, of_purpose) = names.target(Some(raw), register, base.opening);
+            let class = if of_purpose.is_empty() {
+                class
+            } else {
+                of_purpose
+            };
+            (Some(purpose), class)
+        }
+        None => (None, class),
+    };
+    // The category that the record gives for it, if it gives one.
+    let named = match (&purpose, &link, via_link) {
+        (Some(purpose @ Target::Category(_)), ..) => Some(names.source(purpose)),
+        (None, Target::Category(_), false) => Some(linked()),
+        _ => None,
+    };
+    let income = |kind: &str| {
+        let named = named.clone();
+        named.unwrap_or_else(|| format!("{INVESTMENT_INCOME}:{kind}"))
     };
 
     let describe = describe(record);
@@ -1453,10 +1480,9 @@ fn investment(
             )
         }
         Action::Expense => {
-            let expense = match &link {
-                Target::Category(_) if !via_link => linked(),
-                _ => INVESTMENT_EXPENSES.to_string(),
-            };
+            let expense = named
+                .clone()
+                .unwrap_or_else(|| INVESTMENT_EXPENSES.to_string());
             ((expense, amount), (cash, neg), None)
         }
         Action::NoCash => (
@@ -2812,6 +2838,35 @@ mod tests {
             let what = format!("{action} {amount} {bank}: {:#?}", journal.transactions);
             assert_eq!(journal.transactions.len(), 1, "{what}");
             assert_eq!(held(&journal, "Checking"), dec(bank), "{what}");
+        }
+    }
+
+    /// `LFees|[Checking]`: what it was for, and the account that paid.
+    #[test]
+    fn a_fee_with_a_category_and_an_account_goes_from_the_one_to_the_other() {
+        for (action, category, name, bank) in [
+            ("MiscExpX", "Fees|[Checking]", "Fees", "-10.00"),
+            ("MiscExpX", "Fees/Home|[Checking]", "Fees", "-10.00"),
+            ("MiscExpX", "|[Checking]", "Investment Expenses", "-10.00"),
+            ("MiscIncX", "Rent|[checking]/Home", "Rent", "10.00"),
+        ] {
+            let journal = import_text(&format!(
+                "!Account\nNBrokerage\nTInvst\n^\n!Type:Invst\n\
+                 D1/5/26\nN{action}\nYAcme\nT10.00\nL{category}\n$10.00\n^\n\
+                 !Account\nNChecking\nTBank\n^\n!Type:Bank\n\
+                 D1/5/26\nT{bank}\nPAcme\nL[Brokerage]\n^\n"
+            ));
+            let what = format!("{action} {category}: {:#?}", journal.transactions);
+            assert_eq!(journal.transactions.len(), 1, "{what}");
+            assert_eq!(held(&journal, "Checking"), dec(bank), "{what}");
+            assert_eq!(
+                held(&journal, name),
+                dec(bank).neg().expect("fits"),
+                "{what}"
+            );
+            let classes = |at: usize| journal.transactions[0].postings[at].class.as_deref();
+            let has_class = classes(0).or(classes(1)) == Some("Home");
+            assert_eq!(has_class, category.contains("Home"), "{what}");
         }
     }
 

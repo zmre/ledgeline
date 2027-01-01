@@ -15,9 +15,10 @@
 //! # What is compared
 //!
 //! - A register's records with everything that the journal has in its account from
-//!   the first of their days to the last. That is what the entries of this file
+//!   the first day of the file to the last. That is what the entries of this file
 //!   have there, and what is there besides: what a person typed is money too. What
-//!   is dated before or after is of a time that the file says nothing about.
+//!   is dated before or after is of a time that the file says nothing about. A
+//!   register that starts with its opening balance has nothing before that.
 //!   Accounts under it are apart: they hold an investment's shares.
 //! - Several registers that go to one account are one sum. A transfer between two
 //!   of them comes to nothing in both.
@@ -39,11 +40,14 @@ use serde::Serialize;
 
 use super::audit::{Entries, Known, RawFile, RawRecord, only_quantity};
 use crate::decimal::{Dec, DecError};
+use crate::grouped_csv::day_number;
 use crate::import::lookalikes::WINDOW_DAYS;
 use crate::model::{Commodity, Transaction};
 use crate::qb_journal::{
     QbJournal, QbPosting, QbTransaction, RecordPlace, SourceAccountKind, SourceRole,
 };
+use crate::qif_import::TRANSIT_DAYS;
+use crate::qif_import::halves::{self, Half};
 use crate::reports::periods::days_between;
 
 /// How many records are listed for an account. All of them are counted.
@@ -130,6 +134,8 @@ struct Record<'a> {
     account: &'a str,
     /// What it moves there. `None` when it can't be read.
     amount: Option<Dec>,
+    /// The day it counts on there, as the reader has it.
+    date: Option<&'a str>,
     /// Its sign can mean two things, and it is counted as it was read.
     is_unsure: bool,
     place: Option<&'a RecordPlace>,
@@ -151,6 +157,20 @@ struct Loose<'a> {
     at: At<'a>,
     amount: Dec,
     why: Why,
+    /// Why the two entries of a transfer that is there twice aren't one.
+    apart: Option<Apart>,
+}
+
+/// Why two halves of a transfer weren't taken for one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Apart {
+    /// They have different amounts.
+    Amounts,
+    /// They are more than [`TRANSIT_DAYS`] apart.
+    Days,
+    /// Something else, such as that one came in another file, or that the person said
+    /// so.
+    Unclear,
 }
 
 /// An entry of the journal, by which one it is.
@@ -237,16 +257,11 @@ pub fn compare(
                 } else {
                     Why::Lost
                 },
+                apart: None,
             });
         }
     }
-    pair(&mut loose);
-    for other in books.others(parsed, entries, &records, known, commodity) {
-        let sum = in_books.entry(other.account).or_insert_with(Dec::zero);
-        *sum = sum.add(other.amount)?;
-        loose.push(other);
-    }
-
+    pair(&mut loose, &records);
     let opened: HashSet<&str> = records
         .iter()
         .filter(|record| {
@@ -268,8 +283,15 @@ pub fn compare(
             at: At::Record(at),
             amount: record.amount.unwrap_or_else(Dec::zero),
             why: Why::Unsure,
+            apart: None,
         })
         .collect();
+
+    for other in books.others(parsed, entries, (&records, &opened), known, commodity) {
+        let sum = in_books.entry(other.account).or_insert_with(Dec::zero);
+        *sum = sum.add(other.amount)?;
+        loose.push(other);
+    }
 
     let unread = |account: &str| {
         let unread = records.iter().filter(|record| record.amount.is_none());
@@ -334,6 +356,8 @@ fn records<'a>(parsed: &'a QbJournal, raw: &'a RawFile, known: &'a Known<'_>) ->
         _ => None,
     };
     let minus = Minus::of(parsed, raw);
+    let read = parsed.transactions.iter();
+    let read: HashMap<&str, &QbTransaction> = read.map(|txn| (&*txn.id, txn)).collect();
     raw.records
         .iter()
         .filter(|record| record.unread_section.is_none())
@@ -348,11 +372,17 @@ fn records<'a>(parsed: &'a QbJournal, raw: &'a RawFile, known: &'a Known<'_>) ->
             let (name, account) = known.accounts.get_key_value(name)?;
             let at = problems.partition_point(|line| *line < record.first);
             let (amount, is_unsure) = record.moves(raw.mark, place, &minus);
+            let date = place.and_then(|place| read.get(&*place.id)).map(|txn| {
+                let own = txn.postings.iter().find(|line| line.account == *name);
+                let own = own.and_then(|line| line.date.as_deref());
+                own.unwrap_or(&txn.date)
+            });
             Some(Record {
                 raw: record,
                 name,
                 account,
                 amount,
+                date,
                 is_unsure,
                 place,
                 is_skipped: problems.get(at).is_some_and(|line| *line <= record.last),
@@ -458,31 +488,27 @@ impl<'a> Books<'a> {
     }
 
     /// What the journal has in each account with a register that isn't of the file,
-    /// for the days of its records.
+    /// for the days of the file's records. Those of `opened` have nothing before them.
     fn others<'b>(
         &self,
         parsed: &QbJournal,
         entries: &Entries<'b>,
-        records: &[Record<'b>],
+        (records, opened): (&[Record<'b>], &HashSet<&str>),
         known: &Known<'_>,
         commodity: &Commodity,
     ) -> Vec<Loose<'b>> {
-        let read = parsed.transactions.iter();
-        let read: HashMap<&str, &QbTransaction> = read.map(|txn| (&*txn.id, txn)).collect();
-        let mut days: BTreeMap<&'b str, (&str, &str)> = BTreeMap::new();
-        for record in records {
-            let Some(txn) = record.place.and_then(|place| read.get(&*place.id)) else {
-                continue;
-            };
-            let mut own = txn
-                .postings
-                .iter()
-                .filter(|line| line.account == record.name);
-            let date = own.find_map(|line| line.date.as_deref());
-            let date = date.unwrap_or(&txn.date);
-            let (first, last) = days.entry(record.account).or_insert((date, date));
-            (*first, *last) = ((*first).min(date), (*last).max(date));
-        }
+        let dates = records.iter().filter_map(|record| record.date);
+        let (first, last) = (dates.clone().min(), dates.max());
+        let Some((first, last)) = first.zip(last) else {
+            return Vec::new();
+        };
+        let days: BTreeMap<&'b str, (&str, &str)> = records
+            .iter()
+            .map(|record| {
+                let is_opened = opened.contains(record.account);
+                (record.account, (if is_opened { "" } else { first }, last))
+            })
+            .collect();
         // The lines of the file's own entries, each of which one other can be.
         let mut open: HashMap<(&str, (i128, u32)), Vec<&str>> = HashMap::new();
         for entry in self.entries.values().map(|entry| entry.entry) {
@@ -527,7 +553,9 @@ impl<'a> Books<'a> {
                     .iter()
                     .all(|amount| amount.commodity == *commodity);
                 let amount = only_quantity(line).filter(|amount| is_money && !amount.is_zero());
-                let Some(amount) = amount.filter(|_| (*first..=*last).contains(&date)) else {
+                // A half that the file has is of its time, whatever day it is on.
+                let is_then = is_half || (*first..=*last).contains(&date);
+                let Some(amount) = amount.filter(|_| is_then) else {
                     continue;
                 };
                 let alike = open.get_mut(&(account, digits(amount)));
@@ -548,6 +576,7 @@ impl<'a> Books<'a> {
                     } else {
                         Why::Other
                     },
+                    apart: None,
                 });
             }
         }
@@ -617,6 +646,7 @@ impl<'a> Entry<'a> {
                     at: At::Record(at),
                     amount: amount.neg()?,
                     why: Why::Lost,
+                    apart: None,
                 }),
             }
         }
@@ -656,6 +686,7 @@ impl<'a> Entry<'a> {
             } else {
                 Why::Category
             },
+            apart: None,
         }));
         Ok(found)
     }
@@ -664,11 +695,15 @@ impl<'a> Entry<'a> {
 /// What moves between two accounts: from, to, and the amount as its digits.
 type Way<'a> = (&'a str, &'a str, (i128, u32));
 
+/// The day of a [`Loose`] line, and its place.
+type OnDay = (i64, usize);
+
 /// Find the two entries of each transfer that is there twice: one from each of its
-/// registers, neither of which has the other's record.
-fn pair(loose: &mut [Loose<'_>]) {
+/// registers, neither of which has the other's record. Those of one amount first, and
+/// then those near each other of which the two have another.
+fn pair(loose: &mut [Loose<'_>], records: &[Record<'_>]) {
     let mut open: HashMap<Way<'_>, Vec<usize>> = HashMap::new();
-    let mut twice: Vec<usize> = Vec::new();
+    let mut twice: Vec<(usize, usize)> = Vec::new();
     for (at, line) in loose.iter().enumerate() {
         if line.why != Why::OneSided {
             continue;
@@ -678,16 +713,77 @@ fn pair(loose: &mut [Loose<'_>]) {
         };
         let other = open.get_mut(&(line.from, line.account, digits(back)));
         match other.and_then(Vec::pop) {
-            Some(other) => twice.extend([at, other]),
+            Some(other) => twice.push((at, other)),
             None => open
                 .entry((line.account, line.from, digits(line.amount)))
                 .or_default()
                 .push(at),
         }
     }
-    for at in twice {
-        loose[at].why = Why::Twice;
+    let day = |at: usize| match loose[at].at {
+        At::Record(at) => records[at].date.and_then(day_number),
+        At::Journal(_) => None,
+    };
+    let of_one_amount = twice.into_iter().map(|(at, other)| {
+        let days = day(at).zip(day(other)).map(|(a, b)| (a - b).abs());
+        let is_far = days.is_some_and(|days| days > TRANSIT_DAYS);
+        (at, other, if is_far { Apart::Days } else { Apart::Unclear })
+    });
+    // What goes one way is a plus in one account and a minus in the other.
+    let mut alike: BTreeMap<(&str, &str), [Vec<OnDay>; 2]> = BTreeMap::new();
+    for at in open.into_values().flatten() {
+        let Some(day) = day(at) else { continue };
+        let Loose { account, from, .. } = loose[at];
+        let is_in = loose[at].amount > Dec::zero();
+        let way = if is_in {
+            (from, account)
+        } else {
+            (account, from)
+        };
+        alike.entry(way).or_default()[usize::from(is_in)].push((day, at));
     }
+    let of_two_amounts = alike.into_values().flat_map(|[mut out, mut back]| {
+        out.sort_unstable();
+        back.sort_unstable();
+        let halves = |all: &[OnDay]| -> Vec<Half> {
+            let half = |&(day, _): &OnDay| Half {
+                day,
+                is_line: false,
+            };
+            all.iter().map(half).collect()
+        };
+        let found = halves::pairs(&halves(&out), &halves(&back), TRANSIT_DAYS);
+        found
+            .into_iter()
+            .map(move |(a, b)| (out[a].1, back[b].1, Apart::Amounts))
+    });
+    let twice: Vec<(usize, usize, Apart)> = of_one_amount.chain(of_two_amounts).collect();
+    for (at, other, apart) in twice {
+        for at in [at, other] {
+            loose[at].why = Why::Twice;
+            loose[at].apart = Some(apart);
+        }
+    }
+}
+
+/// How many transfers of `loose` are there twice, and why.
+fn twice(loose: &[&Loose<'_>]) -> Option<String> {
+    let reasons: Vec<Apart> = loose.iter().filter_map(|loose| loose.apart).collect();
+    let (is, its) = match reasons.len() {
+        0 => return None,
+        1 => ("1 transfer is".to_string(), "its"),
+        count => (format!("{count} transfers are"), "their"),
+    };
+    let has = |apart| reasons.contains(&apart);
+    let why = match (has(Apart::Amounts), has(Apart::Days), has(Apart::Unclear)) {
+        (_, _, true) => format!("nothing shows that {its} two halves are one"),
+        (true, true, _) => {
+            format!("{its} two halves have different amounts or are more than two weeks apart")
+        }
+        (true, false, _) => format!("{its} two halves have different amounts"),
+        (false, ..) => format!("{its} two halves are more than two weeks apart"),
+    };
+    Some(format!("{is} in it twice, because {why}."))
 }
 
 fn message(
@@ -721,11 +817,7 @@ fn message(
     };
     said.extend(
         [
-            one_or(
-                count(Why::Twice),
-                "1 transfer is in it twice, because its two halves don't match.",
-                "{} transfers are in it twice, because their two halves don't match.",
-            ),
+            twice(loose),
             one_or(
                 count(Why::OneSided),
                 "1 transfer that another account has with it isn't in its own list in the file.",
