@@ -386,6 +386,102 @@ async fn what_is_before_an_opening_balance_counts() {
     }
 }
 
+/// Of two files that don't have the same days, the second can't show that it has the
+/// other half of a transfer in the first: that is from before or after all it has. The
+/// account has the money twice then, so the page says what it can't tell.
+#[tokio::test]
+async fn a_half_from_days_that_the_file_has_nothing_of_is_said() {
+    let out = |day: u32| {
+        let save = record(&format!("1/{day}/26"), "-100.00", "", "Save", "[Savings]");
+        registers(&[("Checking", &save)])
+    };
+    let back = |day: u32, amount: &str| {
+        let save = record(&format!("1/{day}/26"), amount, "", "Save", "[Checking]");
+        registers(&[("Savings", &save)])
+    };
+    for (first, second, held, amount) in [
+        // Too far from each other to be joined, with the other half after or before.
+        (back(25, "100.00"), out(5), "-200", "$-100.00"),
+        (out(5), back(25, "100.00"), "200", "$100.00"),
+        // Near, but the bank kept a fee.
+        (back(7, "98.00"), out(5), "-198", "$-98.00"),
+    ] {
+        let tree = Tree::with_journal(&aliases());
+        import_all(&tree, &[&first]).await;
+        let [before, after, again] = balances(&tree, &second).await;
+        let account = before[0]["account"].as_str().expect("an account");
+        assert_eq!(held_in(&tree, account), held, "{}", tree.journal_text());
+        for sums in [before, after, again] {
+            assert_eq!(sums[0]["difference"], Value::Null, "{sums:?}");
+            assert_eq!(whys(&sums[0]), ["outside"], "{sums:?}");
+            assert_eq!(sums[0]["records"][0]["amount"], amount, "{sums:?}");
+            assert_eq!(
+                sums[0]["message"],
+                "1 entry from before or after the days in this file looks like one in it, or \
+                 like the other half of a transfer in it. If it is, it is there twice."
+            );
+        }
+    }
+}
+
+/// A bank has a payment some days later than the person wrote it down, and that can be
+/// after the last day in the file.
+#[tokio::test]
+async fn an_entry_of_the_bank_from_after_the_last_day_is_said() {
+    let file = registers(&[("Checking", &record("1/5/26", "-30.00", "", "Cafe", "Food"))]);
+    for (id, day, amount, is_said) in [
+        ("", "07", "-30.00", true),
+        ("  ; id:FIT-1", "07", "-30.00", true),
+        ("  ; id:FIT-1", "11", "-30.00", false),
+        ("  ; id:FIT-1", "07", "-31.00", false),
+        // An earlier file's is another coffee.
+        ("  ; id:qif-0123456789abcdef", "07", "-30.00", false),
+    ] {
+        let tree = Tree::with_journal(&format!(
+            "{}2026-01-{day} CAFE 0042{id}\n    {CHECKING}  ${amount}\n    unknown\n",
+            aliases()
+        ));
+        for sums in balances(&tree, &file).await {
+            let whys = whys(&sums[0]);
+            assert_eq!(whys == ["outside"], is_said, "{id} {day}: {sums:?}");
+            assert_eq!(sums[0]["difference"], Value::Null, "{sums:?}");
+        }
+    }
+}
+
+/// What a file of the account itself had is known, so the next month's says nothing of
+/// it, whichever account comes first. The days it had are those of its own records.
+#[tokio::test]
+async fn a_half_that_an_earlier_file_had_is_not_said_again() {
+    let month = |month: u32| {
+        let of = |amount: &str, other: &str| {
+            let on = |day: u32, amount: &str, payee: &str, other: &str| {
+                record(&format!("{month}/{day}/26"), amount, "", payee, other)
+            };
+            let save = [3, 17].map(|day| on(day, amount, "Save", other)).concat();
+            let bonus = [1, 28].map(|day| on(day, "1.00", "Bonus", "Salary"));
+            format!("{}{save}{}", bonus[0], bonus[1])
+        };
+        let checking = registers(&[("Checking", &of("-100.00", "[Savings]"))]);
+        let savings = registers(&[("Savings", &of("100.00", "[Checking]"))]);
+        [checking, savings]
+    };
+    let [[checking, savings], [checking_2, savings_2]] = [month(1), month(2)];
+    for files in [
+        [&checking, &savings, &checking_2, &savings_2],
+        [&savings, &checking, &savings_2, &checking_2],
+        [&savings, &checking, &checking_2, &savings_2],
+    ] {
+        let tree = Tree::with_journal(&aliases());
+        for file in files {
+            for sums in balances(&tree, file).await {
+                assert_eq!(sums[0]["message"], "", "{sums:?}");
+            }
+        }
+        assert_eq!(held_in(&tree, SAVINGS), "404", "{}", tree.journal_text());
+    }
+}
+
 /// A file with a bit of everything that is right says nothing.
 #[tokio::test]
 async fn nothing_is_said_of_accounts_that_are_right() {
