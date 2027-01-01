@@ -472,6 +472,32 @@ async fn books_in_pieces(seed: u64) {
         .map(|((once, changed), held)| held - once - changed)
         .collect();
     assert!(doubtful.len() < 20, "seed {seed}: too many to try");
+    // Whatever went wrong, an account that doesn't have what it does in the app the
+    // file is from is said to be off. An account that is two of the export's has more
+    // than one register says.
+    let after = Tree::with_journal(&tree.journal_text());
+    let said = commit(&after, &stage_text(&after, &all).await).await;
+    let then = books.held(&after);
+    let sums = said["arrival"]["balances"].as_array().expect("sums");
+    for sum in sums.iter().filter(|_| !books.kind.shared) {
+        let account = sum["account"].as_str().expect("an account");
+        let at = books.accounts().iter().position(|own| *own == account);
+        let at = at.expect("an account of the export's");
+        let name = sum["names"][0].as_str().expect("a name");
+        let mine = books.names.iter().position(|(own, _)| *own == name);
+        let mine = &books.registers[mine.expect("a register")];
+        let totals = mine.iter().filter_map(|(_, text)| {
+            let total = text.lines().find_map(|line| line.strip_prefix('T'))?;
+            total.parse::<f64>().ok()
+        });
+        let wanted = totals.sum::<f64>() as i64;
+        assert!(
+            then[at] == wanted || sum["difference"] != Value::Null,
+            "SILENT seed {seed}: {account} has {} and should have {wanted}\n{sum}\n{log}\n{}",
+            then[at],
+            after.journal_text()
+        );
+    }
     let is_explained = (0..1_u32 << doubtful.len()).any(|chosen| {
         let some = doubtful.iter().enumerate();
         let some = some.filter(|(at, _)| chosen & (1 << at) != 0);

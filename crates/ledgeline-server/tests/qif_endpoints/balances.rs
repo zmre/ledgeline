@@ -88,7 +88,7 @@ async fn a_transfer_that_is_written_twice_is_said_of_both_accounts() {
             checking["message"],
             format!(
                 "Checking {verb} $200.00 less than in the app it came from. 1 transfer is in it \
-                 twice, because its two halves don't match."
+                 twice, because its two halves are more than two weeks apart."
             )
         );
         assert_eq!(checking["isKnown"], false);
@@ -97,6 +97,54 @@ async fn a_transfer_that_is_written_twice_is_said_of_both_accounts() {
         assert_eq!(savings["records"][0]["date"], "1/5/26");
     }
     assert_eq!(off(&again).len(), 2, "{again:?}");
+}
+
+/// The bank took a fee, or the other account has other money, so the halves differ.
+/// That they are near each other shows what they are.
+#[tokio::test]
+async fn halves_of_two_amounts_are_said_to_be_one_transfer() {
+    let out = |day: u32, amount: &str| {
+        record(&format!("1/{day}/26"), amount, "", "Transfer", "[Savings]")
+    };
+    let back = |day: u32, amount: &str| {
+        record(&format!("1/{day}/26"), amount, "", "Transfer", "[Checking]")
+    };
+    let of = |checking: &[String], savings: &[String]| {
+        registers(&[
+            ("Checking", &checking.concat()),
+            ("Savings", &savings.concat()),
+        ])
+    };
+    let different = "its two halves have different amounts.";
+    for (file, whys_of, words) in [
+        (
+            of(&[out(5, "-100.00")], &[back(7, "85.00")]),
+            "twice",
+            different,
+        ),
+        // Too far from each other to be one.
+        (
+            of(&[out(5, "-100.00")], &[back(25, "85.00")]),
+            "one-sided",
+            "own list in the file.",
+        ),
+        // One goes out and one comes back.
+        (
+            of(&[out(5, "-100.00")], &[back(7, "-85.00")]),
+            "one-sided",
+            "own list in the file.",
+        ),
+    ] {
+        let tree = Tree::with_journal(&aliases());
+        for sums in balances(&tree, &file).await {
+            assert_eq!(off(&sums).len(), 2, "{sums:?}");
+            for sum in &sums {
+                assert_eq!(whys(sum), [whys_of], "{sum}");
+                let message = sum["message"].as_str().expect("words");
+                assert!(message.ends_with(words), "{message}");
+            }
+        }
+    }
 }
 
 /// `count` transfers to savings of one amount, `step` days apart, that each take `lag`
@@ -183,8 +231,9 @@ async fn transfers_that_are_written_twice_are_said_when_they_cancel_out() {
             assert_eq!(whys(sum), ["twice", "twice"], "{sum}");
             assert_eq!(
                 sum["message"],
-                "2 transfers are in it twice, because their two halves don't match. They cancel \
-                 out, so what it comes to is right, but not what it had in between."
+                "2 transfers are in it twice, because their two halves are more than two \
+                 weeks apart. They cancel out, so what it comes to is right, but not what it had \
+                 in between."
             );
         }
     }
@@ -249,8 +298,7 @@ async fn a_transfer_that_one_register_lacks_is_said_of_that_account() {
 async fn what_was_there_already_counts() {
     let typed = format!(
         "{}2026-01-05 Acme Payroll\n    {CHECKING}  $900.00\n    \
-         income:salary\n\n2026-01-06 deposit\n    {SAVINGS}  $100.00\n    income:salary\n\n\
-         2025-12-31 Before the file\n    {SAVINGS}  $7.00\n    income:salary\n",
+         income:salary\n\n2026-01-06 deposit\n    {SAVINGS}  $100.00\n    income:salary\n",
         aliases()
     );
     let file = registers(&[
@@ -315,6 +363,26 @@ async fn what_was_there_already_counts() {
             message.ends_with("1 entry in it isn't in the file."),
             "{message}"
         );
+    }
+}
+
+/// A register that starts with its opening balance has nothing before that, so what the
+/// journal has there counts. Without one it starts somewhere, and nothing is known of
+/// the time before.
+#[tokio::test]
+async fn what_is_before_an_opening_balance_counts() {
+    let typed = format!(
+        "{}2025-12-20 Before\n    {SAVINGS}  $7.00\n    income:salary\n",
+        aliases()
+    );
+    let saved = record("1/20/26", "1.00", "", "Interest", "Salary");
+    let whole = format!("{}{saved}", opening("Savings", "5.00"));
+    for (records, extra) in [(&whole, Some("$7.00")), (&saved, None)] {
+        let tree = Tree::with_journal(&typed);
+        for sums in balances(&tree, &registers(&[("Savings", records)])).await {
+            assert_eq!(sums[0]["difference"].as_str(), extra, "{sums:?}");
+            assert_eq!(sums[0]["isKnown"], true, "{sums:?}");
+        }
     }
 }
 

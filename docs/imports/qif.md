@@ -115,7 +115,7 @@ From a terminal, `--strict` makes anything missing an error, before a line is wr
 
 ### Balances that differ
 
-The records of an account, its opening balance among them, add up to its balance in the app you exported from. Ledgeline adds them up from the file's own lines, and compares that with everything your journal has in the account from the first of those days to the last. Under each account in the list is whether the two are the same. When they aren't, the reason is one of these:
+The records of an account, its opening balance among them, add up to its balance in the app you exported from. Ledgeline adds them up from the file's own lines, and compares that with everything your journal has in the account from the first day in the file to the last. An account with an opening balance in the file had nothing before that, so there everything earlier counts too. Under each account in the list is whether the two are the same. When they aren't, the reason is one of these:
 
 - **A transfer is in it twice.** The app has the two halves with different amounts, or more than two weeks apart, so nothing shows that they are one, and each was written. Delete one of the two entries. This is said even when two such transfers cancel out, because the balance is wrong in between.
 - **A transfer isn't in the account's own list.** Another account has a transfer with this one, and this one doesn't. That is so in the app as well. Look there for which is right.

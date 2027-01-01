@@ -519,7 +519,8 @@ describe("COMPONENT BookMap: after Import", () => {
     });
 
     it("says which account won't have the balance it has in the app, and why", async () => {
-        const message = "Everyday will show $1200.00 less than in the app it came from. 1 transfer is in it twice, because its two halves don't match.";
+        const message =
+            "Everyday will show $1200.00 less than in the app it came from. 1 transfer is in it twice, because its two halves are more than two weeks apart.";
         const same = {
             account: "",
             inFile: "$5.00",

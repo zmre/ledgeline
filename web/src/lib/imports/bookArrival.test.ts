@@ -97,6 +97,8 @@ describe("UNIT bookArrival", () => {
         expect(sameBalanceWords(sum(), "Quicken")).toBe("Its balance is the same as in Quicken: $1,800.00.");
         expect(sameBalanceWords(sum({fromStart: false}), "Quicken")).toBe("The file has the same for these days: $1,800.00.");
         expect(sameBalanceWords(sum({difference: "$1.00"}), "Quicken")).toBeNull();
+        // The rest adds up, but one of its amounts can't be read.
+        expect(sameBalanceWords(sum({message: "The amount of 1 more record can't be read, so its balance can be another one."}), "Quicken")).toBeNull();
         const odd = {line: 42, date: "1/5'25", payee: "Transfer", amount: "$-200.00", why: "twice"} as const;
         expect([oddPlace(odd), oddPlace({...odd, line: null})]).toEqual(["Line 42", "Yours"]);
     });

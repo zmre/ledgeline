@@ -70,8 +70,8 @@ export function unsureBalances({balances}: Pick<Arrival, "balances">): readonly 
 export const oddPlace = ({line}: ArrivalSum["records"][number]): string => (line === null ? "Yours" : `Line ${line}`);
 
 /** That an account comes to what it does in `app`: null when it doesn't, or has something to look at, which `message` says. */
-export function sameBalanceWords({difference, fromStart, inFile, records}: ArrivalSum, app: string): string | null {
-    if (difference !== null || records.length > 0) return null;
+export function sameBalanceWords({difference, fromStart, inFile, message}: ArrivalSum, app: string): string | null {
+    if (difference !== null || message !== "") return null;
     return fromStart ? `Its balance is the same as in ${app}: ${groupDigits(inFile)}.` : `The file has the same for these days: ${groupDigits(inFile)}.`;
 }
 
