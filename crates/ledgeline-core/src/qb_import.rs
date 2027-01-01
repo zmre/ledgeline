@@ -280,7 +280,9 @@ pub fn under_earlier_names<'a>(
 ///
 /// An id says what an entry moves. A record whose minus that version dropped moves the
 /// other way now, so it has another id, and would be added beside the old entry. All that
-/// were alike then have theirs, or two of them could have one.
+/// were alike then have theirs, or two of them could have one. None of them does when each
+/// old entry is one that a record without a minus still has by that id: another with a
+/// minus is its reversal, which isn't there yet.
 #[must_use]
 pub fn under_earlier_ids(parsed: &QbJournal, index: &IdIndex<'_>) -> Option<QbJournal> {
     let is_there = |id: &str| index.get(id).is_some();
@@ -288,14 +290,11 @@ pub fn under_earlier_ids(parsed: &QbJournal, index: &IdIndex<'_>) -> Option<QbJo
         .earlier_ids
         .iter()
         .filter(|alike| {
-            let (now, then) = (
-                alike.iter().map(|(now, _)| now),
-                alike.iter().map(|(_, then)| then),
-            );
-            let then: HashSet<&String> = then.collect();
-            // What only this version gives an id.
-            let mut only_now = now.filter(|id| !then.contains(id));
-            only_now.all(|id| !is_there(id)) && then.iter().any(|id| is_there(id))
+            let now: HashSet<&String> = alike.iter().map(|(now, _)| now).collect();
+            let then: HashSet<&String> = alike.iter().map(|(_, then)| then).collect();
+            // What only one of the versions gives an id.
+            now.difference(&then).all(|id| !is_there(id))
+                && then.difference(&now).any(|id| is_there(id))
         })
         .flatten()
         .map(|(now, then)| (now.as_str(), then.as_str()))

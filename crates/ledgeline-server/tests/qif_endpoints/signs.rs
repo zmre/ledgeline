@@ -184,6 +184,35 @@ async fn an_entry_from_before_minuses_were_read_is_known() {
     }
 }
 
+/// A transfer that is there, and a later file that has it with its reversal of the same day.
+/// The one that is there stays itself, whichever the file lists first.
+#[tokio::test]
+async fn a_reversal_is_not_taken_for_the_transfer_it_reverses() {
+    let bought = invested(4, "Buy", "I1.00\nQ1\nT1.00\n");
+    for action in ["XIn", "XOut"] {
+        let moved =
+            |amount: &str| invested(5, action, &format!("T{amount}\nL[Checking]\n$10.00\n"));
+        for later in [["-100.00", "100.00"], ["100.00", "-100.00"]] {
+            let tree = Tree::with_journal(ALIASES);
+            import_all(&tree, &[&broker(&(bought.clone() + &moved("100.00")))]).await;
+            let file = broker(&(bought.clone() + &later.map(&moved).concat()));
+            let stage_id = stage_text(&tree, &file).await;
+            let shown = preview(&tree, &stage_id).await;
+            assert_eq!(shown["idMatches"]["new"], 1, "{action} {later:?}{shown}");
+            assert_eq!(shown["idMatches"]["conflicting"], json!([]), "{shown}");
+            let said = commit(&tree, &stage_id).await;
+            assert_eq!(held_in(&tree, "assets:broker"), "-1", "{action} {later:?}");
+            let sums = &said["arrival"]["balances"];
+            assert_eq!(
+                sums[0]["difference"],
+                Value::Null,
+                "{action} {later:?}{sums}"
+            );
+            assert_all_there(&tree, &[&file]).await;
+        }
+    }
+}
+
 /// Every fee has a minus and the purchase has none. Each of them is listed.
 #[tokio::test]
 async fn fees_that_all_have_a_minus_are_listed() {
