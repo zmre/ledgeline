@@ -45,7 +45,7 @@ use crate::grouped_csv::day_number;
 use crate::import::lookalikes::WINDOW_DAYS;
 use crate::model::{Commodity, Transaction};
 use crate::qb_journal::{
-    QbJournal, QbPosting, QbTransaction, RecordPlace, SourceAccountKind, SourceRole,
+    Origin, QbJournal, QbPosting, QbTransaction, RecordPlace, SourceAccountKind, SourceRole,
 };
 use crate::qif::OPENING_BALANCE;
 use crate::qif_import::TRANSIT_DAYS;
@@ -75,10 +75,10 @@ pub enum Why {
     /// An entry that isn't of this file.
     Other,
     /// An entry from before or after the days of this file that can still be in it: a
-    /// transfer that another account's file brought in, whose other half can have
-    /// another day, or what somebody typed or the bank has, a few days from one of the
-    /// file's with its amount. Nothing shows whether it is, and the difference has
-    /// nothing of it.
+    /// transfer that another account's file brought in, with about the amount and the day
+    /// of one of the file's that has no other half, or what somebody typed or the bank
+    /// has, a few days from one of the file's with its amount. Nothing shows whether it
+    /// is, and the difference has nothing of it.
     Outside,
     /// Its amount has a minus, and nothing says whether that is money out or money
     /// back. The difference has nothing of it: it counts as it was read.
@@ -183,6 +183,10 @@ enum Apart {
 
 /// An entry of the journal, by which one it is.
 type EntryAt = *const Transaction;
+
+/// What halves of transfers move, by the account they are in and the one they are with, and
+/// then by day.
+type OpenHalves<'a> = HashMap<(&'a str, &'a str), BTreeMap<i64, Vec<Dec>>>;
 
 /// What each account with a register in `parsed` comes to in `entries`, by the
 /// journal's name. `entries` are `among` all that the journal will have. `saved` says
@@ -544,26 +548,46 @@ impl<'a> Books<'a> {
         open
     }
 
-    /// Which accounts the file's transfers were read from, and whether each is money
-    /// out of there. The other half of one can be an entry that isn't of the file.
-    fn halves_of<'s>(
-        &'s self,
-        parsed: &QbJournal,
-        known: &'s Known<'_>,
-    ) -> HashSet<(&'s str, bool)> {
-        let entries = self.entries.values();
-        let moves = entries.flat_map(|Entry { entry, read, .. }| {
-            // An entry starts with the account it was read from.
-            let own = entry.postings.first();
-            let account = own.map(|own| known.whole(&own.account.0));
-            let lines = read.iter().flat_map(|read| {
-                let origin = parsed.registers.origins.get(&read.id);
-                let others = origin.map_or(&[][..], |origin| &origin.others).iter();
-                others.filter_map(|(leg, _)| read.postings.get(*leg))
+    /// The transfers of the file whose other half isn't there: by the account each was read
+    /// from and the one it is with, what it moves in the first and its day. That half can
+    /// be an entry that isn't of the file.
+    fn open_halves<'s>(&'s self, parsed: &'s QbJournal, known: &'s Known<'_>) -> OpenHalves<'s> {
+        let mut open = OpenHalves::new();
+        for Entry { entry, read, .. } in self.entries.values() {
+            let origins = read.iter().filter_map(|read| {
+                let origin = parsed.registers.origins.get(&read.id)?;
+                Some((*read, origin))
             });
-            lines.filter_map(move |line| Some((account?, line.amount > Dec::zero())))
-        });
-        moves.collect()
+            let origins: Vec<(&QbTransaction, &Origin)> = origins.collect();
+            let copies = origins.iter().flat_map(|(_, origin)| &origin.copies);
+            let copies: HashSet<&str> = copies.map(|(_, id)| id.as_str()).collect();
+            // An entry that is joined with a half has the id of that as well.
+            let joined = crate::reimport::ids_of(entry, "id")
+                .into_iter()
+                .filter(|id| parsed.source.can_have_made(id) && !copies.contains(id))
+                .filter(|id| !read.iter().any(|read| read.id == *id))
+                .count();
+            let halves = origins.into_iter().flat_map(|(read, origin)| {
+                let is_there = |leg: usize| origin.copies.iter().any(|(copy, _)| *copy == leg);
+                let others = origin.others.iter().filter(move |(leg, _)| !is_there(*leg));
+                others.filter_map(move |(leg, _)| {
+                    let line = read.postings.get(*leg)?;
+                    let own = known.accounts.get(origin.register.as_str())?;
+                    let other = known.names.get(line.account.as_str())?;
+                    let day = day_number(date_in(read, &origin.register))?;
+                    let accounts = (own.as_str(), known.whole(other));
+                    Some((accounts, day, line.amount.neg().ok()?))
+                })
+            });
+            let halves: Vec<_> = halves.collect();
+            if joined < halves.len() {
+                for (accounts, day, amount) in halves {
+                    let days = open.entry(accounts).or_default();
+                    days.entry(day).or_default().push(amount);
+                }
+            }
+        }
+        open
     }
 
     /// What the journal has in each account with a register that isn't of the file,
@@ -620,7 +644,7 @@ impl<'a> Books<'a> {
                 (*first, *last) = (date.min(first), date.max(last));
             }
         }
-        let halves_of = self.halves_of(parsed, known);
+        let mut open_halves = self.open_halves(parsed, known);
         // One of these days doesn't stand for what one of others can be.
         let mut open_outside = open.clone();
         let mut found = Vec::new();
@@ -651,13 +675,15 @@ impl<'a> Books<'a> {
                 let (first, last) = days[account];
                 // A half that the file has is of its time, whatever day it is on.
                 let is_then = is_half || (first..=last).contains(&date);
-                let is_from_another = || {
+                let all: Vec<Dec> = std::iter::once(amount).chain(lines).collect();
+                let mut is_half_of_one = || {
                     let had = earlier.get(account);
-                    from.as_deref().is_some_and(|from| from != account)
-                        && !had.is_some_and(|(first, last)| (*first..=*last).contains(&date))
+                    let is_known =
+                        had.is_some_and(|(first, last)| (*first..=*last).contains(&date));
+                    let other = from.as_deref().filter(|from| !is_known && *from != account);
+                    let open = other.and_then(|other| open_halves.get_mut(&(account, other)));
+                    open.is_some_and(|open| take_half(open, &all, date))
                 };
-                let is_out = amount < Dec::zero();
-                let is_half_of_one = || halves_of.contains(&(account, is_out)) && is_from_another();
                 let open = if is_then {
                     &mut open
                 } else {
@@ -665,8 +691,8 @@ impl<'a> Books<'a> {
                 };
                 // What it is as a whole says more than one line of it.
                 let looks_like_one = (is_then || !is_read)
-                    && std::iter::once(amount).chain(lines).any(|amount| {
-                        let Some(dates) = open.get_mut(&(account, digits(amount))) else {
+                    && all.iter().any(|amount| {
+                        let Some(dates) = open.get_mut(&(account, digits(*amount))) else {
                             return false;
                         };
                         let days = |at: &usize| days_between(dates[*at], date).abs();
@@ -692,6 +718,42 @@ impl<'a> Books<'a> {
         }
         Ok(found)
     }
+}
+
+/// Whether what moves `amount` in an account can be the same transfer as one that moves
+/// `half` there, `days` away. The two halves of one can have other amounts when the bank
+/// keeps a fee, and the importer doesn't join those of one amount that are more than
+/// [`TRANSIT_DAYS`] apart. But it has to be less than a month, or each transfer of a monthly
+/// one could be the next.
+fn is_half_of(half: Dec, amount: Dec, days: i64) -> bool {
+    if half == amount {
+        return days < 2 * TRANSIT_DAYS;
+    }
+    let is_near = || {
+        let apart = half.sub(amount)?.abs()?.mul(Dec::new(10, 0))?;
+        Ok::<_, DecError>(apart <= half.abs()?.max(amount.abs()?))
+    };
+    days <= TRANSIT_DAYS && is_near().unwrap_or(false)
+}
+
+/// Take from `open` the half nearest to `date` that can be what moves one of `amounts`
+/// ([`is_half_of`]), as it can only be that of one transfer. Whether there is any.
+fn take_half(open: &mut BTreeMap<i64, Vec<Dec>>, amounts: &[Dec], date: &str) -> bool {
+    let Some(day) = day_number(date) else {
+        return false;
+    };
+    let fits = |half: Dec, days| amounts.iter().any(|amount| is_half_of(half, *amount, days));
+    let near = (day - 2 * TRANSIT_DAYS)..=(day + 2 * TRANSIT_DAYS);
+    let near = open.range(near).filter_map(|(&on, halves)| {
+        let days = (on - day).abs();
+        let at = halves.iter().position(|half| fits(*half, days))?;
+        Some((days, on, at))
+    });
+    let Some((_, on, at)) = near.min() else {
+        return false;
+    };
+    let halves = open.get_mut(&on);
+    halves.map(|halves| halves.swap_remove(at)).is_some()
 }
 
 /// An amount as its digits, the same however many zeros it was written with.

@@ -1219,6 +1219,55 @@ async fn entries_that_are_there_again_are_said_when_they_cancel_out() {
     );
 }
 
+/// Ten years of one account, and then a file of another with one transfer between them.
+#[tokio::test]
+async fn transfers_of_other_years_are_not_halves_of_the_files_one() {
+    let save = |(year, month): (u32, u32)| {
+        let amount = format!("-{}.00", 100 + month + year % 10);
+        record(
+            &format!("{month}/5/{year}"),
+            &amount,
+            "",
+            "Save",
+            "[Savings]",
+        )
+    };
+    let back = record("12/5/2025", "117.00", "", "Save", "[Checking]");
+    let savings = registers(&[("Savings", &back)]);
+    let months = (2016..2026).flat_map(|year| (1..=12).map(move |month| (year, month)));
+    let of = |months: Vec<(u32, u32)>| months.into_iter().map(save).collect::<String>();
+    // The last is the other half of the file's, and isn't there the second time.
+    let all: Vec<(u32, u32)> = months.collect();
+    for checking in [of(all.clone()), of(all[..119].to_vec())] {
+        let tree = Tree::with_journal(&aliases());
+        import_all(&tree, &[&registers(&[("Checking", &checking)])]).await;
+        for sums in balances(&tree, &savings).await {
+            assert_eq!(sums[0]["message"], "", "{}", sums[0]);
+        }
+    }
+}
+
+/// The same amount goes over each month. What has its other half already can be no other's,
+/// and a month is too long for a transfer.
+#[tokio::test]
+async fn the_same_transfer_of_other_months_is_not_a_half() {
+    let save = |month: u32| {
+        let on = format!("{month}/5/26");
+        record(&on, "-100.00", "", "Save", "[Savings]")
+    };
+    let back =
+        |day: &str| registers(&[("Savings", &record(day, "100.00", "", "Save", "[Checking]"))]);
+    let checking: String = (1..=6).map(save).collect();
+    for (day, is_said) in [("6/5/26", false), ("7/3/26", false), ("6/22/26", true)] {
+        let tree = Tree::with_journal(&aliases());
+        import_all(&tree, &[&registers(&[("Checking", &checking)])]).await;
+        for sums in balances(&tree, &back(day)).await {
+            let whys = whys(&sums[0]);
+            assert_eq!(whys == ["outside"], is_said, "{day}{}", sums[0]);
+        }
+    }
+}
+
 /// `LFees/Home|[Checking]/Work`: a fee and the account that paid it have a class each.
 #[tokio::test]
 async fn the_classes_of_a_fee_and_of_its_account_are_both_there() {
