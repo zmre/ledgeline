@@ -477,6 +477,105 @@ fn a_theme_colour_survives_the_allowlist() {
     assert!(live.contains("color-mix(in srgb"), "{live}");
 }
 
+// The sanitiser knows `rgb()` and `hsl()` but not the older names for the same
+// two functions, which most people write.
+#[test]
+fn a_colour_with_an_alpha_survives_the_allowlist() {
+    for (style, kept) in [
+        (
+            "color:rgba(0,0,0,.5);font-weight:700",
+            "color:rgb(0, 0, 0, 0.5);font-weight:700",
+        ),
+        (
+            "color: hsla(120, 50%, 40%, .5); font-weight: 700",
+            "color:hsl(120, 50%, 40%, 0.5);font-weight:700",
+        ),
+        (
+            "color:RGBA(1 2 3 / 50%);fill:Hsla(1 2% 3% / 1)",
+            "color:RGB(1 2 3 / 50%);fill:Hsl(1 2% 3% / 1)",
+        ),
+        (
+            "border:1px solid rgba(0,0,0,.1);color:var(--a,#fff)",
+            "border:1px solid rgb(0, 0, 0, 0.1);color:var(--a,#fff)",
+        ),
+        (
+            "border:1px solid hsla(0,0%,0%,.1);background-color:rgba(var(--rgb),.5)",
+            "border:1px solid hsl(0, 0%, 0%, 0.1);background-color:rgb(var(--rgb), 0.5)",
+        ),
+        (
+            "background-color:hsla(0,0%,0%,1);background-color:rgba(1,2,3,1)",
+            "background-color:hsl(0, 0%, 0%, 1);background-color:rgb(1, 2, 3, 1)",
+        ),
+        (
+            "color:color-mix(in srgb,rgba(0,0,0,1) 50%,hsla(0,0%,0%,1))",
+            "color:color-mix(in srgb, rgb(0, 0, 0, 1) 50%, hsl(0, 0%, 0%, 1))",
+        ),
+        (
+            "color:/*'*/rgba(0,0,0,1);opacity:1",
+            "color:rgb(0, 0, 0, 1);opacity:1",
+        ),
+    ] {
+        assert_eq!(style_of(style), kept, "{style}");
+    }
+}
+
+#[test]
+fn only_the_name_of_a_colour_function_is_rewritten() {
+    // In a string, whichever quotes it has and whatever comes before it.
+    for style in [
+        "text-overflow:'rgba(0)'",
+        "text-overflow:/*'*/'hsla(0)'",
+        "text-overflow:'/*' 'rgba(0)'",
+    ] {
+        let kept = style_of(style);
+        assert!(kept.contains("a(0)"), "{style} became {kept}");
+    }
+    let html = sanitize_html("<p style='text-overflow:\"it&#39;s rgba(0)\"'>rgba(0) hsla(0)</p>");
+    assert!(html.contains("s rgba(0)"), "{html}");
+    assert!(html.ends_with(">rgba(0) hsla(0)</p>"), "{html}");
+    // As the end of a longer name, or as a word: still not a colour.
+    for style in [
+        "color:xrgba(0,0,0,1)",
+        "color:-rgba(0,0,0,1)",
+        "color:_hsla(0,0%,0%,1)",
+        "color:\u{e9}rgba(0,0,0,1)",
+        "color:#rgba(0,0,0,1)",
+        "color:rgba (0,0,0,1)",
+        "color:rgbax(0,0,0,1)",
+    ] {
+        let kept = style_of(style);
+        assert!(
+            !kept.contains("rgb(") && !kept.contains("hsl("),
+            "{style} became {kept}"
+        );
+    }
+}
+
+#[test]
+fn a_variable_can_be_multiplied_and_divided() {
+    for (style, kept) in [
+        ("width:calc(var(--a)*2)", "width:calc(var(--a) * 2)"),
+        ("width:calc(2*var(--a))", "width:calc(2 * var(--a))"),
+        ("width:calc(100%/var(--n))", "width:calc(100% / var(--n))"),
+        ("width:calc(var(--a)/2)", "width:calc(var(--a) / 2)"),
+        (
+            "width:calc(var(--a)*var(--b)/var(--c))",
+            "width:calc(var(--a) * var(--b) / var(--c))",
+        ),
+        ("grid-column:1/var(--n)", "grid-column:1 / var(--n)"),
+        // A comment beside one goes, and what is in a comment goes with it.
+        (
+            "color:/**/var(--a)/**/;opacity:1",
+            "color:var(--a);opacity:1",
+        ),
+        ("color:red/*var(--a)*/;opacity:1", "color:red;opacity:1"),
+        ("color:red/*var(--a);opacity:1", "color:red"),
+        ("width:calc(1px/*var(--a)*/*2)", "width:calc(1px * 2)"),
+    ] {
+        assert_eq!(style_of(style), kept, "{style}");
+    }
+}
+
 #[test]
 fn a_variable_with_anything_else_in_it_is_removed() {
     for style in [
