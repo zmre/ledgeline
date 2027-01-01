@@ -9,6 +9,7 @@
     import type {TopTxn} from "#lib/reports/insightsTypes.js";
     import {shortDay, shortMonth} from "#lib/format/dates.js";
     import {localToday} from "#lib/stores/filters.svelte.js";
+    import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
     import {fmt} from "./format";
     import {METRIC_HELP} from "./metricHelp";
 
@@ -36,7 +37,7 @@
                             <button
                                 type="button"
                                 class="min-w-0 link cursor-pointer text-left link-hover"
-                                onclick={() => void openRecognitionMonth(recognition.month)}
+                                onclick={() => void openRecognitionMonth(recognition.month, reportFilter.within)}
                                 title="Show {recognition.count} recognition entries in the journal"
                                 data-testid="top-txn-recognition"
                             >

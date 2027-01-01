@@ -133,6 +133,14 @@ export interface TrackerBlock {
     body: string;
 }
 
+/** Blocks of the books' spending, ready to add. */
+export interface ReadyBlocks {
+    /** `body` is null for the one that asks for a tag first. */
+    blocks: {id: string; label: string; note: string; body: string | null}[];
+    /** The tags to group spending by, most used first, each with its block. */
+    tags: {name: string; body: string}[];
+}
+
 export interface Sample {
     id: string;
     /** The sample folder it comes from. */
@@ -222,6 +230,12 @@ export const isThumbnails = (v: unknown): v is Thumbnails => isObject(v) && Arra
 export const isNewOptions = (v: unknown): v is NewOptions => isObject(v) && Array.isArray(v.presets) && Array.isArray(v.gallery);
 export const isCreated = (v: unknown): v is {path: string; revision: string} => isObject(v) && isString(v.path);
 export const isTrackerBlocks = (v: unknown): v is TrackerBlock[] => Array.isArray(v) && v.every((t) => isObject(t) && isString(t.body));
+export const isReadyBlocks = (v: unknown): v is ReadyBlocks =>
+    isObject(v) &&
+    Array.isArray(v.blocks) &&
+    v.blocks.every((b) => isObject(b) && isString(b.id) && isString(b.label) && isString(b.note) && (b.body === null || isString(b.body))) &&
+    Array.isArray(v.tags) &&
+    v.tags.every((t) => isObject(t) && isString(t.name) && isString(t.body));
 export const isPivots = (v: unknown): v is Pivots => isObject(v) && Array.isArray(v.fields) && Array.isArray(v.tags);
 export const isJournalChoices = (v: unknown): v is JournalChoices => isObject(v) && Array.isArray(v.journals) && Array.isArray(v.main);
 export const isBooks = (v: unknown): v is Books => isObject(v) && Array.isArray(v.accounts) && Array.isArray(v.commodities);

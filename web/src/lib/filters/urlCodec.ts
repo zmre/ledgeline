@@ -14,6 +14,9 @@
 // when a commodity was chosen: an absent `balc` means "the engine's default",
 // so a shared link stays short and keeps meaning "the usual one".
 //
+// `&within=` is the filter of the report the journal was opened from, and
+// `&notwithin=` one it could not be held to.
+//
 // The calendar view is `&cal=1`. Its month is the ordinary from/to
 // pair; the store, not the codec, holds a restored range to one month.
 import type {ISODate} from "#lib/domain/types.js";
@@ -40,6 +43,8 @@ export function filterToSearch(f: JournalFilter, dflt: JournalFilter): string {
     if (f.query !== "") {
         params.set("q", f.query);
     }
+    if (f.within !== undefined) params.set("within", f.within);
+    if (f.notWithin !== undefined) params.set("notwithin", f.notWithin);
     const pin = f.pin ?? null;
     if (pin !== null) {
         params.set("bal", pin.account);
@@ -69,6 +74,10 @@ export function searchToFilter(search: string, dflt: JournalFilter, today: ISODa
                       .map(safeDecode) // never throws: `?acct=%` must not break the mount (SEC-12)
               );
     const query = params.get("q") ?? dflt.query;
+    // Present only when there is one, like the calendar below.
+    const from = params.get("within")?.trim() ?? "";
+    const missed = params.get("notwithin")?.trim() ?? "";
+    const within = {...(from === "" ? {} : {within: from}), ...(missed === "" ? {} : {notWithin: missed})};
     const pin = parsePin(params, dflt.pin ?? null);
     // Present only when on, so a table filter reads exactly as it did before the calendar existed.
     const calendar = (params.get("cal") === null ? dflt.calendar === true : params.get("cal") === "1") ? {calendar: true} : {};
@@ -76,7 +85,7 @@ export function searchToFilter(search: string, dflt: JournalFilter, today: ISODa
     if (rawPreset !== null && PRESETS.has(rawPreset)) {
         const preset = rawPreset as DatePreset;
         const {from, to} = presetRange(preset, today); // live: recomputed against the CURRENT day
-        return {from, to, accounts, query, preset, pin, ...calendar};
+        return {from, to, accounts, query, ...within, preset, pin, ...calendar};
     }
     const hasDates = params.get("from") !== null || params.get("to") !== null;
     return {
@@ -84,6 +93,7 @@ export function searchToFilter(search: string, dflt: JournalFilter, today: ISODa
         to: parseDate(params.get("to"), dflt.to),
         accounts,
         query,
+        ...within,
         preset: hasDates ? null : (dflt.preset ?? null),
         pin,
         ...calendar,

@@ -53,6 +53,7 @@ pub use commodities::{
     CURRENCY_TAG, Currencies, CurrencyCodes, QuoteCurrency, counting_units, currency_iso_code,
     parse_currency_tag, quote_currency,
 };
+pub(crate) use engine::held_securities;
 pub use engine::{
     DatedFlow, HoldingsFlows, compute_holdings, first_holding_date, first_holding_date_with,
     holdings_flows, last_held_dates, last_held_dates_with, valuation_base,
@@ -70,7 +71,8 @@ pub use shown::{
     shown_other_holdings_series,
 };
 pub use types::{
-    ClosedPosition, DEFAULT_RETURN_INCOME, Holding, HoldingPrice, HoldingsReport, HoldingsScope,
-    HoldingsTotals, HoldingsWarning, PriceSource, ReturnIncome, ScopeMode, WarningKind,
+    AccountCommodities, ClosedPosition, DEFAULT_RETURN_INCOME, Holding, HoldingPrice,
+    HoldingsReport, HoldingsScope, HoldingsTotals, HoldingsWarning, PriceSource, ReturnIncome,
+    ScopeMode, WarningKind,
 };
 pub use window::{SeriesWindow, auto_interval, series_count, series_dates};

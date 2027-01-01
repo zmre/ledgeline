@@ -1002,9 +1002,9 @@ jobs:
 
       # scripts/publish-crates.sh stages the three real SPAs into their crates,
       # asserts none is build.rs's placeholder, and publishes all ten
-      # crates (Ledgeline's five, then ledgeline-invoicer-core and
-      # ledgeline-invoicer, then ledgeline-reporter-core and ledgeline-reporter,
-      # and ledgeline-sync)
+      # crates (Ledgeline and the six libraries it needs, one of them
+      # ledgeline-reporter-core, then ledgeline-invoicer-core and
+      # ledgeline-invoicer, then ledgeline-reporter)
       # in ONE `cargo publish`, which verify-builds every one before uploading
       # any. `crates-dry-run` already ran the same script with --dry-run on
       # this commit.

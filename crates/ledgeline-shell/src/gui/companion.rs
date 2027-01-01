@@ -1,7 +1,8 @@
 //! Opening another app on the same books: the invoicer's and Reporter's
 //! "Open in Ledgeline", Ledgeline's "Open in Ledgeline Invoicer" (its
 //! Invoices page) and "Open in Ledgeline Reporter". Reporter
-//! takes a journal as it takes a folder: it opens the journal's folder.
+//! takes a journal as it takes a folder: it opens the journal's folder. A
+//! report after it ([`open_at`]) is the one it opens there.
 //!
 //! The journal is one argument to a fixed program, never a shell:
 //!
@@ -102,11 +103,22 @@ pub fn candidates(
 ///
 /// # Errors
 /// A sentence for the user: the app isn't installed, or couldn't be started.
-#[cfg(target_os = "macos")]
 pub fn open(app: &Companion, journal: &Path) -> Result<(), String> {
+    open_at(app, journal, None)
+}
+
+/// [`open`], and there at the file `document` (a report, for Reporter): the
+/// books come first, since an older version of the other app takes the first
+/// document alone. `journal` may be a folder where the other app takes one.
+///
+/// # Errors
+/// As [`open`].
+#[cfg(target_os = "macos")]
+pub fn open_at(app: &Companion, journal: &Path, document: Option<&Path>) -> Result<(), String> {
     let output = std::process::Command::new("/usr/bin/open")
         .args(["-b", app.bundle_id])
         .arg(journal)
+        .args(document)
         .output()
         .map_err(|e| format!("couldn't open {}: {e}", app.name))?;
     if output.status.success() {
@@ -116,13 +128,13 @@ pub fn open(app: &Companion, journal: &Path) -> Result<(), String> {
     }
 }
 
-/// Open `app` on the books whose main journal is `journal` (an absolute
-/// path the caller took from the open books, never from a request).
+/// [`open`], and there at the file `document` (a report, for Reporter).
+/// `journal` may be a folder where the other app takes one.
 ///
 /// # Errors
-/// A sentence for the user: the app isn't installed, or couldn't be started.
+/// As [`open`].
 #[cfg(not(target_os = "macos"))]
-pub fn open(app: &Companion, journal: &Path) -> Result<(), String> {
+pub fn open_at(app: &Companion, journal: &Path, document: Option<&Path>) -> Result<(), String> {
     use std::process::{Command, Stdio};
 
     let exe_dir = std::env::current_exe()
@@ -148,6 +160,7 @@ pub fn open(app: &Companion, journal: &Path) -> Result<(), String> {
         // Without the `\\?\` prefix `canonicalize` adds on Windows, which
         // not every program takes.
         .arg(dunce::simplified(journal))
+        .args(document.map(dunce::simplified))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

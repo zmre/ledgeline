@@ -59,10 +59,12 @@ mod benchmarks_api;
 mod budget_api;
 mod commodity_profile;
 mod conf_api;
+mod custom_report;
 mod edit_api;
 mod error;
 mod export_cli;
 mod external_editor_api;
+mod filter_api;
 mod fx_rates;
 mod hledger;
 mod import_api;
@@ -641,6 +643,8 @@ pub struct AppState {
     /// books, set once it knows the Invoicer is installed
     /// ([`AppState::set_invoicer_link`], [`invoicer_api`]). `None` elsewhere.
     invoicer_link: Arc<Mutex<Option<String>>>,
+    /// The reports the Custom tab offered, and a choice no file could keep.
+    custom_report: Arc<custom_report::CustomReports>,
     /// Bank sync: the feed provider and secret store — the real
     /// SimpleFIN client and the OS keychain unless a test swaps them
     /// ([`AppState::with_feed_provider`], [`AppState::with_secret_store`]) —
@@ -729,6 +733,7 @@ impl AppState {
             ui_prefs: Arc::default(),
             desktop: None,
             invoicer_link: Arc::default(),
+            custom_report: Arc::default(),
             sync: Arc::default(),
             book_cache,
             recognize: Arc::default(),
@@ -796,6 +801,7 @@ impl AppState {
             ui_prefs: Arc::default(),
             desktop: None,
             invoicer_link: Arc::default(),
+            custom_report: Arc::default(),
             sync: Arc::default(),
             book_cache,
             recognize: Arc::default(),
@@ -1295,6 +1301,11 @@ impl AppState {
     pub fn with_desktop(mut self, host: Arc<dyn DesktopHost>) -> Self {
         self.desktop = Some(Arc::new(new_ledger_api::Desktop::new(host)));
         self
+    }
+
+    /// The Custom tab's session state. See the field's docs.
+    pub(crate) fn custom_report(&self) -> &custom_report::CustomReports {
+        &self.custom_report
     }
 
     /// Hand over the link that opens Ledgeline Invoicer on these books (the
@@ -1860,6 +1871,13 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         .route("/api/reports/cashflow", get(reports_api::cashflow))
         .route("/api/reports/accounts", get(reports_api::accounts))
         .route("/api/reports/networth", get(reports_api::networth))
+        // What a report filter picks, for the line under the field.
+        .route("/api/filter/preview", get(filter_api::preview))
+        // Help with writing one, there and in the journal's search.
+        .route("/api/filter/suggest", get(filter_api::suggest))
+        .route("/api/filter/instead", get(filter_api::instead))
+        .route("/api/filter/narrow", get(filter_api::narrow))
+        .route("/api/filter/examples", get(filter_api::examples))
         .route("/api/insights", get(reports_api::insights_report))
         // The startup metrics under Insights' boxes: the same span,
         // fetched in parallel with `/api/insights`.
@@ -2349,6 +2367,20 @@ pub fn router_with_security(state: AppState, security: Security) -> Router {
         // the rest: the POST starts a program.
         .route("/api/invoicer", get(invoicer_api::status))
         .route("/api/invoicer/open", post(invoicer_api::open))
+        // Reports → Custom: a block of a Ledgeline Reporter report. Token-gated
+        // like the rest: these read report files and start a program.
+        .route("/api/custom-report", get(custom_report::status))
+        .route("/api/custom-report/workbook", get(custom_report::export))
+        .route(
+            "/api/custom-report/include-chart",
+            post(custom_report::include_chart),
+        )
+        .route("/api/custom-report/reports", get(custom_report::reports))
+        .route("/api/custom-report/browse", post(custom_report::browse))
+        .route("/api/custom-report/blocks", post(custom_report::blocks))
+        .route("/api/custom-report/preview", post(custom_report::preview))
+        .route("/api/custom-report/choose", post(custom_report::choose))
+        .route("/api/custom-report/open", post(custom_report::open))
         // Bank sync: every `/api/sync/*` route, token-gated with the
         // rest (they read and write credentials and the journal).
         .merge(sync::routes())

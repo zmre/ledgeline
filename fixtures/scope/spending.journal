@@ -1,0 +1,292 @@
+; Everyday spending with trips, tax lines, refunds and one payee spelled several ways.
+
+commodity $1,000.00
+commodity 1.000,00 EUR
+
+account assets:checking          ; type:C
+account assets:savings
+account liabilities:card         ; type:L
+account income:salary            ; type:R
+account expenses                 ; type:X
+account expenses:giving:church   ; tax-line:Schedule A line 11
+account expenses:giving:charity  ; tax-line:Schedule A line 12
+account expenses:tax             ; tax-line:Form 1040 line 25
+
+2026-01-01 Tarn Valley Works | salary
+    assets:checking  $4,200.00
+    expenses:tax  $800.00
+    income:salary
+
+2026-01-03 Alder Market | weekly  ; trip:Lisbon
+    expenses:food  $211.00
+    liabilities:card
+
+2026-01-03 Oak & Iron Gym  ; trip:
+    expenses:food  $115.88
+    liabilities:card
+
+2026-01-04 St. Brannock's Church
+    expenses:giving:church  $160.00
+    assets:checking
+
+2026-01-09 Copper Kettle
+    expenses:health  $187.22
+    liabilities:card
+
+2026-01-09 Quill Stationers  ; trip:lisbon
+    expenses:health  $91.10
+    liabilities:card
+
+2026-01-15 Gable Paint
+    expenses:food  $163.44
+    liabilities:card
+
+2026-01-15 Stone Bridge Inn | weekly  ; trip:Fjords
+    expenses:food  $67.32
+    liabilities:card
+
+2026-01-20 Food Bank of Tarn
+    expenses:giving:charity  $300.00
+    assets:checking
+
+2026-01-21 Lantern Cinema | weekly
+    expenses:health  $139.66
+    liabilities:card
+
+2026-01-28 Larch Outfitters
+    expenses:fun  $-60.00  ; refund of a tent
+    liabilities:card
+
+2026-02-01 Tarn Valley Works | salary
+    assets:checking  $4,200.00
+    expenses:tax  $800.00
+    income:salary
+
+2026-02-04 St. Brannock's Church
+    expenses:giving:church  $170.00
+    assets:checking
+
+2026-02-08 Basil & Rye  ; trip:Fjords
+    expenses:home  $207.37
+    liabilities:card
+
+2026-02-08 Old Town Records
+    expenses:home  $111.25
+    liabilities:card
+
+2026-02-08 Corner Cafe  ; trip:Lisbon
+    expenses:food  $18.50
+    liabilities:card
+
+2026-02-10 Harbor Fuel #12  ; trip:Fjords
+    expenses:car  $41.00
+    liabilities:card
+
+2026-02-14 Dale Bakery  ; trip:Lisbon
+    expenses:fun  $183.59
+    liabilities:card
+
+2026-02-14 Riverside Music  ; trip:
+    expenses:fun  $87.47
+    liabilities:card
+
+2026-02-15 CORNER CAFE
+    expenses:food  $21.00
+    liabilities:card
+
+2026-02-20 Harvest Table
+    expenses:home  $159.81
+    liabilities:card
+
+2026-02-20 Thistle Yarn  ; trip:lisbon
+    expenses:home  $63.69
+    liabilities:card
+
+2026-02-22 Corner  Cafe | brunch
+    expenses:food  $34.25
+    liabilities:card
+
+2026-02-26 Larch Outfitters
+    expenses:fun  $135.03
+    liabilities:card
+
+2026-03-01 Tarn Valley Works | salary
+    assets:checking  $4,200.00
+    expenses:tax  $800.00
+    income:salary
+
+2026-03-02 Corner Cafe
+    expenses:food  $9.75
+    liabilities:card
+
+2026-03-04 St. Brannock's Church
+    expenses:giving:church  $180.00
+    assets:checking
+
+2026-03-07 Maple Dental
+    expenses:food  $131.40
+    liabilities:card
+
+2026-03-10 Harbor Fuel #47
+    expenses:car  $38.20
+    liabilities:card
+
+2026-03-13 Birch Hardware  ; trip:lisbon
+    expenses:health  $203.74
+    liabilities:card
+
+2026-03-13 Orchard Cider
+    expenses:health  $107.62
+    liabilities:card
+
+2026-03-19 Elm Street Vet  ; trip:Fjords
+    expenses:food  $179.96
+    liabilities:card
+
+2026-03-19 Rowan Barbers
+    expenses:food  $83.84
+    liabilities:card
+
+2026-03-20 Open Door Shelter
+    expenses:giving:charity  $120.00
+    assets:checking
+
+2026-03-25 Hazel Optics  ; trip:Lisbon
+    expenses:health  $155.18
+    liabilities:card
+
+2026-03-25 Tide Pool Swim  ; trip:
+    expenses:health  $59.06
+    liabilities:card
+
+2026-04-01 Tarn Valley Works | salary
+    assets:checking  $4,200.00
+    expenses:tax  $800.00
+    income:salary
+
+2026-04-04 St. Brannock's Church
+    expenses:giving:church  $190.00
+    assets:checking
+
+2026-04-06 Ivy Laundry  ; trip:Fjords
+    expenses:fun  $151.55
+    liabilities:card
+
+2026-04-06 Willow Clinic
+    expenses:fun  $55.43
+    liabilities:card
+
+2026-04-10 HARBOR FUEL #12
+    expenses:car  $44.10
+    liabilities:card
+
+2026-04-12 Meadow Dairy  ; trip:Lisbon
+    expenses:home  $127.77
+    liabilities:card
+
+2026-04-18 Bluebell Garden  ; trip:
+    expenses:fun  $199.11
+    liabilities:card
+
+2026-04-18 Paper Crane Toys | weekly
+    expenses:fun  $103.99
+    liabilities:card
+
+2026-04-24 Fern Florist | weekly  ; trip:lisbon
+    expenses:home  $175.33
+    liabilities:card
+
+2026-04-24 Saffron House
+    expenses:home  $79.21
+    liabilities:card
+
+2026-04-25 
+    expenses:fun  $20.00  ; cash, no idea where
+    assets:checking
+
+2026-05-01 Tarn Valley Works | salary
+    assets:checking  $4,200.00
+    expenses:tax  $800.00
+    income:salary
+
+2026-05-02 Azulejo Tiles  ; trip:Lisbon
+    expenses:home  140,00 EUR
+    liabilities:card
+
+2026-05-03 Pastel Bakery  ; trip:Lisbon
+    expenses:food  12,50 EUR
+    liabilities:card
+
+2026-05-04 St. Brannock's Church
+    expenses:giving:church  $200.00
+    assets:checking
+
+2026-05-05 Field Notes Paper  ; trip:
+    expenses:health  $171.70
+    liabilities:card
+
+2026-05-05 Slate Roofing
+    expenses:health  $75.58
+    liabilities:card
+
+2026-05-11 Juniper Cycles  ; trip:lisbon
+    expenses:food  $147.92
+    liabilities:card
+
+2026-05-17 Mill Lane Deli  ; trip:Fjords
+    expenses:health  $123.14
+    liabilities:card
+
+2026-05-20 Food Bank of Tarn
+    expenses:giving:charity  $75.00
+    assets:checking
+
+2026-05-23 Canal Books
+    expenses:food  $195.48
+    liabilities:card
+
+2026-05-23 Plum Tailor  ; trip:Lisbon
+    expenses:food  $99.36
+    liabilities:card
+
+2026-06-01 Tarn Valley Works | salary
+    assets:checking  $4,200.00
+    expenses:tax  $800.00
+    income:salary
+
+2026-06-04 St. Brannock's Church
+    expenses:giving:church  $210.00
+    assets:checking
+
+2026-06-04 Cedar Pharmacy
+    expenses:home  $191.85
+    liabilities:card
+
+2026-06-04 Quarry Climbing  ; trip:Fjords
+    expenses:home  $95.73
+    liabilities:card
+
+2026-06-10 Foxglove Tea
+    expenses:fun  $167.07
+    liabilities:card
+
+2026-06-10 Spruce Cleaners  ; trip:Lisbon
+    expenses:fun  $71.95
+    liabilities:card
+
+2026-06-12 Skylark Air  ; trip:Lisbon
+    liabilities:card  $512.40
+    expenses:travel  $-512.40  ; refund of last year's fare
+
+2026-06-14 Gable Paint
+    expenses:home  $25.00
+    expenses:fun  $15.00  ; trip:Fjords
+    liabilities:card
+
+2026-06-16 Kiln Pottery  ; trip:
+    expenses:home  $143.29
+    liabilities:card
+
+2026-06-22 North Pier Fish  ; trip:lisbon
+    expenses:fun  $119.51
+    liabilities:card

@@ -31,7 +31,7 @@ import {add, cmp, isZero, type Dec} from "#lib/domain/money.js";
 import {blankRuleForm, cloneRuleForm, ruleFormComplete, ruleFormToWire, type AutoRuleForm, type RuleAmount} from "#lib/autoRules/ruleForm.js";
 import {isAccountType, type AccountClasses, type AccountType} from "#lib/domain/accountClass.js";
 import type {ISODate} from "#lib/domain/types.js";
-import {parseList, type CommodityQuery} from "#lib/components/commodityChoice.js";
+import {parseList, type ChosenQuery} from "#lib/components/commodityChoice.js";
 import {isIsoDate as isIsoDateExact} from "#lib/url/params.js";
 import type {
     AccountsRequest,
@@ -862,7 +862,7 @@ export function runBody(
         accounts?: AccountsRequest | null;
         journal?: boolean;
         compare?: boolean;
-        commodities?: CommodityQuery | null;
+        commodities?: ChosenQuery | null;
     }
 ): RunProjectionBody {
     return {
@@ -884,7 +884,7 @@ export function runBody(
  * from as recorded (the engine's default), so a run as recorded is the body
  * it always was.
  */
-function runCommodities(query: CommodityQuery | null | undefined): Pick<RunProjectionBody, "valueIn" | "atCost" | "only" | "except"> {
+function runCommodities(query: ChosenQuery | null | undefined): Pick<RunProjectionBody, "valueIn" | "atCost" | "only" | "except"> {
     if (query == null) return {};
     return {
         ...(query.valueIn !== null ? {valueIn: query.valueIn} : {}),

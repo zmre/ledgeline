@@ -27,8 +27,9 @@
      in one commodity never sees the control. -->
 <script lang="ts">
     import {untrack} from "svelte";
+    import ChoiceNotKept from "#lib/components/ChoiceNotKept.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
-    import {choiceOffer, commodityQuery, isAsRecorded, type CommodityChoice, type CommodityQuery} from "#lib/components/commodityChoice.js";
+    import {choiceOffer, commodityQuery, isAsRecorded, type CommodityChoice, type ChosenQuery} from "#lib/components/commodityChoice.js";
     import {formatAmount} from "#lib/domain/money.js";
     import {registerNativeActions} from "#ui/native/bridge.svelte.js";
     import {commodityName, DEFAULT_AMOUNT_STYLE, EM_DASH, shownSign, ZERO} from "#lib/format/amounts.js";
@@ -61,9 +62,9 @@
     // null as recorded, so those requests name none.
     const choice = $derived(settings.reportCommodities.home);
     const converting = $derived(!isAsRecorded(choice));
-    const commodity = $derived<CommodityQuery | null>(converting ? commodityQuery(choice) : null);
+    const commodity = $derived<ChosenQuery | null>(converting ? commodityQuery(choice) : null);
     const choose = (next: CommodityChoice): void => settings.setReportCommodities("home", next);
-    const sameCommodity = (a: CommodityQuery | null | undefined, b: CommodityQuery | null): boolean => JSON.stringify(a ?? null) === JSON.stringify(b);
+    const sameCommodity = (a: ChosenQuery | null | undefined, b: ChosenQuery | null): boolean => JSON.stringify(a ?? null) === JSON.stringify(b);
 
     // Under a choice, Activity's own summary for the journal view's filter,
     // asked again only when the question changes (not on a pin or a scroll),
@@ -254,14 +255,14 @@
              them still opens and closes the box. -->
         {#if wide && settings.insightsOpen}
             <div
-                class="pointer-events-none relative z-[2] flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 *:pointer-events-auto"
+                class="pointer-events-none relative z-[2] flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 *:pointer-events-auto"
                 data-testid="insights-controls"
             >
                 {@render views()}
                 {#if charted}
                     <span class="mx-1 h-4 border-l border-base-content/15" aria-hidden="true"></span>
                     <ChartControls {scope} />
-                    <div class="ml-1">{@render depthSlider(true)}</div>
+                    {#if scope.byAccount}<div class="ml-1">{@render depthSlider(true)}</div>{/if}
                 {/if}
             </div>
         {/if}
@@ -286,6 +287,7 @@
             {#if !wide}
                 <div class="flex flex-wrap items-center gap-2">{@render views()}</div>
             {/if}
+            <ChoiceNotKept />
             {#if meta !== undefined && meta.unpriced.length > 0}
                 <p class="text-xs text-muted" data-testid="insights-unpriced">
                     No price reaches {meta.unpriced.map(commodityName).join(", ")}, so {meta.unpriced.length === 1 ? "it stays" : "they stay"} as recorded.
@@ -295,6 +297,14 @@
                 <p class="text-xs text-muted" data-testid="insights-from-costs">
                     Valued from a purchase price, for want of a market one:
                     {meta.fromCosts.map((entry) => `${commodityName(entry.commodity)} in ${commodityName(entry.target)}, paid ${entry.date}`).join("; ")}.
+                </p>
+            {/if}
+            {#if settings.insightsTab === "activity" && summary?.asRecorded !== undefined}
+                <p class="text-xs text-muted" data-testid="insights-as-recorded">{summary.asRecorded}</p>
+            {/if}
+            {#if settings.insightsTab === "balances" && filters.value.within !== undefined}
+                <p class="text-xs text-muted" data-testid="insights-balances-whole">
+                    Balances are for all of your books, not just <code>{filters.value.within}</code>.
                 </p>
             {/if}
             {#if settings.insightsTab === "balances"}
@@ -329,7 +339,7 @@
                         <div class="mb-2 flex flex-wrap items-center gap-2"><ChartControls {scope} /></div>
                         {@render chart()}
                     </div>
-                    {@render depthSlider(false)}
+                    {#if scope.byAccount}{@render depthSlider(false)}{/if}
                 {/if}
             {/if}
         {/if}

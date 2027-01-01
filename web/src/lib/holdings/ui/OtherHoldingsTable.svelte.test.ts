@@ -25,8 +25,8 @@ import OtherHoldingsTable from "./OtherHoldingsTable.svelte";
 
 // The drill-down navigates, and a router is neither available nor the subject
 // here — what matters is that Enter asks for THAT account.
-const openJournal = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock("#lib/journal/openJournal.js", () => ({openJournal}));
+const openFromReport = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("#lib/journal/openJournal.js", () => ({openFromReport}));
 
 const MONEY: AmountStyle = {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]};
 const UNITS: AmountStyle = {side: "R", spaced: true, precision: 0, decimalPoint: ".", digitGroups: null};
@@ -101,7 +101,7 @@ async function press(key: string): Promise<void> {
 const cell = (account: string, at: number): string => screen.getByTestId(`other-holding-${account}`).children[at].textContent?.trim() ?? "";
 
 beforeEach(() => {
-    openJournal.mockClear();
+    openFromReport.mockClear();
 });
 
 afterEach(() => {
@@ -223,7 +223,7 @@ describe("COMPONENT OtherHoldingsTable", () => {
         await press("j");
         await press("Enter");
 
-        expect(openJournal).toHaveBeenCalledWith({accounts: ["assets:property:house"], preset: "all", pin: {account: "assets:property:house"}});
+        expect(openFromReport).toHaveBeenCalledWith({accounts: ["assets:property:house"], preset: "all", pin: {account: "assets:property:house"}});
     });
 
     it("files its keys under Holdings, so one feature is not split across two help headings", async () => {

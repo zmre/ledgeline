@@ -13,7 +13,7 @@
     import {signClass} from "#lib/format/sign.js";
     import type {HeldLot, HoldingsLots} from "#lib/holdings/lots.js";
     import {sortedRealised} from "#lib/holdings/lots.js";
-    import {openJournal} from "#lib/journal/openJournal.js";
+    import {openFromReport} from "#lib/journal/openJournal.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {listCursor} from "#ui/ui/listCursor.svelte.js";
@@ -67,7 +67,7 @@
                 group: "Holdings",
                 run: () => {
                     const lot = cursor.item;
-                    if (lot !== null) void openJournal({accounts: [lot.account], preset: "all", pin: {account: lot.account, commodity: lot.commodity}});
+                    if (lot !== null) void openFromReport({accounts: [lot.account], preset: "all", pin: {account: lot.account, commodity: lot.commodity}});
                 },
             },
             {

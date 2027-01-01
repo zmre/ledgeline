@@ -26,8 +26,8 @@ import BalanceSheetView from "./BalanceSheetView.svelte";
 
 // The drill-down navigates, and a router is neither available nor the subject
 // here — what matters is that Enter on an account row asks for THAT account.
-const openJournal = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock("#lib/journal/openJournal.js", () => ({openJournal}));
+const openFromReport = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("#lib/journal/openJournal.js", () => ({openFromReport}));
 
 const STYLES: ReadonlyMap<string, AmountStyle> = new Map<string, AmountStyle>([
     ["$", {side: "L", spaced: false, precision: 2, decimalPoint: ".", digitGroups: [",", [3]]}],
@@ -50,7 +50,7 @@ async function press(key: string): Promise<void> {
 const disclosure = (name: string): HTMLElement => screen.getByRole("button", {name});
 
 beforeEach(() => {
-    openJournal.mockClear();
+    openFromReport.mockClear();
 });
 
 afterEach(() => {
@@ -250,6 +250,20 @@ describe("COMPONENT BalanceSheetView", () => {
         });
     });
 
+    describe("under a filter", () => {
+        it("explains the lines only a filtered sheet has", () => {
+            const renamed = {
+                ...REPORT,
+                sections: REPORT.sections.map((section) => ({
+                    ...section,
+                    groups: section.groups.map((group) => (group.name === "Retained earnings" ? {...group, name: "From the rest of your books"} : group)),
+                })),
+            };
+            mount(renamed);
+            expect(screen.getByRole("button", {name: /From the rest of your books/}).getAttribute("aria-describedby")).not.toBeNull();
+        });
+    });
+
     describe("keyboard", () => {
         it("moves the cursor onto the first group row, which exists before anything is expanded", async () => {
             const {container} = mount();
@@ -268,7 +282,7 @@ describe("COMPONENT BalanceSheetView", () => {
             await press("Enter");
 
             expect(container.querySelector('[data-account="assets:bank:checking"]')).not.toBeNull();
-            expect(openJournal).not.toHaveBeenCalled();
+            expect(openFromReport).not.toHaveBeenCalled();
         });
 
         it("drills the cursored account into the journal on Enter", async () => {
@@ -280,7 +294,7 @@ describe("COMPONENT BalanceSheetView", () => {
 
             // `preset: "all"`, not the report's as-of date: that date lives in the
             // controls, not in the row, so narrowing to it would read as data loss.
-            expect(openJournal).toHaveBeenCalledWith({accounts: ["assets:bank:checking"], preset: "all", pin: {account: "assets:bank:checking"}});
+            expect(openFromReport).toHaveBeenCalledWith({accounts: ["assets:bank:checking"], preset: "all", pin: {account: "assets:bank:checking"}});
         });
 
         it("walks to the last row with G and back to the first with gg", async () => {
@@ -705,7 +719,7 @@ describe("COMPONENT BalanceSheetView — the Reports tab's multi-period sheet", 
         await press("Enter"); // expand the cash group
         await press("j"); // past the `Bank` heading (not a cursor stop), onto its first account
         await press("Enter");
-        expect(openJournal).toHaveBeenCalledWith({accounts: ["assets:bank:checking"], preset: "all", pin: {account: "assets:bank:checking"}});
+        expect(openFromReport).toHaveBeenCalledWith({accounts: ["assets:bank:checking"], preset: "all", pin: {account: "assets:bank:checking"}});
     });
 
     it("prints an outline heading with no figure and its path on hover", async () => {

@@ -630,6 +630,127 @@ async fn a_symlinked_global_file_is_read_but_never_written_and_saves_stay_in_mem
     assert_eq!(settings_files(&tree), [GLOBAL, "managed/ui-prefs.toml"]);
 }
 
+/// A balance sheet choice, as the page sends it.
+fn sheet_in(commodity: &str) -> Value {
+    json!({"reportCommodities": {"bs": {"showIn": commodity, "atCost": false, "except": []}}})
+}
+
+fn sheet_choice(body: &Value) -> &Value {
+    &body["prefs"]["reportCommodities"]["bs"]["showIn"]
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_symlinked_global_file_keeps_each_books_choice_for_the_session() {
+    let tree = Tree::new();
+    let target = tree.path("managed.toml");
+    std::fs::write(&target, "").unwrap();
+    std::os::unix::fs::symlink(&target, tree.path(GLOBAL)).unwrap();
+    let (status, body) = tree.patch(sheet_in("₹")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(issue_keys(&body), ["ui-prefs.toml:*"]);
+    tree.open("b");
+    assert_eq!(sheet_choice(&tree.get().await.1), &Value::Null);
+    tree.open("a");
+    assert_eq!(sheet_choice(&tree.get().await.1), "₹");
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_choice_the_disk_wont_take_is_kept_for_the_session() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path, mode: u32| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for exists in [true, false] {
+        let tree = Tree::new();
+        if exists {
+            tree.write(GLOBAL, "matchLookback = 90\n");
+        }
+        let folder = tree.path(GLOBAL).parent().unwrap().to_path_buf();
+        mode(&folder, 0o500);
+        let (status, body) = tree.patch(sheet_in("₹")).await;
+        let (_, again) = tree.get().await;
+        mode(&folder, 0o700);
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_no_absolute_path(&tree, &body);
+        assert_eq!(issue_keys(&body), ["ui-prefs.toml:*"]);
+        assert_eq!(sheet_choice(&again), "₹", "a reload has it still");
+
+        // Once the file can be written the next choice goes there, and the
+        // notice goes.
+        let (_, body) = tree.patch(sheet_in("€")).await;
+        assert_eq!(body["issues"], json!([]), "{body}");
+        assert!(tree.read(GLOBAL).unwrap().contains("showIn = \"€\""));
+    }
+}
+
+/// The app quit and started again over the same files.
+fn reopened(tree: &Tree, journal: &Path) -> AppState {
+    AppState::from_journal_path(journal)
+        .expect("the scratch journal opens")
+        .with_app_dirs(AppDirs::under(tree.path("app")))
+}
+
+#[tokio::test]
+async fn a_choice_outlives_the_app_and_stays_with_its_books() {
+    let tree = Tree::new();
+    tree.patch(sheet_in("₹")).await;
+    tree.open("b");
+    assert_eq!(sheet_choice(&tree.get().await.1), &Value::Null);
+    tree.patch(sheet_in("€")).await;
+    for (books, commodity) in [("a", "₹"), ("b", "€")] {
+        let state = reopened(&tree, &tree.path(&format!("{books}/main.journal")));
+        assert_eq!(sheet_choice(&send(&state, "GET", None).await.1), commodity);
+    }
+}
+
+#[tokio::test]
+async fn a_choice_says_when_it_is_as_recorded_and_older_files_are_no_choice() {
+    let tree = Tree::new();
+    let plain = json!({"showIn": null, "atCost": false, "except": []});
+    let chosen = json!({"showIn": null, "asRecorded": true, "atCost": false, "except": []});
+    let (status, body) = tree
+        .patch(json!({"reportCommodities": {"cf": chosen}}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let state = reopened(&tree, &tree.path("a/main.journal"));
+    let (_, body) = send(&state, "GET", None).await;
+    assert_eq!(body["prefs"]["reportCommodities"]["cf"], chosen);
+    assert_eq!(body["prefs"]["reportCommodities"]["bs"], plain);
+    // Only the view that was chosen for is in the file.
+    let text = tree.read(GLOBAL).unwrap();
+    assert!(!text.contains("bs ="), "{text}");
+}
+
+/// One journal reached by other spellings of its path is one set of books.
+#[tokio::test]
+async fn every_spelling_of_the_journals_path_finds_the_same_choice() {
+    let tree = Tree::new();
+    tree.patch(sheet_in("₹")).await;
+    let mut spellings = vec![
+        tree.path("a/../a/main.journal"),
+        tree.path("b/../a/./main.journal"),
+    ];
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(tree.path("a"), tree.path("linked")).unwrap();
+        spellings.push(tree.path("linked/main.journal"));
+    }
+    // Where the disk ignores case, so do the books.
+    let shouted = tree.path("A/main.journal");
+    if shouted.exists() {
+        spellings.push(shouted);
+        spellings.push(tree.path("a/MAIN.journal"));
+    }
+    for spelling in spellings {
+        let state = reopened(&tree, &spelling);
+        let (_, body) = send(&state, "GET", None).await;
+        assert_eq!(sheet_choice(&body), "₹", "{}", spelling.display());
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_dangling_global_symlink_is_not_created_through() {

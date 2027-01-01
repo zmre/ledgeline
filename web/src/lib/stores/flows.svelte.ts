@@ -3,7 +3,7 @@
 // stale-response and payload-tagging behaviour is `createResource`'s. See
 // resource.svelte.ts for why both matter.
 
-import {LedgelineApi} from "#lib/api/native.js";
+import {LedgelineApi, type ReportFilterQuery} from "#lib/api/native.js";
 import {decodeFlowReport} from "#lib/api/nativeDecode.js";
 import type {CommodityQuery} from "#lib/components/commodityChoice.js";
 import type {FlowReport} from "#lib/reports/types.js";
@@ -17,18 +17,19 @@ import {settings} from "./settings.svelte";
  * window and its Commodities choice, so the diagrams decompose the figures
  * in the boxes below them.
  */
-export interface FlowsQueryParams extends CommodityQuery {
+export interface FlowsQueryParams extends CommodityQuery, ReportFilterQuery {
     from: string;
     to: string;
 }
 
 /** Whether two flows queries ask for the same diagrams (both are flat records of primitives). */
 export function sameFlowsQuery(a: FlowsQueryParams, b: FlowsQueryParams): boolean {
-    return (Object.keys(a) as (keyof FlowsQueryParams)[]).every((key) => a[key] === b[key]);
+    const keys = Object.keys({...a, ...b}) as (keyof FlowsQueryParams)[];
+    return keys.every((key) => a[key] === b[key]);
 }
 
 export const flows = createResource<FlowsQueryParams, FlowReport>(async (serverUrl, query) =>
-    decodeFlowReport(await new LedgelineApi(serverUrl).incomeStatementFlows({from: query.from, to: query.to, ...commodityApiParams(query)}))
+    decodeFlowReport(await new LedgelineApi(serverUrl).incomeStatementFlows({from: query.from, to: query.to, q: query.q, ...commodityApiParams(query)}))
 );
 
 /**

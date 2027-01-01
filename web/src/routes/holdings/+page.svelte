@@ -33,11 +33,16 @@
     // is held. The choice is remembered per ledger, like the reports'.
     import {onMount, untrack} from "svelte";
     import {choiceOffer, followRemembered, type CommodityChoice} from "#lib/components/commodityChoice.js";
+    import ChoiceNotKept from "#lib/components/ChoiceNotKept.svelte";
+    import Refreshing from "#lib/components/Refreshing.svelte";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import ErrorToast from "#ui/components/ErrorToast.svelte";
     import {formatAmount, toNumber, type Dec} from "#lib/domain/money.js";
     import {exportHoldingsXlsx} from "#lib/export/xlsx.js";
     import {styleOf} from "#lib/format/amounts.js";
+    import {filteredNames} from "#lib/export/filtered.js";
+    import FilterNotes from "#lib/filters/FilterNotes.svelte";
+    import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
     import GainersLosers from "#lib/holdings/ui/GainersLosers.svelte";
     import HoldingsPie from "#lib/holdings/ui/HoldingsPie.svelte";
     import HoldingsStats from "#lib/holdings/ui/HoldingsStats.svelte";
@@ -47,7 +52,7 @@
     import StocksTrend from "#lib/holdings/ui/StocksTrend.svelte";
     import OtherHoldingsTable from "#lib/holdings/ui/OtherHoldingsTable.svelte";
     import ScopeBar from "#lib/holdings/ui/ScopeBar.svelte";
-    import type {HoldingOption} from "#lib/holdings/ui/selection.js";
+    import {noneLeft, type HoldingOption} from "#lib/holdings/ui/selection.js";
     import UpdatePricesButton from "#lib/holdings/ui/UpdatePricesButton.svelte";
     import {startHoldingsUrlSync} from "#lib/holdings/ui/urlSync.js";
     import {
@@ -181,6 +186,8 @@
     // stays while the engine refuses the choice, saying why (`choiceOffer`).
     const openData = $derived(holdingsTab.value === "stocks" ? holdingsData : otherHoldingsData);
     const commoditiesOffer = $derived(choiceOffer(openData.report?.commodities, openData.status, openData.error));
+    /** The reports' filter, where it picks single transactions: a holding is all of its own, so there are no figures. */
+    const noFigures = $derived(openData.view === "data" && openData.report?.filter?.applied === false ? openData.report.filter : null);
     // Remember a choice made in the control, per ledger. A choice a link
     // carried is not remembered (the URL sync reads it into the scope only).
     let rememberedCommodities = untrack(() => settings.reportCommodities.holdings);
@@ -210,9 +217,9 @@
     // run (FE-5c). The base commodity's display style comes from the engine's
     // journal metadata, and `styleOf` falls back when it has none.
 
-    // Both reports name the same base; the Other one is a fallback so the Other
-    // tab still formats money when the STOCK request is the one that failed.
-    const base = $derived(report?.base ?? otherReport?.base ?? "$");
+    // The open tab's own report's: a filter can leave the two tabs holdings in
+    // different currencies. The other's stands in until it lands.
+    const base = $derived(openData.report?.base ?? report?.base ?? otherReport?.base ?? "$");
     const gainPeriod = $derived(holdingsScope.value.gainPeriod);
     const style = $derived(styleOf(journal.reportStyles, base));
     // In the base unless told otherwise: Update prices can write a price in
@@ -288,6 +295,14 @@
     /** What is chosen NOW — highlighting follows the click, not the reload it starts. */
     const selected = $derived(holdingsScope.value.holdings);
     const selectOne = (key: string): void => holdingsScope.selectHoldings([key]);
+    // The reports' filter narrows the rows the dropdown chooses from. A choice
+    // it leaves nothing of is dropped, once the rows it left are here.
+    $effect(() => {
+        const {report: loaded, scope} = openData;
+        if (loaded?.filter?.applied !== true || scope?.q !== reportFilter.applied) return;
+        const rows = loaded.holdings.map((row) => ("symbol" in row ? row.symbol : row.account));
+        if (noneLeft(selected, rows)) untrack(() => holdingsScope.clearHoldings());
+    });
 
     let insightsOpen = $state(true);
 
@@ -299,13 +314,23 @@
     function loadLots(): void {
         const {url, scope, changes} = lotsKey;
         if (url === null) return;
-        void holdingsLots.load(url, {asOf: scope.asOf, accounts: [...scope.accounts].join(","), mode: scope.mode, ...choiceParams(scope.commodities), changes});
+        void holdingsLots.load(url, {
+            asOf: scope.asOf,
+            accounts: [...scope.accounts].join(","),
+            mode: scope.mode,
+            ...choiceParams(scope.commodities),
+            ...reportFilter.param,
+            changes,
+        });
     }
     $effect(() => {
         void lotsKey;
         if (!lotsView || holdingsTab.value !== "stocks") return;
         untrack(loadLots);
     });
+
+    /** The open tab's figures, or its lots, are still the last question's. */
+    const refreshing = $derived(openData.refreshing || (lotsView && holdingsTab.value === "stocks" && holdingsLots.refreshing));
 
     // "Track lots" (`T`): the `lots:` tag on a commodity's declaration.
     let trackFor = $state<string | null>(null);
@@ -366,6 +391,7 @@
         onCommodities={chooseCommodities}
         onIntradayToggle={intradayToggled}
     />
+    <ChoiceNotKept />
     <div class="flex flex-wrap items-center justify-between gap-2">
         <HoldingsTabs bind:tab={holdingsTab.value} />
         {#if holdingsTab.value === "stocks"}
@@ -378,8 +404,10 @@
          the ACTIVE tab's id (see HoldingsTabs.svelte), so a reader entering the
          panel hears which tab produced it. Same flex/gap as the parent, so the
          wrapper adds no visual change. -->
-    <div id="holdings-panel" role="tabpanel" aria-labelledby="holdings-tab-{holdingsTab.value}" class="flex flex-col gap-3">
-        {#if holdingsTab.value === "stocks"}
+    <Refreshing busy={refreshing} id="holdings-panel" role="tabpanel" aria-labelledby="holdings-tab-{holdingsTab.value}" class="flex flex-col gap-3">
+        {#if noFigures !== null}
+            <FilterNotes filter={noFigures} />
+        {:else if holdingsTab.value === "stocks"}
             <!-- Error first — ordered once, inside <AsyncSection>: tested after the data
              branch and gated on `report === null`, it could never fire once a report
              had loaded, so moving the as-of and hitting a 500 kept the OLD date's
@@ -394,6 +422,7 @@
                 onRetry={() => void holdingsData.load(settings.serverUrl ?? "", holdingsScope.value)}
             >
                 {#snippet children(report)}
+                    <FilterNotes filter={report.filter} />
                     {#if positions.shown.length > 0}
                         <section class="collapse-arrow collapse bg-base-200" data-testid="holdings-insights">
                             <input type="checkbox" bind:checked={insightsOpen} aria-label="Toggle holdings insights" />
@@ -504,10 +533,17 @@
                     {:else if positions.shown.length === 0}
                         <div class="card bg-base-200" data-testid="holdings-empty">
                             <div class="card-body items-center py-16 text-center">
-                                <h2 class="card-title">No stock holdings in scope</h2>
-                                <p class="text-muted">
-                                    No non-currency commodities are held by the selected accounts as of {report.asOf}. Widen the scope or pick a later date.
-                                </p>
+                                {#if report.filter === undefined}
+                                    <h2 class="card-title">No stock holdings in scope</h2>
+                                    <p class="text-muted">
+                                        No non-currency commodities are held by the selected accounts as of {report.asOf}. Widen the scope or pick a later date.
+                                    </p>
+                                {:else}
+                                    <h2 class="card-title">No stocks match this filter</h2>
+                                    <p class="text-muted">
+                                        <code class="[overflow-wrap:anywhere]">{report.filter.query}</code> picks no stock held as of {report.asOf}.
+                                    </p>
+                                {/if}
                             </div>
                         </div>
                     {:else}
@@ -524,7 +560,13 @@
                             </button>
                             <!-- The export is the full engine report, short rows included: a spreadsheet whose rows sum to its own totals. -->
                             <ExportButton
-                                run={() => exportHoldingsXlsx(report, {title: "Holdings", params: `As of ${report.asOf}`}, `holdings-${report.asOf}.xlsx`)}
+                                run={() => {
+                                    const names = filteredNames(
+                                        {title: "Holdings", params: `As of ${report.asOf}`, filename: `holdings-${report.asOf}.xlsx`},
+                                        report.filter?.query
+                                    );
+                                    return exportHoldingsXlsx(report, names, names.filename);
+                                }}
                             />
                         </div>
                         <HoldingsTable
@@ -557,6 +599,7 @@
                 onRetry={() => void otherHoldingsData.load(settings.serverUrl ?? "", holdingsScope.value)}
             >
                 {#snippet children(report)}
+                    <FilterNotes filter={report.filter} />
                     {#if report.holdings.length > 0}
                         <!-- Chart ABOVE the table, matching Stocks. The two tabs sit one
                          click apart under one scope bar, so a reader moving between
@@ -617,18 +660,25 @@
                     {#if report.holdings.length === 0}
                         <div class="card bg-base-200" data-testid="other-holdings-empty">
                             <div class="card-body items-center py-16 text-center">
-                                <h2 class="card-title">No other holdings in scope</h2>
-                                <p class="text-muted">
-                                    No non-stock, non-cash assets are held by the selected accounts as of {report.asOf}. Tag an account
-                                    <code class="text-base-content/80">holdings: other</code> to list it here, or widen the scope.
-                                </p>
+                                {#if report.filter === undefined}
+                                    <h2 class="card-title">No other holdings in scope</h2>
+                                    <p class="text-muted">
+                                        No non-stock, non-cash assets are held by the selected accounts as of {report.asOf}. Tag an account
+                                        <code class="text-base-content/80">holdings: other</code> to list it here, or widen the scope.
+                                    </p>
+                                {:else}
+                                    <h2 class="card-title">No other holdings match this filter</h2>
+                                    <p class="text-muted">
+                                        <code class="[overflow-wrap:anywhere]">{report.filter.query}</code> picks none held as of {report.asOf}.
+                                    </p>
+                                {/if}
                             </div>
                         </div>
                     {/if}
                 {/snippet}
             </AsyncSection>
         {/if}
-    </div>
+    </Refreshing>
 </div>
 
 {#if trackFor !== null}

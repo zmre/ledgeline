@@ -461,7 +461,7 @@ pub(crate) fn commodity_tag_map(
 }
 
 /// Declared tags, by account name or commodity symbol.
-type DeclaredTags<'a> = HashMap<&'a str, &'a [(String, String)]>;
+pub(crate) type DeclaredTags<'a> = HashMap<&'a str, &'a [(String, String)]>;
 
 /// The account and commodity tags `journal`'s postings inherit from its
 /// declarations, for [`posting_tags`] and [`posting_tags_for_query`]: none
@@ -533,6 +533,35 @@ pub fn inherited_account_tags(
         .collect()
 }
 
+/// Whether `posting` takes its account's and commodities' tags. A gain posting
+/// or a balance assertion's carrier lot tracking generated comes after hledger
+/// propagated those, so it carries neither.
+fn inherits_tags(posting: &Posting) -> bool {
+    !is_generated_gain(posting) && !posting.lot_marks.parent_assertion
+}
+
+/// The tags `posting` has from the declarations of its account and the ones
+/// above it, nearest first, and then of its commodities.
+pub(crate) fn inherited_tags<'a>(
+    posting: &'a Posting,
+    account_tags: &'a DeclaredTags<'a>,
+    commodity_tags: &'a DeclaredTags<'a>,
+) -> impl Iterator<Item = &'a (String, String)> {
+    inherits_tags(posting)
+        .then(|| {
+            crate::lots::config::self_and_ancestors(&posting.account.0)
+                .filter_map(|name| account_tags.get(name).copied())
+                .chain(
+                    posting.amounts.iter().filter_map(|amount| {
+                        commodity_tags.get(amount.commodity.0.as_str()).copied()
+                    }),
+                )
+                .flatten()
+        })
+        .into_iter()
+        .flatten()
+}
+
 /// Compute a posting's `ptags`: its own comment tags first, then account tags
 /// inherited from the account and its ancestors (most-specific first),
 /// de-duplicated on exact `(key, value)` keeping the first occurrence. Finally,
@@ -588,10 +617,7 @@ fn posting_tags_with(
     hidden: Vec<(String, String)>,
 ) -> Vec<(String, String)> {
     let mut tags: Vec<(String, String)> = posting.tags.clone();
-    // A gain posting or a balance assertion's carrier lot tracking
-    // generated comes after hledger propagated account and commodity tags,
-    // so it carries neither.
-    let inherits = !is_generated_gain(posting) && !posting.lot_marks.parent_assertion;
+    let inherits = inherits_tags(posting);
     if inherits {
         tags.extend(inherited_account_tags(&posting.account, account_tags));
     }

@@ -178,6 +178,16 @@ export default defineConfig({
             reuseExistingServer: false,
         },
         {
+            // The Reports > Custom engine (e2e/customReport.e2e.ts), over
+            // fixtures/custom-report/: invented books with three Reporter
+            // reports beside them. Served in place, read-only: the spec
+            // chooses blocks (kept in the engine's memory) and saves nothing.
+            command: `${process.env.LEDGELINE_BIN ?? "../target/debug/ledgeline"} --server ../fixtures/custom-report/books.journal --port 5077 --allow-origin http://localhost:4173`,
+            env: ENGINE_ENV,
+            url: "http://127.0.0.1:5077/",
+            reuseExistingServer: false,
+        },
+        {
             // The reconcile engine (e2e/reconcile.e2e.ts): fixtures/reconcile/
             // in a SCRATCH COPY (target/e2e-reconcile/, gitignored) staged fresh
             // on every run, because the spec finishes a statement, which writes

@@ -21,6 +21,7 @@
 //! new snapshot with an empty cache, so nothing here can go stale.
 
 use crate::error::AppError;
+use crate::filter_api;
 use crate::location::JournalLocation;
 use crate::reports_api::{self, parse_date, parse_opt_date, today_utc};
 use crate::review_api::{self, ReviewRow, ReviewWindow};
@@ -33,8 +34,11 @@ use ledgeline_core::journal_meta;
 use ledgeline_core::model::{AmountStyle, Commodity};
 use ledgeline_core::reports::{
     Conversion, Interval, Money, ReportCommodities, ReportError, ReportMeta, ReportPrices,
+    RootCategory, ShowIn, main_money,
 };
 use ledgeline_core::review::ReviewIndex;
+use ledgeline_core::scope::{Filter, Scope};
+use ledgeline_core::suggest::Vocabulary;
 use ledgeline_core::view::Classes;
 use ledgeline_core::view::cash::{CashBalancesView, cash_balances_view, cash_balances_view_shown};
 use ledgeline_core::view::checks::{
@@ -52,8 +56,8 @@ use ledgeline_core::view::running::{
     WireMark, WireRunning, WireRunningSummary, posting_order,
 };
 use ledgeline_core::view::series::{
-    ChartMode, ChartSpec, JournalView, SignTable, chart, debit_credit_totals, parse_category,
-    sign_table, summary,
+    ChartMode, ChartSpec, GroupBy, Grouping, JournalView, SignTable, chart, debit_credit_totals,
+    grouped_chart, parse_category, sign_table, summary,
 };
 use ledgeline_core::view::shown::{ShownInsights, shown_insights};
 use ledgeline_core::view::suppress::Suppression;
@@ -113,11 +117,20 @@ pub(crate) struct ViewCache {
     /// ([`reports_api::report_prices`]): a pass over every transaction's
     /// costs, so built once per snapshot, on the first request that asks.
     report_prices: OnceLock<Result<Arc<ReportPrices>, ReportError>>,
+    /// The money a report opens in when nobody has chosen ([`main_money`]):
+    /// a pass over every posting, built on the first request that asks.
+    main_money: OnceLock<Result<Option<Commodity>, ReportError>>,
     /// Every transaction's posting lines and `compact` flag, by position —
     /// built when a layout is first asked for.
     shapes: OnceLock<Arc<Vec<Shape>>>,
     /// Recent filter results, most recently used last ([`FILTER_CACHE`]).
     filters: Mutex<Vec<(JournalFilter, Arc<Filtered>)>>,
+    /// What recent report filters pick, most recently used last
+    /// ([`SCOPE_CACHE`]). Each is built once: the reports on a page ask for
+    /// the same one at the same time.
+    scopes: Mutex<Vec<(Filter, ScopeSlot)>>,
+    /// The names a filter can pick by, for suggestions while one is typed.
+    vocabulary: OnceLock<Arc<Vocabulary>>,
     /// Every posting in hledger's evaluation order. Lazy, NOT
     /// prewarmed: most sessions never pin an account.
     posting_order: OnceLock<Arc<Vec<PostingRef>>>,
@@ -166,6 +179,13 @@ fn overflowed(root: &str, error: &impl std::fmt::Display) -> AppError {
 /// the same filter block after block, and the summary, chart and position
 /// routes ask for it again; a handful covers flipping between recent filters.
 const FILTER_CACHE: usize = 8;
+
+/// How many report filters each snapshot keeps what they pick of. The reports
+/// share one, so this covers changing it back and forth.
+const SCOPE_CACHE: usize = 4;
+
+/// What one filter picks, once the first request for it has worked it out.
+type ScopeSlot = Arc<OnceLock<Arc<Scope>>>;
 
 /// How many pinned roots each snapshot keeps a running balance for.
 const RUNNING_CACHE: usize = 4;
@@ -418,10 +438,10 @@ impl ViewCache {
     }
 
     /// The running balance the rows of `filter` show for `root`, when it is
-    /// not the whole journal's: with a search, only the transactions `filter`
+    /// not the whole journal's: with a search or a report's filter, only the transactions `filter`
     /// keeps (its dates aside) are summed — `hledger reg -H ROOT QUERY`, so
     /// the first row in range opens at the matching balance before it. `None`
-    /// without a search. An empty result is fine: nothing matched, and every
+    /// without either. An empty result is fine: nothing matched, and every
     /// row carries a zero balance.
     fn searched_running(
         &self,
@@ -429,7 +449,7 @@ impl ViewCache {
         root: &str,
         filter: &JournalFilter,
     ) -> Result<Option<Arc<Running>>, AppError> {
-        if filter.search().is_empty() {
+        if !filter.is_selective() {
             return Ok(None);
         }
         let matching = filter.undated();
@@ -437,12 +457,16 @@ impl ViewCache {
             root: root.to_string(),
             matching: Some(matching.clone()),
         };
+        self.hold_scope(journal, &matching);
         self.cached_running(key, || {
             let haystacks = matching.searches_text().then(|| self.haystacks(journal));
             let keep = kept_mask(journal, haystacks.as_deref().map(Vec::as_slice), &matching);
             let balance =
                 RunningBalance::build_matching(journal, &self.posting_order(journal), root, |at| {
-                    keep.get(at as usize).copied().unwrap_or(false)
+                    keep.get(at.position as usize)
+                        .is_some_and(|kept| *kept)
+                        .then(|| matching.balance_posting(journal, at))
+                        .flatten()
                 })
                 .map_err(|error| overflowed(root, &error))?;
             Ok(Running {
@@ -499,6 +523,13 @@ impl ViewCache {
             .clone()
     }
 
+    /// The money `journal` is mostly kept in, worked out on first use.
+    pub(crate) fn main_money(&self, journal: &Journal) -> Result<Option<Commodity>, ReportError> {
+        self.main_money
+            .get_or_init(|| Ok(main_money(journal, &*self.report_prices(journal)?)?))
+            .clone()
+    }
+
     pub(crate) fn declared(&self, journal: &Journal) -> Arc<DeclaredStyles> {
         Arc::clone(
             self.declared
@@ -526,9 +557,17 @@ impl ViewCache {
         }))
     }
 
+    /// Give `filter` what its report's filter picks, from the reports' cache.
+    fn hold_scope(&self, journal: &Journal, filter: &JournalFilter) {
+        if let Some(report) = filter.report_filter() {
+            filter.use_scope(self.scope(journal, report));
+        }
+    }
+
     /// The positions `filter` keeps and the rows they show as, in display
     /// order — from the cache when a recent request asked the same question.
     pub(crate) fn filtered(&self, journal: &Journal, filter: &JournalFilter) -> Arc<Filtered> {
+        self.hold_scope(journal, filter);
         {
             let mut cache = self.lock_filters();
             if let Some(at) = cache.iter().position(|(key, _)| key == filter) {
@@ -554,6 +593,37 @@ impl ViewCache {
         }
         cache.push((filter.clone(), Arc::clone(&positions)));
         positions
+    }
+
+    /// What `filter` picks of `journal`, from the cache when a recent request
+    /// used the same filter.
+    pub(crate) fn scope(&self, journal: &Journal, filter: &Filter) -> Arc<Scope> {
+        let slot = {
+            // Entries are pushed and removed whole; a poisoned lock is still
+            // sound.
+            let mut cache = self.scopes.lock().unwrap_or_else(PoisonError::into_inner);
+            let entry = match cache.iter().position(|(held, _)| held == filter) {
+                Some(at) => cache.remove(at),
+                None => {
+                    if cache.len() == SCOPE_CACHE {
+                        cache.remove(0);
+                    }
+                    (filter.clone(), Arc::default())
+                }
+            };
+            let slot = Arc::clone(&entry.1);
+            cache.push(entry);
+            slot
+        };
+        Arc::clone(slot.get_or_init(|| Arc::new(filter.apply(journal))))
+    }
+
+    /// The names in `journal` that a filter can pick by.
+    pub(crate) fn vocabulary(&self, journal: &Journal) -> Arc<Vocabulary> {
+        Arc::clone(
+            self.vocabulary
+                .get_or_init(|| Arc::new(Vocabulary::of(journal))),
+        )
     }
 
     fn lock_filters(&self) -> std::sync::MutexGuard<'_, Vec<(JournalFilter, Arc<Filtered>)>> {
@@ -834,8 +904,11 @@ pub(crate) fn journal_filter(
     to: Option<String>,
     accounts: Option<&str>,
     q: Option<&str>,
+    within: Option<&str>,
     today: &str,
 ) -> Result<JournalFilter, AppError> {
+    let within = Filter::parse(within.unwrap_or_default(), today)
+        .map_err(|error| AppError::Filter(error.to_string()))?;
     let accounts = accounts
         .unwrap_or_default()
         .split(',')
@@ -849,6 +922,7 @@ pub(crate) fn journal_filter(
         search,
         today,
     )
+    .map(|filter| filter.within(within))
     .map_err(|why| AppError::BadRequest(format!("can't search for `{}`: {why}", search.trim())))
 }
 
@@ -857,7 +931,7 @@ const MAX_ROWS: usize = 1000;
 /// Rows per request when `limit` is absent: one client block.
 const DEFAULT_ROWS: usize = 200;
 
-/// `?from&to&accounts&q&offset&limit&order&today&balance&balanceCommodity&collapse`.
+/// `?from&to&accounts&q&within&offset&limit&order&today&balance&balanceCommodity&collapse`.
 ///
 /// `/api/journal/layout` reads the same query, so the two can never disagree
 /// on which rows a view shows; it ignores the window (`offset`, `limit`) and
@@ -869,6 +943,9 @@ pub(crate) struct RowsQuery {
     to: Option<String>,
     accounts: Option<String>,
     q: Option<String>,
+    /// The filter of the report the journal was opened from: only postings it
+    /// picks are listed and counted ([`JournalFilter::within`]).
+    within: Option<String>,
     offset: Option<usize>,
     limit: Option<usize>,
     order: Option<String>,
@@ -909,6 +986,7 @@ impl RowSelection {
                 query.to.clone(),
                 query.accounts.as_deref(),
                 query.q.as_deref(),
+                query.within.as_deref(),
                 &today,
             )?,
             ascending: ascending(query.order.as_deref())?,
@@ -1526,7 +1604,7 @@ pub(crate) async fn running_series_route(
     .await
 }
 
-/// `?from&to&accounts&q&today&reviewLimit&reviewMaxDays` — the filter, plus
+/// `?from&to&accounts&q&within&today&reviewLimit&reviewMaxDays` — the filter, plus
 /// the client's date and review settings for the (unfiltered) review counts.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1535,6 +1613,8 @@ pub(crate) struct SummaryQuery {
     to: Option<String>,
     accounts: Option<String>,
     q: Option<String>,
+    /// As on `/api/journal/rows`.
+    within: Option<String>,
     today: Option<String>,
     review_limit: Option<usize>,
     review_max_days: Option<u32>,
@@ -1600,6 +1680,30 @@ struct SummaryBody<'a, T: Serialize> {
     commodity_options: reports_api::WireCommodities,
     /// What no price reached, and the costs that stood in for prices.
     meta: reports_api::WireReportMeta,
+    /// Why the figures are as recorded though a commodity was asked for
+    /// ([`or_as_recorded`]).
+    #[serde(rename = "asRecorded", skip_serializing_if = "Option::is_none")]
+    as_recorded: Option<String>,
+}
+
+/// `job` under `conversion`; or, when nothing a report's filter picks can be
+/// shown in the commodity asked for, as recorded, with the sentence that says
+/// so. Without a report's filter that is refused, as ever.
+fn or_as_recorded<T>(
+    within: bool,
+    conversion: &Conversion,
+    job: impl Fn(&Conversion) -> Result<T, AppError>,
+) -> Result<(T, Option<String>), AppError> {
+    match (job(conversion), &conversion.show_in) {
+        (Err(AppError::Unconvertible(_)), ShowIn::In(target)) if within => {
+            let recorded = Conversion {
+                show_in: ShowIn::AsRecorded,
+                ..conversion.clone()
+            };
+            Ok((job(&recorded)?, Some(filter_api::as_recorded(&target.0))))
+        }
+        (answer, _) => Ok((answer?, None)),
+    }
 }
 
 /// The filtered view's insights under `conversion`, or `None` for a view as
@@ -1646,11 +1750,16 @@ pub(crate) async fn summary_route(
 ) -> Result<Response, AppError> {
     let conversion = query.conversion()?;
     let review = ReviewWindow::resolve(query.today, query.review_limit, query.review_max_days)?;
+    let within = query
+        .within
+        .as_deref()
+        .is_some_and(|text| !text.trim().is_empty());
     let filter = journal_filter(
         query.from,
         query.to,
         query.accounts.as_deref(),
         query.q.as_deref(),
+        query.within.as_deref(),
         &review.today,
     )?;
     let mode = recognition_mode(query.recognition.as_deref())?;
@@ -1679,14 +1788,16 @@ pub(crate) async fn summary_route(
         // The figures sum every kept transaction's postings; the count is
         // the rows the journal shows.
         let recorded = summary(view, &filtered.positions, &filter);
-        let shown = shown_for(
-            snapshot,
-            view,
-            &filtered.positions,
-            &filter,
-            &conversion,
-            recorded.commodities(),
-        )?;
+        let (shown, as_recorded) = or_as_recorded(within, &conversion, |conversion| {
+            shown_for(
+                snapshot,
+                view,
+                &filtered.positions,
+                &filter,
+                conversion,
+                recorded.commodities(),
+            )
+        })?;
         let (figures, commodity_options, meta) = match &shown {
             None => (
                 recorded,
@@ -1746,12 +1857,13 @@ pub(crate) async fn summary_route(
             }),
             commodity_options,
             meta,
+            as_recorded,
         })
     })
     .await
 }
 
-/// `?<filter>&mode=pie|line&depth&commodity&category&interval&max`.
+/// `?<filter>&mode=pie|line&depth&commodity&category&interval&max&group&similar`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ChartQuery {
@@ -1759,6 +1871,8 @@ pub(crate) struct ChartQuery {
     to: Option<String>,
     accounts: Option<String>,
     q: Option<String>,
+    /// As on `/api/journal/rows`.
+    within: Option<String>,
     /// The client's today, which a query's relative dates are read against.
     today: Option<String>,
     mode: Option<String>,
@@ -1767,6 +1881,10 @@ pub(crate) struct ChartQuery {
     category: Option<String>,
     interval: Option<String>,
     max: Option<usize>,
+    /// What to group the money by ([`GroupBy::parse`]).
+    group: Option<String>,
+    /// `1` counts payees that are alike as one.
+    similar: Option<String>,
     /// Home's commodity choice ([`commodity_choice`]).
     value: Option<String>,
     value_in: Option<String>,
@@ -1784,6 +1902,10 @@ struct ChartBody<'a, T: Serialize> {
     /// What no price reached, and the costs that stood in for prices. The
     /// `commodityOptions` block comes with the summary of the same filter.
     meta: reports_api::WireReportMeta,
+    /// Why the figures are as recorded though a commodity was asked for
+    /// ([`or_as_recorded`]).
+    #[serde(rename = "asRecorded", skip_serializing_if = "Option::is_none")]
+    as_recorded: Option<String>,
 }
 
 /// Default and ceiling for a chart's group count.
@@ -1791,6 +1913,16 @@ const DEFAULT_GROUPS: usize = 6;
 const MAX_GROUPS: usize = 50;
 /// Deepest clamp a chart honours (account names are not deeper in practice).
 const MAX_DEPTH: usize = 100;
+
+/// The kind of account a chart is of; `None` for every kind.
+pub(crate) fn chart_category(code: Option<&str>) -> Result<Option<RootCategory>, AppError> {
+    match code {
+        None | Some("" | "all") => Ok(None),
+        Some(code) => parse_category(code)
+            .map(Some)
+            .ok_or_else(|| AppError::BadRequest(format!("unknown category {code:?}"))),
+    }
+}
 
 fn chart_mode(mode: Option<&str>, interval: Option<&str>) -> Result<ChartMode, AppError> {
     match mode.unwrap_or("pie") {
@@ -1809,6 +1941,15 @@ fn chart_mode(mode: Option<&str>, interval: Option<&str>) -> Result<ChartMode, A
     }
 }
 
+/// What `text` groups money by.
+pub(crate) fn group_by(text: &str) -> Result<GroupBy, AppError> {
+    GroupBy::parse(text).ok_or_else(|| {
+        AppError::BadRequest(format!(
+            "{text:?} is none of auto, account, payee and tag:NAME"
+        ))
+    })
+}
+
 /// `GET /api/journal/chart` — the insights pie or line for the filtered view,
 /// one commodity, clamped to `depth` (default 2), scoped to `category` (absent
 /// or `all` = every category), the tail past `max` groups (default 6) folded
@@ -1816,6 +1957,11 @@ fn chart_mode(mode: Option<&str>, interval: Option<&str>) -> Result<ChartMode, A
 /// account keeps its colour whichever mode is drawn. Home's commodity choice
 /// reads each posting as the summary does, so `commodity` is one of the
 /// summary's under the same choice.
+///
+/// `group` asks for the money by `account`, `payee` or `tag:NAME`, or `auto`:
+/// by account, until the filter leaves one group of them, then by payee.
+/// Payees and tags answer as `bars` in place of the pie or line, and every
+/// answer to `group` lists the `tags` worth grouping by.
 pub(crate) async fn chart_route(
     State(state): State<AppState>,
     Query(query): Query<ChartQuery>,
@@ -1823,27 +1969,32 @@ pub(crate) async fn chart_route(
 ) -> Result<Response, AppError> {
     let conversion = query.conversion()?;
     let today = parse_date("today", query.today, today_utc)?;
+    let within = query
+        .within
+        .as_deref()
+        .is_some_and(|text| !text.trim().is_empty());
     let filter = journal_filter(
         query.from,
         query.to,
         query.accounts.as_deref(),
         query.q.as_deref(),
+        query.within.as_deref(),
         &today,
     )?;
     let mode = chart_mode(query.mode.as_deref(), query.interval.as_deref())?;
-    let category = match query.category.as_deref() {
-        None | Some("" | "all") => None,
-        Some(code) => Some(
-            parse_category(code)
-                .ok_or_else(|| AppError::BadRequest(format!("unknown category {code:?}")))?,
-        ),
-    };
+    let category = chart_category(query.category.as_deref())?;
     let spec = ChartSpec {
         depth: query.depth.unwrap_or(2).min(MAX_DEPTH),
         commodity: query.commodity,
         category,
         max: query.max.unwrap_or(DEFAULT_GROUPS).clamp(1, MAX_GROUPS),
     };
+    let similar = query.similar.as_deref() == Some("1");
+    let grouping = query
+        .group
+        .as_deref()
+        .map(|group| group_by(group).map(|by| Grouping { by, similar }))
+        .transpose()?;
     conditional(state.snapshot(), &headers, move |snapshot| {
         let cache = &snapshot.view;
         let filtered = cache.filtered(&snapshot.journal, &filter);
@@ -1855,19 +2006,35 @@ pub(crate) async fn chart_route(
         );
         let view = journal_view(snapshot, &classes, &signs, &declared, &money);
         // Postings, never rows: a collapsed transfer still charts both halves.
+        let chart = |view| match &grouping {
+            None => chart(view, &filtered.positions, &filter, &spec, mode),
+            Some(grouping) => {
+                grouped_chart(view, &filtered.positions, &filter, &spec, mode, grouping)
+            }
+        };
         if conversion.is_identity() {
             return to_bytes(&ChartBody {
                 generation: generation_of(&snapshot.etag),
-                body: chart(view, &filtered.positions, &filter, &spec, mode),
+                body: chart(view),
                 meta: reports_api::WireReportMeta::converted(&ReportMeta::default()),
+                as_recorded: None,
             });
         }
         let prices = cache.report_prices(&snapshot.journal)?;
-        let shown = shown_insights(view, &filtered.positions, &filter, &prices, &conversion)?;
+        let (shown, as_recorded) = or_as_recorded(within, &conversion, |conversion| {
+            Ok(shown_insights(
+                view,
+                &filtered.positions,
+                &filter,
+                &prices,
+                conversion,
+            )?)
+        })?;
         to_bytes(&ChartBody {
             generation: generation_of(&snapshot.etag),
-            body: chart(shown.view(view), &filtered.positions, &filter, &spec, mode),
+            body: chart(shown.view(view)),
             meta: reports_api::WireReportMeta::converted(&shown.meta),
+            as_recorded,
         })
     })
     .await
@@ -1894,6 +2061,8 @@ pub(crate) struct PositionQuery {
     to: Option<String>,
     accounts: Option<String>,
     q: Option<String>,
+    /// As on `/api/journal/rows`.
+    within: Option<String>,
     /// The client's today, which a query's relative dates are read against.
     today: Option<String>,
     /// As on `/api/journal/rows`.
@@ -1931,6 +2100,7 @@ pub(crate) async fn position_route(
         query.to,
         query.accounts.as_deref(),
         query.q.as_deref(),
+        query.within.as_deref(),
         &today,
     )?;
     let tindex = query.index;

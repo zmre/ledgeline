@@ -39,6 +39,7 @@ use super::desktop::{self, DesktopHost, LoopNative, NativeEvent};
 use super::folder::Target;
 use super::native::Native;
 use super::serve::plan_security;
+use super::vault::is_markdown;
 use super::{APP, AppState, SPA_BASE, prefs, router};
 use crate::AppCli;
 
@@ -83,8 +84,13 @@ pub(crate) fn run(args: &AppCli, app_dirs: AppDirs) -> Result<(), String> {
         .or_else(|| recents::most_recent(state.app_dirs()));
     if let Some(path) = start {
         let _entered = runtime.enter();
-        if let Err(error) = Target::of(&path).and_then(|target| state.open(&target)) {
-            show_open_error(&path, &error);
+        match Target::of(&path).and_then(|target| state.open(&target)) {
+            Ok(folder) => {
+                if let Some(report) = &args.report {
+                    state.reopen_at(&folder, report);
+                }
+            }
+            Err(error) => show_open_error(&path, &error),
         }
     }
     perf::stamp("folder_opened");
@@ -310,10 +316,13 @@ fn run_event_loop(
         *control_flow = ControlFlow::Wait;
 
         // File → Open Folder… and Open Recent: open, swap in, reload.
-        let open = |raw: &Path| {
+        let open_at = |raw: &Path, report: Option<&Path>| {
             let _entered = runtime.enter();
             match Target::of(raw).and_then(|target| state.open(&target)) {
-                Ok(_) => {
+                Ok(folder) => {
+                    if let Some(report) = report {
+                        state.reopen_at(&folder, report);
+                    }
                     recent.rebuild(&APP, state.app_dirs(), current_journal(&state).as_deref());
                     let _ = webview.load_url(&home);
                 }
@@ -327,6 +336,7 @@ fn run_event_loop(
                 }
             }
         };
+        let open = |raw: &Path| open_at(raw, None);
 
         let perform = |shortcut: Shortcut| -> bool {
             match shortcut {
@@ -375,10 +385,15 @@ fn run_event_loop(
             Event::UserEvent(UserEvent::Picked(path)) => open(&path),
             Event::UserEvent(UserEvent::Native(event)) => host.handle(target, event),
             // A document launch (Finder, `open -a`, Ledgeline's "Open in
-            // Ledgeline Reporter"): macOS sends it as an event.
+            // Ledgeline Reporter"): macOS sends it as an event. Ledgeline
+            // sends a report along with the books it is in.
             Event::Opened { urls } => {
-                if let Some(path) = shell::first_file_path(&urls) {
-                    open(&path);
+                let (reports, books): (Vec<PathBuf>, Vec<PathBuf>) = urls
+                    .iter()
+                    .filter_map(|url| url.to_file_path().ok())
+                    .partition(|path| path.to_str().is_some_and(is_markdown));
+                if let Some(path) = books.first().or(reports.first()) {
+                    open_at(path, reports.first().map(PathBuf::as_path));
                 }
             }
             #[cfg(target_os = "linux")]

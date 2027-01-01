@@ -4,6 +4,7 @@
 //! [`MemVault`] journal — and once over a real folder with a coordinator.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use futures::executor::block_on;
@@ -657,6 +658,79 @@ fn the_assistant_skips_loopback_profiles_on_the_phone() {
         true,
     );
     assert_eq!(refused.status, 400);
+}
+
+/// The filter, the Custom tab and its workbook work on the phone; choosing a
+/// report outside the books and opening Reporter, which need the desktop, are
+/// not offered.
+#[test]
+fn reports_filter_and_show_a_reporter_block_on_the_phone() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/custom-report");
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("reports")).unwrap();
+    for file in ["books.journal", "reports/spending.md"] {
+        std::fs::copy(fixture.join(file), folder.path().join(file)).unwrap();
+    }
+    let config = tempfile::tempdir().unwrap();
+    let app = LedgelineApp::open(
+        folder.path().to_string_lossy().into_owned(),
+        "books.journal".into(),
+        Some(config.path().to_string_lossy().into_owned()),
+        None,
+        Some(Arc::new(FakeCoordinator::default()) as Arc<dyn FileCoordinator>),
+        HashMap::new(),
+    )
+    .unwrap();
+
+    let figures = |filter: &str| {
+        let period = "from=2026-01-01&to=2026-02-01";
+        let reply = get(
+            &app,
+            &format!("/api/reports/incomestatement/grouped?{period}{filter}"),
+        );
+        assert_eq!(
+            reply.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&reply.body)
+        );
+        String::from_utf8(reply.body).unwrap()
+    };
+    assert!(figures("").contains("expenses:groceries"));
+    let dining = figures("&q=acct:dining");
+    assert!(dining.contains("expenses:dining"), "{dining}");
+    assert!(!dining.contains("expenses:groceries"), "{dining}");
+
+    let status = get(&app, "/api/custom-report").json();
+    assert_eq!(status["canBrowse"], false);
+    assert_eq!(status["canOpen"], false);
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            "/api/custom-report/browse",
+            Some(json!({})),
+            true
+        )
+        .status,
+        501
+    );
+
+    let listed = get(&app, "/api/custom-report/reports").json();
+    let report = &listed["reports"][0]["id"];
+    let chosen = send(
+        &app,
+        "POST",
+        "/api/custom-report/choose",
+        Some(json!({"report": report, "index": 0})),
+        true,
+    );
+    assert_eq!(chosen.status, 200, "{}", chosen.json());
+    let shown = get(&app, "/api/custom-report").json()["shown"].clone();
+    assert_eq!(shown["problem"], Value::Null, "{shown}");
+    let workbook = get(&app, "/api/custom-report/workbook?chart=true");
+    assert_eq!(workbook.status, 200);
+    assert!(workbook.body.starts_with(b"PK"), "an .xlsx is a zip");
 }
 
 /// Includes outside the granted folder: found, asked for, and served once

@@ -5,6 +5,7 @@
 // render what these return.
 
 import {add, isZero, sub, type Dec} from "#lib/domain/money.js";
+import type {ReportFilterQuery} from "#lib/api/native.js";
 import type {AmountStyle} from "#lib/domain/types.js";
 import type {InsightsReport} from "#lib/reports/insightsTypes.js";
 import type {Bridge, BridgeCategory, PeriodMetrics, SaasAvailable, SaasReport} from "#lib/reports/saasTypes.js";
@@ -18,19 +19,20 @@ export const STARTUP_DOCS = "https://zmre.github.io/ledgeline/reports/startup-me
 /** Customer metrics need this share of recurring revenue attributed. */
 export const CUSTOMER_COVERAGE_NEEDED = 90;
 
-/** A comparison span, as the insights and saas resources key it. */
-export interface Span {
+/** A comparison span and the reports' filter, as the insights and saas resources key them. */
+export interface Span extends ReportFilterQuery {
     start: string;
     end: string;
 }
 
 /**
- * Whether a held report answers the span on screen. A saas report for the
- * PREVIOUS span must never drive this one's boxes: its business flag might
- * survive, but its Runway, cash and startup figures are another period's.
+ * Whether a held report answers the span on screen, under the filter on
+ * screen. A saas report for the PREVIOUS one must never drive this one's
+ * boxes: its business flag might survive, but its Runway, cash and startup
+ * figures are another period's, or count other postings.
  */
 export function sameSpan(a: Span | null, b: Span | null): boolean {
-    return a !== null && b !== null && a.start === b.start && a.end === b.end;
+    return a !== null && b !== null && a.start === b.start && a.end === b.end && a.q === b.q;
 }
 
 /**

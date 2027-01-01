@@ -7,15 +7,25 @@
 
 use crate::decimal::Dec;
 use crate::model::{Commodity, Tindex};
-use std::collections::BTreeSet;
+use crate::reports::account_matches;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+/// Holdings, each an account and a commodity in it: the commodities by
+/// account.
+pub type AccountCommodities = BTreeMap<String, BTreeSet<String>>;
 
 /// Include vs. exclude semantics for a [`HoldingsScope`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScopeMode {
     /// Keep accounts matching the set (empty set = everything).
     Include,
     /// Drop accounts matching the set (empty set = everything).
     Exclude,
+    /// Keep these commodities of these accounts and nothing else, whatever the
+    /// set: a name stands for itself, not for what is under it. What a filter
+    /// leaves is one of these.
+    Exactly(Arc<AccountCommodities>),
 }
 
 /// The account subtree selection + valuation date a report is computed over.
@@ -119,6 +129,49 @@ impl Default for ReturnIncome {
 }
 
 impl HoldingsScope {
+    /// Whether `account` is one the scope counts, some commodity of it at
+    /// least.
+    #[must_use]
+    pub fn includes(&self, account: &str) -> bool {
+        let under_a_root = || {
+            self.accounts
+                .iter()
+                .any(|root| account_matches(root, account))
+        };
+        match &self.mode {
+            ScopeMode::Include => self.accounts.is_empty() || under_a_root(),
+            ScopeMode::Exclude => !under_a_root(),
+            ScopeMode::Exactly(kept) => kept.contains_key(account),
+        }
+    }
+
+    /// Whether the scope counts `commodity` in `account`, an account it
+    /// [`includes`](Self::includes).
+    #[must_use]
+    pub fn counts(&self, account: &str, commodity: &str) -> bool {
+        match &self.mode {
+            ScopeMode::Include | ScopeMode::Exclude => true,
+            ScopeMode::Exactly(kept) => kept
+                .get(account)
+                .is_some_and(|commodities| commodities.contains(commodity)),
+        }
+    }
+
+    /// This scope over those of `kept` in an account it includes.
+    #[must_use]
+    pub fn narrowed(self, kept: &AccountCommodities) -> Self {
+        let kept = kept
+            .iter()
+            .filter(|(account, _)| self.includes(account))
+            .map(|(account, commodities)| (account.clone(), commodities.clone()))
+            .collect();
+        Self {
+            accounts: BTreeSet::new(),
+            mode: ScopeMode::Exactly(Arc::new(kept)),
+            ..self
+        }
+    }
+
     /// Whether the [`selection`](Self::selection) keeps the row keyed `key`.
     #[must_use]
     pub fn selects(&self, key: &str) -> bool {

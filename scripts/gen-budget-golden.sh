@@ -28,6 +28,14 @@ cases=(
   # them. Six months, because the shortest form that distinguishes a multiplier,
   # a bound and an anchored weekday from a plain `~ monthly` needs that long.
   "period-forms|-b 2026-01-01 -e 2026-07-01 --budget|period-forms"
+  # With a query: the actuals it picks, against the goals of its accounts.
+  # `dining` and `snacks` are counted under expenses:food, whose goal the query
+  # leaves out.
+  "basic|-b 2026-01-01 -e 2026-03-01 --budget food|basic-food"
+  "basic|-b 2026-01-01 -e 2026-03-01 --budget not:bus|basic-not-bus"
+  "basic|-b 2026-01-01 -e 2026-03-01 --budget dining|basic-dining"
+  "parents|-b 2026-01-01 -e 2026-02-01 --budget snacks|parents-snacks"
+  "parents|-b 2026-01-01 -e 2026-02-01 --budget not:snacks|parents-not-snacks"
 )
 
 for case in "${cases[@]}"; do

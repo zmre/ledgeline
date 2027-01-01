@@ -67,7 +67,7 @@
      row per account, the Total last — and lets the bar span the two figures it
      belongs to, as in the reference. -->
 <script lang="ts">
-    import {openJournal} from "#lib/journal/openJournal.js";
+    import {openFromReport} from "#lib/journal/openJournal.js";
     import type {AmountStyle, ISODate} from "#lib/domain/types.js";
     import type {BudgetSortKey, SortDir} from "#lib/budget/sort.js";
     import {budgetedCell, type GoalRef} from "#lib/budget/rowGoals.js";
@@ -145,7 +145,7 @@
     const PROGRESS_CELL = "col-span-2 @2xl:col-span-1";
 
     function openInJournal(account: string): void {
-        void openJournal({accounts: [account], from, to});
+        void openFromReport({accounts: [account], from, to});
     }
 </script>
 

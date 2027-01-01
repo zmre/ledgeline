@@ -110,12 +110,12 @@ const drcr = (row: AmountRow): [string | null, string | null] =>
 const summary = (lines: readonly PostingLine[]) => lines.map((line) => [line.account, line.note, line.amounts.map(signedTexts)]);
 
 describe("UNIT legs — header line", () => {
-    it("carries the code, =date2 and the written transaction tags, never hidden ones", () => {
+    it("carries the code, =date2 and the written transaction tags, never hidden ones or an id", () => {
         expect(legHeader(GROCER)).toEqual({
             code: "1042",
             date2: "2026-01-05",
-            tagsText: "id:chk-1042 trip:none",
-            factsText: "=2026-01-05  id:chk-1042 trip:none",
+            tagsText: "trip:none",
+            factsText: "=2026-01-05  trip:none",
         });
     });
 
@@ -130,6 +130,29 @@ describe("UNIT legs — header line", () => {
 });
 
 describe("UNIT legs — signed posting lines", () => {
+    it("leaves a posting's id out of its note, and has no note for one with nothing else", () => {
+        const imported = txn("Corner Grocer", [
+            posting("expenses:food", [usd(100)], {
+                comment: "apples, id: qif-3f1c0a9d, store: north",
+                tags: [
+                    ["id", "qif-3f1c0a9d"],
+                    ["store", "north"],
+                ],
+            }),
+            posting("assets:bank", [usd(-100)], {comment: "id: qif-77aa", tags: [["id", "qif-77aa"]]}),
+        ]);
+        const {lines} = transactionLegs(imported, {amounts: "signed", styleOf});
+        expect(lines.map((line) => [line.note, line.noteTitle])).toEqual([
+            ["apples · store:north", "apples\nstore:north"],
+            ["", ""],
+        ]);
+    });
+
+    it("keeps an id that is a person's note, with a space in it", () => {
+        const noted = txn("Corner Grocer", [posting("expenses:food", [usd(100)], {comment: "id: ask Anna", tags: [["id", "ask Anna"]]})]);
+        expect(transactionLegs(noted, {amounts: "signed", styleOf}).lines.map((line) => line.note)).toEqual(["id:ask Anna"]);
+    });
+
     it("draws every posting of the revenue recognition with its comment and signed amount", () => {
         const {header, lines} = transactionLegs(RECOGNITION, {amounts: "signed", styleOf});
         expect(header.factsText).toBe("ref:JE-0412");

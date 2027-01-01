@@ -2,7 +2,8 @@
     // Top filter bar: date range + account tree + search in a wrapping
     // row (single row on desktop; controls wrap/stack at 375px, with the
     // account tree in a compact dropdown popover). Removable chips appear when
-    // filters differ from the default. A pinned running balance gets
+    // filters differ from the default, the first for the filter of the report
+    // the journal was opened from. A pinned running balance gets
     // its own chip, and each account chip a ⚖ button that pins that account.
     import {accrual} from "#lib/accrual/store.svelte.js";
     import {registerKeys} from "#ui/keys/keymap.svelte.js";
@@ -10,10 +11,12 @@
     import {settings} from "#lib/stores/settings.svelte.js";
     import {PRIORITY} from "#ui/keys/types.js";
     import {defaultFilter, filters} from "#lib/stores/filters.svelte.js";
+    import {journalView} from "#lib/stores/journalView.svelte.js";
     import {effectivePin} from "#lib/journal/runningBalance.js";
     import {toggleSubtreeRoot} from "./treeSelect";
     import AccountTreeSelect from "./AccountTreeSelect.svelte";
     import DateRangePicker from "./DateRangePicker.svelte";
+    import FilterOffers from "./FilterOffers.svelte";
     import RunningPinChip from "./RunningPinChip.svelte";
     import SearchInput from "./SearchInput.svelte";
 
@@ -112,16 +115,30 @@
                 enabled: () => pin !== null || accounts.size === 1,
                 run: togglePin,
             },
+            {
+                keys: "\\",
+                label: "Remove the report's filter",
+                group: "Filters",
+                enabled: () => within !== undefined || notWithin !== undefined,
+                run: () => filters.clearWithin(),
+            },
         ],
     });
 
     const dflt = defaultFilter();
     const rangeChanged = $derived(filters.value.from !== dflt.from || filters.value.to !== dflt.to);
-    const hasChips = $derived(rangeChanged || accounts.size > 0 || filters.value.query !== "" || pin !== null);
+    /** The filter of the report the journal was opened from. */
+    const within = $derived(filters.value.within);
+    /** …when the journal can't be held to it. */
+    const notWithin = $derived(filters.value.notWithin);
+    const hasChips = $derived(within !== undefined || rangeChanged || accounts.size > 0 || filters.value.query !== "" || pin !== null);
     const rangeLabel = $derived(
         filters.value.from === null && filters.value.to === null ? "All dates" : `${filters.value.from ?? "…"} → ${filters.value.to ?? "…"}`
     );
     const selectedAccounts = $derived([...accounts].sort());
+
+    /** The search finds nothing, or isn't one: time to offer what might have been meant. */
+    const searchFails = $derived(filters.value.query !== "" && (journalView.total === 0 || journalView.rowsRefused));
 
     // How the journal shows posted recognition entries — one row
     // per month (Grouped), left out of the rows (Hidden; every total and chart
@@ -161,8 +178,29 @@
             <SearchInput />
         </div>
     </div>
+    {#if searchFails}
+        <div class="text-sm"><FilterOffers text={filters.value.query} place="journal" onUse={(text) => filters.setQuery(text)} /></div>
+    {/if}
+    {#if notWithin !== undefined}
+        <p class="flex flex-wrap items-center gap-x-2 text-sm" role="status" data-testid="report-filter-missed">
+            <span>
+                The report's filter <code class="[overflow-wrap:anywhere]">{notWithin}</code> can't be used in the journal, so this lists more than the report counted.
+            </span>
+            <button type="button" class="btn btn-ghost btn-xs" onclick={() => filters.clearWithin()}>
+                Dismiss <kbd class="kbd hidden kbd-xs sm:inline-flex" aria-hidden="true">\</kbd>
+            </button>
+        </p>
+    {/if}
     {#if hasChips}
         <div class="flex flex-wrap items-center gap-1">
+            {#if within !== undefined}
+                <span class="badge h-auto min-h-(--size) max-w-full gap-1 badge-primary" title="Only what the report counted" data-testid="report-filter-chip">
+                    <span class="min-w-0 [overflow-wrap:anywhere]">From the report: <code>{within}</code></span>
+                    <button type="button" class="cursor-pointer" aria-label="Remove the report's filter {within}" onclick={() => filters.clearWithin()}>
+                        ✕
+                    </button>
+                </span>
+            {/if}
             {#if rangeChanged}
                 <span class="badge h-auto min-h-(--size) max-w-full gap-1 badge-outline">
                     <span class="[overflow-wrap:anywhere]">{rangeLabel}</span>

@@ -36,20 +36,22 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 
 use crate::decimal::{Dec, DecError};
-use crate::model::{AccountDeclaration, Commodity, Cost, CostKind, Tindex, Transaction};
+use crate::model::{
+    AccountDeclaration, Commodity, Cost, CostKind, Journal, Posting, Tindex, Transaction,
+};
 use crate::price_table::PriceSet;
 use crate::reports::account_types::{account_decls_from, declared_types, is_account_type};
 use crate::reports::prices::{
     div_round_half_even, mul_converting, mul_raw, per_unit_from_total, pow10,
 };
-use crate::reports::{AccountType, FromCost, PriceDb, ReportError, ReportPrices, account_matches};
+use crate::reports::{AccountType, FromCost, PriceDb, ReportError, ReportPrices};
 use crate::wire::{account_tag_map, inherited_account_tags};
 
 use super::classify::{HoldingsClass, declared_holdings_classes, resolve_holdings_class};
 use super::commodities::Currencies;
 use super::types::{
     ClosedPosition, Holding, HoldingPrice, HoldingsReport, HoldingsScope, HoldingsTotals,
-    HoldingsWarning, PriceSource, ReturnIncome, ScopeMode, WarningKind,
+    HoldingsWarning, PriceSource, ReturnIncome, WarningKind,
 };
 
 /// Rescale both operands to a common precision and return the mantissa pair
@@ -359,7 +361,7 @@ fn lot_bases(
     base: &Commodity,
     as_of: &str,
     in_scope: &dyn Fn(&str) -> bool,
-    selection: &BTreeSet<String>,
+    scope: &HoldingsScope,
 ) -> Result<BTreeMap<String, (Dec, Option<Dec>)>, ReportError> {
     let Some(cfg) = inputs.lot_config.as_deref() else {
         return Ok(BTreeMap::new());
@@ -369,7 +371,7 @@ fn lot_bases(
         if lot.units.mantissa <= 0
             || !in_scope(&lot.account)
             || !is_holding_account(&lot.account, &inputs.declared)
-            || !selects(selection, &lot.commodity.0)
+            || !counts(scope, &lot.account, &lot.commodity.0)
         {
             continue;
         }
@@ -415,6 +417,61 @@ fn commodity_name_map(
             tag_value(tags, "name").map(|name| (commodity.0.as_str(), name))
         })
         .collect()
+}
+
+/// What `posting` of `symbol` in `txn` calls it: the posting's own `name:`
+/// comment tag, then the `commodity`-directive `name:` (keyed by symbol — the
+/// canonical place a security is named), then the account's own + ancestors'
+/// declared `name:` (most-specific first), then the txn `name:`.
+fn name_given(
+    txn: &Transaction,
+    posting: &Posting,
+    symbol: &str,
+    commodity_names: &HashMap<&str, &str>,
+    account_tags: &HashMap<&str, &[(String, String)]>,
+) -> Option<String> {
+    tag_value(&posting.tags, "name")
+        .map(str::to_string)
+        .or_else(|| commodity_names.get(symbol).map(|&name| name.to_string()))
+        .or_else(|| {
+            inherited_account_tags(&posting.account, account_tags)
+                .into_iter()
+                .find(|(key, _)| key == "name")
+                .map(|(_, value)| value)
+        })
+        .or_else(|| tag_value(&txn.tags, "name").map(str::to_string))
+}
+
+/// Every security `journal` ever held, by symbol, with the name the Holdings
+/// page shows for it: the latest it was given, or `None` when it has none.
+#[must_use]
+pub(crate) fn held_securities(journal: &Journal) -> BTreeMap<String, Option<String>> {
+    let declared = declared_types(&account_decls_from(&journal.accounts));
+    let currencies = Currencies::from_declared(&journal.transactions, &declared)
+        .with_currency_tags(&journal.commodity_tags);
+    let account_tags = account_tag_map(&journal.accounts);
+    let commodity_names = commodity_name_map(&journal.commodity_tags);
+    let mut held: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for txn in stock_order(&journal.transactions, &currencies) {
+        for posting in &txn.postings {
+            for amount in &posting.amounts {
+                let symbol = amount.commodity.0.as_str();
+                if !currencies.is_security(symbol)
+                    || !is_holding_account(&posting.account.0, &declared)
+                {
+                    continue;
+                }
+                let name = name_given(txn, posting, symbol, &commodity_names, &account_tags);
+                match held.get_mut(symbol) {
+                    Some(known) => *known = name.or_else(|| known.take()),
+                    None => {
+                        held.insert(symbol.to_string(), name);
+                    }
+                }
+            }
+        }
+    }
+    held
 }
 
 /// Journal order: date asc, then txn index asc (input order is never assumed).
@@ -1461,8 +1518,7 @@ fn replay_pools(
     as_ofs: &[&str],
     window: FlowWindow<'_>,
     in_scope: &dyn Fn(&str) -> bool,
-    selection: &BTreeSet<String>,
-    return_income: &ReturnIncome,
+    scope: &HoldingsScope,
     sole_symbols: &BTreeMap<String, Option<String>>,
     mut flow_log: Option<&mut Vec<LoggedFlow>>,
 ) -> Result<Vec<PoolSnapshot>, ReportError> {
@@ -1537,6 +1593,7 @@ fn replay_pools(
                     // account and correctly leaves shares and basis alone).
                     if amount.quantity.mantissa < 0
                         && let Some(Some(symbol)) = sole_symbols.get(&posting.account.0)
+                        && scope.counts(&posting.account.0, symbol)
                         && !moves_symbol(txn, symbol)
                         && !touches_income_or_expense(txn, declared)
                     {
@@ -1557,11 +1614,12 @@ fn replay_pools(
                     }
                     continue;
                 }
-                // The holdings filter (`HoldingsScope::selection`): an
-                // unselected symbol gets no pool, so it adds nothing to the
-                // totals and logs no flow. Its return of capital below finds
-                // no pool either and is dropped with it.
-                if !selects(selection, &amount.commodity.0) {
+                // A filter (`HoldingsScope::selection`, or a scope of some of
+                // an account's commodities): a symbol left out gets no pool,
+                // so it adds nothing to the totals and logs no flow. Its
+                // return of capital below finds no pool either and is
+                // dropped with it.
+                if !counts(scope, &posting.account.0, &amount.commodity.0) {
                     continue;
                 }
                 let symbol = amount.commodity.0.clone();
@@ -1582,20 +1640,7 @@ fn replay_pools(
                     .entry(symbol.clone())
                     .or_insert_with(|| SymbolPool::new(&symbol, txn.index));
                 pool.last_txn = txn.index;
-                // Precedence: the posting's own `name:` comment tag, then the
-                // `commodity`-directive `name:` (keyed by symbol — the canonical
-                // place a security is named), then the account's own + ancestors'
-                // declared `name:` (most-specific first), then the txn `name:`.
-                let name = tag_value(&posting.tags, "name")
-                    .map(str::to_string)
-                    .or_else(|| commodity_names.get(symbol.as_str()).map(|&n| n.to_string()))
-                    .or_else(|| {
-                        inherited_account_tags(&posting.account, account_tags)
-                            .into_iter()
-                            .find(|(key, _)| key == "name")
-                            .map(|(_, value)| value)
-                    })
-                    .or_else(|| tag_value(&txn.tags, "name").map(str::to_string));
+                let name = name_given(txn, posting, &symbol, commodity_names, account_tags);
                 if let Some(name) = name {
                     pool.name = name;
                 }
@@ -1671,7 +1716,7 @@ fn replay_pools(
                     inputs,
                     base,
                     &mut funding,
-                    return_income,
+                    &scope.return_income,
                 )? {
                     if let Some(log) = flow_log.as_deref_mut() {
                         log.push(LoggedFlow {
@@ -1824,8 +1869,7 @@ fn pool_snapshots(
     base: &Commodity,
     as_ofs: &[String],
     in_scope: &dyn Fn(&str) -> bool,
-    selection: &BTreeSet<String>,
-    return_income: &ReturnIncome,
+    scope: &HoldingsScope,
     flows: Option<(&str, &mut Vec<LoggedFlow>)>,
 ) -> Result<Vec<PoolSnapshot>, ReportError> {
     let mut snapshots: Vec<PoolSnapshot> = Vec::with_capacity(as_ofs.len());
@@ -1840,8 +1884,7 @@ fn pool_snapshots(
                 &run,
                 FlowWindow::None,
                 in_scope,
-                selection,
-                return_income,
+                scope,
                 &run_symbols,
                 None,
             )?);
@@ -1859,8 +1902,7 @@ fn pool_snapshots(
             &run,
             window_start.map_or(FlowWindow::None, FlowWindow::Since),
             in_scope,
-            selection,
-            return_income,
+            scope,
             &run_symbols,
             log,
         )?);
@@ -2320,8 +2362,8 @@ pub fn valuation_base(
     choose_base(&inputs, &scope.as_of, scope.value_in.as_ref(), &predicate)
 }
 
-/// Account predicate for a scope: `Include` + empty set = everything;
-/// `account_matches` subtree semantics. Port of the TS `scopePredicate`.
+/// Account predicate for a scope ([`HoldingsScope::includes`]). Port of the
+/// TS `scopePredicate`.
 ///
 /// It also enforces the `holdings:` tag's half of the two-tab split: an account
 /// declared `other` or `none` is not a stock account, whatever commodities it
@@ -2348,8 +2390,7 @@ pub(super) fn scope_predicate<'a>(
 }
 
 /// The account-selection half of [`scope_predicate`], without the `holdings:`
-/// exclusion: `Include` + empty set = everything, `account_matches` subtree
-/// semantics.
+/// exclusion: [`HoldingsScope::includes`].
 ///
 /// Split out because the two Holdings tabs answer the SAME scope question and
 /// then disagree about the tag — [`super::other`] wants precisely the accounts
@@ -2357,14 +2398,7 @@ pub(super) fn scope_predicate<'a>(
 /// scope" means the scope bar cannot mean two different things depending on
 /// which tab is open.
 pub(super) fn scope_accounts(scope: &HoldingsScope) -> impl Fn(&str) -> bool + '_ {
-    let selected: Vec<&str> = scope.accounts.iter().map(String::as_str).collect();
-    move |account: &str| {
-        let matches = selected.iter().any(|&sel| account_matches(sel, account));
-        match scope.mode {
-            ScopeMode::Include => selected.is_empty() || matches,
-            ScopeMode::Exclude => !matches,
-        }
-    }
+    move |account: &str| scope.includes(account)
 }
 
 /// The securities a report over `scope` can have rows or closed positions
@@ -2389,7 +2423,9 @@ pub(crate) fn scoped_securities(
             }
             for amount in &posting.amounts {
                 let symbol = amount.commodity.0.as_str();
-                if !inputs.currencies.is_security(symbol) || !scope.selects(symbol) {
+                if !inputs.currencies.is_security(symbol)
+                    || !counts(scope, &posting.account.0, symbol)
+                {
                     continue;
                 }
                 let slot = net.entry(symbol).or_insert_with(Dec::zero);
@@ -2474,10 +2510,10 @@ pub(crate) fn is_money(inputs: &HoldingsInputs<'_>, commodity: &str) -> bool {
     inputs.currencies.is_currency(commodity)
 }
 
-/// [`HoldingsScope::selects`] over a bare selection, for the replay, which is
-/// handed the set rather than the scope (it time-travels `as_of`).
-fn selects(selection: &BTreeSet<String>, symbol: &str) -> bool {
-    selection.is_empty() || selection.contains(symbol)
+/// Whether `symbol` in `account`, an account in `scope`, has a part in the
+/// report: the scope keeps it there, and so does the holdings filter.
+fn counts(scope: &HoldingsScope, account: &str, symbol: &str) -> bool {
+    scope.selects(symbol) && scope.counts(account, symbol)
 }
 
 /// `gain / reference × 100` as a display-boundary `f64`, or `None` when there is
@@ -2579,8 +2615,7 @@ pub(crate) fn holdings_report_with(
         &scope.as_of,
         scope.gain_since.as_deref(),
         &predicate,
-        &scope.selection,
-        &scope.return_income,
+        scope,
     )
 }
 
@@ -2641,8 +2676,7 @@ pub(crate) fn holdings_window_pair(
                 mid,
                 Some(start),
                 &predicate,
-                &scope.selection,
-                &scope.return_income,
+                scope,
             )?,
             report_at(
                 inputs,
@@ -2651,8 +2685,7 @@ pub(crate) fn holdings_window_pair(
                 end,
                 Some(mid),
                 &predicate,
-                &scope.selection,
-                &scope.return_income,
+                scope,
             )?,
         ));
     }
@@ -2665,8 +2698,7 @@ pub(crate) fn holdings_window_pair(
         &bounds,
         FlowWindow::Chained,
         &predicate,
-        &scope.selection,
-        &scope.return_income,
+        scope,
         &sole,
         None,
     )?
@@ -2686,7 +2718,7 @@ pub(crate) fn holdings_window_pair(
             snapshot,
             &BTreeMap::new(),
             &predicate,
-            &scope.selection,
+            scope,
         )
         .map(market_values)
     };
@@ -2698,7 +2730,7 @@ pub(crate) fn holdings_window_pair(
         &at_mid,
         &values_at(start, &at_start)?,
         &predicate,
-        &scope.selection,
+        scope,
     )?;
     let current = assemble_report(
         inputs,
@@ -2708,7 +2740,7 @@ pub(crate) fn holdings_window_pair(
         &at_end,
         &values_at(mid, &at_mid)?,
         &predicate,
-        &scope.selection,
+        scope,
     )?;
     Ok((previous, current))
 }
@@ -2792,8 +2824,7 @@ pub(super) fn holdings_at_each_from(
         &base_commodity,
         as_ofs,
         &predicate,
-        &scope.selection,
-        &scope.return_income,
+        scope,
         flows_after.map(|after| (after, &mut log)),
     )?;
     let flows = flows_after.map(|_| aggregate_flows(log)).transpose()?;
@@ -2809,7 +2840,7 @@ pub(super) fn holdings_at_each_from(
                 &snapshot,
                 &BTreeMap::new(),
                 &predicate,
-                &scope.selection,
+                scope,
             )
         })
         .collect::<Result<Vec<_>, ReportError>>()?;
@@ -2946,7 +2977,7 @@ pub fn first_holding_date_with(
                     && posting.amounts.iter().any(|amount| {
                         currencies.is_security(&amount.commodity.0)
                             && !amount.quantity.is_zero()
-                            && scope.selects(&amount.commodity.0)
+                            && counts(scope, &posting.account.0, &amount.commodity.0)
                     })
             })
         })
@@ -3010,7 +3041,7 @@ pub fn last_held_dates_with(
             }
             for amount in &posting.amounts {
                 let symbol = amount.commodity.0.as_str();
-                if !currencies.is_security(symbol) || !scope.selects(symbol) {
+                if !currencies.is_security(symbol) || !counts(scope, &posting.account.0, symbol) {
                     continue;
                 }
                 let slot = net.entry(symbol).or_insert_with(Dec::zero);
@@ -3044,8 +3075,7 @@ fn report_at(
     as_of: &str,
     gain_since: Option<&str>,
     in_scope: &dyn Fn(&str) -> bool,
-    selection: &BTreeSet<String>,
-    return_income: &ReturnIncome,
+    scope: &HoldingsScope,
 ) -> Result<HoldingsReport, ReportError> {
     let sole = sole_symbols_at(facts, as_of);
     let snapshot = replay_pools(
@@ -3054,8 +3084,7 @@ fn report_at(
         &[as_of],
         gain_since.map_or(FlowWindow::None, FlowWindow::Since),
         in_scope,
-        selection,
-        return_income,
+        scope,
         &sole,
         None,
     )?
@@ -3080,8 +3109,7 @@ fn report_at(
             start,
             None,
             in_scope,
-            selection,
-            return_income,
+            scope,
         )?),
     };
     assemble_report(
@@ -3092,7 +3120,7 @@ fn report_at(
         &snapshot,
         &start_values,
         in_scope,
-        selection,
+        scope,
     )
 }
 
@@ -3111,11 +3139,11 @@ fn assemble_report(
     snapshot: &PoolSnapshot,
     start_values: &BTreeMap<String, Option<Dec>>,
     in_scope: &dyn Fn(&str) -> bool,
-    selection: &BTreeSet<String>,
+    scope: &HoldingsScope,
 ) -> Result<HoldingsReport, ReportError> {
     let base = base_commodity.0.clone();
     let PoolSnapshot { pools, cost_prices } = snapshot;
-    let lot_bases = lot_bases(inputs, base_commodity, as_of, in_scope, selection)?;
+    let lot_bases = lot_bases(inputs, base_commodity, as_of, in_scope, scope)?;
     // The realised gain a row reports: all time, or inside the window.
     let realised_of = |pool: &SymbolPool| {
         if gain_since.is_some() {
@@ -3491,7 +3519,7 @@ mod tests {
         account_decl, amt, buy, buy_no_cost, commodity_tags, pd, posting, scope, scope_in,
         scope_since, sell, txn, usd, with_cost,
     };
-    use crate::holdings::types::HoldingsReport;
+    use crate::holdings::types::{HoldingsReport, ScopeMode};
     use crate::model::PriceDirective;
 
     /// `latest_directive_price` before it learned to skip symbols never priced
@@ -6425,6 +6453,7 @@ mod tests {
 #[cfg(test)]
 mod flows_tests {
     use super::*;
+    use crate::holdings::ScopeMode;
     use crate::holdings::test_helpers::{amt, buy, pd, posting, scope, sell, txn, usd, with_cost};
 
     fn dollars(flows: &HoldingsFlows) -> Vec<(&str, f64)> {
@@ -6729,6 +6758,7 @@ mod flows_tests {
 #[cfg(test)]
 mod return_flows_tests {
     use super::*;
+    use crate::holdings::ScopeMode;
     use crate::holdings::test_helpers::{
         account_decl, amt, buy, pd, posting, scope, scope_since, txn, usd, with_cost,
     };

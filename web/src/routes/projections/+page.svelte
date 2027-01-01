@@ -44,6 +44,7 @@
     import {onMount, tick, untrack} from "svelte";
     import AsyncSection from "#ui/components/AsyncSection.svelte";
     import FoldedControls from "#ui/components/FoldedControls.svelte";
+    import ChoiceNotKept from "#lib/components/ChoiceNotKept.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
     import {
         choiceLabel,
@@ -804,6 +805,7 @@
                 </div>
             {/if}
         </FoldedControls>
+        <ChoiceNotKept />
     </div>
 
     {#if compareNote !== null}

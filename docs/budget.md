@@ -16,6 +16,11 @@ The bars and the goals share one table. Each goal sits on the same row as its
 progress, and you change a goal by clicking its budgeted amount. See
 [The budget table](#the-budget-table).
 
+The field at the top is the [filter](reports/filtering.md) Budget shares with
+Reports and Holdings. It narrows the budget to the accounts it picks. A filter on
+payees or transaction tags picks single transactions, and a goal is for a whole
+account, so the page then shows no figures and says why.
+
 ![The Budget tab for the year to 8 July 2026: the controls, then a bar for each budgeted expense. Subscriptions is over its goal and the other five are under, travel included](images/budget-overview.png)
 
 ## What a budget is, in the file

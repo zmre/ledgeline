@@ -16,9 +16,9 @@ Every route below is token-guarded and gzip'd like the rest of `/api`, carries t
 | Route | Answers |
 |---|---|
 | `GET /api/journal` | Which journal is open, its account names with their types and terms, styles, and the snapshot `generation`. The SPA polls it every 5 seconds from the root layout, on every screen; a new generation means every view below is stale. |
-| `GET /api/journal/rows?from&to&accounts&q&offset&limit&order&today&balance&balanceCommodity` | One window of the filtered journal, newest first (`order=asc` reverses it), at most 1,000 rows. Each row is the domain transaction the row components render, with its problem `flags`. Also returns `total`, the whole filtered count. With `balance=<account>` every row also carries `running` (see [Running balances](#running-balances)); without it the body is byte-for-byte what it was before running balances. |
+| `GET /api/journal/rows?from&to&accounts&q&within&offset&limit&order&today&balance&balanceCommodity` | One window of the filtered journal, newest first (`order=asc` reverses it), at most 1,000 rows. Each row is the domain transaction the row components render, with its problem `flags`. Also returns `total`, the whole filtered count. With `balance=<account>` every row also carries `running` (see [Running balances](#running-balances)); without it the body is byte-for-byte what it was before running balances. |
 | `GET /api/journal/summary?<filter>&<commodities>` | The filtered count, the footer's visible net, each commodity's income/expenses/net with its style and categories, the commodities ranked by use, and the deepest account. With a commodities choice (see below) the figures are converted, but the debit and credit totals and the count stay as recorded. |
-| `GET /api/journal/chart?<filter>&mode&depth&commodity&category&interval&max&<commodities>` | The insights pie or line for one commodity, plus `groups`, the order colours are assigned from, and `meta`. |
+| `GET /api/journal/chart?<filter>&mode&depth&commodity&category&interval&max&group&similar&<commodities>` | The insights pie or line for one commodity, plus `groups`, the order colours are assigned from, and `meta`. With `group=auto\|account\|payee\|tag:NAME` it also has `tags`, the ones worth grouping by, and for a payee or a tag `bars` in place of the pie or line: `rows` and `other` add up to `total`, and `rest` lists what `other` stands for. `similar=1` joins payees that differ in numbers and punctuation. |
 | `GET /api/journal/running?account` | The pinned account's chip and commodity picker: every commodity its subtree posts with a posting count (most first; the first is the default), and per commodity the assertions in the subtree as `{tindex, date, ok}` in hledger's evaluation order. `400` when no posting is in the subtree. |
 | `GET /api/journal/running/series?account&commodity&from&to&today&interval` | The pinned account's balance at the end of every period of the journal filter's date range, for the Balances tab's line (see [Running balances](#running-balances)). `400` when no posting is in the subtree, for a backwards range, or for more than 1,200 periods. |
 | `GET /api/journal/position?index&<filter>` | Where the transaction with that `tindex` sits in the filtered view, or `null` when the filter hides it, plus its date. |
@@ -29,6 +29,29 @@ Every route below is token-guarded and gzip'd like the rest of `/api`, carries t
 `<commodities>` is the Home charts' Commodities choice: `value`, `valueIn`, `atCost`, `only` and `except`, the [parameters the reports take](../reports/balance-sheet.md#commodities-and-valuation-parameters). Without them every figure is as recorded. The summary and cash responses add `commodityOptions` (the reports' `commodities` block, renamed because both bodies already have a `commodities` list) and `meta`. Working out `showIn` needs the price graph, which `ViewCache` builds once per snapshot. A view in one commodity, as recorded, skips it: its `commodityOptions` has an empty `showIn`, so the SPA shows no control. Converted figures come from `view/shown.rs` (a per-posting side table the series code reads through `JournalView`) and `view/cash.rs`. Flows are valued at each posting's date and balances at `asOf`. What no price reaches stays as recorded and is named in `meta.unpriced`.
 
 The filter works as it always did. The date range is inclusive on the transaction's primary date, a transaction matches the account selection when any posting is in any selected subtree, and the search text is trimmed, lowercased and matched as a substring of each transaction's search text. That text is built with the same display formatter the SPA uses (`display.rs`), so a query typed off the screen finds its row.
+
+### Within a report's filter
+
+The reports take a filter as `q=`, an hledger query that picks postings, as `hledger bal QUERY` does. A figure on a filtered report opens the journal with the same query as `within=`, on every route above that takes a filter and on the hledger export:
+
+- A transaction is listed when `within` picks at least one of its postings, so the rows are the ones `hledger reg QUERY` has a line for. With accounts selected too, the same posting must be in the selection.
+- Only those postings count in the totals, the charts and a pinned balance. When a posting holds several commodities and the query is about one (`cur:EUR`), only that amount counts.
+- The journal's own `q` is applied after it, never joined to it, because a search finds whole transactions.
+
+Without `within` nothing changes. A filter that can't be read is a `400` with `x-ledgeline-error: filter`. `crates/ledgeline-core/tests/scope_journal.rs` holds the rows, totals, charts and balances to hledger's `register`. The balance line (`running/series`) takes neither `q` nor `within`: it is always the account's own balance.
+
+`GET /api/filter/preview?q&in&today` counts what a filter picks, and says what is wrong with one that can't be read. With `in=holdings` it reads the filter as the Holdings routes do, where a bare word is also part of a stock's symbol or name (`Vocabulary::holdings_filter`). `found` then names the stocks, and holds the same filter written with `acct:` and `cur:` alone, for the journal to be opened with. A report with a filter carries a `filter` object: `applied` is `false` when the report can't follow the filter and so has no figures, and `notes` holds the sentences the page should show.
+
+Three more routes help with writing a filter, in the reports' field (`in=reports`, where a bare word is part of an account's name) and in the journal's search (`in=journal`, where it is text). `core/src/suggest/` answers all of them from the names in the books, read once per snapshot:
+
+| Route | Serves |
+| --- | --- |
+| `GET /api/filter/suggest?before&after&in` | What the word at the cursor could be, with how much each picks and the field's text on both sides of the cursor once chosen. A payee's `spellings` are suggestions of their own. |
+| `GET /api/filter/instead?text&in&today` | Filters to offer where `text` finds nothing or can't be read. Every one finds something. |
+| `GET /api/filter/narrow?text&by&name&similar&category` | The journal's search `text` narrowed to one bar of its chart, `by` `payee` or `tag:NAME`. No `name` is the money with no payee, or without the tag. `category` is the kind of account the chart is of, left out for every kind. |
+| `GET /api/filter/examples` | Queries over names these books have, for the syntax help. |
+
+Each suggestion's text is an hledger query that picks exactly what the suggestion names, or its count is of what the text really picks. `crates/ledgeline-core/tests/suggest_hledger.rs` checks that against hledger.
 
 ### Running balances
 

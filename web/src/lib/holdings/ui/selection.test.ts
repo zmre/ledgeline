@@ -1,7 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {AS_RECORDED} from "#lib/components/commodityChoice.js";
 import type {HoldingsScope} from "#lib/holdings/types.js";
-import {filterParam, holdingOptions, sameMembers, sameScope, toggledSelection, type HoldingOption} from "./selection";
+import {filterParam, holdingOptions, noneLeft, sameMembers, sameScope, toggledSelection, type HoldingOption} from "./selection";
 
 const scope = (overrides: Partial<HoldingsScope> = {}): HoldingsScope => ({
     accounts: new Set(["assets:broker"]),
@@ -75,9 +75,19 @@ describe("UNIT holdings selection — the dropdown's options", () => {
         expect(holdingOptions(rows, new Set(["GONE", "AAPL"]), "").map((o) => o.key)).toEqual(["VTI", "AAPL", "GONE"]);
     });
 
-    it("searches key and label, case-insensitively", () => {
+    it("searches symbols and names, case-insensitively", () => {
         expect(holdingOptions(rows, new Set(), "aap").map((o) => o.key)).toEqual(["AAPL"]);
         expect(holdingOptions(rows, new Set(), "  vt ").map((o) => o.key)).toEqual(["VTI"]);
+        expect(holdingOptions(rows, new Set(), "apple").map((o) => o.key)).toEqual(["AAPL"]);
         expect(holdingOptions(rows, new Set(), "zzz")).toEqual([]);
+    });
+});
+
+describe("UNIT holdings selection — under the reports' filter", () => {
+    it("has nothing left only when something was chosen and none of it is listed", () => {
+        expect(noneLeft(new Set(["VTI"]), ["AAPL"])).toBe(true);
+        expect(noneLeft(new Set(["VTI"]), [])).toBe(true);
+        expect(noneLeft(new Set(["VTI", "AAPL"]), ["AAPL"])).toBe(false);
+        expect(noneLeft(new Set(), ["AAPL"])).toBe(false);
     });
 });

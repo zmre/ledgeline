@@ -312,6 +312,7 @@ hledger-checks bin="hledger":
     LEDGELINE_HLEDGER_GROUPED_CSV_CHECK=1 cargo test -p ledgeline-core --test grouped_csv
     LEDGELINE_HLEDGER_SORT_CHECK=1 cargo test -p ledgeline-core --test sort
     LEDGELINE_HLEDGER_LAYOUT_CHECK=1 cargo test -p ledgeline-core --test journals
+    LEDGELINE_HLEDGER_SCOPE_CHECK=1 cargo test -p ledgeline-core --test scope_statements --test scope_journal --test holdings_by_stock --test chart_bars --test suggest_hledger
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline-core --test reconcile
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline-core --test posting_status
     LEDGELINE_HLEDGER_IMPORT_CHECK=1 cargo test -p ledgeline-core --test reconcile_periods
@@ -501,8 +502,8 @@ version-set version:
 # in step. `ledgeline-repo-journal` is a nix-only CLI, not on crates.io.
 # This rehearses exactly what release.yml publishes: ledgeline-core,
 # ledgeline-shell, ledgeline-assistant, ledgeline-apple-email-import,
-# ledgeline-sync, ledgeline, ledgeline-invoicer-core, ledgeline-invoicer,
-# ledgeline-reporter-core, ledgeline-reporter.
+# ledgeline-sync, ledgeline-reporter-core, ledgeline, ledgeline-invoicer-core,
+# ledgeline-invoicer, ledgeline-reporter.
 # Rehearse the crates.io package locally
 package-crates:
     cd web && bun run build

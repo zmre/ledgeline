@@ -47,6 +47,7 @@ fn table() -> DataTable {
             .map(|l| Column {
                 label: (*l).to_string(),
                 period: None,
+                unsummed: false,
             })
             .collect(),
         rows: vec![

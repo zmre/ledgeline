@@ -9,8 +9,8 @@
 
 {#if inline}
     <label class="flex items-center gap-2 text-xs whitespace-nowrap">
-        <span class="text-muted">Account depth</span>
-        <input type="range" min="1" max={top} step="1" bind:value={depth} class="range w-20 range-primary range-xs" aria-label="Account depth" />
+        <span class="text-muted">Depth</span>
+        <input type="range" min="1" max={top} step="1" bind:value={depth} class="range w-16 range-primary range-xs" aria-label="Account depth" />
         <span class="tabular-nums" aria-hidden="true">{Math.min(depth, top)}<span class="text-muted">&nbsp;of {top}</span></span>
     </label>
 {:else}

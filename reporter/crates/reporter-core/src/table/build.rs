@@ -432,6 +432,7 @@ fn period_columns(dates: &[Span]) -> Vec<Column> {
                 start: span.start.clone(),
                 end: span.end.clone(),
             }),
+            unsummed: false,
         })
         .collect()
 }
@@ -440,6 +441,7 @@ fn named_column(label: &str) -> Column {
     Column {
         label: label.to_string(),
         period: None,
+        unsummed: false,
     }
 }
 

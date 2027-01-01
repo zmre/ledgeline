@@ -7,6 +7,7 @@
     // the transaction's others. Comments show their free text only: the tags
     // they carry are already on the "Tags:" line.
     import {commentFreeText} from "#lib/api/editMapping.js";
+    import {isReadTag} from "#lib/domain/comments.js";
     import {formatAmount} from "#lib/domain/money.js";
     import type {Posting, Transaction, TxnStatus} from "#lib/domain/types.js";
     import {DEFAULT_AMOUNT_STYLE} from "#lib/format/amounts.js";
@@ -37,6 +38,7 @@
     const tagText = (tags: [string, string][]): string => tags.map(([name, value]) => (value === "" ? name : `${name}:${value}`)).join(", ");
     const amountText = (posting: Posting): string => (posting.amounts.length === 0 ? "—" : posting.amounts.map((amount) => formatAmount(amount)).join(", "));
     const origin = $derived(csvNote(txn));
+    const readTags = $derived(txn.tags.filter(([name, value]) => isReadTag(name, value)));
     const txnComment = $derived(commentFreeText(txn.comment));
     const negative = (posting: Posting): boolean => posting.amounts.length > 0 && posting.amounts.every((amount) => amount.qty.m < 0n);
     /** A commodity's style, from the transaction's own amounts (a lot's cost carries none). */
@@ -63,8 +65,8 @@
 {#if txnComment !== ""}
     <p class="mt-2 text-sm [overflow-wrap:anywhere] whitespace-pre-wrap text-muted" data-testid="detail-comment">{txnComment}</p>
 {/if}
-{#if txn.tags.length > 0}
-    <p class="mt-2 text-sm [overflow-wrap:anywhere] text-muted" data-testid="detail-tags">Tags: {tagText(txn.tags)}</p>
+{#if readTags.length > 0}
+    <p class="mt-2 text-sm [overflow-wrap:anywhere] text-muted" data-testid="detail-tags">Tags: {tagText(readTags)}</p>
 {/if}
 <ul class="mt-3 flex flex-col divide-y divide-base-300 rounded-box border border-base-300" data-testid="detail-postings">
     {#each txn.postings as posting, index (index)}

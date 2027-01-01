@@ -76,6 +76,7 @@ import {
     wholeIn,
     withoutLocalKeys,
     withoutUiFields,
+    storedPrefs,
     type ColumnConfig,
     type InsightsTab,
     type PinnableUiPrefKey,
@@ -194,6 +195,8 @@ let uiLoads = 0;
 let uiReady = $state(false);
 /** What the engine reported about its settings files, plus any failed save. */
 let uiNotices = $state<readonly string[]>([]);
+/** Why the Commodities choices made since the last load aren't kept in a file, or null when they are. */
+let choicesNotKept = $state<string | null>(null);
 /**
  * The keys the open ledger's own `ledgeline.toml` sets (the engine's
  * `localKeys`): which settings are kept for this ledger only. Empty in
@@ -227,7 +230,7 @@ function persist(): void {
     }
     writeBlob({
         ...connection,
-        ...Object.fromEntries(UI_PREF_KEYS.map((key) => [key, state[key]])),
+        ...storedPrefs(Object.fromEntries(UI_PREF_KEYS.map((key) => [key, state[key]])) as UiPrefsPatch),
     });
 }
 
@@ -263,7 +266,7 @@ function flushUiPrefsOnUnload(): void {
     const body = pending;
     if (uiServerUrl === null || Object.keys(body).length === 0) return;
     pending = {};
-    new LedgelineApi(uiServerUrl).patchUiPrefsOnUnload(body);
+    new LedgelineApi(uiServerUrl).patchUiPrefsOnUnload(storedPrefs(body));
 }
 
 /** Listen for the page going away and send pending saves then (see `flushUiPrefsOnUnload`). Returns the teardown. */
@@ -293,6 +296,15 @@ function describeIssues(issues: readonly UiPrefsIssue[]): string[] {
  */
 let changedDuringPin: UiPrefsPatch | null = null;
 
+/** The settings file every ledger shares, as the engine's issues name it. */
+const GLOBAL_PREFS_FILE = "ui-prefs.toml";
+
+/** `message` up to its first `;`: the reason, without what follows from it. */
+const firstClause = (message: string): string => message.split(";", 1)[0]!;
+
+/** Whether `patch` holds Commodities choices and nothing else. */
+const onlyChoices = (patch: UiPrefsPatch): boolean => Object.keys(patch).join() === "reportCommodities";
+
 /**
  * Saves go out one at a time, in order: each absolute value must land after
  * the one before it, or a burst of zoom presses could save an older scale.
@@ -320,12 +332,20 @@ async function sendPending(): Promise<boolean> {
     try {
         // The answer is NOT applied to the state: the user may have changed
         // more since this went out, and applying it would undo that.
-        const answer = decodeUiPrefsState(await new LedgelineApi(uiServerUrl).patchUiPrefs(body));
-        uiNotices = describeIssues(answer.issues);
+        const answer = decodeUiPrefsState(await new LedgelineApi(uiServerUrl).patchUiPrefs(storedPrefs(body)));
+        const unsaved = answer.issues.find((issue) => issue.file === GLOBAL_PREFS_FILE && issue.key === null);
+        if (body.reportCommodities !== undefined) choicesNotKept = unsaved === undefined ? null : `${unsaved.file} ${firstClause(unsaved.message)}`;
+        // The page says so beside the choice, so the notice needn't as well.
+        uiNotices = describeIssues(onlyChoices(body) ? answer.issues.filter((issue) => issue !== unsaved) : answer.issues);
         uiLocalKeys = answer.localKeys;
         return true;
     } catch (cause) {
         const message = cause instanceof Error ? cause.message : String(cause);
+        if (body.reportCommodities !== undefined) choicesNotKept = firstClause(message);
+        if (onlyChoices(body)) {
+            console.warn("[settings] saving a Commodities choice failed", cause);
+            return false;
+        }
         uiNotices = [...uiNotices.filter((n) => !n.startsWith("Couldn't save")), `Couldn't save view settings: ${message}`];
         console.warn("[settings] saving UI preferences failed", cause);
         return false;
@@ -424,7 +444,7 @@ async function loadUiPrefs(serverUrl: string): Promise<void> {
         let migrated = Object.keys(legacy).length > 0 && Object.keys(move).length === 0;
         if (Object.keys(move).length > 0) {
             try {
-                answer = decodeUiPrefsState(await api.patchUiPrefs(move));
+                answer = decodeUiPrefsState(await api.patchUiPrefs(storedPrefs(move)));
                 migrated = true;
             } catch (cause) {
                 // Keep the blob for next time, and its values for this session.
@@ -434,6 +454,7 @@ async function loadUiPrefs(serverUrl: string): Promise<void> {
             if (mine !== uiLoads) return;
         }
         applyUiPrefs(answer.prefs);
+        choicesNotKept = null;
         uiNotices = describeIssues(answer.issues);
         uiLocalKeys = answer.localKeys;
         uiServerUrl = serverUrl;
@@ -927,16 +948,25 @@ export const settings = {
         state.recognitionRows = mode;
         save({recognitionRows: mode});
     },
-    /** Each Reports tab's Commodities choice, per ledger. A link's own choice wins over it. */
+    /** Each view's Commodities choice, per ledger; null where none was made (`CommodityChoices`). A link's own choice wins over it. */
     get reportCommodities(): CommodityChoices {
         return state.reportCommodities;
     },
-    /** Remember one tab's Commodities choice. The whole set is saved, so a ledger file holds all three tabs. */
+    /** Why this session's Commodities choices will be forgotten when Ledgeline closes, or null when they are saved. */
+    get choicesNotKept(): string | null {
+        return choicesNotKept;
+    },
+    /**
+     * Remember one view's Commodities choice: that view's alone, so a file
+     * holds only choices somebody made. Sent at once, not after the debounce:
+     * quitting, or opening other books, within it would lose the choice, or
+     * keep it for the other books.
+     */
     setReportCommodities(tab: CommodityView, choice: CommodityChoice): void {
         const clean = cleanCommodityChoice(choice);
         if (sameChoice(state.reportCommodities[tab], clean)) return;
         state.reportCommodities = Object.freeze({...state.reportCommodities, [tab]: clean});
-        save({reportCommodities: state.reportCommodities});
+        save({reportCommodities: {[tab]: clean}}, true);
     },
     /** How far back the invoice ↔ payment matcher looks, clamped to 0 (no limit)–3650 days. */
     get settlementLookbackDays(): number {

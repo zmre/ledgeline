@@ -50,6 +50,28 @@ describe("COMPONENT TxnDetailBody", () => {
         expect(screen.getByTestId("detail-description").tagName).toBe("H2");
     });
 
+    it("shows no ids, and no tags line or comment for an entry with only those", async () => {
+        const {rerender} = render(TxnDetailBody, {
+            txn: {
+                ...TXN,
+                comment: "wire received, id: st-1, invoice: 2001, id: st-2",
+                tags: [
+                    ["id", "st-1"],
+                    ["invoice", "2001"],
+                    ["id", "st-2"],
+                ],
+            },
+        });
+        expect(screen.getByTestId("detail-comment").textContent).toBe("wire received");
+        expect(screen.getByTestId("detail-tags").textContent).toBe("Tags: invoice:2001");
+        await rerender({txn: {...TXN, comment: "id: st-1", tags: [["id", "st-1"]]}});
+        expect(screen.queryByTestId("detail-comment")).toBeNull();
+        expect(screen.queryByTestId("detail-tags")).toBeNull();
+        // A value with a space in it is a person's own note.
+        await rerender({txn: {...TXN, comment: "id: ask Anna", tags: [["id", "ask Anna"]]}});
+        expect(screen.getByTestId("detail-tags").textContent).toBe("Tags: id:ask Anna");
+    });
+
     it("says which CSV row an entry was made from, and nothing for any other", async () => {
         const {rerender} = render(TxnDetailBody, {txn: TXN});
         expect(screen.queryByTestId("detail-csv")).toBeNull();

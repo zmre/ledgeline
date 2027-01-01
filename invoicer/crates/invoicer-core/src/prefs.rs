@@ -8,6 +8,7 @@ use ledgeline_core::ui_prefs::{
     RECEIVABLE_MATCHING, SETTLEMENT_LEAD_DAYS, SETTLEMENT_LOOKBACK_DAYS, SETTLEMENT_TOLERANCE_BPS,
     SKIPPED_UPDATE_VERSION, Schema, Spec, THEME, TIME_LONG_RUNNING, TIME_OTHER, TIME_PERSON,
     TIME_PINNED, TIME_RUNNING_SHOWS, TIME_STEP, TIME_WEEKLY_TARGET, UI_SCALE, UiPrefsSession, flag,
+    ledger_key,
 };
 use ledgeline_core::vault::{Vault, VaultPath};
 use std::path::PathBuf;
@@ -152,7 +153,7 @@ pub fn ledger_of(vault: &Arc<dyn Vault>, main: &VaultPath) -> (LedgerSlot, Strin
 /// main journal is `main` by: its key in `vault`, as text.
 #[must_use]
 pub fn ledger_id(vault: &dyn Vault, main: &VaultPath) -> String {
-    vault.key(main).to_string_lossy().into_owned()
+    ledger_key(&vault.key(main))
 }
 
 /// The context that reads and saves the invoicer's preferences for the books

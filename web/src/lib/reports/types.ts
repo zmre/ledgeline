@@ -909,6 +909,10 @@ export interface CashFlowStatement {
     sections: CfSection[];
     /** Effect of exchange rates on cash; empty in a single-currency journal. */
     exchange: CfColumns;
+    /** Filtered reports only: cash the accounts held when the books began. */
+    fromStarting?: CfColumns;
+    /** Filtered reports only: cash moved in from, or out to, accounts the filter leaves out. */
+    fromRest?: CfColumns;
     netChange: CfColumns;
     cash: CfCashLine[];
     beginningCash: CfColumns;

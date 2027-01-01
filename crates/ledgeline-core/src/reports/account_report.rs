@@ -46,6 +46,7 @@ use super::mixed_amount::MixedAmount;
 use super::periods::{Interval, add_days, range_buckets};
 use super::types::{PeriodRow, ReportMeta};
 use crate::model::Transaction;
+use crate::scope::Entries;
 
 /// Which kind of account a section holds, in the order sections are shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -343,6 +344,9 @@ pub(crate) fn account_report_restarting(
 ///   the valued closing balance less the opening one valued the day before
 ///   `opts.from`, so the price move is in it.
 ///
+/// Given a [`Scope`](crate::scope::Scope)'s entries it lists what the matching
+/// postings add up to, as `hledger balance QUERY` does.
+///
 /// What no price reaches stays as itself and is named in the report's `meta`,
 /// and a figure valued through a cost-implied price names that price there.
 ///
@@ -350,8 +354,8 @@ pub(crate) fn account_report_restarting(
 /// [`ReportError::Unconvertible`] when `conversion` names a target nothing in
 /// the report converts into; [`ReportError`] on decimal overflow or bad bucket
 /// math.
-pub fn account_report_converted(
-    txns: &[Transaction],
+pub fn account_report_converted<'t>(
+    txns: impl Into<Entries<'t>>,
     prices: &ReportPrices,
     conversion: &Conversion,
     opts: &AccountReportOpts<'_>,
@@ -363,9 +367,9 @@ pub fn account_report_converted(
     let mut direct: Vec<BTreeMap<String, MixedAmount>> = vec![BTreeMap::new(); spans.len()];
     let mut opening: BTreeMap<String, MixedAmount> = BTreeMap::new();
     let mut readings: HashMap<&str, Reading> = HashMap::new();
-    for txn in txns {
-        for posting in &txn.postings {
-            let date = effective_date(txn, posting);
+    for entry in txns.into() {
+        for posting in entry.postings() {
+            let date = effective_date(entry.txn, posting);
             if date > opts.to {
                 continue;
             }

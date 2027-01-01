@@ -1,0 +1,542 @@
+; Invented books for Reports → Custom: a household, and in club/ a second journal.
+
+commodity $1,000.00
+account assets:checking
+account expenses:groceries
+account expenses:dining
+account expenses:transport
+account expenses:home
+account income:salary
+account equity:opening
+
+2026-01-01 Opening balance
+    assets:checking            $4,200.00
+    equity:opening
+
+2026-01-01 Fernhill Studio
+    assets:checking            $3,150.00
+    income:salary
+
+2026-01-03 Noodle Harbour
+    expenses:dining            $54.93
+    assets:checking
+
+2026-01-04 Corner Greengrocer
+    expenses:groceries         $37.71
+    assets:checking
+
+2026-01-05 Corner Greengrocer
+    expenses:groceries         $26.78
+    assets:checking
+
+2026-01-08 Noodle Harbour
+    expenses:dining            $25.27
+    assets:checking
+
+2026-01-09 Blue Door Cafe
+    expenses:dining            $8.09
+    assets:checking
+
+2026-01-12 Tallow & Rye
+    expenses:groceries         $107.50
+    assets:checking
+
+2026-01-14 Tallow & Rye
+    expenses:groceries         $93.24
+    assets:checking
+
+2026-01-15 Blue Door Cafe
+    expenses:dining            $12.02
+    assets:checking
+
+2026-01-15 Tramway
+    expenses:transport         $30.00
+    assets:checking
+
+2026-01-20 Birch Hardware
+    expenses:home              $30.48
+    assets:checking
+
+2026-02-01 Fernhill Studio
+    assets:checking            $3,150.00
+    income:salary
+
+2026-02-03 Corner Greengrocer
+    expenses:groceries         $41.43
+    assets:checking
+
+2026-02-03 Noodle Harbour
+    expenses:dining            $42.93
+    assets:checking
+
+2026-02-06 Blue Door Cafe
+    expenses:dining            $13.49
+    assets:checking
+
+2026-02-06 Noodle Harbour
+    expenses:dining            $33.85
+    assets:checking
+
+2026-02-09 Tallow & Rye
+    expenses:groceries         $92.27
+    assets:checking
+
+2026-02-20 Birch Hardware
+    expenses:home              $86.40
+    assets:checking
+
+2026-02-20 Blue Door Cafe
+    expenses:dining            $10.70
+    assets:checking
+
+2026-02-20 Corner Greengrocer
+    expenses:groceries         $32.05
+    assets:checking
+
+2026-02-20 Tallow & Rye
+    expenses:groceries         $107.49
+    assets:checking
+
+2026-02-23 Tramway
+    expenses:transport         $30.00
+    assets:checking
+
+2026-03-01 Fernhill Studio
+    assets:checking            $3,150.00
+    income:salary
+
+2026-03-04 Birch Hardware
+    expenses:home              $86.80
+    assets:checking
+
+2026-03-08 Corner Greengrocer
+    expenses:groceries         $29.91
+    assets:checking
+
+2026-03-08 Tallow & Rye
+    expenses:groceries         $79.88
+    assets:checking
+
+2026-03-09 Blue Door Cafe
+    expenses:dining            $16.53
+    assets:checking
+
+2026-03-12 Noodle Harbour
+    expenses:dining            $39.83
+    assets:checking
+
+2026-03-16 Blue Door Cafe
+    expenses:dining            $11.34
+    assets:checking
+
+2026-03-19 Noodle Harbour
+    expenses:dining            $38.54
+    assets:checking
+
+2026-03-19 Tallow & Rye
+    expenses:groceries         $96.18
+    assets:checking
+
+2026-03-20 Corner Greengrocer
+    expenses:groceries         $19.43
+    assets:checking
+
+2026-03-24 Tramway
+    expenses:transport         $30.00
+    assets:checking
+
+2026-04-01 Fernhill Studio
+    assets:checking            $3,150.00
+    income:salary
+
+2026-04-04 Corner Greengrocer
+    expenses:groceries         $20.83
+    assets:checking
+
+2026-04-11 Corner Greengrocer
+    expenses:groceries         $32.62
+    assets:checking
+
+2026-04-12 Birch Hardware
+    expenses:home              $57.52
+    assets:checking
+
+2026-04-12 Noodle Harbour
+    expenses:dining            $29.17
+    assets:checking
+
+2026-04-12 Tallow & Rye
+    expenses:groceries         $97.01
+    assets:checking
+
+2026-04-15 Noodle Harbour
+    expenses:dining            $29.61
+    assets:checking
+
+2026-04-17 Blue Door Cafe
+    expenses:dining            $12.06
+    assets:checking
+
+2026-04-18 Tallow & Rye
+    expenses:groceries         $85.77
+    assets:checking
+
+2026-04-19 Tramway
+    expenses:transport         $30.00
+    assets:checking
+
+2026-04-23 Blue Door Cafe
+    expenses:dining            $7.93
+    assets:checking
+
+2026-05-01 Fernhill Studio
+    assets:checking            $3,150.00
+    income:salary
+
+2026-05-04 Corner Greengrocer
+    expenses:groceries         $38.16
+    assets:checking
+
+2026-05-10 Corner Greengrocer
+    expenses:groceries         $29.38
+    assets:checking
+
+2026-05-11 Tramway
+    expenses:transport         $30.00
+    assets:checking
+
+2026-05-13 Tallow & Rye
+    expenses:groceries         $90.53
+    assets:checking
+
+2026-05-20 Tallow & Rye
+    expenses:groceries         $100.25
+    assets:checking
+
+2026-05-22 Blue Door Cafe
+    expenses:dining            $13.94
+    assets:checking
+
+2026-05-23 Birch Hardware
+    expenses:home              $58.38
+    assets:checking
+
+2026-05-23 Blue Door Cafe
+    expenses:dining            $16.86
+    assets:checking
+
+2026-05-23 Noodle Harbour
+    expenses:dining            $26.21
+    assets:checking
+
+2026-05-25 Noodle Harbour
+    expenses:dining            $47.85
+    assets:checking
+
+2026-06-01 Fernhill Studio
+    assets:checking            $3,150.00
+    income:salary
+
+2026-06-03 Corner Greengrocer
+    expenses:groceries         $23.24
+    assets:checking
+
+2026-06-09 Noodle Harbour
+    expenses:dining            $37.53
+    assets:checking
+
+2026-06-10 Birch Hardware
+    expenses:home              $103.30
+    assets:checking
+
+2026-06-10 Blue Door Cafe
+    expenses:dining            $17.60
+    assets:checking
+
+2026-06-11 Corner Greengrocer
+    expenses:groceries         $21.10
+    assets:checking
+
+2026-06-15 Tramway
+    expenses:transport         $30.00
+    assets:checking
+
+2026-06-16 Blue Door Cafe
+    expenses:dining            $11.82
+    assets:checking
+
+2026-06-16 Tallow & Rye
+    expenses:groceries         $79.06
+    assets:checking
+
+2026-06-17 Noodle Harbour
+    expenses:dining            $26.74
+    assets:checking
+
+2026-06-21 Tallow & Rye
+    expenses:groceries         $67.62
+    assets:checking
+
+2026-07-01 Fernhill Studio
+    assets:checking            $3,150.00
+    income:salary
+
+2026-07-06 Birch Hardware
+    expenses:home              $101.31
+    assets:checking
+
+2026-07-06 Corner Greengrocer
+    expenses:groceries         $19.99
+    assets:checking
+
+2026-07-06 Corner Greengrocer
+    expenses:groceries         $23.57
+    assets:checking
+
+2026-07-09 Noodle Harbour
+    expenses:dining            $24.41
+    assets:checking
+
+2026-07-11 Blue Door Cafe
+    expenses:dining            $7.05
+    assets:checking
+
+2026-07-13 Tallow & Rye
+    expenses:groceries         $94.77
+    assets:checking
+
+2026-07-14 Tallow & Rye
+    expenses:groceries         $107.97
+    assets:checking
+
+2026-07-15 Blue Door Cafe
+    expenses:dining            $13.42
+    assets:checking
+
+2026-07-20 Noodle Harbour
+    expenses:dining            $30.20
+    assets:checking
+
+2026-07-21 Tramway
+    expenses:transport         $30.00
+    assets:checking
+
+2026-08-01 Fernhill Studio
+    assets:checking            $3,150.00
+    income:salary
+
+2026-08-03 Corner Greengrocer
+    expenses:groceries         $28.96
+    assets:checking
+
+2026-08-08 Birch Hardware
+    expenses:home              $70.08
+    assets:checking
+
+2026-08-08 Tramway
+    expenses:transport         $30.00
+    assets:checking
+
+2026-08-14 Blue Door Cafe
+    expenses:dining            $8.24
+    assets:checking
+
+2026-08-14 Noodle Harbour
+    expenses:dining            $37.53
+    assets:checking
+
+2026-08-18 Tallow & Rye
+    expenses:groceries         $107.61
+    assets:checking
+
+2026-08-22 Blue Door Cafe
+    expenses:dining            $11.81
+    assets:checking
+
+2026-08-22 Tallow & Rye
+    expenses:groceries         $94.46
+    assets:checking
+
+2026-08-23 Noodle Harbour
+    expenses:dining            $51.13
+    assets:checking
+
+2026-08-26 Corner Greengrocer
+    expenses:groceries         $40.85
+    assets:checking
+
+2026-09-01 Fernhill Studio
+    assets:checking            $3,150.00
+    income:salary
+
+2026-09-03 Tallow & Rye
+    expenses:groceries         $66.91
+    assets:checking
+
+2026-09-05 Corner Greengrocer
+    expenses:groceries         $40.77
+    assets:checking
+
+2026-09-05 Tallow & Rye
+    expenses:groceries         $78.32
+    assets:checking
+
+2026-09-06 Blue Door Cafe
+    expenses:dining            $14.61
+    assets:checking
+
+2026-09-08 Noodle Harbour
+    expenses:dining            $44.88
+    assets:checking
+
+2026-09-13 Blue Door Cafe
+    expenses:dining            $14.23
+    assets:checking
+
+2026-09-17 Birch Hardware
+    expenses:home              $139.14
+    assets:checking
+
+2026-09-17 Tramway
+    expenses:transport         $30.00
+    assets:checking
+
+2026-09-20 Corner Greengrocer
+    expenses:groceries         $21.63
+    assets:checking
+
+2026-09-21 Noodle Harbour
+    expenses:dining            $24.87
+    assets:checking
+
+2026-10-01 Fernhill Studio
+    assets:checking            $3,150.00
+    income:salary
+
+2026-10-02 Noodle Harbour
+    expenses:dining            $30.98
+    assets:checking
+
+2026-10-02 Tramway
+    expenses:transport         $30.00
+    assets:checking
+
+2026-10-05 Corner Greengrocer
+    expenses:groceries         $35.99
+    assets:checking
+
+2026-10-11 Birch Hardware
+    expenses:home              $137.31
+    assets:checking
+
+2026-10-11 Tallow & Rye
+    expenses:groceries         $66.12
+    assets:checking
+
+2026-10-16 Tallow & Rye
+    expenses:groceries         $85.06
+    assets:checking
+
+2026-10-18 Blue Door Cafe
+    expenses:dining            $11.34
+    assets:checking
+
+2026-10-24 Blue Door Cafe
+    expenses:dining            $13.52
+    assets:checking
+
+2026-10-24 Noodle Harbour
+    expenses:dining            $29.49
+    assets:checking
+
+2026-10-25 Corner Greengrocer
+    expenses:groceries         $24.35
+    assets:checking
+
+2026-11-01 Fernhill Studio
+    assets:checking            $3,150.00
+    income:salary
+
+2026-11-04 Tallow & Rye
+    expenses:groceries         $95.42
+    assets:checking
+
+2026-11-07 Corner Greengrocer
+    expenses:groceries         $26.54
+    assets:checking
+
+2026-11-09 Corner Greengrocer
+    expenses:groceries         $30.78
+    assets:checking
+
+2026-11-10 Tallow & Rye
+    expenses:groceries         $86.88
+    assets:checking
+
+2026-11-14 Birch Hardware
+    expenses:home              $107.48
+    assets:checking
+
+2026-11-22 Noodle Harbour
+    expenses:dining            $31.58
+    assets:checking
+
+2026-11-26 Blue Door Cafe
+    expenses:dining            $17.23
+    assets:checking
+
+2026-11-26 Noodle Harbour
+    expenses:dining            $41.09
+    assets:checking
+
+2026-11-27 Blue Door Cafe
+    expenses:dining            $16.46
+    assets:checking
+
+2026-11-27 Tramway
+    expenses:transport         $30.00
+    assets:checking
+
+2026-12-01 Fernhill Studio
+    assets:checking            $3,150.00
+    income:salary
+
+2026-12-02 Corner Greengrocer
+    expenses:groceries         $41.75
+    assets:checking
+
+2026-12-05 Birch Hardware
+    expenses:home              $43.36
+    assets:checking
+
+2026-12-09 Tallow & Rye
+    expenses:groceries         $71.60
+    assets:checking
+
+2026-12-10 Noodle Harbour
+    expenses:dining            $30.58
+    assets:checking
+
+2026-12-13 Tramway
+    expenses:transport         $30.00
+    assets:checking
+
+2026-12-16 Blue Door Cafe
+    expenses:dining            $16.70
+    assets:checking
+
+2026-12-17 Tallow & Rye
+    expenses:groceries         $79.07
+    assets:checking
+
+2026-12-21 Noodle Harbour
+    expenses:dining            $56.52
+    assets:checking
+
+2026-12-25 Blue Door Cafe
+    expenses:dining            $18.86
+    assets:checking
+
+2026-12-27 Corner Greengrocer
+    expenses:groceries         $24.71
+    assets:checking

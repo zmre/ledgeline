@@ -62,9 +62,9 @@ use thiserror::Error;
 pub use account_class::{AccountClass, account_classes, infer_bs_term};
 pub use account_groups::{
     AccountGroups, BS_GROUP_TAG, BS_TERM_TAG, BsTerm, CASH_GROUP, GroupSource, INVESTMENTS_GROUP,
-    IS_GROUP_TAG, RETAINED_EARNINGS_GROUP, VALUATION_ADJUSTMENT_GROUP, account_groups,
-    account_groups_from, bs_terms, declared_bs_terms, declared_groups, declared_groups_from,
-    group_rank, parse_bs_term_tag, resolve_bs_term,
+    IS_GROUP_TAG, REST_OF_BOOKS_GROUP, RETAINED_EARNINGS_GROUP, STARTING_BALANCES_GROUP,
+    VALUATION_ADJUSTMENT_GROUP, account_groups, account_groups_from, bs_terms, declared_bs_terms,
+    declared_groups, declared_groups_from, group_rank, parse_bs_term_tag, resolve_bs_term,
 };
 pub use account_periods::{AccountPeriodsOpts, BalanceMode, account_periods};
 pub use account_report::{
@@ -86,9 +86,9 @@ pub use balance_sheet::{
     balance_sheet_grouped, pivot_balance_sheets,
 };
 pub use budget::{
-    BudgetCell, BudgetGaps, BudgetOpts, BudgetReport, BudgetRow, GapRow, RangeGoals, UNBUDGETED,
-    budget_gaps, budget_gaps_converted, budget_report, budget_report_converted, first_date,
-    range_goals,
+    BudgetCell, BudgetGaps, BudgetOpts, BudgetReport, BudgetRow, GapRow, Goals, RangeGoals,
+    UNBUDGETED, budget_gaps, budget_gaps_converted, budget_report, budget_report_converted,
+    first_date, range_goals,
 };
 pub use budget_summary::{
     BarLabel, BudgetBar, BudgetHealth, BudgetLine, BudgetSection, BudgetSectionKind, BudgetSummary,
@@ -103,7 +103,7 @@ pub use cash_flow_statement::{
 };
 pub use conversion::{
     CommodityFilter, CommodityTally, Conversion, Converted, Converter, Money, NetWorthFigure,
-    ReportCommodities, ReportPrices, ShowIn,
+    ReportCommodities, ReportPrices, ShowIn, main_money,
 };
 pub use flows::{
     FlowGraph, FlowLink, FlowNode, FlowOpts, FlowReport, FlowSide, income_statement_flows,
@@ -139,7 +139,7 @@ pub use saas::{
     BillingCustomers, Bridge, BridgeCustomers, COVERAGE_MIN_DEFAULT, CUSTOMER_ID_TAG, CUSTOMER_TAG,
     CustomerMove, CustomerRow, CustomerShare, HiddenReason, RunwayBasis, SaasAvailability,
     SaasMonth, SaasOpts, SaasPeriodMetrics, SaasReport, SegmentBreakdown, SegmentRow,
-    TOP_N_DEFAULT, UNASSIGNED, saas_metrics,
+    TOP_N_DEFAULT, UNASSIGNED, saas_metrics, saas_metrics_of,
 };
 pub use statement_shape::StatementShape;
 pub use subscriptions::{

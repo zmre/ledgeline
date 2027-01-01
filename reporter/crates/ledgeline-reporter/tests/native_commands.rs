@@ -376,6 +376,9 @@ fn subscriptions_and_insights() {
             line("GitHub", &["$4.00", "$48.00", "5"]),
         ]
     );
+    // Only what they cost in a year adds up.
+    let unsummed: Vec<bool> = table.columns.iter().map(|c| c.unsummed).collect();
+    assert_eq!(unsummed, [true, false, true]);
     let insights = native(&books(), "insights -b 2026-07-01 -e 2026-12-01");
     let revenue = &insights.rows[0];
     assert_eq!(revenue.name, "Revenue");

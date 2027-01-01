@@ -84,6 +84,10 @@ A folder with no reports opens on Metrics. <kbd>g</kbd> <kbd>r</kbd> and <kbd>g<
 
 **Hide the bars** (<kbd>⌘.</kbd>, or the chevron right of Settings) hides the options bars under the top bar and the quick log button, which leaves more room for a dashboard on a screen nobody is driving. The same key brings them back.
 
+## Showing a chart in Ledgeline
+
+Ledgeline can show one chart or table from a report on its own Reports page, without Reporter running. See [Custom](../reports/custom.md).
+
 ## Keeping dashboards up to date
 
 If Ledgeline has [bank sync](../imports/bank-sync.md) or [watched files](../imports/watched-files.md) and [fetchers](../imports/fetcher.md) set up for the books a folder reads, Reporter runs that sync too, so a dashboard left open on a screen keeps up without Ledgeline running. Reporter has no sync settings of its own: connections, sources and rules are set up in Ledgeline, and Reporter uses them as they are.

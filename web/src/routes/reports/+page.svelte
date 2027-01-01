@@ -23,9 +23,11 @@
     import AccountReportControls from "#lib/reports/ui/AccountReportControls.svelte";
     import AccountReportView from "#lib/reports/ui/AccountReportView.svelte";
     import AccountMetricsChart from "#lib/reports/ui/AccountMetricsChart.svelte";
+    import ChoiceNotKept from "#lib/components/ChoiceNotKept.svelte";
+    import Refreshing from "#lib/components/Refreshing.svelte";
     import {chartCommodity} from "#lib/reports/ui/accountMetrics.js";
     import {filterAccountReport} from "#lib/reports/ui/accountReportRows.js";
-    import {choiceNote, choiceOffer, commodityQuery, type CommodityChoice} from "#lib/components/commodityChoice.js";
+    import {choiceNote, choiceOffer, commodityQuery, offersChoice, shownChoice, type CommodityChoice} from "#lib/components/commodityChoice.js";
     import {commodityName} from "#lib/format/amounts.js";
     import InsightsDashboard from "#lib/reports/ui/insights/InsightsDashboard.svelte";
     import BalanceSheetView from "#lib/reports/ui/BalanceSheetView.svelte";
@@ -37,7 +39,12 @@
     import ReportControls from "#lib/reports/ui/ReportControls.svelte";
     import ReportTable from "#lib/reports/ui/ReportTable.svelte";
     import ReportTabs from "#lib/reports/ui/ReportTabs.svelte";
+    import CustomReportPanel from "#lib/reports/ui/custom/CustomReportPanel.svelte";
+    import CustomExport from "#lib/reports/ui/custom/CustomExport.svelte";
     import SubscriptionsPanel from "#lib/reports/ui/subscriptions/SubscriptionsPanel.svelte";
+    import {filteredNames} from "#lib/export/filtered.js";
+    import FilterNotes from "#lib/filters/FilterNotes.svelte";
+    import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
     import {createEndSync} from "#lib/reports/ui/endSync.js";
     import {
         budgetRedirect,
@@ -57,9 +64,11 @@
         type ReportParams,
         type ReportTab,
     } from "#lib/reports/ui/params.js";
+    import type {Filtered} from "#lib/filters/types.js";
     import type {AccountReport, ReportCommodities} from "#lib/reports/types.js";
     import type {FlowsPanel} from "#lib/reports/ui/sankeyModel.js";
     import {reportsEnd} from "#lib/stores/reportsEnd.js";
+    import {customReport} from "#lib/stores/customReport.svelte.js";
     import {fetchSaasDetail, saas} from "#lib/stores/saas.svelte.js";
     import {exportsStartup} from "#lib/reports/ui/insights/startup.js";
     import {today} from "#lib/reports/periods.js";
@@ -188,7 +197,7 @@
     // to depend on them even on the run where it declines to write.
     const mirror = searchMirror();
     $effect(() => {
-        const search = paramsToSearch(params);
+        const search = reportFilter.inSearch(paramsToSearch(params));
         if (!restored) return;
         mirror.write(search);
     });
@@ -224,7 +233,7 @@
 
     // Tabs that own their data + controls: they load from their own stores, so the
     // shared reports store, the controls bar, and the export button all sit out.
-    const SELF_HOSTED: ReportTab[] = ["insights", "subs"];
+    const SELF_HOSTED: ReportTab[] = ["insights", "subs", "custom"];
     const selfHosted = $derived(SELF_HOSTED.includes(params.tab));
 
     // Fetch the native report whenever the active tab's query changes, the server
@@ -233,7 +242,7 @@
     // on the same port), and keying on the URL alone meant this page never
     // retried after one (FE-5d). `journal.changes` is in it so a refresh or a
     // change on disk redraws the report on screen.
-    const reportQuery = $derived(buildReportQuery(params));
+    const reportQuery = $derived({...buildReportQuery(params), ...reportFilter.param});
     const loadKey = $derived({url: settings.serverUrl, nonce: settings.serverNonce, changes: journal.changes, query: reportQuery});
     $effect(() => {
         const {url, query} = loadKey;
@@ -266,7 +275,7 @@
      */
     const accountsShownIn = $derived.by(() => {
         const held = reports.query;
-        return held?.tab === "accounts" ? held.valueIn : null;
+        return held?.tab === "accounts" ? (held.valueIn ?? reports.report?.mainMoney ?? null) : null;
     });
 
     /**
@@ -278,10 +287,12 @@
         return filterAccountReport(current, accountFilter);
     }
 
-    /** The export's note on the Commodities choice: ", in $, without TOK"; nothing when As recorded. */
+    /** The export's note on the commodities it is in: ", in $, without TOK"; nothing when As recorded, or for books in one commodity. */
     function commodityNote(): string {
         if (!hasCommodityChoice(params.tab)) return "";
-        const note = choiceNote(params.commodities[params.tab]);
+        const choice = params.commodities[params.tab];
+        if (choice === null && !offersChoice(offeredCommodities)) return "";
+        const note = choiceNote(shownChoice(choice, mainMoney));
         return note === "" ? "" : `, ${note}`;
     }
 
@@ -305,6 +316,8 @@
         if (report === null || loadedTab !== params.tab || !("commodities" in report)) return null;
         return report.commodities ?? null;
     });
+    /** What the held report is in when its choice was left to the engine: the books' main money. */
+    const mainMoney = $derived(loadedTab === params.tab ? (report?.mainMoney ?? null) : null);
     /** …and while the engine refuses the tab's choice, still offered, saying why, so it can be changed back. */
     const commodityOffer = $derived(choiceOffer(offeredCommodities, reports.status, reports.error));
 
@@ -318,7 +331,7 @@
      * statement reading December is not stale, it is wrong.
      */
     // The P&L's Commodities choice applies to its diagrams too.
-    const flowsQuery = $derived({from: params.from, to: params.to, ...commodityQuery(params.commodities.is)});
+    const flowsQuery = $derived({from: params.from, to: params.to, ...commodityQuery(params.commodities.is), ...reportFilter.param});
     // The gate (a configured server, the P&L tab, and at least one panel
     // expanded) lives in `loadFlowsWhenWatched`. It reads the open flags and
     // the reconnect nonce itself, so expanding a panel after both were shut
@@ -376,6 +389,7 @@
     /** Whether the Cash flow choice leaves commodities out, which can keep its statement from reconciling. */
     const cfFiltered = $derived.by(() => {
         const choice = params.commodities.cf;
+        if (choice === null) return false;
         return "only" in choice ? choice.only.length > 0 : choice.except.length > 0;
     });
 
@@ -395,8 +409,10 @@
         switch (params.tab) {
             case "insights":
             case "subs":
-                // Self-hosted: Insights' startup export builds its own name
-                // (`runSaasExport`), and Subscriptions has none.
+            case "custom":
+                // Self-hosted: Insights' startup export builds its own names
+                // (`runSaasExport`), Custom's come from the engine, and
+                // Subscriptions has none.
                 return {title: TAB_LABELS[params.tab], params: "", filename: "report.xlsx"};
             case "bs":
                 // No depth: the tab has no such control and asks the engine for
@@ -442,31 +458,44 @@
      * with the per-customer matrix, which the dashboard never asks for.
      */
     const saasExportable = $derived(
-        params.tab === "insights" && exportsStartup(saas.view, saas.query, saas.value, {start: params.insStart, end: params.insEnd})
+        params.tab === "insights" && exportsStartup(saas.view, saas.query, saas.value, {start: params.insStart, end: params.insEnd, ...reportFilter.param})
     );
 
     async function runSaasExport(): Promise<void> {
         // The same asOf the dashboard's report was built with, so the workbook
         // and the screen agree on which months are complete.
-        const report = await fetchSaasDetail(settings.serverUrl ?? "", {start: params.insStart, end: params.insEnd, asOf: saas.query?.asOf ?? today()});
+        const filter = reportFilter.param;
+        const report = await fetchSaasDetail(settings.serverUrl ?? "", {
+            start: params.insStart,
+            end: params.insEnd,
+            asOf: saas.query?.asOf ?? today(),
+            ...filter,
+        });
         const {start, end} = report.period;
-        await exportSaasXlsx(report, {title: "Startup metrics", params: `${start} to ${end}`}, `startup-metrics-${start}-to-${end}.xlsx`);
+        const names = filteredNames({title: "Startup metrics", params: `${start} to ${end}`, filename: `startup-metrics-${start}-to-${end}.xlsx`}, filter.q);
+        await exportSaasXlsx(report, names, names.filename);
     }
 
+    /** Custom exports the table of the block on screen, when it was drawn. */
+    const customExport = $derived.by(() => {
+        const block = params.tab === "custom" && customReport.view === "data" ? (customReport.value?.shown ?? null) : null;
+        return block === null || block.problem !== null || block.block?.hasTable !== true ? null : block;
+    });
+
     /** Export the current report — the tagged shapes own their builders; nw uses exportXlsx. */
-    function runExport(current: AnyReport): Promise<void> {
-        const meta = {title: exportInfo.title, params: exportInfo.params};
-        if (!("kind" in current)) return exportXlsx(current, meta, exportInfo.filename);
+    function runExport(current: Filtered<AnyReport>): Promise<void> {
+        const {filename, ...meta} = filteredNames(exportInfo, current.filter?.query);
+        if (!("kind" in current)) return exportXlsx(current, meta, filename);
         switch (current.kind) {
             case "balanceSheet":
             case "balanceSheetColumns":
-                return exportBalanceSheetXlsx(current, meta, exportInfo.filename);
+                return exportBalanceSheetXlsx(current, meta, filename);
             case "incomeStatement":
-                return exportIncomeStatementXlsx(current, meta, exportInfo.filename);
+                return exportIncomeStatementXlsx(current, meta, filename);
             case "cashFlow":
-                return exportCashFlowXlsx(current, meta, exportInfo.filename, current.base ?? journal.dominantCommodity);
+                return exportCashFlowXlsx(current, meta, filename, current.base ?? journal.dominantCommodity);
             case "accounts":
-                return exportAccountReportXlsx(accountsShown(current), meta, exportInfo.filename);
+                return exportAccountReportXlsx(accountsShown(current), meta, filename);
         }
     }
 </script>
@@ -481,6 +510,8 @@
             <ExportButton run={() => runExport(current)} />
         {:else if saasExportable}
             <ExportButton run={runSaasExport} label="Export startup metrics as xlsx" />
+        {:else if customExport !== null && settings.serverUrl !== null}
+            <CustomExport serverUrl={settings.serverUrl} shown={customExport} />
         {/if}
     </div>
 
@@ -490,10 +521,12 @@
             {maxDepth}
             commodities={commodityOffer.offer}
             commoditiesRefusal={commodityOffer.refusal}
+            {mainMoney}
             onCommodities={chooseCommodities}
             onDepth={chooseDepth}
         />
     {/if}
+    <ChoiceNotKept />
 
     {#if unpriced.length > 0}
         <div class="alert rounded-box px-3 py-2 text-sm alert-warning" role="alert" data-testid="unpriced-warning">
@@ -524,53 +557,58 @@
             choice={params.commodities.subs}
             onCommodities={(choice) => chooseInPanel("subs", choice)}
         />
+    {:else if params.tab === "custom"}
+        <CustomReportPanel serverUrl={settings.serverUrl} />
     {:else}
-        <AsyncSection
-            {view}
-            value={shown}
-            error={reports.error}
-            testid="reports-error"
-            label="the report"
-            loadingLabel="Loading reports"
-            onRetry={() => void reports.load(settings.serverUrl ?? "", reportQuery)}
-        >
-            {#snippet children(current)}
-                {#if "kind" in current}
-                    {#if current.kind === "balanceSheet" || current.kind === "balanceSheetColumns"}
-                        <BalanceSheetView report={current} {styles} depthSpec={conf?.effectiveDepth.balancesheet ?? null} />
-                    {:else if current.kind === "accounts"}
-                        {@const narrowed = accountsShown(current)}
-                        <div class="mb-2">
-                            <AccountReportControls report={current} bind:selected={accountFilter} bind:empty={params.empty} />
-                        </div>
-                        <!-- The chart sits above the table it draws. -->
-                        <AccountMetricsChart
-                            report={narrowed}
-                            commodity={chartCommodity(narrowed, accountsShownIn)}
-                            interval={params.interval}
-                            {styles}
-                            collapsed={accountsCollapsed}
-                        />
-                        <AccountReportView report={narrowed} {styles} bind:collapsed={accountsCollapsed} filtered={accountFilter.size > 0} />
-                    {:else if current.kind === "incomeStatement"}
-                        <IncomeStatementView report={current} {styles} flows={flowsPanel} depthSpec={conf?.effectiveDepth.incomestatement ?? null} />
+        <Refreshing busy={view === "data" && reports.refreshing} class="flex flex-col gap-3">
+            <AsyncSection
+                {view}
+                value={shown}
+                error={reports.error}
+                testid="reports-error"
+                label="the report"
+                loadingLabel="Loading reports"
+                onRetry={() => void reports.load(settings.serverUrl ?? "", reportQuery)}
+            >
+                {#snippet children(current)}
+                    <FilterNotes filter={current.filter} />
+                    {#if "kind" in current}
+                        {#if current.kind === "balanceSheet" || current.kind === "balanceSheetColumns"}
+                            <BalanceSheetView report={current} {styles} depthSpec={conf?.effectiveDepth.balancesheet ?? null} />
+                        {:else if current.kind === "accounts"}
+                            {@const narrowed = accountsShown(current)}
+                            <div class="mb-2">
+                                <AccountReportControls report={current} bind:selected={accountFilter} bind:empty={params.empty} />
+                            </div>
+                            <!-- The chart sits above the table it draws. -->
+                            <AccountMetricsChart
+                                report={narrowed}
+                                commodity={chartCommodity(narrowed, accountsShownIn)}
+                                interval={params.interval}
+                                {styles}
+                                collapsed={accountsCollapsed}
+                            />
+                            <AccountReportView report={narrowed} {styles} bind:collapsed={accountsCollapsed} filtered={accountFilter.size > 0} />
+                        {:else if current.kind === "incomeStatement"}
+                            <IncomeStatementView report={current} {styles} flows={flowsPanel} depthSpec={conf?.effectiveDepth.incomestatement ?? null} />
+                        {:else}
+                            <!-- The chart sits above the statement it draws. -->
+                            <CashFlowChart report={current} {styles} />
+                            <CashFlowStatementView report={current} {styles} base={current.base ?? journal.dominantCommodity} filtered={cfFiltered} />
+                        {/if}
                     {:else}
-                        <!-- The chart sits above the statement it draws. -->
-                        <CashFlowChart report={current} {styles} />
-                        <CashFlowStatementView report={current} {styles} base={current.base ?? journal.dominantCommodity} filtered={cfFiltered} />
-                    {/if}
-                {:else}
-                    <!-- The charts sit ABOVE the table they draw; the table is their
+                        <!-- The charts sit ABOVE the table they draw; the table is their
                          accessible twin. -->
-                    <!-- `"buckets" in current` narrows the untagged union to the
+                        <!-- `"buckets" in current` narrows the untagged union to the
                          PeriodReport both tabs hold (a SectionedReport has none). -->
-                    {#if params.tab === "nw" && "buckets" in current}
-                        <NetWorthChart report={current} {styles} />
+                        {#if params.tab === "nw" && "buckets" in current}
+                            <NetWorthChart report={current} {styles} />
+                        {/if}
+                        <ReportTable report={current} {styles} />
                     {/if}
-                    <ReportTable report={current} {styles} />
-                {/if}
-            {/snippet}
-        </AsyncSection>
+                {/snippet}
+            </AsyncSection>
+        </Refreshing>
     {/if}
 </div>
 

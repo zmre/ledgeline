@@ -32,7 +32,8 @@ import type {
     PeriodReport,
     PeriodRow,
 } from "#lib/reports/types.js";
-import {CF_EXCHANGE_PIN, CF_PIN} from "./cashFlowColors";
+import {CF_EXCHANGE_PIN, CF_PIN, CF_SCOPE_PIN} from "./cashFlowColors";
+import {FROM_THE_REST, STARTING_BALANCES, type ScopeLine} from "./scopeLines";
 
 /** `line`: a statement line; the outline kinds: the rows inside an open line. */
 export type CfRowKind = "netIncome" | "line" | OutlineKind;
@@ -74,6 +75,8 @@ export interface CfDisplayModel {
     boxes: CfBox[];
     /** The effect of exchange rates, or null when it is zero in every column. */
     exchange: CfColumns | null;
+    /** A filtered statement's own lines, those not zero throughout. */
+    scope: readonly (ScopeLine & {key: string; columns: CfColumns})[];
     netChange: CfColumns;
     beginning: CfCashBlock;
     ending: CfCashBlock;
@@ -83,6 +86,14 @@ export interface CfDisplayModel {
 
 /** Whether a fold is open, given its key and whether it starts open. */
 export type IsOpen = (key: string, startsOpen: boolean) => boolean;
+
+/** A filtered statement's own lines, those not zero throughout. */
+function scopeLines(report: CashFlowStatement): CfDisplayModel["scope"] {
+    return [
+        {...STARTING_BALANCES, key: "starting", columns: report.fromStarting},
+        {...FROM_THE_REST, key: "rest", columns: report.fromRest},
+    ].flatMap(({columns, ...line}) => (columns === undefined || isZero(columns) ? [] : [{...line, columns}]));
+}
 
 const isZero = (columns: CfColumns): boolean => columns.values.every((value) => [...value.values()].every((dec) => dec.m === 0n));
 
@@ -206,6 +217,7 @@ export function cfDisplayModel(report: CashFlowStatement, isOpen: IsOpen): CfDis
     return {
         boxes,
         exchange: isZero(report.exchange) ? null : report.exchange,
+        scope: scopeLines(report),
         netChange: report.netChange,
         beginning: {
             kind: "beginning",
@@ -244,6 +256,7 @@ export function cashFlowChartReport(report: CashFlowStatement): PeriodReport {
         pin: CF_PIN[section.kind],
     }));
     if (!isZero(report.exchange)) series.push({account: "Exchange rates", figures: report.exchange, pin: CF_EXCHANGE_PIN});
+    for (const line of scopeLines(report)) series.push({account: line.title, figures: line.columns, pin: CF_SCOPE_PIN});
     return {
         buckets: report.buckets.map((bucket) => bucket.key),
         periods: report.buckets.map((bucket) => ({key: bucket.key, label: bucket.label, start: bucket.from, end: bucket.to})),

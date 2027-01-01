@@ -13,6 +13,7 @@ import {page} from "$app/state";
 import {assistantChat, assistantStatus} from "#lib/assistant/app.svelte.js";
 import {assistantBindings} from "#ui/assistant/keys.js";
 import {rulesStore} from "#lib/imports/rulesStore.svelte.js";
+import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
 import {isNative} from "#ui/native/detect.js";
 import {keymap} from "#ui/keys/keymap.svelte.js";
 import {zoomBindings} from "#ui/keys/zoomBindings.js";
@@ -21,17 +22,14 @@ import {PRIORITY, type Layer} from "#ui/keys/types.js";
 
 type Route = "/" | "/holdings" | "/budget" | "/projections" | "/reports" | "/imports" | "/settings" | "/assistant" | "/reconcile";
 
-/**
- * No `svelte/no-navigation-without-resolve` disable is needed anywhere in this
- * feature: routes go through `goto(resolve(...))` verbatim, and the
- * query-string TABS are page state written directly, never a navigation.
- */
+/** Go to a page, as its link in the header does. Its query-string TABS are page state written directly, never a navigation. */
 function to(path: Route): () => void {
     return () => {
         const target = resolve(path);
         // Same guard as ProblemsDrawer.jumpTo: re-navigating to where you
         // already are resets scroll for nothing.
-        if (page.url.pathname !== target) void goto(target);
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- `target` IS a resolved route; the filter is appended
+        if (page.url.pathname !== target) void goto(reportFilter.linkTo(target));
     };
 }
 
@@ -53,11 +51,9 @@ export function globalLayer(): Layer {
             // invoicer (`#ui/keys/zoomBindings.ts` says why they are `always`).
             ...zoomBindings("Global"),
             {keys: "g j", label: "Go to Journal", group: "Navigation", run: to("/")},
-            {keys: "g h", label: "Go to Holdings", group: "Navigation", run: to("/holdings")},
-            {keys: "g b", label: "Go to Budget", group: "Navigation", run: to("/budget")},
-            {keys: "g p", label: "Go to Projections", group: "Navigation", run: to("/projections")},
             {keys: "g c", label: "Go to Reconcile", group: "Navigation", run: to("/reconcile")},
             {keys: "g r", label: "Go to Reports", group: "Navigation", run: to("/reports")},
+            {keys: "g h", label: "Go to Holdings", group: "Navigation", run: to("/holdings")},
             {
                 keys: "g i",
                 label: "Go to Imports",
@@ -68,6 +64,8 @@ export function globalLayer(): Layer {
                 // A hidden destination should not be reachable.
                 enabled: () => rulesStore.available && !isNative(),
             },
+            {keys: "g b", label: "Go to Budget", group: "Navigation", run: to("/budget")},
+            {keys: "g p", label: "Go to Projections", group: "Navigation", run: to("/projections")},
             // `g ,` and Cmd/Ctrl+, (the desktop menu's Settings… key too).
             ...settingsBindings(goToSettings),
             // The assistant: absent unless the engine says it is on.

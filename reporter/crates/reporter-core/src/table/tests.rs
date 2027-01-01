@@ -413,6 +413,7 @@ fn markdown_and_csv_escape_what_they_must() {
         columns: vec![Column {
             label: "Amount".into(),
             period: None,
+            unsummed: false,
         }],
         rows: vec![Row {
             name: "a|b, \"c\" <script>".into(),

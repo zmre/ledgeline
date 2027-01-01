@@ -19,10 +19,10 @@ ledgeline-reporter embed --help               # one command's options
 ## The app
 
 ```sh
-ledgeline-reporter [PATH] [--server] [--host ADDR] [--port N]
+ledgeline-reporter [PATH] [REPORT] [--server] [--host ADDR] [--port N]
 ```
 
-`PATH` is a folder of reports, or a journal, which opens its folder. Without one, the window opens the folder of the journal you opened most recently.
+`PATH` is a folder of reports, or a journal, which opens its folder. Without one, the window opens the folder of the journal you opened most recently. `REPORT` is a report file in that folder for the window to show first.
 
 `--server` (or `-s`) runs without a window and serves the app to your browser at `http://127.0.0.1:5180`. Open the address it prints. `--host` and `--port` change where it listens.
 
@@ -120,9 +120,13 @@ Later versions may add keys, so ignore the ones you don't know.
 
 ```sh
 ledgeline-reporter export FILE.md --pdf OUT.pdf [--root DIR]
+ledgeline-reporter export FILE.md --xlsx OUT.xlsx [--block ID] [--today DATE] [--root DIR]
 ```
 
-Prints the report to PDF in the document view, as the app does. It needs the desktop build. See [Export](export.md).
+- `--pdf` prints the report in the document view, as the app does. It needs the desktop build.
+- `--xlsx` writes the workbook the app exports: a sheet per block, with its table and its chart. It works in every build. `--block` exports one block, and `--today` sets the day the report counts from.
+
+A block that fails is named on stderr and on the workbook's cover, and the exit code is 1. See [Export](export.md).
 
 ## log
 

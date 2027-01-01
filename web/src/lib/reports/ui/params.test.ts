@@ -1,7 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {AS_RECORDED, type CommodityChoice} from "#lib/components/commodityChoice.js";
 import {
-    asRecordedChoices,
+    MAIN_MONEY_VIEWS,
     COMMODITY_TABS,
     commodityChoiceToSearch,
     hasCommodityChoice,
@@ -31,6 +31,7 @@ import {
     type CommodityTab,
     type ReportParams,
     type ReportTab,
+    unchosenChoices,
 } from "./params";
 
 const DFLT = defaultReportParams("2026-07-08");
@@ -65,7 +66,7 @@ describe("UNIT reports/ui/params", () => {
                 empty: false,
                 // The balance sheet, P&L and Accounts each read as recorded
                 // until a choice is made (or remembered).
-                commodities: asRecordedChoices(),
+                commodities: unchosenChoices(),
                 insStart: "2024-07-01",
                 insEnd: "2026-06-30",
             });
@@ -444,7 +445,7 @@ describe("UNIT reports/ui/params — the Accounts tab (2026-10-28)", () => {
     const dflt = defaultReportParams(now);
 
     it("is a tab after Net Worth, with cash flow's range-and-grain controls and a depth, plus daily and weekly", () => {
-        expect(TAB_ORDER).toEqual(["insights", "bs", "is", "cf", "nw", "accounts", "subs"]);
+        expect(TAB_ORDER).toEqual(["insights", "bs", "is", "cf", "nw", "accounts", "subs", "custom"]);
         expect(TAB_LABELS.accounts).toBe("Accounts");
         expect({...TAB_CONTROLS.accounts, intervals: []}).toEqual({...TAB_CONTROLS.cf, intervals: []});
         expect(TAB_CONTROLS.accounts.intervals).toEqual(["total", "daily", "weekly", "monthly", "quarterly", "yearly"]);
@@ -465,7 +466,7 @@ describe("UNIT reports/ui/params — the Accounts tab (2026-10-28)", () => {
         // The bare-number commodity, which an old link spelled `commodity=`.
         expect(searchToParams("tab=accounts&commodity=", dflt).commodities.accounts).toEqual({showIn: null, atCost: false, only: [""]});
         // `as` meant nothing without a commodity, and still means nothing.
-        expect(searchToParams("tab=accounts&as=%24", dflt).commodities.accounts).toEqual(AS_RECORDED);
+        expect(searchToParams("tab=accounts&as=%24", dflt).commodities.accounts).toBeNull();
         // And the link is rewritten in the new spelling.
         expect(paramsToSearch(searchToParams("tab=accounts&commodity=AAPL&as=%24", dflt))).toContain("in=%24&only=AAPL");
         expect(paramsToSearch(searchToParams("tab=accounts&commodity=AAPL&as=%24", dflt))).not.toContain("commodity=");
@@ -513,25 +514,53 @@ describe("UNIT reports/ui/params — the Commodities choice in the URL", () => {
         }
     });
 
-    it("writes nothing for As recorded, so a plain link is the one it always was", () => {
+    it("writes nothing while nothing is chosen, so a plain link is the one it always was", () => {
         for (const tab of COMMODITY_TABS) {
-            const search = paramsToSearch(with_(tab, AS_RECORDED));
-            for (const name of ["in=", "cost=", "only=", "except="]) expect(search).not.toContain(name);
+            const search = paramsToSearch({...dflt, tab});
+            for (const name of ["in=", "cost=", "only=", "except=", "show="]) expect(search).not.toContain(name);
+            expect(searchToParams(search, dflt).commodities).toEqual(dflt.commodities);
         }
+    });
+
+    it("says As recorded out loud on a tab that opens in the main money, and only there", () => {
+        for (const tab of COMMODITY_TABS) {
+            const opens = (MAIN_MONEY_VIEWS as readonly string[]).includes(tab);
+            const search = paramsToSearch(with_(tab, AS_RECORDED));
+            expect(search.includes("show=recorded")).toBe(opens);
+            expect(searchToParams(search, dflt).commodities[tab]).toEqual(AS_RECORDED);
+        }
+        const rupees: CommodityChoice = {showIn: "₹", atCost: false, except: []};
+        const base = {...dflt, commodities: {...dflt.commodities, bs: rupees}};
+        expect(searchToParams("tab=bs&show=recorded", base).commodities.bs, "a link's As recorded wins over what is remembered").toEqual(AS_RECORDED);
+        expect(searchToParams("tab=bs&show=nonsense", base).commodities.bs).toEqual(rupees);
+        expect(searchToParams("tab=nw&show=recorded", dflt).commodities.nw, "nothing there to tell apart").toEqual(AS_RECORDED);
+    });
+
+    it("opens the statements, Accounts and Insights in the main money, and leaves the rest as they were", () => {
+        const unchosen = Object.entries(unchosenChoices()).filter(([, choice]) => choice === null);
+        expect(unchosen.map(([view]) => view).sort()).toEqual(["accounts", "bs", "cf", "insights", "is"]);
+    });
+
+    it("names a choice in the folded summary, As recorded too, but never one nobody made", () => {
+        const offer = {present: ["$", "€"], showIn: ["$"], hasCosts: false};
+        expect(controlsSummary({...dflt, tab: "bs"}, offer)).not.toContain("recorded");
+        expect(controlsSummary({...dflt, tab: "bs"}, offer)).not.toContain("$");
+        expect(controlsSummary(with_("bs", AS_RECORDED), offer)).toContain("As recorded");
+        expect(controlsSummary(with_("subs", AS_RECORDED), offer)).not.toContain("As recorded");
     });
 
     it("a link that states no choice keeps the remembered one; one that states any part replaces it whole", () => {
         const remembered: CommodityChoice = {showIn: "₹", atCost: true, except: ["POINTS"]};
-        const base = {...dflt, commodities: {...asRecordedChoices(), bs: remembered}};
+        const base = {...dflt, commodities: {...unchosenChoices(), bs: remembered}};
         expect(searchToParams("tab=bs&asof=2026-06-30", base).commodities.bs).toEqual(remembered);
         expect(searchToParams("tab=bs&asof=2026-06-30&in=%24", base).commodities.bs).toEqual({showIn: "$", atCost: false, except: []});
     });
 
     it("states only the active tab's choice: the others keep theirs", () => {
         const remembered: CommodityChoice = {showIn: "€", atCost: false, except: []};
-        const base = {...dflt, commodities: {...asRecordedChoices(), is: remembered}};
+        const base = {...dflt, commodities: {...unchosenChoices(), is: remembered}};
         const parsed = searchToParams("tab=bs&in=%E2%82%B9", base);
-        expect(parsed.commodities.bs.showIn).toBe("₹");
+        expect(parsed.commodities.bs?.showIn).toBe("₹");
         expect(parsed.commodities.is).toEqual(remembered);
         // The P&L's choice is not written on the balance sheet's link.
         expect(paramsToSearch({...parsed, tab: "bs"})).not.toContain("%E2%82%AC");
@@ -573,13 +602,13 @@ describe("UNIT reports/ui/params — following the remembered choices", () => {
     const rupees: CommodityChoice = {showIn: "₹", atCost: false, except: []};
 
     it("a reconnect reading the same choices again changes nothing, a link's choice included", () => {
-        const before = asRecordedChoices();
+        const before = unchosenChoices();
         const shown = {...before, bs: euros};
-        expect(followRememberedChoices(shown, before, asRecordedChoices())).toBe(shown);
+        expect(followRememberedChoices(shown, before, unchosenChoices())).toBe(shown);
     });
 
     it("a view whose remembered choice changed takes it; the others keep what they show", () => {
-        const before = asRecordedChoices();
+        const before = unchosenChoices();
         const shown = {...before, bs: euros};
         const next = followRememberedChoices(shown, before, {...before, is: rupees});
         expect(next.is).toEqual(rupees);
@@ -587,7 +616,7 @@ describe("UNIT reports/ui/params — following the remembered choices", () => {
     });
 
     it("another book's choice for the link's tab replaces the link's", () => {
-        const before = asRecordedChoices();
+        const before = unchosenChoices();
         const next = followRememberedChoices({...before, bs: euros}, before, {...before, bs: rupees});
         expect(next.bs).toEqual(rupees);
     });

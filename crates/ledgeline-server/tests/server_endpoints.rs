@@ -796,7 +796,7 @@ async fn allowlisted_origins_get_an_exact_allow_origin_header() {
 }
 
 /// A dev SPA on an allowlisted origin can read an error's kind
-/// (`x-ledgeline-error`): a cross-origin `fetch` hides every response header
+/// (`x-ledgeline-error`) and a served file's name: a cross-origin `fetch` hides every response header
 /// the CORS layer does not expose, and without it a refused Commodities choice
 /// would read as any other failure in `bun run dev` alone.
 #[tokio::test]
@@ -818,7 +818,8 @@ async fn an_allowlisted_origin_may_read_the_error_kind() {
     );
     assert_eq!(
         header_of(&headers, "access-control-expose-headers"),
-        Some("x-ledgeline-error")
+        Some("x-ledgeline-error,content-disposition"),
+        "and the name an exported workbook is sent with"
     );
 }
 

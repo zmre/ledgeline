@@ -61,7 +61,9 @@ fn what(name: &str) -> &'static str {
         "Value" => "One number: the grand total of the last column (`of=` picks another).",
         "ValueChange" => "The last column against the previous one, or a year ago.",
         "Average" => "The per-period values: a min–max bar filled to the mean.",
-        "Top" => "The rows ranked by total, as horizontal bars.",
+        "Top" => {
+            "The rows ranked by total, as horizontal bars. On `register` and `aregister`, the transactions ranked by amount."
+        }
         "Bar" => "Periods × rows as columns or bars. Needs an interval (-D/-W/-M/-Q/-Y).",
         "Line" => "Periods × rows as lines. Needs an interval.",
         "Pie" => "The row totals as a pie or donut.",

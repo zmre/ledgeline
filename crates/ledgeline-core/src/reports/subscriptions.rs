@@ -43,6 +43,7 @@ use super::periods::{add_months, days_between, parts};
 use super::types::ReportMeta;
 use crate::decimal::Dec;
 use crate::model::{Commodity, Journal, Posting, Transaction};
+use crate::scope::{Entries, Entry};
 use std::collections::BTreeMap;
 
 /// How often a detected subscription recurs.
@@ -77,9 +78,11 @@ enum Override {
 /// tax rule on every subscription must not turn into a recurring "tax"
 /// subscription of its own, nor its balancing leg into a funding account.
 fn written(txn: &Transaction) -> impl Iterator<Item = &Posting> {
-    txn.postings
-        .iter()
-        .filter(|posting| posting.generated.is_none())
+    txn.postings.iter().filter(|posting| is_written(posting))
+}
+
+fn is_written(posting: &Posting) -> bool {
+    posting.generated.is_none()
 }
 
 /// Read a transaction's subscription verdict from its own tags or its postings'.
@@ -293,12 +296,16 @@ struct Charge {
 /// carries payroll-tax withholding as expense postings, so without it every
 /// employer is "detected" as a large monthly subscription. A subscription is
 /// money you pay out, not a deduction from money coming in.
+///
+/// Under a filter the matching expense postings are the charge. What the
+/// transaction is, its verdict and what paid for it are the whole one's.
 fn expense_charges(
-    txn: &Transaction,
+    entry: &Entry<'_>,
     declared: &BTreeMap<String, AccountType>,
     converter: &mut Converter<'_>,
     tally: &mut CommodityTally,
 ) -> Result<Vec<Charge>, ReportError> {
+    let txn = entry.txn;
     // A posted recognition entry (prepaid insurance amortizing into
     // `expenses:insurance` every month, say) is not a subscription.
     if crate::accrual::is_recognition_entry(txn) {
@@ -313,11 +320,16 @@ fn expense_charges(
     let mut total = MixedAmount::new();
     let mut accounts: Vec<String> = Vec::new();
     let mut funding: Vec<String> = Vec::new();
-    for posting in written(txn) {
-        if !is(&posting.account.0, AccountType::Expense) {
-            funding.push(posting.account.0.clone());
-            continue;
-        }
+    let is_expense = |posting: &&Posting| is(&posting.account.0, AccountType::Expense);
+    funding.extend(
+        written(txn)
+            .filter(|posting| !is_expense(posting))
+            .map(|posting| posting.account.0.clone()),
+    );
+    for posting in entry
+        .postings()
+        .filter(|posting| is_written(posting) && is_expense(posting))
+    {
         tally.note(posting, conversion)?;
         if converter.keeps(posting) {
             let date = posting.date.as_deref().unwrap_or(&txn.date);
@@ -525,6 +537,7 @@ pub fn detect_subscriptions(
     let mut converter = Converter::new(&conversion, &prices);
     detect_with(
         journal,
+        (&journal.transactions).into(),
         opts,
         &mut converter,
         &mut CommodityTally::default(),
@@ -541,18 +554,22 @@ pub fn detect_subscriptions(
 /// charge nothing converts stays in its own commodity, on its own row, and is
 /// named in [`SubscriptionsReport::meta`].
 ///
+/// `entries` is what is counted: every transaction, or a
+/// [`Scope`](crate::scope::Scope) of them.
+///
 /// # Errors
 /// [`ReportError::Unconvertible`] when `conversion` names a target no charge
 /// converts into; [`ReportError`] on decimal overflow.
-pub fn detect_subscriptions_converted(
-    journal: &Journal,
+pub fn detect_subscriptions_converted<'t>(
+    journal: &'t Journal,
+    entries: impl Into<Entries<'t>>,
     prices: &ReportPrices,
     conversion: &Conversion,
     opts: &SubscriptionOpts,
 ) -> Result<Converted<SubscriptionsReport>, ReportError> {
     let mut converter = Converter::new(conversion, prices);
     let mut tally = CommodityTally::default();
-    let built = detect_with(journal, opts, &mut converter, &mut tally)?;
+    let built = detect_with(journal, entries.into(), opts, &mut converter, &mut tally)?;
     let dates = [opts.as_of];
     admit(&tally, conversion, prices, &dates)?;
     Ok(Converted {
@@ -569,6 +586,7 @@ pub fn detect_subscriptions_converted(
 /// counted into `tally`, and every kept one read through `converter`.
 fn detect_with(
     journal: &Journal,
+    entries: Entries<'_>,
     opts: &SubscriptionOpts,
     converter: &mut Converter<'_>,
     tally: &mut CommodityTally,
@@ -591,8 +609,26 @@ fn detect_with(
     // has explicitly tagged onto the list.
     let mut by_payee: BTreeMap<(String, Commodity), Vec<Charge>> = BTreeMap::new();
     let mut tagged_in: BTreeMap<(String, Commodity), Vec<Charge>> = BTreeMap::new();
-    for txn in &journal.transactions {
-        if txn.date.as_str() < lookback_start.as_str() || txn.date.as_str() > opts.as_of {
+    // Under a filter, how many charges each payee has in all: whether a yearly
+    // pattern explains its activity isn't the filter's to say.
+    let mut all_charges: Option<BTreeMap<(String, Commodity), usize>> =
+        entries.is_filtered().then(BTreeMap::new);
+    let in_window = |txn: &Transaction| {
+        txn.date.as_str() >= lookback_start.as_str() && txn.date.as_str() <= opts.as_of
+    };
+    if let Some(counts) = &mut all_charges {
+        let mut aside = converter.afresh();
+        let mut uncounted = CommodityTally::default();
+        for txn in entries.books().iter().filter(|txn| in_window(txn)) {
+            for charge in expense_charges(&txn.into(), &declared, &mut aside, &mut uncounted)? {
+                let payee = payee_of(&txn.description).to_string();
+                *counts.entry((payee, charge.commodity)).or_default() += 1;
+            }
+        }
+    }
+    for entry in entries {
+        let txn = entry.txn;
+        if !in_window(txn) {
             continue;
         }
         // Matched against the whole description (payee AND note) — see
@@ -608,7 +644,7 @@ fn detect_with(
         if payee.is_empty() {
             continue;
         }
-        for charge in expense_charges(txn, &declared, converter, tally)? {
+        for charge in expense_charges(&entry, &declared, converter, tally)? {
             let key = (payee.to_string(), charge.commodity.clone());
             if matches!(charge.verdict, Some(Override::Include(_))) {
                 tagged_in
@@ -644,7 +680,10 @@ fn detect_with(
     let mut annual: Vec<Subscription> = Vec::new();
 
     for ((payee, commodity), charges) in by_payee {
-        let payee_charges = charges.len();
+        let payee_charges = all_charges.as_ref().map_or(charges.len(), |counts| {
+            let key = (payee.clone(), commodity.clone());
+            counts.get(&key).copied().unwrap_or(charges.len())
+        });
         for cluster in cluster_by_amount(charges, opts.amount_tolerance_pct)? {
             // One charge per date: a repeated same-day, same-price purchase is
             // shopping, not an extra billing cycle.

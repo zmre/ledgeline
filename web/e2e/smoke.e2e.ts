@@ -17,8 +17,8 @@
 //     (the slider is on cf/nw and on the Budget tab; BOTH statements dropped it
 //     and ask the engine for an unclamped report)
 //   - `hledger is -V -b 2026-01-01 -e 2027-01-01 --depth 2`: the P&L tab is
-//     GROUPED and, like the Balance Sheet, AS RECORDED by default: the
-//     Commodities control converts it. Its default range is the calendar year.
+//     GROUPED and, like the Balance Sheet, opens in $, the books' main money:
+//     the Commodities control changes it. Its default range is the calendar year.
 //     In $ (`hledger is --value=then,$ --infer-market-prices`, each posting
 //     valued on its own date): Revenue $34,010.00, Expenses $28,822.50, Net
 //     $5,187.50. As recorded, Expenses are $28,559.44 and 228,75 EUR.
@@ -36,10 +36,9 @@
 //     costs imply, which `-V` alone leaves unpriced), Liabilities
 //     $337,546.92, net worth $210,311.70 — the home ($468,000.00), car
 //     ($20,500.00 net of accumulated depreciation) and $336,000.00 mortgage
-//     all included. As recorded (`hledger bs`, the tab's default) the dollar
+//     all included. As recorded (`hledger bs`, `show=recorded`) the dollar
 //     column alone reads $68,278.56, with the stocks, EUR and HOME left as raw
-//     commodity balances, so the balance-sheet tests ask for In $ first
-//     (`in=%24`, or the Commodities control).
+//     commodity balances.
 //   - 6 deliberate problem records: pending txn, expenses:unknown, empty description,
 //     GLD missing basis, GLD unpriced, TSLA negative shares
 //
@@ -115,13 +114,20 @@ test("reports: balance sheet shows known fixture numbers", async ({page}) => {
     await page.getByRole("tab", {name: "Balance Sheet"}).click();
 
     // Default balance-sheet params with the pinned clock: asOf 2026-07-08, no
-    // depth clamp, as recorded. The Commodities control says so, and `c` opens
-    // it from the keyboard: Space on In $ converts everything it can to
-    // dollars, and Escape closes it.
+    // depth clamp, in the books' main money. The Commodities control says so,
+    // and `c` opens it from the keyboard: Space on As recorded lists the stocks
+    // and the house as they are, Space on In $ converts them again, and Escape
+    // closes it. The URL tells the three apart.
     const commodities = page.getByTestId("commodities-label");
-    await expect(commodities).toHaveText("As recorded");
+    await expect(commodities).toHaveText("In $");
+    await expect(page).toHaveURL(/tab=bs&asof=2026-07-08$/);
     await page.keyboard.press("c");
-    await expect(page.getByTestId("commodities-show-in-recorded")).toBeFocused();
+    await expect(page.getByTestId("commodities-show-in-$")).toBeFocused();
+    await page.getByTestId("commodities-show-in-recorded").focus();
+    await page.keyboard.press("Space");
+    await expect(commodities).toHaveText("As recorded");
+    await expect(page).toHaveURL(/tab=bs&asof=2026-07-08&show=recorded$/);
+    await expect(page.getByTestId("bs-section-assets").locator("tfoot")).toContainText("HOME");
     await page.getByTestId("commodities-show-in-$").focus();
     await page.keyboard.press("Space");
     await expect(commodities).toHaveText("In $");
@@ -182,14 +188,11 @@ test("reports: P&L shows grouped boxes with known fixture numbers", async ({page
     await page.getByRole("link", {name: "Reports"}).click();
     await page.getByRole("tab", {name: "P&L"}).click();
 
-    // Default P&L params with the pinned clock: the calendar year 2026, as
-    // recorded. In $ through the Commodities panel, each posting valued on its
-    // own date. Verified against hledger 2.0.99,
+    // Default P&L params with the pinned clock: the calendar year 2026, in $,
+    // the books' main money, each posting valued on its own date. Verified
+    // against hledger 2.0.99,
     // `is --value=then,$ --infer-market-prices -b 2026-01-01 -e 2027-01-01 --depth 2`.
-    await page.getByTestId("commodities").locator("summary").click();
-    await page.getByTestId("commodities-show-in-$").check();
     await expect(page.getByTestId("commodities-label")).toHaveText("In $");
-    await expect(page).toHaveURL(/tab=is&.*&in=%24/);
     const revenue = page.getByTestId("is-section-revenue");
     const expenses = page.getByTestId("is-section-opex");
     await expect(revenue.locator("tfoot")).toContainText("$34,010.00");
@@ -283,22 +286,23 @@ test("reports: cash flow takes From/To, adds a Total column, and Interval = Tota
     await expect(page).toHaveURL(/tab=cf&from=2025-08-01&to=2026-07-08&interval=monthly/);
 
     // Twelve months, then a Total summing everything to its left. The
-    // statement reconciles to cash, so its Net change in cash is
-    // the same $17,586.07 the old per-account view's Net row printed —
-    // `hledger bal type:C -b 2025-08-01 -e 2026-07-09`.
+    // statement reconciles to cash in $, the books' main money: $48,435.99 at
+    // the end less $31,292.49 at the start, each at that day's rates —
+    // `hledger bal type:C -e 2026-07-09 --value=2026-07-08,$` and
+    // `hledger bal type:C -e 2025-08-01 --value=2025-07-31,$`.
     const headers = page.getByTestId("cf-section-operating").locator("thead th:not(:first-child)");
     await expect(headers.first()).toHaveText("Aug 2025");
     await expect(headers.nth(11)).toHaveText("Jul 2026");
     await expect(headers.nth(12)).toHaveText("Total");
     const net = page.getByTestId("cf-net-change");
-    await expect(net.locator("td").last()).toContainText("$17,586.07");
+    await expect(net.locator("td").last()).toContainText("$17,143.50");
 
     // Interval = Total: ONE column, and the chart asks for a wider range
     // instead of drawing a single point.
     await page.getByLabel("Interval").selectOption("total");
     await expect(headers).toHaveText(["Amount"]);
     await expect(net.locator("td")).toHaveCount(1);
-    await expect(net.locator("td")).toContainText("$17,586.07");
+    await expect(net.locator("td")).toContainText("$17,143.50");
     await expect(page.getByTestId("cashflow-chart-empty")).toContainText("Only one period");
 
     // Net Worth keeps End + Periods and never offers Total.
@@ -407,16 +411,20 @@ test("reports: net worth and cash flow draw their charts above the tables", asyn
 
     // Cash flow: one stacked series per activity, plus the effect of
     // exchange rates (the May dollars-to-euros change), and no breakdown
-    // toggle. Euros cannot be drawn on the $ axis, and neither can the 5 GLD
-    // that sample.journal moves in from equity with no cost (one of its
-    // deliberate problems); the note names both.
+    // toggle. In $, the books' main money, every amount can be drawn.
     await page.getByRole("tab", {name: "Cash Flow"}).click();
     const cash = page.getByTestId("cashflow-chart-panel");
     await expect(cash.getByTestId("cashflow-chart-legend").locator("li")).toContainText(["Operating", "Investing", "Exchange rates", "Net change in cash"]);
-    await expect(cash.getByTestId("cashflow-chart-omitted")).toContainText("EUR, GLD not shown");
+    await expect(cash.getByTestId("cashflow-chart-omitted")).toHaveCount(0);
     await expect(cash.getByRole("radiogroup")).toHaveCount(0);
     // The cash detail under the statement is open by default.
     await expect(page.locator('[data-testid="cf-cash-ending"] tr[data-account="assets:bank:checking"]')).toBeVisible();
+
+    // As recorded, euros cannot be drawn on the $ axis, and neither can the 5
+    // GLD that sample.journal moves in from equity with no cost (one of its
+    // deliberate problems); the note names both.
+    await page.goto("/reports?tab=cf&show=recorded");
+    await expect(cash.getByTestId("cashflow-chart-omitted")).toContainText("EUR, GLD not shown");
 });
 
 test("reports: the net worth tooltip names the segment under the pointer, else the column top to bottom", async ({page}) => {
@@ -455,9 +463,9 @@ test("reports: the net worth tooltip names the segment under the pointer, else t
 test("reports: P&L groups start collapsed and open to their accounts", async ({page}) => {
     // The range the ground-truth table pins, rather than the default
     // calendar year, so the figures below are the ones hledger printed for it.
-    // No `depth`: absent is the P&L's unlimited default. As recorded, the
-    // default: restaurants hold dollars and 18,75 EUR, side by side.
-    await page.goto("/reports?tab=is&from=2026-01-01&to=2026-07-08");
+    // No `depth`: absent is the P&L's unlimited default. As recorded, from the
+    // link: restaurants hold dollars and 18,75 EUR, side by side.
+    await page.goto("/reports?tab=is&from=2026-01-01&to=2026-07-08&show=recorded");
 
     const expenses = page.getByTestId("is-section-opex");
     const food = expenses.getByRole("button", {name: "Food"});
@@ -502,7 +510,7 @@ test("reports: P&L depth folds a group's accounts into their ancestor row", asyn
     // `depth=2` is `hledger is --depth 2`: Food's two accounts fold into one
     // `expenses:food` row carrying the whole subtree, and the totals stay put.
     // As recorded: the dollar parts, beside 18,75 and 228,75 EUR.
-    await page.goto("/reports?tab=is&from=2026-01-01&to=2026-07-08&depth=2");
+    await page.goto("/reports?tab=is&from=2026-01-01&to=2026-07-08&depth=2&show=recorded");
 
     const expenses = page.getByTestId("is-section-opex");
     await expenses.getByRole("button", {name: "Food"}).click();

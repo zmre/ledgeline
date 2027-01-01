@@ -21,8 +21,10 @@
     // two may only be combined when they answer the same question).
     import {onMount, untrack} from "svelte";
     import FoldedControls from "#ui/components/FoldedControls.svelte";
+    import ChoiceNotKept from "#lib/components/ChoiceNotKept.svelte";
     import CommoditiesControl from "#lib/components/CommoditiesControl.svelte";
     import ConversionNotices from "#lib/components/ConversionNotices.svelte";
+    import Refreshing from "#lib/components/Refreshing.svelte";
     import {
         choiceLabel,
         choiceNote,
@@ -59,6 +61,9 @@
     import {decToInput, markFor} from "#lib/api/editMapping.js";
     import {exportBudgetXlsx} from "#lib/export/xlsx.js";
     import BudgetTable from "#lib/reports/ui/BudgetTable.svelte";
+    import {filteredNames} from "#lib/export/filtered.js";
+    import FilterNotes from "#lib/filters/FilterNotes.svelte";
+    import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
     import {rowGoals, type GoalRef, type RowGoals} from "#lib/budget/rowGoals.js";
     import ExportButton from "#ui/components/ExportButton.svelte";
     import {today} from "#lib/reports/periods.js";
@@ -111,7 +116,7 @@
     // to depend on them even on the run where it declines to write.
     const mirror = searchMirror();
     $effect(() => {
-        const search = budgetParamsToSearch(params);
+        const search = reportFilter.inSearch(budgetParamsToSearch(params));
         if (!restored) return;
         mirror.write(search);
     });
@@ -143,6 +148,7 @@
         depth: params.depth,
         asOf,
         ...commodityQuery(params.commodities),
+        ...reportFilter.param,
     });
     // The nonce is in the key because a reconnect usually leaves the URL
     // identical (the engine restarted on the same port), and keying on the URL
@@ -195,6 +201,9 @@
 
     const held = $derived(budgetStore.report);
     const reportView = $derived(dataView(held.status, held.value !== null));
+    /** What the reports' filter did to the bars, and whether it left them no figures: a goal is for a whole account. */
+    const filter = $derived(reportView === "data" ? held.value?.filter : undefined);
+    const noFigures = $derived(filter?.applied === false);
     /**
      * The Commodities control's offer: the held report's, so the control
      * stays put while a new choice loads, and while the engine refuses one
@@ -227,7 +236,7 @@
     const exportable = $derived.by(() => {
         const q = held.query;
         const shown = held.value;
-        if (shown === null || q === null) return null;
+        if (shown === null || q === null || shown.filter?.applied === false) return null;
         return sameBudgetQuery(q, reportQuery) ? shown : null;
     });
 
@@ -346,7 +355,7 @@
         const goals = listing.value;
         if (shown === null || goals === null) return null;
         const accounts = shown.summary.sections.flatMap((section) => section.bars.map((bar) => bar.account));
-        return rowGoals(goals, accounts, held.query?.depth ?? params.depth);
+        return rowGoals(goals, accounts, held.query?.depth ?? params.depth, shown.filter?.goals);
     });
     /**
      * The goals the editor leaves to the table. Undefined — the editor lists
@@ -414,17 +423,18 @@
         {#if exportable !== null}
             {@const current = exportable}
             <ExportButton
-                run={() =>
-                    exportBudgetXlsx(
-                        current,
+                run={() => {
+                    const span = `${params.from} to ${params.to}, depth ${params.depth}`;
+                    const names = filteredNames(
                         {
                             title: "Budget",
-                            params: [`${params.from} to ${params.to}, depth ${params.depth}`, choiceNote(params.commodities)]
-                                .filter((part) => part !== "")
-                                .join(", "),
+                            params: [span, choiceNote(params.commodities)].filter((part) => part !== "").join(", "),
+                            filename: `budget-${params.from}-to-${params.to}.xlsx`,
                         },
-                        `budget-${params.from}-to-${params.to}.xlsx`
-                    )}
+                        current.filter?.query
+                    );
+                    return exportBudgetXlsx(current, names, names.filename);
+                }}
             />
         {/if}
     </div>
@@ -519,83 +529,92 @@
         {/if}
     </FoldedControls>
 
+    <ChoiceNotKept />
     <ConversionNotices meta={held.value?.meta} />
+    <Refreshing busy={held.refreshing || (gapsOpen && gaps.refreshing)} class="flex flex-col gap-6">
+        <FilterNotes {filter} />
 
-    <AsyncSection
-        view={reportView}
-        value={held.value}
-        error={held.error}
-        testid="budget-error"
-        label="the budget"
-        loadingLabel="Loading budget"
-        onRetry={() => void budgetStore.report.load(settings.serverUrl ?? "", reportQuery)}
-    >
-        {#snippet children(current)}
-            <BudgetTable
-                report={current}
+        {#if !noFigures}
+            <AsyncSection
+                view={reportView}
+                value={held.value}
+                error={held.error}
+                testid="budget-error"
+                label="the budget"
+                loadingLabel="Loading budget"
+                onRetry={() => void budgetStore.report.load(settings.serverUrl ?? "", reportQuery)}
+            >
+                {#snippet children(current)}
+                    <BudgetTable
+                        report={current}
+                        {styles}
+                        from={span.from}
+                        to={span.to}
+                        {asOf}
+                        sort={params.sort}
+                        dir={params.dir}
+                        listing={budgetStore.available ? listing.value : null}
+                        goalsByAccount={tableGoals?.byAccount ?? NO_GOALS}
+                        busy={budgetStore.saving}
+                        {removing}
+                        onEdit={openEdit}
+                        onRemove={(journalId, goal) => (removing = {journalId, goal})}
+                        onRemoveCancel={() => (removing = null)}
+                        onRemoveConfirm={(journalId, goal) => void removeGoal(journalId, goal)}
+                    />
+                {/snippet}
+            </AsyncSection>
+
+            <!-- What the bars are silent about. Below them and collapsed, because it is
+         context for the chart rather than a second chart — and because the
+         disclosure is what decides whether it is fetched at all. -->
+            <BudgetGaps
+                gaps={gaps.value}
+                view={gapsView}
+                error={gaps.error}
                 {styles}
                 from={span.from}
                 to={span.to}
-                {asOf}
-                sort={params.sort}
-                dir={params.dir}
-                listing={budgetStore.available ? listing.value : null}
-                goalsByAccount={tableGoals?.byAccount ?? NO_GOALS}
-                busy={budgetStore.saving}
-                {removing}
-                onEdit={openEdit}
-                onRemove={(journalId, goal) => (removing = {journalId, goal})}
-                onRemoveCancel={() => (removing = null)}
-                onRemoveConfirm={(journalId, goal) => void removeGoal(journalId, goal)}
+                open={gapsOpen}
+                onToggle={(open) => (settings.budgetGapsOpen = open)}
+                onRetry={() => void budgetStore.gaps.load(settings.serverUrl ?? "", reportQuery)}
             />
-        {/snippet}
-    </AsyncSection>
+        {/if}
+    </Refreshing>
 
-    <!-- What the bars are silent about. Below them and collapsed, because it is
-         context for the chart rather than a second chart — and because the
-         disclosure is what decides whether it is fetched at all. -->
-    <BudgetGaps
-        gaps={gaps.value}
-        view={gapsView}
-        error={gaps.error}
-        {styles}
-        from={span.from}
-        to={span.to}
-        open={gapsOpen}
-        onToggle={(open) => (settings.budgetGapsOpen = open)}
-        onRetry={() => void budgetStore.gaps.load(settings.serverUrl ?? "", reportQuery)}
-    />
+    {#if !noFigures}
+        <div class="divider my-0"></div>
 
-    <div class="divider my-0"></div>
-
-    {#if budgetStore.available}
-        <AsyncSection
-            view={listingView}
-            value={listing.value}
-            error={listing.error}
-            testid="budget-lines-error"
-            label="your budget goals"
-            loadingLabel="Loading budget goals"
-            onRetry={retryListing}
-        >
-            {#snippet children(current)}
-                <BudgetEditor
-                    listing={current}
-                    {styles}
-                    busy={budgetStore.saving}
-                    sort={params.sort}
-                    dir={params.dir}
-                    onAdd={openAdd}
-                    onEdit={openEdit}
-                    {removing}
-                    onRemove={(journalId, goal) => (removing = {journalId, goal})}
-                    onRemoveCancel={() => (removing = null)}
-                    onRemoveConfirm={(journalId, goal) => void removeGoal(journalId, goal)}
-                    onCreateFile={() => void createFile()}
-                    hidden={hiddenFromEditor}
-                />
-            {/snippet}
-        </AsyncSection>
+        {#if budgetStore.available}
+            <AsyncSection
+                view={listingView}
+                value={listing.value}
+                error={listing.error}
+                testid="budget-lines-error"
+                label="your budget goals"
+                loadingLabel="Loading budget goals"
+                onRetry={retryListing}
+            >
+                {#snippet children(current)}
+                    <BudgetEditor
+                        listing={current}
+                        {styles}
+                        busy={budgetStore.saving}
+                        sort={params.sort}
+                        dir={params.dir}
+                        onAdd={openAdd}
+                        onEdit={openEdit}
+                        {removing}
+                        onRemove={(journalId, goal) => (removing = {journalId, goal})}
+                        onRemoveCancel={() => (removing = null)}
+                        onRemoveConfirm={(journalId, goal) => void removeGoal(journalId, goal)}
+                        onCreateFile={() => void createFile()}
+                        hidden={hiddenFromEditor}
+                        filtered={filter?.applied === true}
+                    />
+                {/snippet}
+            </AsyncSection>
+        {/if}
     {/if}
 
     {#if budgetStore.conflict}

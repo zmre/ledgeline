@@ -10,7 +10,9 @@ import {classify} from "#lib/api/editFailure.js";
 import {LedgelineApi} from "#lib/api/native.js";
 import {decodeImportCapabilities} from "#lib/api/nativeDecode.js";
 import {importStore} from "#lib/imports/importStore.svelte.js";
+import {filters} from "#lib/stores/filters.svelte.js";
 import {refreshEverything} from "#lib/stores/refreshAll.js";
+import {reportFilter} from "#lib/stores/reportFilter.svelte.js";
 import {settings} from "#lib/stores/settings.svelte.js";
 import {decodeCreatedLedger, decodeNewLedgerStatus, decodePickedFolder, decodeTemplate} from "./decode";
 import {
@@ -296,6 +298,12 @@ export const wizard = {
         const url = settings.serverUrl;
         const file = sourceFile;
         if (url === null || file === null) return;
+        // The new books' address, and often their file name, are the old ones',
+        // so nothing else can tell that the filters and the remembered choices
+        // on screen are other books'.
+        reportFilter.clear();
+        filters.reset();
+        await settings.loadUiPrefs(url);
         // The engine switched journals in place, so everything cached for the
         // old one — the journal feed, the rules index, the import
         // capabilities and their destinations — is re-read first.

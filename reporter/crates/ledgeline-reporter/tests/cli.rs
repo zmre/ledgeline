@@ -11,6 +11,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use reporter_core::edit::ready::{Spending, ready_blocks};
+
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
@@ -60,6 +62,73 @@ fn check_passes_the_clean_root_without_hledger() {
         stdout.contains("checked 2 reports (11 blocks): 0 problems, 0 warnings"),
         "{stdout}"
     );
+}
+
+#[test]
+fn ready_made_blocks_pass_check_and_run() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let journal = "account home:costs      ; type: X, class: home\n\
+                   account home:costs:car  ; original: Auto\n\n\
+                   2026-02-01 Landlord\n    home:costs:rent  $900.00\n    home:bank\n\n\
+                   2026-02-03 Inn: by the sea  ; trip: coast, c++: 1, o'brien: x\n    \
+                       home:costs:lodging  $80.00\n    home:costs:food  $20.00\n    home:bank\n";
+    std::fs::write(dir.path().join("books.journal"), journal).expect("the journal");
+    let parsed = ledgeline_core::parse_journal(journal, "books.journal").expect("parses");
+    let ready = ready_blocks(&Spending::read(&[&parsed]));
+    let tags: Vec<&str> = ready.tags.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(tags, ["class", "c++", "o'brien", "trip"]);
+    let bodies = ready.blocks.iter().filter_map(|b| b.body.as_ref());
+    let mut report = "---\ntype: report\njournal: books.journal\n---\n".to_string();
+    for body in bodies.chain(ready.tags.iter().map(|t| &t.body)) {
+        report.push_str(&format!("\n```ledgeline-report\n{body}```\n"));
+    }
+    std::fs::write(dir.path().join("r.md"), report).expect("the report");
+    let (code, stdout, stderr) = run(reporter().arg("check").arg("--run").arg(dir.path()));
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    assert!(
+        stdout.contains("checked 1 report (7 blocks): 0 problems, 0 warnings"),
+        "{stdout}"
+    );
+
+    // What each one says, in the year of the entries.
+    let charts = dir.path().join("charts");
+    let (code, _, stderr) = run(reporter()
+        .arg("render")
+        .arg(dir.path().join("r.md"))
+        .args(["--today", "2026-06-01", "--root"])
+        .arg(dir.path())
+        .arg("--dir")
+        .arg(&charts));
+    assert_eq!(code, 0, "{stderr}");
+    let drawn: Vec<String> = std::fs::read_dir(&charts)
+        .expect("charts")
+        .map(|f| std::fs::read_to_string(f.expect("a chart").path()).expect("reads"))
+        .collect();
+    assert_eq!(drawn.len(), 7);
+    let chart = |title: &str| {
+        drawn
+            .iter()
+            .find(|svg| svg.contains(&format!("{title} this year")))
+            .unwrap_or_else(|| panic!("no chart titled {title}"))
+    };
+    for (title, shown) in [
+        (
+            "Top payees",
+            ["Landlord: $900.00", "Inn: by the sea: $100.00"],
+        ),
+        ("Top categories", ["rent: $900.00", "lodging: $80.00"]),
+        // The two parts of the second one are added up.
+        (
+            "Biggest transactions",
+            ["Feb 1 Landlord: $900.00", "Feb 3 Inn: by the sea: $100.00"],
+        ),
+        ("Spending by trip", ["coast: $100.00"; 2]),
+        ("Spending by class", ["home: $1000.00"; 2]),
+    ] {
+        for text in shown {
+            assert!(chart(title).contains(text), "{title}: {}", chart(title));
+        }
+    }
 }
 
 #[test]
@@ -161,6 +230,23 @@ fn usage_and_io_errors_exit_2() {
     let (code, _, stderr) = run(reporter().arg("query").arg(&money).args(["-O", "csv"]));
     assert_eq!(code, 2);
     assert!(stderr.contains("--block"), "{stderr}");
+    let (code, _, stderr) = run(reporter().arg("export").arg(&money));
+    assert_eq!(code, 2, "an export of nothing in particular");
+    assert!(
+        stderr.contains("--pdf") && stderr.contains("--xlsx"),
+        "{stderr}"
+    );
+    let out = tempfile::tempdir().expect("a scratch folder");
+    let book = out.path().join("money.xlsx");
+    let (code, _, stderr) = run(reporter()
+        .arg("export")
+        .arg(&money)
+        .arg("--xlsx")
+        .arg(&book)
+        .args(["--block", "lr-nope"]));
+    assert_eq!(code, 2);
+    assert!(stderr.contains("has no block lr-nope"), "{stderr}");
+    assert!(!book.exists(), "nothing is written");
 }
 
 #[test]

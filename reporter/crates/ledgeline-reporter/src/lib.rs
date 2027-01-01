@@ -16,7 +16,8 @@
 //! - `log TRACKER VALUE` writes one tracker entry and `trackers [ROOT]`
 //!   lists the trackers;
 //! - `export FILE.md --pdf OUT.pdf` prints a report to PDF (desktop builds:
-//!   it needs a webview).
+//!   it needs a webview), and `--xlsx OUT.xlsx` writes it as an Excel
+//!   workbook.
 //!
 //! Exit codes: 0 when all is well, 1 when problems were found (a block that
 //! doesn't validate or run, a journal that can't be resolved or fails
@@ -39,6 +40,7 @@ mod session;
 #[cfg(feature = "hledger")]
 mod shadow;
 mod track;
+mod workbook;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -66,6 +68,9 @@ struct AppCli {
     /// A folder of reports, or a journal (its folder opens). Without one the
     /// window opens the most recent books' folder, or none.
     path: Option<PathBuf>,
+    /// A report in that folder to open there (Ledgeline's "Open in Reporter").
+    #[arg(conflicts_with = "server")]
+    report: Option<PathBuf>,
     /// Serve headless on 127.0.0.1 (port 5180) instead of opening a window.
     #[arg(short = 's', long)]
     server: bool,
@@ -97,8 +102,8 @@ enum Command {
     Log(track::LogArgs),
     /// List the trackers: declared with `track:` tags, or inferred.
     Trackers(track::TrackersArgs),
-    /// Print a report to PDF, as the app's document view shows it (desktop
-    /// builds only: it needs a webview).
+    /// Write a report as a PDF, as the app's document view shows it (desktop
+    /// builds only: it needs a webview), or as an Excel workbook.
     Export(ExportArgs),
 }
 
@@ -106,12 +111,30 @@ enum Command {
 struct ExportArgs {
     /// The report (`type: report` markdown).
     file: PathBuf,
-    /// Where to write the PDF.
-    #[arg(long, value_name = "OUT.pdf")]
-    pdf: PathBuf,
+    #[command(flatten)]
+    to: ExportTo,
+    /// Only the block with this id (`lr-…`), with `--xlsx`.
+    #[arg(long, conflicts_with = "pdf")]
+    block: Option<String>,
+    /// The day to take as today, as YYYY-MM-DD, with `--xlsx` (default: the
+    /// local date).
+    #[arg(long, conflicts_with = "pdf")]
+    today: Option<String>,
     /// The folder the report belongs to (as for `query`).
     #[arg(long)]
     root: Option<PathBuf>,
+}
+
+/// What `export` writes: one of these.
+#[derive(clap::Args, Debug, Clone)]
+#[group(required = true, multiple = false)]
+struct ExportTo {
+    /// Where to write the PDF.
+    #[arg(long, value_name = "OUT.pdf")]
+    pdf: Option<PathBuf>,
+    /// Where to write the Excel workbook: a sheet per block, with its charts.
+    #[arg(long, value_name = "OUT.xlsx")]
+    xlsx: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -269,15 +292,29 @@ fn run_app(_args: &AppCli) -> ExitCode {
     usage("this build has no app (built without the `server` feature); run a command, see --help")
 }
 
+/// `export`: `--xlsx` in any build, `--pdf` where there is a webview.
+fn export(args: &ExportArgs) -> ExitCode {
+    match &args.to {
+        ExportTo {
+            xlsx: Some(output), ..
+        } => workbook::run(args, output),
+        ExportTo {
+            pdf: Some(output), ..
+        } => export_pdf(args, output),
+        // clap asks for one of them.
+        ExportTo { .. } => usage("export needs --pdf or --xlsx"),
+    }
+}
+
 /// `export --pdf`: the desktop build prints through a webview.
 #[cfg(feature = "gui")]
-fn export(args: &ExportArgs) -> ExitCode {
-    app::pdf::run_cli(args)
+fn export_pdf(args: &ExportArgs, output: &std::path::Path) -> ExitCode {
+    app::pdf::run_cli(args, output)
 }
 
 /// `export --pdf` in a build without a webview.
 #[cfg(not(feature = "gui"))]
-fn export(_args: &ExportArgs) -> ExitCode {
+fn export_pdf(_args: &ExportArgs, _output: &std::path::Path) -> ExitCode {
     usage("export --pdf needs the desktop build (the `gui` feature): it prints through a webview")
 }
 
