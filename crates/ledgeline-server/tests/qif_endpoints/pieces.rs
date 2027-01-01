@@ -12,16 +12,15 @@ use std::fmt::Write as _;
 /// 3000 take three minutes. `LEDGELINE_PIECES_SHOW` prints each file, and the
 /// journal after it.
 ///
-/// Seven of the first 16000 fail, for reasons that are accepted:
+/// 21 of the first 6000 fail, for reasons that are accepted. In each, an account that
+/// is off is said to be:
 ///
-/// - The person said that two were the same that weren't (3644). Nothing is left of
-///   one to compare a later file with.
-/// - A name with a `/` in it, and four equal transfers of one day of which each
-///   file has a part (1162).
-/// - The person moved one line of a split of one line to another account, and put
-///   part of the other somewhere else, so it isn't listed (15136).
-/// - An entry that a person has changed more than once is said to be missing, though
-///   it is there (7678, 10374, 13113, 13945).
+/// - Both registers have splits on one day, with a plain transfer between them. In one
+///   file each split gets a half of it. One by one, it stays the transfer that has its
+///   id, and the later split has nothing to go with (492 and 14 more).
+/// - An entry that a person has changed is said to be missing, though it is there (218,
+///   3297, 3496, 5216), or its split is on another day now (986).
+/// - The person said that two were the same that weren't (4678).
 const PIECES_RUNS: u64 = 60;
 
 /// The part of an account that a person puts somewhere of its own.

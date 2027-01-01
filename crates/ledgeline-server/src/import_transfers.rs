@@ -672,16 +672,15 @@ pub(crate) fn join(
         .collect();
     // Then the splits, which can only go over a transfer that is there by itself.
     // A plain transfer can be any that is like it.
-    let wanted: HashSet<&str> = unmatched
-        .iter()
-        .map(|row| parsed.transactions[row.at].id.as_str())
-        .collect();
+    let id = |row: &Row<'_>| parsed.transactions[row.at].id.as_str();
+    let mut wanted: Wanted<'_, '_> = unmatched.iter().map(|row| (id(row), *row)).collect();
     for row in rows.iter().filter(|row| !row.is_transfer()) {
         if built[row.at].classification == RowClassification::New {
-            joining.join_over(row, &wanted, &mut built[row.at]);
+            joining.join_over(row, &mut wanted, built);
         }
     }
-    unmatched.retain(|row| !joining.join_into(row, &mut built[row.at]));
+    unmatched.retain(|row| wanted.contains_key(id(row)));
+    unmatched.retain(|row| !joining.join_into(row, &wanted, &mut built[row.at]));
     joining.join_sums(&mut unmatched, built);
     joining.join_near(&mut unmatched, built);
     for row in &unmatched {
@@ -695,6 +694,16 @@ pub(crate) fn join(
         there,
         sources: names.by_account.into_keys().collect(),
     }
+}
+
+/// The transfers of the file that nothing goes with yet, by id. What the journal has
+/// under such an id is that one's and no other's: two entries with one id can't be told
+/// apart.
+type Wanted<'r, 'a> = HashMap<&'r str, &'r Row<'a>>;
+
+/// Which of `wanted` the journal has `held` for.
+fn owner_of<'r, 'a>(held: &Held<'_>, wanted: &Wanted<'r, 'a>) -> Option<&'r Row<'a>> {
+    held.ids.first().and_then(|id| wanted.get(id)).copied()
 }
 
 /// The rows of `parsed` that move money between two of its accounts.
@@ -1120,8 +1129,14 @@ impl<'a> Joining<'a> {
         held.map(|(at, held)| (held.position, at)).collect()
     }
 
-    /// Whether `row`, a transfer, is a line of an entry the journal has.
-    fn join_into(&mut self, row: &Row<'_>, built: &mut Classified) -> bool {
+    /// Whether `row`, a transfer, is a line of an entry the journal has, which is for
+    /// none of the others that are `wanted`.
+    fn join_into(
+        &mut self,
+        row: &Row<'_>,
+        wanted: &Wanted<'_, '_>,
+        built: &mut Classified,
+    ) -> bool {
         let RowSide { moved, copy, .. } = row.own();
         // One from the other register that has its id.
         let same = [Some(built.id.as_str()), copy].into_iter().flatten();
@@ -1138,7 +1153,9 @@ impl<'a> Joining<'a> {
             return true;
         }
         let found = known.or_else(|| {
-            let mut found = self.other_sides(&moved, copy);
+            let mut found = self.other_sides(&moved, copy).filter(|(held, _)| {
+                copy.is_some() || owner_of(held, wanted).is_none_or(|owner| owner.at == row.at)
+            });
             found.next().map(|(held, line)| (held.position, line))
         });
         let Some((position, line)) = found else {
@@ -1167,6 +1184,8 @@ impl<'a> Joining<'a> {
     ///
     /// That one of the two registers goes on before and after the other's day, and doesn't
     /// have it, shows that it is there on another day.
+    /// A line that this shows for one row can go to another row. In weekly transfers that
+    /// take eight days, those in the middle show it for the rest.
     ///
     /// [`qif_import`]: ledgeline_core::qif_import
     fn join_near(&mut self, rows: &mut Vec<&Row<'_>>, built: &mut [Classified]) {
@@ -1276,10 +1295,32 @@ impl<'a> Joining<'a> {
         }
     }
 
-    /// Write `row`, a new split, over the transfers in it that the journal has.
-    /// `wanted` are the ids of transfers of the file: of several that are alike,
-    /// one with such an id is left for that.
-    fn join_over(&mut self, row: &Row<'_>, wanted: &HashSet<&str>, built: &mut Classified) {
+    /// Whether `other`, a transfer of the file, can go with something else than the
+    /// `line` of the entry at `position` that is there for it. Then it does.
+    fn gives_way(
+        &mut self,
+        other: &Row<'_>,
+        (position, line): (usize, usize),
+        wanted: &mut Wanted<'_, '_>,
+        built: &mut [Classified],
+    ) -> bool {
+        let taken = [(position, line), (position, 1 - line)];
+        self.used.extend(taken);
+        let is_elsewhere = self.join_into(other, wanted, &mut built[other.at]);
+        for place in taken {
+            self.used.remove(&place);
+        }
+        if is_elsewhere {
+            wanted.remove(self.parsed.transactions[other.at].id.as_str());
+        }
+        is_elsewhere
+    }
+
+    /// Write `row`, a new split, over the transfers in it that the journal has. One
+    /// that is there for another of the file's, which is `wanted`, is only for the
+    /// split when that one can go with something else.
+    fn join_over(&mut self, row: &Row<'_>, wanted: &mut Wanted<'_, '_>, built: &mut [Classified]) {
+        let commodity = self.commodity.clone();
         let mut sides: Vec<Side> = Vec::new();
         for side in &row.sides {
             let Some(moved) = side.moved.other() else {
@@ -1288,25 +1329,37 @@ impl<'a> Joining<'a> {
             // The split's own line has another amount than that, so what is said of
             // its day and its balance has no place there.
             let is_whole = |held: &Held<'_>, line: usize| {
-                held.is_only(&moved, &self.commodity)
+                held.is_only(&moved, &commodity)
                     && !is_said_of_day(&held.entry.postings[line])
                     && !is_of_another_source(held.entry)
             };
-            let found = self
+            let is_only = self.names.is_only(moved.name, moved.account);
+            let mut all: Vec<_> = self
                 .other_sides(&moved, side.copy)
                 .filter(|(held, line)| is_whole(held, *line))
-                .min_by_key(|(held, _)| {
+                .map(|(held, line)| {
                     let is_copy = side.copy.is_none_or(|copy| held.ids.contains(&copy));
-                    (
-                        !is_copy,
-                        held.ids.first().is_some_and(|id| wanted.contains(id)),
-                    )
-                });
+                    // The file itself says what goes with a copy. Where two accounts of the
+                    // file are one, nothing can, and the other is listed.
+                    let is_shown = side.copy.is_none() && is_only;
+                    let owner = owner_of(held, wanted).filter(|_| is_shown);
+                    ((!is_copy, owner.is_some()), (held.position, line), owner)
+                })
+                .collect();
+            all.sort_by_key(|(order, ..)| *order);
+            let found = all.into_iter().find(|(_, place, owner)| {
+                owner.is_none_or(|owner| self.gives_way(owner, *place, wanted, built))
+            });
+            let found = found.and_then(|(_, (position, line), _)| {
+                let held = self.held.iter().find(|held| held.position == position);
+                Some((held?, line))
+            });
             // One that somebody dated, or put a part of in a part of the account, is
             // still what this goes with. Nothing else of the file is.
             let found = found.or_else(|| {
                 let changed = self.about(moved.date, WINDOW_DAYS).filter(|(_, held)| {
                     self.is_open(held, side.copy)
+                        && (side.copy.is_some() || owner_of(held, wanted).is_none())
                         && !self.is_ruled_out(held, moved.from, side.copy)
                         && self.can_be_side(held, side)
                 });
@@ -1326,7 +1379,7 @@ impl<'a> Joining<'a> {
             self.take(position, line, entry.postings.len());
             self.joined.insert((row.at, side.line));
             if !is_whole {
-                built.maybe.push(Maybe {
+                built[row.at].maybe.push(Maybe {
                     position,
                     legs: (side.line, line),
                     is_over: true,
@@ -1339,6 +1392,7 @@ impl<'a> Joining<'a> {
             });
         }
         if !sides.is_empty() {
+            let built = &mut built[row.at];
             take_over(built, &sides);
             say_above(&mut built.transaction.comment, &sides[1..]);
             built.join = Some(Join::Over(sides));

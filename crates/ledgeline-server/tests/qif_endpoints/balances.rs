@@ -174,16 +174,14 @@ fn regular(count: usize, step: usize, lag: usize) -> [String; 2] {
 /// A weekly transfer that takes some days has another one's half nearer than its own.
 #[tokio::test]
 async fn regular_transfers_are_there_once_from_one_file_or_two() {
-    for (count, step, lag) in [(4, 7, 4), (4, 7, 6), (4, 7, 7), (3, 7, 8), (2, 14, 13)] {
+    for (count, step, lag) in [(4, 7, 4), (4, 7, 6), (3, 7, 8), (2, 14, 13)] {
         let [checking, savings] = regular(count, step, lag);
         let all = format!("{checking}{savings}");
-        let mut orders = vec![vec![&all]];
-        // From two files, one that takes a week is taken for the next one, which has
-        // its day. The first and the last are left then, and the balances say so.
-        if lag != step {
-            orders.extend([vec![&checking, &savings], vec![&savings, &checking]]);
-        }
-        for files in orders {
+        for files in [
+            vec![&all],
+            vec![&checking, &savings],
+            vec![&savings, &checking],
+        ] {
             let tree = Tree::with_journal(&aliases());
             for file in files {
                 import_all(&tree, &[file]).await;
@@ -194,6 +192,121 @@ async fn regular_transfers_are_there_once_from_one_file_or_two() {
             assert_eq!(held_in(&tree, CHECKING), format!("-{total}"), "{what}");
             assert_eq!(sound(&tree).transactions.len(), count, "{what}");
             assert_all_there(&tree, &[&all, &checking, &savings]).await;
+        }
+    }
+}
+
+/// `file` with the records of one account that are `at` these places reconciled.
+fn reconciled_at(file: &str, at: &[usize]) -> String {
+    let mut records = file.split("\nC\n").enumerate();
+    let (_, first) = records.next().expect("a file");
+    records.fold(first.to_string(), |text, (place, rest)| {
+        let mark = if at.contains(&(place - 1)) { "X" } else { "" };
+        format!("{text}\nC{mark}\n{rest}")
+    })
+}
+
+/// A weekly transfer that takes exactly a week comes on the day that the next one
+/// goes. Those of one day are one, so the first and the last are left, and the
+/// balances say so. A later export marks each on its own day.
+#[tokio::test]
+async fn a_transfer_that_takes_as_long_as_its_period_keeps_its_day() {
+    let [checking, savings] = regular(4, 7, 7);
+    let all = format!("{checking}{savings}");
+    for files in [
+        vec![&all],
+        vec![&checking, &savings],
+        vec![&savings, &checking],
+    ] {
+        for (at, day, statement) in [
+            (&[0, 1][..], "2026-01-09", "statement:-200.00,"),
+            (&[1], "2026-01-09", "statement:-100.00,"),
+            (&[3], "2026-01-23", "statement:-100.00,"),
+        ] {
+            let tree = Tree::with_journal(&aliases());
+            for file in &files {
+                import_all(&tree, &[file]).await;
+            }
+            let text = tree.journal_text();
+            assert!(!text.contains("date:"), "{text}");
+            assert_eq!(sound(&tree).transactions.len(), 5, "{text}");
+            let marked = format!("{}{savings}", reconciled_at(&checking, at));
+            let said = import_and_fill(&tree, &marked).await;
+            for sum in said["arrival"]["balances"].as_array().expect("sums") {
+                assert_eq!(whys(sum), ["twice"], "{sum}\n{text}");
+            }
+            let text = tree.journal_text();
+            let written = text.lines().find(|line| line.contains("Statement balance"));
+            let written = written.expect("a statement");
+            assert!(written.starts_with(day), "{at:?}\n{text}");
+            assert!(written.contains(statement), "{at:?}\n{text}");
+        }
+    }
+}
+
+/// Savings begins a week later than checking, and checking ends a week before it. What
+/// each has on the days of both stays together.
+#[tokio::test]
+async fn a_day_that_one_register_lacks_moves_no_other_transfer() {
+    let [checking, savings] = regular(5, 7, 0);
+    let without = |file: &str, at: usize| {
+        let (start, records) = file.split_at(file.find("\nD1/").expect("a record") + 1);
+        let mut records: Vec<&str> = records.split_inclusive("^\n").collect();
+        records.remove(at);
+        format!("{start}{}", records.concat())
+    };
+    let file = format!("{}{}", without(&checking, 4), without(&savings, 0));
+    let tree = Tree::with_journal(&aliases());
+    import_all(&tree, &[&file]).await;
+    let text = tree.journal_text();
+    assert_eq!(sound(&tree).transactions.len(), 5, "{text}");
+    assert!(!text.contains("date:"), "{text}");
+}
+
+/// Two transfers of a day, one of them in a paycheck. Each record of savings is known
+/// as the one it is, so a mark on either is on one line.
+#[tokio::test]
+async fn each_of_a_days_equal_transfers_has_an_id_of_its_own() {
+    let paycheck = "D1/5/26\nT900.00\nPAcme Payroll\nS[Savings]\n$-100.00\nSSalary\n\
+                    $1000.00\n^\n";
+    let out = record("1/5/26", "-100.00", "", "Save", "[Savings]");
+    let back = |mark: &str| record("1/5/26", "100.00", mark, "Save", "[Checking]");
+    let file = |records: &str, marks: &[&str]| {
+        let came: String = marks.iter().map(|mark| back(mark)).collect();
+        [("Checking", records), ("Savings", &came)].map(|one| registers(&[one]))
+    };
+    for records in [format!("{paycheck}{out}"), format!("{out}{paycheck}")] {
+        for (before, after, count) in [
+            (&["", ""][..], &["X", ""][..], 1),
+            (&["", ""], &["", "X"], 1),
+            (&["", ""], &["X", "X"], 2),
+            (&["X", ""], &["X", "X"], 2),
+            (&[""], &["X"], 1),
+        ] {
+            let [checking, came] = file(&records, before);
+            let whole = format!("{checking}{came}");
+            for files in [vec![&whole], vec![&checking, &came], vec![&came, &checking]] {
+                let tree = Tree::with_journal(&aliases());
+                for file in &files {
+                    import_all(&tree, &[file]).await;
+                }
+                let first = tree.journal_text();
+                let [_, came] = file(&records, after);
+                // The same from a file of savings alone.
+                for file in [&format!("{checking}{came}"), &came] {
+                    import_and_fill(&tree, file).await;
+                }
+                let text = tree.journal_text();
+                let what = format!("{before:?} {after:?}\n{first}\n{text}");
+                let reconciled = later::reconciled_in(&tree, SAVINGS);
+                let sum = 100 * i64::try_from(count).expect("small");
+                assert_eq!(reconciled, (count, sum), "{what}");
+                assert_eq!(held_in(&tree, SAVINGS), "200", "{what}");
+                let ids = text.match_indices("qif-").map(|(at, _)| &text[at..at + 20]);
+                let all: Vec<&str> = ids.collect();
+                let once: std::collections::HashSet<&&str> = all.iter().collect();
+                assert_eq!(all.len(), once.len(), "{what}");
+            }
         }
     }
 }
