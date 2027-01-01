@@ -986,7 +986,7 @@ async fn held_rows_can_be_imported_or_marked_as_duplicates() {
     let journal = tree.read("sample.journal");
     assert!(
         journal.contains(&format!(
-            "2026-07-03 Safeway | weekly groceries  ; id:{held_id}\n"
+            "2026-07-03 Safeway  ; id:{held_id}\n"
         )),
         "{journal}"
     );

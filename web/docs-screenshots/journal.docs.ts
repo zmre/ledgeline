@@ -127,7 +127,7 @@ test("posting lines", async ({page}) => {
     // not a simple flow, so Auto draws it as a header line and four posting
     // lines (one with its own `*` and the comment "direct deposit confirmed").
     await page.goto("/?from=2026-06-19&to=2026-06-30");
-    const salary = page.locator("tbody tr[data-expanded]").filter({hasText: "June salary"});
+    const salary = page.locator("tbody tr[data-expanded]").filter({hasText: "Acme Corp"});
     await expect(salary).toBeVisible();
     await expect(page.getByTestId("posting-line").first()).toBeVisible();
     const rows = page.locator("tbody tr[data-slot]");

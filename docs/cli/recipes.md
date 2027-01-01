@@ -165,15 +165,15 @@ sqlite3 -box :memory: '.import --csv books.csv postings' "
 ```
 
 ```text
-╭──────────────────────────────────┬───────┬─────────╮
-│           description            │ times │  total  │
-╞══════════════════════════════════╪═══════╪═════════╡
-│ Oakview Properties | rent        │    23 │ 42150.0 │
-│ vehicle depreciation FY2025      │     1 │  4000.0 │
-│ vehicle depreciation FY2026      │     1 │  3500.0 │
-│ City Power & Light | electricity │    24 │ 2834.06 │
-│ Acme Corp | September salary     │     2 │  2810.0 │
-╰──────────────────────────────────┴───────┴─────────╯
+╭─────────────────────────────┬───────┬─────────╮
+│         description         │ times │  total  │
+╞═════════════════════════════╪═══════╪═════════╡
+│ Oakview Properties          │    25 │ 45900.0 │
+│ Acme Corp                   │    24 │ 33720.0 │
+│ vehicle depreciation FY2025 │     1 │  4000.0 │
+│ vehicle depreciation FY2026 │     1 │  3500.0 │
+│ City Power & Light          │    24 │ 2834.06 │
+╰─────────────────────────────┴───────┴─────────╯
 ```
 
 SQLite adds these as ordinary floating-point numbers, which is fine for a question like this one. Take totals you will report from hledger or Ledgeline.

@@ -423,7 +423,7 @@ InsightsReport {
         TopTxn {
             index: 261,
             date: "2026-05-27",
-            description: "Acme Corp | May salary",
+            description: "Acme Corp",
             amount: Dec {
                 mantissa: 566000,
                 places: 2,
@@ -433,7 +433,7 @@ InsightsReport {
         TopTxn {
             index: 274,
             date: "2026-06-27",
-            description: "Acme Corp | June salary",
+            description: "Acme Corp",
             amount: Dec {
                 mantissa: 566000,
                 places: 2,
@@ -453,7 +453,7 @@ InsightsReport {
         TopTxn {
             index: 262,
             date: "2026-06-01",
-            description: "Oakview Properties | rent",
+            description: "Oakview Properties",
             amount: Dec {
                 mantissa: 187500,
                 places: 2,
@@ -463,7 +463,7 @@ InsightsReport {
         TopTxn {
             index: 277,
             date: "2026-07-01",
-            description: "Oakview Properties | rent",
+            description: "Oakview Properties",
             amount: Dec {
                 mantissa: 187500,
                 places: 2,

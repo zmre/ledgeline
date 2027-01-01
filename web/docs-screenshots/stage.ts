@@ -29,8 +29,6 @@ type FixtureSet = Readonly<{
     /** Literal text swaps in a copied file, applied before `append`. */
     replace?: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>>;
     append?: Readonly<Record<string, string>>;
-    /** Files whose `Payee | note` descriptions become `Payee  ; note`, after `append` (see notesToComments). */
-    notesAsComments?: ReadonlyArray<string>;
     /** Swaps in sample.journal after `append`: a declaration line gains its tags. */
     tagged?: ReadonlyArray<readonly [string, string]>;
 }>;
@@ -65,7 +63,7 @@ account assets:broker:taxable:cost    ; type: A
 commodity 1.0 BRKB
 commodity 1.0 COST
 
-2025-01-15 * Fidelity | buy GOOGL, BRKB and COST
+2025-01-15 * Fidelity  ; buy GOOGL, BRKB and COST
     assets:broker:taxable:googl      5 GOOGL @ $192.00
     assets:broker:taxable:brkb       4 BRKB @ $455.00
     assets:broker:taxable:cost       2 COST @ $880.00
@@ -85,28 +83,6 @@ P 2025-12-31 COST $931.20
 P 2026-06-30 COST $1,012.40
 P 2026-06-30 GLD $214.60
 `;
-
-// The sample writes `Payee | note` on nearly every entry, and most of its notes
-// only repeat the category. The demo's copy reads the way people keep books:
-// the payee alone, and a comment where there is something to add.
-const CATEGORY_NOTES: ReadonlySet<string> = new Set([
-    "rent",
-    "streaming",
-    "monthly membership",
-    "weekly groceries",
-    "holiday groceries",
-    "groceries",
-    "electricity",
-    "fuel",
-    "dinner",
-    "dinner out",
-    "breakfast",
-]);
-const notesToComments = (journal: string): string =>
-    journal.replace(/^(\d{4}-\d{2}-\d{2} [^|;\n]*?) \| ([^;\n]*?)(?: *; *(.*))?$/gm, (_line, head: string, note: string, comment?: string) => {
-        const comments = [CATEGORY_NOTES.has(note) ? undefined : note, comment].filter(Boolean);
-        return comments.length > 0 ? `${head}  ; ${comments.join(", ")}` : head;
-    });
 
 // The Holdings shots' portfolio: the demo's cleaned-up holdings, with every
 // commodity tagged, so the pie divides by category without asking Yahoo.
@@ -225,12 +201,7 @@ const SETS: Readonly<Record<string, FixtureSet>> = {
     // The demo video (web/demo-video/): its own copies, because the demo DOES
     // write — it appends a transaction and saves review cards — and the docs
     // shots over `sample`/`review` must not see that.
-    demo: {
-        files: [["sample.journal", "sample.journal"]],
-        replace: {"sample.journal": DEMO_SWAPS},
-        append: {"sample.journal": DEMO_CLEANUP},
-        notesAsComments: ["sample.journal"],
-    },
+    demo: {files: [["sample.journal", "sample.journal"]], replace: {"sample.journal": DEMO_SWAPS}, append: {"sample.journal": DEMO_CLEANUP}},
     demoReview: {
         files: [
             ["review/review.journal", "review.journal"],
@@ -266,10 +237,6 @@ const stage = (name: string): string => {
         );
     }
     for (const [file, text] of Object.entries(set.append ?? {})) appendFileSync(join(dest, file), text);
-    for (const file of set.notesAsComments ?? []) {
-        const path = join(dest, file);
-        writeFileSync(path, notesToComments(readFileSync(path, "utf8")));
-    }
     if (set.tagged) {
         const path = join(dest, "sample.journal");
         const lines = readFileSync(path, "utf8").split("\n");

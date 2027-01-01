@@ -16,7 +16,7 @@
 //! of the ledger, in proportion to their size. A paycheck
 //!
 //! ```journal
-//! 2026-01-27 * Acme Corp | January salary
+//! 2026-01-27 * Acme Corp
 //!     income:salary             $-5,660.00
 //!     expenses:taxes:federal     $1,150.00
 //!     expenses:taxes:state         $310.00

@@ -4,7 +4,7 @@
     "tcomment": "",
     "tdate": "2026-06-01",
     "tdate2": null,
-    "tdescription": "Oakview Properties | rent",
+    "tdescription": "Oakview Properties",
     "tindex": 262,
     "tpostings": [
       {
@@ -117,7 +117,7 @@
     "tcomment": "",
     "tdate": "2026-06-02",
     "tdate2": null,
-    "tdescription": "Netflix | streaming",
+    "tdescription": "Netflix",
     "tindex": 263,
     "tpostings": [
       {
@@ -226,7 +226,7 @@
     "tcomment": "",
     "tdate": "2026-06-08",
     "tdate2": null,
-    "tdescription": "Safeway | weekly groceries",
+    "tdescription": "Safeway",
     "tindex": 264,
     "tpostings": [
       {
@@ -335,7 +335,7 @@
     "tcomment": "",
     "tdate": "2026-06-12",
     "tdate2": null,
-    "tdescription": "City Power & Light | electricity",
+    "tdescription": "City Power & Light",
     "tindex": 265,
     "tpostings": [
       {
@@ -445,10 +445,10 @@
   },
   {
     "tcode": "",
-    "tcomment": "",
+    "tcomment": "Premium\n",
     "tdate": "2026-06-12",
     "tdate2": null,
-    "tdescription": "Spotify | Premium",
+    "tdescription": "Spotify",
     "tindex": 266,
     "tpostings": [
       {
@@ -554,10 +554,10 @@
   },
   {
     "tcode": "",
-    "tcomment": "",
+    "tcomment": "autopay\n",
     "tdate": "2026-06-15",
     "tdate2": null,
-    "tdescription": "Chase | visa autopay",
+    "tdescription": "Chase",
     "tindex": 267,
     "tpostings": [
       {
@@ -670,7 +670,7 @@
     "tcomment": "trip: munich\n",
     "tdate": "2026-06-18",
     "tdate2": null,
-    "tdescription": "Bäckerei Rischart | breakfast",
+    "tdescription": "Bäckerei Rischart",
     "tindex": 268,
     "tpostings": [
       {
@@ -788,7 +788,7 @@
     "tcomment": "trip: munich\n",
     "tdate": "2026-06-19",
     "tdate2": null,
-    "tdescription": "Hotel Laimer Hof | lodging, Munich",
+    "tdescription": "Hotel Laimer Hof",
     "tindex": 269,
     "tpostings": [
       {
@@ -906,7 +906,7 @@
     "tcomment": "",
     "tdate": "2026-06-19",
     "tdate2": null,
-    "tdescription": "Chevron | fuel",
+    "tdescription": "Chevron",
     "tindex": 270,
     "tpostings": [
       {
@@ -1129,10 +1129,10 @@
   },
   {
     "tcode": "",
-    "tcomment": "",
+    "tcomment": "iCloud+ storage\n",
     "tdate": "2026-06-20",
     "tdate2": null,
-    "tdescription": "Apple | iCloud+ storage",
+    "tdescription": "Apple",
     "tindex": 272,
     "tpostings": [
       {
@@ -1238,10 +1238,10 @@
   },
   {
     "tcode": "",
-    "tcomment": "",
+    "tcomment": "sell TSLA (position was never entered)\n",
     "tdate": "2026-06-22",
     "tdate2": null,
-    "tdescription": "Fidelity | sell TSLA (position was never entered)",
+    "tdescription": "Fidelity",
     "tindex": 273,
     "tpostings": [
       {
@@ -1374,7 +1374,7 @@
     "tcomment": "payroll: acme\n",
     "tdate": "2026-06-27",
     "tdate2": null,
-    "tdescription": "Acme Corp | June salary",
+    "tdescription": "Acme Corp",
     "tindex": 274,
     "tpostings": [
       {
