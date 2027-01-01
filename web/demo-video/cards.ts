@@ -34,9 +34,9 @@ const note = ${kind === "note"};
 const hl = (line) => {
   let m;
   if (note) return noteLine(line);
+  if ((m = line.match(/^(|.*?\\s)(;.*)$/))) return (m[1].trim()?hl(m[1]):m[1])+'<span class="c">'+esc(m[2])+'</span>';
   if ((m = line.match(/^(\\d{4}-\\d{2}-\\d{2})( [!*])?( .*)?$/))) return '<span class="d">'+m[1]+'</span>'+(m[2]?'<span class="x">'+m[2]+'</span>':'')+'<span class="p">'+esc(m[3]||'')+'</span>';
   if ((m = line.match(/^(\\s+)(\\S.*?)(\\s{2,}.*)?$/))) return m[1]+'<span class="a">'+esc(m[2])+'</span>'+(m[3]?'<span class="m">'+esc(m[3])+'</span>':'');
-  if (/^\\s*;/.test(line)) return '<span class="c">'+esc(line)+'</span>';
   return esc(line);
 };
 const lines = ${JSON.stringify(tail)};

@@ -33,7 +33,12 @@ const REVIEW_NOW = new Date(2026, 9, 30, 12, 0, 0);
 /** The end card's line under the name. */
 const TAGLINE = "Local by design. Fast by nature. Free by choice.";
 
-const NEW_ENTRY = ["2026-07-08 Whole Foods | groceries", "    expenses:food:groceries       $84.20", "    liabilities:cc:visa"];
+const NEW_ENTRY = [
+    "2026-07-08 Whole Foods  ; cookout for Sam's birthday",
+    "    expenses:food:groceries       $61.75",
+    "    expenses:shopping             $22.45  ; cooler",
+    "    liabilities:cc:visa",
+];
 
 type DemoOptions = {journal: DemoJournal; now: Date};
 
@@ -91,12 +96,15 @@ test("02 it appears, then search", async ({page}) => {
     const added = rows.filter({hasText: "Whole Foods"});
     await expect(added).toBeVisible({timeout: 10_000});
     await added.scrollIntoViewIfNeeded();
-    await page.evaluate(() => {
-        const row = [...document.querySelectorAll("tbody tr[data-txn]")].find((r) => r.textContent?.includes("Whole Foods"));
-        row?.setAttribute("data-demo-new", "");
-    });
-    await highlight(page, "tr[data-demo-new]", 1500);
-    await beat(page, 1600);
+    // A split is several table rows, its postings under its header, all in one slot.
+    const slot = await added.getAttribute("data-slot");
+    await highlight(page, `tbody tr[data-slot="${slot}"]`, 2600);
+    await beat(page, 900);
+    // The typed comments are there too.
+    await added.getByRole("button", {name: "Show comments"}).hover();
+    await beat(page, 1700);
+    await page.mouse.move(0, 0);
+    await beat(page, 200);
 
     await caption(page, "Everything is a keystroke away");
     await page.keyboard.press("/");
