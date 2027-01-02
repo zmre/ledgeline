@@ -985,9 +985,7 @@ async fn held_rows_can_be_imported_or_marked_as_duplicates() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let journal = tree.read("sample.journal");
     assert!(
-        journal.contains(&format!(
-            "2026-07-03 Safeway  ; id:{held_id}\n"
-        )),
+        journal.contains(&format!("2026-07-03 Safeway  ; id:{held_id}\n")),
         "{journal}"
     );
     assert_eq!(account_in(&body, "ACT-harbor-visa")["held"], json!([]));
