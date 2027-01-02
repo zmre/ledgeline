@@ -364,7 +364,7 @@ The statement has two Sankey diagrams. **Money in** is directly above the Revenu
 A statement line is one side of a transaction. The other side is where the money came from or went to. With two postings, that is unambiguous. With more, Ledgeline allocates each statement posting across the postings on the **opposite side of the ledger in its own transaction**, in proportion to their size. Here is a paycheck:
 
 ```journal
-2026-01-27 * Acme Corp | January salary
+2026-01-27 * Acme Corp
     income:salary             $-5,660.00
     expenses:taxes:federal     $1,150.00
     expenses:taxes:state         $310.00

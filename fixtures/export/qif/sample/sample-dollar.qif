@@ -122,31 +122,32 @@ L[assets:bank:checking]
 D07/01/2024
 T-1800.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D07/03/2024
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D07/12/2024
 T-132.50
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D07/15/2024
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D07/27/2024
 T4050.00
 CX
-PAcme Corp | July salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5400.00
@@ -158,31 +159,32 @@ $-300.00
 D08/01/2024
 T-1800.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D08/03/2024
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D08/12/2024
 T-141.75
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D08/15/2024
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D08/27/2024
 T4050.00
 CX
-PAcme Corp | August salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5400.00
@@ -194,37 +196,39 @@ $-300.00
 D09/01/2024
 T-1800.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D09/02/2024
 T-3000.00
 CX
-PFidelity | fund brokerage account
+PFidelity
+Mfund brokerage account
 L[assets:broker:taxable]
 ^
 D09/03/2024
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D09/12/2024
 T-118.20
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D09/15/2024
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D09/27/2024
 T4050.00
 CX
-PAcme Corp | September salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5400.00
@@ -236,13 +240,13 @@ $-300.00
 D10/01/2024
 T-1800.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D10/03/2024
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D10/05/2024
@@ -254,19 +258,20 @@ L[assets:bank:savings]
 D10/12/2024
 T-102.35
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D10/15/2024
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D10/27/2024
 T4050.00
 CX
-PAcme Corp | October salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5400.00
@@ -278,31 +283,32 @@ $-300.00
 D11/01/2024
 T-1800.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D11/03/2024
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D11/12/2024
 T-115.80
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D11/15/2024
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D11/27/2024
 T4050.00
 CX
-PAcme Corp | November salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5400.00
@@ -314,31 +320,32 @@ $-300.00
 D12/01/2024
 T-1800.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D12/03/2024
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D12/12/2024
 T-128.44
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D12/15/2024
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D12/27/2024
 T4050.00
 CX
-PAcme Corp | December salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5400.00
@@ -350,13 +357,13 @@ $-300.00
 D01/01/2025
 T-1800.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D01/03/2025
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D01/05/2025
@@ -368,19 +375,20 @@ L[assets:bank:savings]
 D01/12/2025
 T-134.90
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D01/15/2025
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D01/27/2025
 T4050.00
 CX
-PAcme Corp | January salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5400.00
@@ -392,37 +400,39 @@ $-300.00
 D02/01/2025
 T-1800.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D02/03/2025
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D02/12/2025
 T-129.35
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D02/15/2025
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D02/18/2025
 T-5000.00
 CX
-PFidelity | fund brokerage account
+PFidelity
+Mfund brokerage account
 L[assets:broker:taxable]
 ^
 D02/27/2025
 T4050.00
 CX
-PAcme Corp | February salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5400.00
@@ -434,31 +444,32 @@ $-300.00
 D03/01/2025
 T-1800.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D03/03/2025
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D03/12/2025
 T-108.62
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D03/15/2025
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D03/27/2025
 T4050.00
 CX
-PAcme Corp | March salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5400.00
@@ -470,13 +481,13 @@ $-300.00
 D04/01/2025
 T-1800.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D04/03/2025
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D04/05/2025
@@ -488,19 +499,20 @@ L[assets:bank:savings]
 D04/12/2025
 T-96.47
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D04/15/2025
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D04/27/2025
 T4050.00
 CX
-PAcme Corp | April salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5400.00
@@ -512,37 +524,39 @@ $-300.00
 D05/01/2025
 T-1800.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D05/03/2025
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D05/12/2025
 T-92.13
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D05/15/2025
 T-1500.00
 CX
-PFidelity | fund brokerage account
+PFidelity
+Mfund brokerage account
 L[assets:broker:taxable]
 ^
 D05/15/2025
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D05/27/2025
 T4050.00
 CX
-PAcme Corp | May salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5400.00
@@ -554,38 +568,39 @@ $-300.00
 D06/01/2025
 T-1800.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D06/03/2025
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D06/10/2025
 T-1085.00
 CX
-PWise | convert USD to EUR
-Mcommodity conversion
+PWise
+Mconvert USD to EUR; commodity conversion
 L[Ledgeline Adjustments]
 ^
 D06/12/2025
 T-110.28
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D06/15/2025
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D06/27/2025
 T4050.00
 CX
-PAcme Corp | June salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5400.00
@@ -597,13 +612,13 @@ $-300.00
 D07/01/2025
 T-1800.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D07/03/2025
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D07/05/2025
@@ -615,19 +630,21 @@ L[assets:bank:savings]
 D07/12/2025
 T-138.72
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D07/15/2025
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D07/27/2025
 T4200.00
 CX
-PAcme Corp | July salary (raise)
+PAcme Corp
+Mraise
 Lincome:salary
 Sincome:salary
 $5660.00
@@ -639,31 +656,33 @@ $-310.00
 D08/01/2025
 T-1875.00
 CX
-POakview Properties | rent (new lease)
+POakview Properties
+Mnew lease
 Lexpenses:housing:rent
 ^
 D08/03/2025
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D08/12/2025
 T-144.95
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D08/15/2025
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D08/27/2025
 T4200.00
 CX
-PAcme Corp | August salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5660.00
@@ -675,31 +694,32 @@ $-310.00
 D09/01/2025
 T-1875.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D09/03/2025
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D09/12/2025
 T-121.40
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D09/15/2025
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D09/27/2025
 T4200.00
 CX
-PAcme Corp | September salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5660.00
@@ -711,13 +731,13 @@ $-310.00
 D10/01/2025
 T-1875.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D10/03/2025
 T-39.00
 CX
-PIronworks Gym | monthly membership
+PIronworks Gym
 Lexpenses:subscriptions
 ^
 D10/05/2025
@@ -729,25 +749,27 @@ L[assets:bank:savings]
 D10/08/2025
 T-5000.00
 CX
-PFidelity | fund brokerage account
+PFidelity
+Mfund brokerage account
 L[assets:broker:taxable]
 ^
 D10/12/2025
 T-99.85
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D10/15/2025
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D10/27/2025
 T4200.00
 CX
-PAcme Corp | October salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5660.00
@@ -760,25 +782,27 @@ D11/01/2025
 T-1875.00
 CX
 N2101
-POakview Properties | rent (paid by check)
+POakview Properties
+Mpaid by check
 Lexpenses:housing:rent
 ^
 D11/12/2025
 T-117.53
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D11/15/2025
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D11/27/2025
 T4200.00
 CX
-PAcme Corp | November salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5660.00
@@ -790,25 +814,26 @@ $-310.00
 D12/01/2025
 T-1875.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D12/12/2025
 T-131.66
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D12/15/2025
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D12/27/2025
 T4200.00
 CX
-PAcme Corp | December salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5660.00
@@ -820,7 +845,7 @@ $-310.00
 D01/01/2026
 T-1875.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D01/05/2026
@@ -832,19 +857,20 @@ L[assets:bank:savings]
 D01/12/2026
 T-139.28
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D01/15/2026
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D01/27/2026
 T4200.00
 CX
-PAcme Corp | January salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5660.00
@@ -856,25 +882,26 @@ $-310.00
 D02/01/2026
 T-1875.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D02/12/2026
 T-126.84
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D02/15/2026
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D02/27/2026
 T4200.00
 CX
-PAcme Corp | February salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5660.00
@@ -886,25 +913,26 @@ $-310.00
 D03/01/2026
 T-1875.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D03/12/2026
 T-105.47
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D03/15/2026
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D03/27/2026
 T4200.00
 CX
-PAcme Corp | March salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5660.00
@@ -916,7 +944,7 @@ $-310.00
 D04/01/2026
 T-1875.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D04/05/2026
@@ -928,19 +956,20 @@ L[assets:bank:savings]
 D04/12/2026
 T-94.60
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D04/15/2026
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D04/27/2026
 T4200.00
 CX
-PAcme Corp | April salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5660.00
@@ -952,32 +981,33 @@ $-310.00
 D05/01/2026
 T-1875.00
 CX
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D05/08/2026
 T-571.00
 CX
-PWise | convert USD to EUR (Munich trip float)
-Mcommodity conversion
+PWise
+Mconvert USD to EUR (Munich trip float); commodity conversion
 L[Ledgeline Adjustments]
 ^
 D05/12/2026
 T-90.22
 CX
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D05/15/2026
 T-300.00
 CX
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D05/27/2026
 T4200.00
 CX
-PAcme Corp | May salary
+PAcme Corp
 Lincome:salary
 Sincome:salary
 $5660.00
@@ -988,17 +1018,18 @@ $-310.00
 ^
 D06/01/2026
 T-1875.00
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 D06/12/2026
 T-112.75
-PCity Power & Light | electricity
+PCity Power & Light
 Lexpenses:utilities:electric
 ^
 D06/15/2026
 T-300.00
-PChase | visa autopay
+PChase
+Mautopay
 L[liabilities:cc:visa]
 ^
 D06/20/2026
@@ -1009,7 +1040,7 @@ Lexpenses:unknown
 D06/27/2026
 T4200.00
 CX
-PAcme Corp | June salary
+PAcme Corp
 Mdirect deposit confirmed
 Lincome:salary
 Sincome:salary
@@ -1025,7 +1056,7 @@ Lexpenses:food:restaurants
 ^
 D07/01/2026
 T-1875.00
-POakview Properties | rent
+POakview Properties
 Lexpenses:housing:rent
 ^
 !Account
@@ -1051,20 +1082,23 @@ I220.00
 Q10
 T2200.00
 CX
-PFidelity | buy AAPL
+PFidelity
+Mbuy AAPL
 ^
 D11/15/2024
 NMiscInc
 T12.50
 CX
-PFidelity | AAPL dividend
+PFidelity
+MAAPL dividend
 Lincome:dividends
 ^
 D02/14/2025
 NMiscInc
 T12.50
 CX
-PFidelity | AAPL dividend
+PFidelity
+MAAPL dividend
 Lincome:dividends
 ^
 D02/20/2025
@@ -1074,13 +1108,15 @@ I265.40
 Q15
 T3981.00
 CX
-PFidelity | buy VTI
+PFidelity
+Mbuy VTI
 ^
 D05/15/2025
 NMiscInc
 T18.75
 CX
-PFidelity | AAPL dividend
+PFidelity
+MAAPL dividend
 Lincome:dividends
 ^
 D05/20/2025
@@ -1090,13 +1126,15 @@ I205.75
 Q5
 T1028.75
 CX
-PFidelity | buy AAPL
+PFidelity
+Mbuy AAPL
 ^
 D08/15/2025
 NMiscInc
 T18.75
 CX
-PFidelity | AAPL dividend
+PFidelity
+MAAPL dividend
 Lincome:dividends
 ^
 D08/20/2025
@@ -1104,7 +1142,8 @@ NShrsIn
 YGLD
 Q5
 CX
-PVaulted | gold ETF gift from grandpa
+PVaulted
+Mgold ETF gift from grandpa
 ^
 D10/10/2025
 NBuy
@@ -1113,7 +1152,8 @@ I292.10
 Q10
 T2921.00
 CX
-PFidelity | buy VTI
+PFidelity
+Mbuy VTI
 ^
 D11/05/2025
 NBuy
@@ -1122,13 +1162,15 @@ I190.25
 Q12
 T2283.00
 CX
-PFidelity | buy NVDA
+PFidelity
+Mbuy NVDA
 ^
 D11/14/2025
 NMiscInc
 T18.75
 CX
-PFidelity | AAPL dividend
+PFidelity
+MAAPL dividend
 Lincome:dividends
 ^
 D01/20/2026
@@ -1138,13 +1180,15 @@ I205.60
 Q12
 T2467.20
 CX
-PFidelity | sell NVDA (close position)
+PFidelity
+Msell NVDA (close position)
 ^
 D02/13/2026
 NMiscInc
 T25.00
 CX
-PFidelity | AAPL dividend
+PFidelity
+MAAPL dividend
 Lincome:dividends
 ^
 D03/10/2026
@@ -1154,7 +1198,8 @@ I248.30
 Q4.5
 T1117.35
 CX
-PFidelity | buy AAPL (fractional)
+PFidelity
+Mbuy AAPL (fractional)
 ^
 D04/14/2026
 NSell
@@ -1163,13 +1208,15 @@ I301.55
 Q8
 T2412.40
 CX
-PFidelity | sell VTI (partial)
+PFidelity
+Msell VTI (partial)
 ^
 D05/15/2026
 NMiscInc
 T25.00
 CX
-PFidelity | AAPL dividend
+PFidelity
+MAAPL dividend
 Lincome:dividends
 ^
 D06/22/2026
@@ -1178,7 +1225,8 @@ YTSLA
 I315.00
 Q2
 T630.00
-PFidelity | sell TSLA (position was never entered)
+PFidelity
+Msell TSLA (position was never entered)
 ^
 !Account
 Nassets:property:home
@@ -1233,744 +1281,795 @@ L[liabilities:cc:visa]
 D07/02/2024
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D07/08/2024
 T-187.42
 CX
-PSafeway | weekly groceries
+PSafeway
 Lexpenses:food:groceries
 ^
 D07/12/2024
 T-10.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D07/20/2024
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D07/21/2024
 T-84.20
 CX
-PThai Basil | dinner out
+PThai Basil
 Lexpenses:food:restaurants
 ^
 D08/02/2024
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D08/08/2024
 T-203.18
 CX
-PCostco | groceries
+PCostco
 Lexpenses:food:groceries
 ^
 D08/12/2024
 T-10.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D08/14/2024
 T-139.00
 CX
-PAmazon | Prime annual membership
+PAmazon
+MPrime annual membership
 Lexpenses:subscriptions
 ^
 D08/19/2024
 T-58.40
 CX
-PShell | fuel
+PShell
 Lexpenses:transport:fuel
 ^
 D08/20/2024
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D09/02/2024
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D09/08/2024
 T-176.55
 CX
-PTrader Joe's | groceries
+PTrader Joe's
 Lexpenses:food:groceries
 ^
 D09/12/2024
 T-10.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D09/20/2024
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D09/21/2024
 T-96.75
 CX
-PLa Fonda | dinner out
+PLa Fonda
 Lexpenses:food:restaurants
 ^
 D10/02/2024
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D10/08/2024
 T-231.09
 CX
-PSafeway | weekly groceries
+PSafeway
 Lexpenses:food:groceries
 ^
 D10/12/2024
 T-10.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D10/19/2024
 T-61.22
 CX
-PChevron | fuel
+PChevron
 Lexpenses:transport:fuel
 ^
 D10/20/2024
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D11/02/2024
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D11/08/2024
 T-198.76
 CX
-PCostco | groceries
+PCostco
 Lexpenses:food:groceries
 ^
 D11/12/2024
 T-10.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D11/20/2024
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D11/21/2024
 T-78.50
 CX
-PThai Basil | dinner out
+PThai Basil
 Lexpenses:food:restaurants
 ^
 D12/02/2024
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D12/08/2024
 T-245.33
 CX
-PSafeway | holiday groceries
+PSafeway
 Lexpenses:food:groceries
 ^
 D12/12/2024
 T-10.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D12/19/2024
 T-55.18
 CX
-PShell | fuel
+PShell
 Lexpenses:transport:fuel
 ^
 D12/20/2024
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D01/02/2025
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D01/08/2025
 T-189.64
 CX
-PTrader Joe's | groceries
+PTrader Joe's
 Lexpenses:food:groceries
 ^
 D01/12/2025
 T-10.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D01/20/2025
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D01/21/2025
 T-112.40
 CX
-PBistro Nouveau | anniversary dinner
+PBistro Nouveau
 Lexpenses:food:restaurants
 ^
 D02/02/2025
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D02/08/2025
 T-224.87
 CX
-PCostco | groceries
+PCostco
 Lexpenses:food:groceries
 ^
 D02/12/2025
 T-10.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D02/19/2025
 T-63.75
 CX
-PChevron | fuel
+PChevron
 Lexpenses:transport:fuel
 ^
 D02/20/2025
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D03/02/2025
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D03/08/2025
 T-206.41
 CX
-PSafeway | weekly groceries
+PSafeway
 Lexpenses:food:groceries
 ^
 D03/12/2025
 T-10.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D03/20/2025
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D03/21/2025
 T-88.20
 CX
-PLa Fonda | dinner out
+PLa Fonda
 Lexpenses:food:restaurants
 ^
 D04/02/2025
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D04/08/2025
 T-194.28
 CX
-PTrader Joe's | groceries
+PTrader Joe's
 Lexpenses:food:groceries
 ^
 D04/12/2025
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D04/19/2025
 T-59.90
 CX
-PShell | fuel
+PShell
 Lexpenses:transport:fuel
 ^
 D04/20/2025
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D05/02/2025
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D05/08/2025
 T-218.90
 CX
-PCostco | groceries
+PCostco
 Lexpenses:food:groceries
 ^
 D05/12/2025
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D05/20/2025
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D05/21/2025
 T-104.65
 CX
-PBistro Nouveau | dinner out
+PBistro Nouveau
 Lexpenses:food:restaurants
 ^
 D06/02/2025
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D06/08/2025
 T-182.73
 CX
-PSafeway | weekly groceries
+PSafeway
 Lexpenses:food:groceries
 ^
 D06/12/2025
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D06/19/2025
 T-66.35
 CX
-PChevron | fuel
+PChevron
 Lexpenses:transport:fuel
 ^
 D06/20/2025
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D07/02/2025
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D07/08/2025
 T-209.55
 CX
-PTrader Joe's | groceries
+PTrader Joe's
 Lexpenses:food:groceries
 ^
 D07/12/2025
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D07/20/2025
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D07/21/2025
 T-93.10
 CX
-PThai Basil | dinner out
+PThai Basil
 Lexpenses:food:restaurants
 ^
 D08/02/2025
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D08/08/2025
 T-226.14
 CX
-PCostco | groceries
+PCostco
 Lexpenses:food:groceries
 ^
 D08/12/2025
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D08/14/2025
 T-139.00
 CX
-PAmazon | Prime annual membership
+PAmazon
+MPrime annual membership
 Lexpenses:subscriptions
 ^
 D08/19/2025
 T-57.62
 CX
-PShell | fuel
+PShell
 Lexpenses:transport:fuel
 ^
 D08/20/2025
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D09/02/2025
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D09/08/2025
 T-171.98
 CX
-PSafeway | weekly groceries
+PSafeway
 Lexpenses:food:groceries
 ^
 D09/12/2025
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D09/20/2025
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D09/21/2025
 T-45.30
 CX
-PPho Corner | dinner out
+PPho Corner
 Lexpenses:food:restaurants
 ^
 D10/02/2025
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D10/08/2025
 T-233.47
 CX
-PTrader Joe's | groceries
+PTrader Joe's
 Lexpenses:food:groceries
 ^
 D10/12/2025
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D10/19/2025
 T-64.08
 CX
-PChevron | fuel
+PChevron
 Lexpenses:transport:fuel
 ^
 D10/20/2025
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D11/02/2025
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D11/08/2025
 T-201.26
 CX
-PCostco | groceries
+PCostco
 Lexpenses:food:groceries
 ^
 D11/12/2025
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D11/20/2025
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D11/21/2025
 T-86.90
 CX
-PLa Fonda | dinner out
+PLa Fonda
 Lexpenses:food:restaurants
 ^
 D12/02/2025
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D12/08/2025
 T-252.80
 CX
-PSafeway | holiday groceries
+PSafeway
 Lexpenses:food:groceries
 ^
 D12/12/2025
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D12/19/2025
 T-60.45
 CX
-PShell | fuel
+PShell
 Lexpenses:transport:fuel
 ^
 D12/20/2025
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D01/02/2026
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D01/08/2026
 T-190.37
 CX
-PTrader Joe's | groceries
+PTrader Joe's
 Lexpenses:food:groceries
 ^
 D01/12/2026
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D01/20/2026
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D01/21/2026
 T-118.75
 CX
-PBistro Nouveau | birthday dinner
+PBistro Nouveau
 Lexpenses:food:restaurants
 ^
 D02/02/2026
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D02/08/2026
 T-217.62
 CX
-PCostco | groceries
+PCostco
 Lexpenses:food:groceries
 ^
 D02/12/2026
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D02/19/2026
 T-62.19
 CX
-PChevron | fuel
+PChevron
 Lexpenses:transport:fuel
 ^
 D02/20/2026
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D03/02/2026
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D03/08/2026
 T-205.93
 CX
-PSafeway | weekly groceries
+PSafeway
 Lexpenses:food:groceries
 ^
 D03/12/2026
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D03/20/2026
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D03/21/2026
 T-91.35
 CX
-PThai Basil | dinner out
+PThai Basil
 Lexpenses:food:restaurants
 ^
 D04/02/2026
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D04/08/2026
 T-196.71
 CX
-PTrader Joe's | groceries
+PTrader Joe's
 Lexpenses:food:groceries
 ^
 D04/12/2026
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D04/19/2026
 T-58.83
 CX
-PShell | fuel
+PShell
 Lexpenses:transport:fuel
 ^
 D04/20/2026
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D05/02/2026
 T-15.49
 CX
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D05/08/2026
 T-221.48
 CX
-PCostco | groceries
+PCostco
 Lexpenses:food:groceries
 ^
 D05/12/2026
 T-11.99
 CX
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D05/20/2026
 T-2.99
 CX
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D05/21/2026
 T-107.90
 CX
-PBistro Nouveau | dinner out
+PBistro Nouveau
 Lexpenses:food:restaurants
 ^
 D06/02/2026
 T-15.49
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D06/08/2026
 T-184.15
-PSafeway | weekly groceries
+PSafeway
 Lexpenses:food:groceries
 ^
 D06/12/2026
 T-11.99
-PSpotify | Premium
+PSpotify
+MPremium
 Lexpenses:subscriptions
 ^
 D06/19/2026
 T-65.52
-PChevron | fuel
+PChevron
 Lexpenses:transport:fuel
 ^
 D06/20/2026
 T-2.99
-PApple | iCloud+ storage
+PApple
+MiCloud+ storage
 Lexpenses:subscriptions
 ^
 D07/02/2026
 T-412.80
 C*
-PDelta Airlines | flight to Denver
+PDelta Airlines
+Mflight to Denver
 Lexpenses:travel:flights
 ^
 D07/02/2026
 T-15.49
-PNetflix | streaming
+PNetflix
 Lexpenses:subscriptions
 ^
 D07/03/2026
 T-56.24
-PSafeway | weekly groceries
+PSafeway
 Lexpenses:food:groceries
 ^
 !Account

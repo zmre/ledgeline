@@ -118,17 +118,20 @@ export async function caption(page: Page, text: string, ms = 2400): Promise<void
     );
 }
 
-/** A box around `selector`'s first match, drawn for `ms` then removed. */
+/** One box around everything `selector` matches, drawn for `ms` then removed. */
 export async function highlight(page: Page, selector: string, ms = 1600): Promise<void> {
     await page.evaluate(
         ([sel, duration]) => {
-            const target = document.querySelector(sel as string);
-            if (!target) return;
-            const r = target.getBoundingClientRect();
+            const rects = [...document.querySelectorAll(sel as string)].map((match) => match.getBoundingClientRect());
+            if (rects.length === 0) return;
+            const left = Math.min(...rects.map((r) => r.left));
+            const top = Math.min(...rects.map((r) => r.top));
+            const width = Math.max(...rects.map((r) => r.right)) - left;
+            const height = Math.max(...rects.map((r) => r.bottom)) - top;
             const el = document.createElement("div");
             el.setAttribute(
                 "style",
-                `position:fixed;left:${r.left - 4}px;top:${r.top - 3}px;width:${r.width + 8}px;height:${r.height + 6}px;` +
+                `position:fixed;left:${left - 4}px;top:${top - 3}px;width:${width + 8}px;height:${height + 6}px;` +
                     "border:3px solid #e8590c;border-radius:8px;z-index:2147483645;pointer-events:none;box-shadow:0 0 0 4px rgba(232,89,12,.25);"
             );
             document.documentElement.appendChild(el);

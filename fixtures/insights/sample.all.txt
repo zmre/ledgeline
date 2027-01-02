@@ -417,7 +417,7 @@ InsightsReport {
         TopTxn {
             index: 149,
             date: "2025-07-27",
-            description: "Acme Corp | July salary (raise)",
+            description: "Acme Corp",
             amount: Dec {
                 mantissa: 566000,
                 places: 2,
@@ -427,7 +427,7 @@ InsightsReport {
         TopTxn {
             index: 162,
             date: "2025-08-27",
-            description: "Acme Corp | August salary",
+            description: "Acme Corp",
             amount: Dec {
                 mantissa: 566000,
                 places: 2,
@@ -437,7 +437,7 @@ InsightsReport {
         TopTxn {
             index: 175,
             date: "2025-09-27",
-            description: "Acme Corp | September salary",
+            description: "Acme Corp",
             amount: Dec {
                 mantissa: 566000,
                 places: 2,
@@ -447,7 +447,7 @@ InsightsReport {
         TopTxn {
             index: 188,
             date: "2025-10-27",
-            description: "Acme Corp | October salary",
+            description: "Acme Corp",
             amount: Dec {
                 mantissa: 566000,
                 places: 2,
@@ -457,7 +457,7 @@ InsightsReport {
         TopTxn {
             index: 199,
             date: "2025-11-27",
-            description: "Acme Corp | November salary",
+            description: "Acme Corp",
             amount: Dec {
                 mantissa: 566000,
                 places: 2,

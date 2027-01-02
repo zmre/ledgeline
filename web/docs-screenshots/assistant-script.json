@@ -105,7 +105,7 @@
                                     {
                                         "kind": "add_transaction",
                                         "date": "2026-07-08",
-                                        "description": "Blue Bottle | coffee",
+                                        "description": "Blue Bottle",
                                         "postings": [
                                             {
                                                 "account": "expenses:food:restaurants",

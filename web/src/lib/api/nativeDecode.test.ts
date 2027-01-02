@@ -1432,7 +1432,7 @@ describe("UNIT nativeDecode — InsightsReport over the insights golden", () => 
         // depreciation), then to 219 with the 75 subscription charges before
         // it; the transaction itself is the same one.
         const top = report.topTxns[0];
-        expect(top).toMatchObject({index: 219, date: "2026-01-27", description: "Acme Corp | January salary"});
+        expect(top).toMatchObject({index: 219, date: "2026-01-27", description: "Acme Corp"});
         expect(top.amount).toEqual({m: 566000n, p: 2});
     });
 

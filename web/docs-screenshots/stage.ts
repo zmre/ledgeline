@@ -63,7 +63,7 @@ account assets:broker:taxable:cost    ; type: A
 commodity 1.0 BRKB
 commodity 1.0 COST
 
-2025-01-15 * Fidelity | buy GOOGL, BRKB and COST
+2025-01-15 * Fidelity  ; buy GOOGL, BRKB and COST
     assets:broker:taxable:googl      5 GOOGL @ $192.00
     assets:broker:taxable:brkb       4 BRKB @ $455.00
     assets:broker:taxable:cost       2 COST @ $880.00

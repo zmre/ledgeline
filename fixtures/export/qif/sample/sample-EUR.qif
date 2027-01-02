@@ -70,42 +70,43 @@ TBank
 D06/10/2025
 T1000.00
 CX
-PWise | convert USD to EUR
-Mcommodity conversion
+PWise
+Mconvert USD to EUR; commodity conversion
 L[Ledgeline Adjustments]
 ^
 D09/12/2025
 T-645.00
 CX
-PHotel Adlon | lodging, Berlin
+PHotel Adlon
 Lexpenses:travel:lodging
 ^
 D09/14/2025
 T-23.50
 CX
-PCurry 36 | dinner
+PCurry 36
 Lexpenses:food:restaurants
 ^
 D09/15/2025
 T-36.00
 CX
-PMuseumsinsel | museum tickets
+PMuseumsinsel
+Mmuseum tickets
 Lexpenses:travel:activities
 ^
 D05/08/2026
 T500.00
 CX
-PWise | convert USD to EUR (Munich trip float)
-Mcommodity conversion
+PWise
+Mconvert USD to EUR (Munich trip float); commodity conversion
 L[Ledgeline Adjustments]
 ^
 D06/18/2026
 T-18.75
-PBäckerei Rischart | breakfast
+PBäckerei Rischart
 Lexpenses:food:restaurants
 ^
 D06/19/2026
 T-210.00
-PHotel Laimer Hof | lodging, Munich
+PHotel Laimer Hof
 Lexpenses:travel:lodging
 ^

@@ -5,7 +5,7 @@
       "tcomment": "",
       "tdate": "2026-01-01",
       "tdate2": null,
-      "tdescription": "Oakview Properties | rent",
+      "tdescription": "Oakview Properties",
       "tindex": 209,
       "tpostings": [
         {
@@ -118,7 +118,7 @@
       "tcomment": "",
       "tdate": "2026-01-01",
       "tdate2": null,
-      "tdescription": "Oakview Properties | rent",
+      "tdescription": "Oakview Properties",
       "tindex": 209,
       "tpostings": [
         {
@@ -577,7 +577,7 @@
       "tcomment": "",
       "tdate": "2026-01-12",
       "tdate2": null,
-      "tdescription": "City Power & Light | electricity",
+      "tdescription": "City Power & Light",
       "tindex": 213,
       "tpostings": [
         {
@@ -690,7 +690,7 @@
       "tcomment": "",
       "tdate": "2026-01-12",
       "tdate2": null,
-      "tdescription": "City Power & Light | electricity",
+      "tdescription": "City Power & Light",
       "tindex": 213,
       "tpostings": [
         {
@@ -856,10 +856,10 @@
   [
     {
       "tcode": "",
-      "tcomment": "",
+      "tcomment": "autopay\n",
       "tdate": "2026-01-15",
       "tdate2": null,
-      "tdescription": "Chase | visa autopay",
+      "tdescription": "Chase",
       "tindex": 215,
       "tpostings": [
         {
@@ -969,10 +969,10 @@
     },
     {
       "tcode": "",
-      "tcomment": "",
+      "tcomment": "autopay\n",
       "tdate": "2026-01-15",
       "tdate2": null,
-      "tdescription": "Chase | visa autopay",
+      "tdescription": "Chase",
       "tindex": 215,
       "tpostings": [
         {
@@ -1141,7 +1141,7 @@
       "tcomment": "payroll: acme\n",
       "tdate": "2026-01-27",
       "tdate2": null,
-      "tdescription": "Acme Corp | January salary",
+      "tdescription": "Acme Corp",
       "tindex": 219,
       "tpostings": [
         {
@@ -1343,7 +1343,7 @@
       "tcomment": "payroll: acme\n",
       "tdate": "2026-01-27",
       "tdate2": null,
-      "tdescription": "Acme Corp | January salary",
+      "tdescription": "Acme Corp",
       "tindex": 219,
       "tpostings": [
         {
@@ -1603,7 +1603,7 @@
       "tcomment": "",
       "tdate": "2026-02-01",
       "tdate2": null,
-      "tdescription": "Oakview Properties | rent",
+      "tdescription": "Oakview Properties",
       "tindex": 220,
       "tpostings": [
         {
@@ -1716,7 +1716,7 @@
       "tcomment": "",
       "tdate": "2026-02-01",
       "tdate2": null,
-      "tdescription": "Oakview Properties | rent",
+      "tdescription": "Oakview Properties",
       "tindex": 220,
       "tpostings": [
         {
@@ -1885,7 +1885,7 @@
       "tcomment": "",
       "tdate": "2026-02-12",
       "tdate2": null,
-      "tdescription": "City Power & Light | electricity",
+      "tdescription": "City Power & Light",
       "tindex": 223,
       "tpostings": [
         {
@@ -1998,7 +1998,7 @@
       "tcomment": "",
       "tdate": "2026-02-12",
       "tdate2": null,
-      "tdescription": "City Power & Light | electricity",
+      "tdescription": "City Power & Light",
       "tindex": 223,
       "tpostings": [
         {
@@ -2164,10 +2164,10 @@
   [
     {
       "tcode": "",
-      "tcomment": "",
+      "tcomment": "autopay\n",
       "tdate": "2026-02-15",
       "tdate2": null,
-      "tdescription": "Chase | visa autopay",
+      "tdescription": "Chase",
       "tindex": 226,
       "tpostings": [
         {
@@ -2277,10 +2277,10 @@
     },
     {
       "tcode": "",
-      "tcomment": "",
+      "tcomment": "autopay\n",
       "tdate": "2026-02-15",
       "tdate2": null,
-      "tdescription": "Chase | visa autopay",
+      "tdescription": "Chase",
       "tindex": 226,
       "tpostings": [
         {
@@ -2449,7 +2449,7 @@
       "tcomment": "payroll: acme\n",
       "tdate": "2026-02-27",
       "tdate2": null,
-      "tdescription": "Acme Corp | February salary",
+      "tdescription": "Acme Corp",
       "tindex": 229,
       "tpostings": [
         {
@@ -2651,7 +2651,7 @@
       "tcomment": "payroll: acme\n",
       "tdate": "2026-02-27",
       "tdate2": null,
-      "tdescription": "Acme Corp | February salary",
+      "tdescription": "Acme Corp",
       "tindex": 229,
       "tpostings": [
         {

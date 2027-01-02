@@ -127,7 +127,7 @@ test("posting lines", async ({page}) => {
     // not a simple flow, so Auto draws it as a header line and four posting
     // lines (one with its own `*` and the comment "direct deposit confirmed").
     await page.goto("/?from=2026-06-19&to=2026-06-30");
-    const salary = page.locator("tbody tr[data-expanded]").filter({hasText: "June salary"});
+    const salary = page.locator("tbody tr[data-expanded]").filter({hasText: "Acme Corp"});
     await expect(salary).toBeVisible();
     await expect(page.getByTestId("posting-line").first()).toBeVisible();
     const rows = page.locator("tbody tr[data-slot]");
@@ -143,7 +143,7 @@ test.describe("debit and credit", () => {
         // the cash leg's inferred amount in italic; then the paycheck.
         await page.goto("/?from=2026-06-22&to=2026-06-28");
         await expect(page.getByTestId("debit-header")).toBeVisible();
-        await expect(page.locator("tbody tr[data-expanded]").filter({hasText: "sell TSLA"})).toBeVisible();
+        await expect(page.locator("tbody tr[data-expanded]").filter({hasText: "Fidelity"})).toBeVisible();
         const rows = page.locator("tbody tr[data-slot]");
         await shot(page, SECTION, "debit-credit", {clip: [page.locator("thead").first(), rows.last()], padding: 8});
     });
