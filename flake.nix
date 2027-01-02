@@ -1954,6 +1954,16 @@
           export LEDGELINE_REPORTER_SHADOW=1
           export PLAYWRIGHT_BROWSERS_PATH=${pkgs.playwright-driver.browsers}
           export PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=true
+          ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
+            # Link with LLVM's lld, not Apple's ld64. Apple's table for
+            # unwinding a panic points into __eh_frame with 24 bits, so it
+            # reaches 16 MiB, and our debug builds are past that (21 MiB for
+            # `ledgeline`). ld64 cuts the longer offsets short without a word,
+            # and a panic in one of those functions, caught or not, can then
+            # crash with SIGSEGV. lld writes 0, which has the unwinder search.
+            # Release builds are far below the limit and keep ld64.
+            export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-C link-arg=-fuse-ld=${pkgs.lld}/bin/ld64.lld"
+          ''}
           ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
             # `cargo run` in this shell links the SAME Nix WebKitGTK as the
             # packaged binary and hits the same EGL abort, so the dev shell needs
